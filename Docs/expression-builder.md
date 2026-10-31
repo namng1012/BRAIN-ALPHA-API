@@ -4,6 +4,8 @@
 
 Quy tắc xuyên suốt: **không đổi quy tắc của bất kỳ primitive operator nào** (`Functions/operators.py`). Mọi thứ ở đây nằm ở lớp ghép (composition layer) phía trên chúng.
 
+Expression sinh ra ở đây được đưa sang dạng dễ đọc (tên biến + comment) bởi `Functions/LLM_Explain/`; xem `Docs/readable-alpha.md`.
+
 ## 1. Vai trò và API
 
 `ExpressionBuilder(catalog, scope, theme, operator_limit, join_cost, post_wrappers)` gồm ba việc:
@@ -26,6 +28,27 @@ replicated = ExpressionBuilder.replicate(profile)   # == expression
 ```
 
 `n = 1` hợp lệ: khi đó expression chỉ có tầng lá (không có join). `n = 0` raise `ValueError`.
+
+### 1.1 Sinh song song: `Functions/alpha_worker.py`
+
+`main()` chạy `ProcessPoolExecutor` với `WORKERS` tiến trình. Mỗi worker giữ **một** `ExpressionBuilder`, **một** bảng operator và **một** model, trong class `AlphaWorker`:
+
+```python
+class AlphaWorker:
+    state = None                                  # gán bởi init_worker trong từng worker
+
+    @classmethod
+    def init_worker(cls, expressions, operators): ...
+    @classmethod
+    def generate(cls, n): ...
+```
+
+Hai điều kiện của `multiprocessing` chi phối thiết kế:
+
+- **State nằm trên class, không nằm trong instance.** Pool pickle hàm được truyền vào `submit`; nếu state nằm trong instance thì instance phải đi kèm mọi task. `init_worker` chạy một lần mỗi worker nên gán `cls.state` tại đó.
+- **Model được tạo trong worker, không tạo ở tiến trình cha.** `ChatOllama` giữ `httpx.Client`, mà cookie jar của `httpx` chứa `RLock` — không pickle được.
+
+`generate` là `classmethod` vì nó đọc `cls.state`; nó không cần instance nào.
 
 ## 2. Đầu vào: `draw_fields(n)`
 

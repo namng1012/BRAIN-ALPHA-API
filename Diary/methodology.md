@@ -967,3 +967,206 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 **Trạng thái:** user yêu cầu dừng, chưa code, chưa chọn dạng đầu ra hay nơi lưu. Câu hỏi chờ trả lời: dạng đọc được được nộp thay chuỗi dày đặc, hay chỉ làm mô tả đi kèm.
 
 **Sentiment:** 9 — định nghĩa lại ràng buộc và ranh giới giữa phần sinh và phần diễn giải, nhiều điểm reviewer sẽ hỏi.
+
+## 2026-10-30T16:06:51Z | methodology | score: 8 | tag: parallel-generation
+
+**Tags:** parallel-generation
+
+**Decision:** Sinh alpha song song bằng ProcessPoolExecutor, mỗi worker giữ một bản ExpressionBuilder (pickle qua initargs), trả kết quả theo thứ tự hoàn thành. Giá trị mặc định WORKERS = 8, ALPHA_COUNT = 1000.
+
+**Alternatives considered:**
+- Thread: loại, đo thấy chậm hơn tuần tự (3.7 so với 12.8 alpha/s ở 8 thread).
+- asyncio: loại, bước sinh là CPU-bound.
+- joblib: không thêm, ProcessPoolExecutor trong stdlib làm cùng việc và dự án chưa có joblib.
+
+**Rationale:** thiết kế ablation: một nhánh đối chứng (tuần tự, chạy hai lần để đo nhiễu) và các nhánh pool x1/x4/x8/x16, mỗi nhánh 1000 alpha; so thời gian, số expression khác nhau, replicate khớp, và phân phối (KS trên operator_count, total variation trên operator ngoài cùng). Khoảng nhiễu lấy từ hai lần chạy tuần tự cùng cấu hình.
+
+**Impact on reported results:** phân phối alpha không đổi trong khoảng nhiễu đo được. Hạn chế: một scope, N=2, limit 14; mỗi process dùng entropy OS riêng nên không có hai alpha trùng chuỗi random, nhưng vẫn không tái lập được một lần chạy (seed không lưu).
+
+**Sentiment:** 8 — reviewer sẽ hỏi song song hóa có làm lệch phân phối không; đã có số đo và khoảng nhiễu.
+
+## 2026-10-30T16:21:06Z | methodology | score: 7 | tag: Expression-builder accelerate
+
+**Tags:** Expression-builder accelerate
+
+**Decision:** Giữ tạm WORKERS = 16 cho bước sinh song song.
+
+**Alternatives considered:**
+- 20 worker: đo thấy chậm hơn 3 đến 6%, tranh lõi với tiến trình chính.
+- 8 worker: 144.7 alpha/s, thấp hơn 16 khoảng 20%.
+- Tuần tự: 22.4 alpha/s.
+
+**Rationale:** số đo 1000 alpha, lặp 3 lần, chạy xen kẽ 16 và 20 để loại ảnh hưởng thứ tự. Ablation phân phối: KS(operator_count) từ 0.016 đến 0.039 và TV(operator ngoài cùng) từ 0.107 đến 0.135 so với tuần tự, trong khi nhiễu giữa hai lần chạy tuần tự là 0.027 và 0.132.
+
+**Impact on reported results:** không đổi phân phối alpha trong khoảng nhiễu đo được; đổi WORKERS chỉ đổi tốc độ. Hạn chế: một scope, N=2, limit 14; một lần chạy không tái lập được vì seed của draw field không được lưu.
+
+**Sentiment:** 7 — reviewer sẽ hỏi song song hóa có làm lệch phân phối không.
+
+## 2026-10-30T16:32:30Z | methodology | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** (phân tích, chưa code) Mô hình template mẫu thành ba phần độc lập: tín hiệu S = -r(A) - r(B) với r = group_rank trong ngành (giá trị trong [0,1]), cổng G = 1[r(C) > 0.5] từ field thứ ba, và đầu ra out = S * (1 + G), tức if_else(G, 2S, S). Cổng đổi độ lớn của tín hiệu, không đổi hướng.
+
+**Alternatives considered:**
+- Coi cổng như if_else của builder: loại, if_else của builder so sánh s1*ts_rank(x) với s2*ts_rank(y) và trả chính x hoặc y, không có nhánh nhân hệ số.
+- Coi alpha = S như một biến: ghi nhận là cùng vấn đề subtree lặp đã nêu (profile tree là cây, S xuất hiện hai lần trong chuỗi).
+
+**Rationale:** S nằm trong [-2, 0] khi không có NaN nên out nằm trong [-4, 0]; dấu của tín hiệu không đổi và việc đưa về trung tính thị trường nằm ở cài đặt simulation (chưa kiểm). Mỗi quyết định trong template có lý do đi trước (chia theo ngành vì tỷ trọng EBIT nội địa và nước ngoài khác nhau theo ngành), trong khi builder chọn ngẫu nhiên nên HYPOTHESIS chỉ có thể là hậu nghiệm.
+
+**Impact on reported results:** none; phân tích, chưa đổi code. Nếu sau này builder sinh kiểu tín hiệu cộng cổng thì phân phối alpha sinh ra đổi.
+
+**Sentiment:** 7 — một cấu trúc alpha phổ biến mà builder chưa phủ, reviewer sẽ hỏi.
+
+## 2026-10-30T17:03:57Z | methodology | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** Bước LLM đầu tiên chỉ viết header comment (HYPOTHESIS / IMPLEMENTATION / HINT) và để nguyên expression. Model theo example.py: lfm2.5-thinking; temperature 0.2 thay vì 0.7 (quyết định của trợ lý, giảm khác biệt giữa các lần chạy, chưa đo).
+
+**Alternatives considered:**
+- lfm3:latest (1.7B): loại tạm, 18 đến 19s mỗi alpha và trả rỗng 3/3.
+- qwen3:0.6b: cụ thể hơn nhưng quan sát thấy khẳng định sai về operator (kth_element là backfill; nói group_scale khi không có).
+- Bỏ HYPOTHESIS: giữ, đúng template mẫu, kèm nhãn "đoán hậu nghiệm" trong prompt.
+
+**Rationale:** IMPLEMENTATION có thể sinh chính xác bằng template từ tree (đã đề xuất trước đó); để LLM viết phần này làm lộ lỗi mô tả sai. Kết quả quan sát: với model cỡ 1B, văn bản hoặc chung chung hoặc sai sự thật, nên phần mô tả "facts" không nên giao cho LLM.
+
+**Impact on reported results:** none; chuỗi expression không đổi. Rủi ro: nếu comment block bị platform từ chối thì chuỗi có comment không chạy được; chưa kiểm.
+
+**Sentiment:** 7 — khẳng định thực nghiệm rằng LLM nhỏ mô tả sai operator, ảnh hưởng thiết kế bước render.
+
+## 2026-10-30T17:13:19Z | methodology | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** LLM được phép một sửa đổi duy nhất lên code: đặt tên cho sub-expression lặp. Mọi đầu ra qua kiểm tương đương bằng text (expand rồi so với chuỗi gốc) trước khi dùng. Đầu ra bị ép vào schema pydantic.
+
+**Alternatives considered:**
+- Để LLM viết lại tự do: loại, user chỉ ra nguy cơ đổi behavior.
+- Chỉ prompt, không kiểm: loại, quan sát LLM làm hỏng 2/2 alpha phức tạp.
+- Dạng đọc được sinh bằng template từ tree, không dùng LLM cho code: chưa làm, vẫn là phương án an toàn nhất và không tốn lần gọi LLM.
+
+**Rationale:** phép kiểm chứng minh chuỗi sau khi thay biến là chuỗi gốc, không chứng minh platform đánh giá "name = ...;" giống hệt; cái đó cần simulate hoặc xác nhận từ docs. Quan sát: lfm2.5-thinking (1.2B) hỏng alpha ở 2/2 mẫu có 3 operator trở lên (mất ngoặc; group_scale thành ts_rank), nên code không giao cho LLM nếu không có phép kiểm này.
+
+**Impact on reported results:** none khi phép kiểm chặn đúng; alpha nộp vẫn đúng chuỗi gốc. Chưa biết tỷ lệ bị từ chối trên mẫu lớn (mới 3 mẫu).
+
+**Sentiment:** 9 — chứng cứ thực nghiệm cho thiết kế LLM chỉ tạo comment cộng phép kiểm.
+
+## 2026-10-30T17:18:02Z | methodology | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** Chưa đổi model; giữ lfm2.5-thinking. Ghi kết quả thử: lfm3:latest 0/3, codegemma:2b 0/3, lfm2.5-thinking 1/3 (n=3 mỗi model, mẫu nhỏ, mẫu không cùng nhau giữa lfm2.5 và hai model còn lại).
+
+**Alternatives considered:**
+- lfm3 reasoning=False: JSON hợp lệ nhưng nội dung alpha vô nghĩa ("...", "join", rỗng).
+- lfm3 mặc định: thinking ăn hết token, content rỗng; num_ctx 8192 không cứu được.
+- codegemma:2b: không thinking, trả alpha rỗng.
+
+**Rationale:** model dưới 2B không giữ nguyên được chuỗi dài chứa nhiều ngoặc và đối số; phép kiểm chặn đúng, nên không ảnh hưởng alpha nộp. Tỷ lệ qua thấp khiến bước LLM chép code không dùng được.
+
+**Impact on reported results:** none; chuỗi nộp không đổi.
+
+**Sentiment:** 7 — đo đạc loại hai model, ủng hộ tách code khỏi LLM.
+
+## 2026-10-30T18:45:13Z | methodology | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** Bước LLM chỉ chọn tên cho lời gọi hàm và viết ba đoạn comment; code render từ chuỗi gốc; không fallback tự động (lỗi thì raise). "supported" luôn hạ về "not_established"; hypothesis rỗng cũng vậy.
+
+**Alternatives considered:**
+- LLM tự viết code rồi kiểm (hướng cũ): 1/3 qua với model 1.2B.
+- Cho đặt tên cả node nhị phân/ba ngôi (như file tham chiếu): bỏ, không biết thứ tự ưu tiên toán tử của platform; expression của builder có dạng 1.7311 * ts_rank(...) > ...
+- Fallback tên xác định khi LLM sai (file tham chiếu): bỏ, im lặng đổi hành vi (Rule 13).
+
+**Rationale:** HYPOTHESIS cho alpha sinh ngẫu nhiên không có bằng chứng, nên mặc định "not_established"; chỉ giữ "tentative" khi LLM tự ghi đó là đoán.
+
+**Impact on reported results:** none; chuỗi alpha nộp (dòng cuối) bằng chuỗi gốc khi bỏ alias. Chưa kiểm platform nhận comment/gán.
+
+**Sentiment:** 8 — quyết định về ranh giới LLM và code, ảnh hưởng độ tin cậy của mọi alpha có chú thích.
+
+## 2026-10-30T19:12:40Z | methodology | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** Model dùng để viết chú thích: qwen3.5:0.8b với reasoning=False. Sửa prompt để cấm tên alias trùng operator (model hay viết đúng tên operator của call).
+
+**Alternatives considered:**
+- qwen3.5:0.8b bật reasoning: loại, ăn hết token, content rỗng, 16s/lần và không có JSON.
+- json_mode thay json_schema: loại, model trả lại payload đầu vào thay vì kế hoạch.
+- num_predict 4096/16384/32768: loại, không cứu được, vẫn done=length với content rỗng.
+- lfm2.5-thinking: giữ làm đối chứng, chậm hơn (203s/30 alpha) và ít alias hơn.
+
+**Rationale:** lý do từ chối hầu hết là model đặt tên alias trùng tên operator của chính call đó (group_rank, ts_sum, vec_stddev, rank, ts_corr, abs...). Sửa prompt bằng cấm định danh + ví dụ cụ thể và cho phép trả 0 alias làm tỷ lệ hợp lệ trên 10 payload tăng từ 4/10 lên 9/10.
+
+**Impact on reported results:** none; chuỗi alpha nộp vẫn là chuỗi gốc sau khi mở rộng alias, kiểm bằng phép mở rộng độc lập với hàm verify của pipeline.
+
+**Sentiment:** 8 — số đo so sánh hai model trên cùng bài test.
+
+## 2026-10-30T19:42:46Z | methodology | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** HYPOTHESIS của alpha sinh ngẫu nhiên được gắn nhãn "tentative" khi model nêu được cơ chế kinh tế dựa trên mô tả field; "not_established" khi field không có mô tả. IMPLEMENTATION và HINT là sự thật về cách tính, nên không gắn nhãn giả thuyết.
+
+**Alternatives considered:**
+- Cho LLM tự suy ra field từ tên fieldid: loại, tên field không mang ngữ nghĩa.
+- Bỏ HYPOTHESIS khỏi schema: loại, template mẫu của BRAIN có phần này và nó hữu ích khi được gắn nhãn đúng.
+
+**Rationale:** trước khi resolve đối số, 0/40 alpha có HYPOTHESIS nội dung; sau đó 33/40 tentative. Ràng buộc "supported" vẫn bị chặn vì pipeline không có bằng chứng độc lập.
+
+**Impact on reported results:** none; chỉ phần comment thay đổi, chuỗi alpha không đổi (kiểm bằng mở rộng alias độc lập).
+
+**Sentiment:** 8 — thay đổi cách diễn giải alpha, ảnh hưởng trực tiếp tới phần người đọc.
+
+## 2026-10-30T21:19:37Z | methodology | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** Mọi alpha đều mang nhãn HYPOTHESIS [tentative] và đều có cả mô tả lẫn giả thuyết. Nhãn "not_established" và dòng mặc định bị bỏ.
+
+**Alternatives considered:**
+- Giữ ba nhãn và chỉ ép "tentative" khi có nội dung: loại, vẫn còn nhánh trả về dòng mặc định, tức là vẫn có alpha không được mô tả.
+- Bắt model trả hypothesis_status riêng: loại, trường đó không thêm thông tin nào vì mọi giả thuyết đều là phỏng đoán.
+- Sinh giả thuyết hoàn toàn bằng code, không cần LLM: chưa làm, vẫn giữ LLM làm nguồn chính và code chỉ làm dự phòng.
+
+**Rationale:** operator rút ngẫu nhiên không bao giờ cho bằng chứng, nên "supported" là bất khả thi và "not_established" khiến người đọc tưởng alpha không có ý nghĩa. Nhãn "tentative" giữ đúng mức độ chắc chắn. Dự phòng từ profile bảo đảm không alpha nào trống.
+
+**Impact on reported results:** none; chỉ phần comment thay đổi, chuỗi alpha không đổi (kiểm bằng mở rộng alias độc lập).
+
+**Sentiment:** 8 — quyết định về cách trình bày alpha, người đọc quyết định dựa vào nó.
+
+## 2026-10-31T16:15:26Z | methodology | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** Chuyển kiểm tra tương đương của alpha từ so lexeme sang so AST, và chuyển việc chọn node đặt tên từ LLM sang Python. LLM chỉ được đổi tên các node Python đã chọn.
+
+**Alternatives considered:**
+- Giữ so lexeme và để LLM chọn node: loại, LLM có thể trả 0 alias và alpha không có tên; verify lexeme cũng không bắt được lỗi thứ tự ưu tiên toán tử.
+- Dùng v2 thuần, bỏ prose của LLM: loại, xung đột với yêu cầu "mọi alpha luôn có mô tả và giả thuyết" của user.
+- Đặt prose là optional trong schema: loại, model trả rỗng 25/25; đặt thành bắt buộc thì 0/25 rỗng.
+
+**Rationale:** AST là đối tượng mà platform thực sự thực thi, nên tương đương phải đo trên AST. Chọn node tất định theo cấu trúc là quyết định đọc-lỗi, không phải tối ưu alpha, nên không cần LLM.
+
+**Impact on reported results:** không đổi chuỗi alpha; chỉ đổi cách hiển thị. Đã kiểm 400 alpha: 400/400 AST sau khi mở rộng alias giống hệt bản gốc.
+
+**Sentiment:** 9 — ảnh hưởng tới tính đúng đắn của thứ được nộp, reviewer sẽ hỏi.
+
+## 2026-10-31T17:13:49Z | methodology | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Decision:** LLM chỉ được đổi tên node, không được viết FASTEXPR; Python chọn node và đặt tên tất định khi không có LLM.
+
+**Alternatives considered:**
+- LLM viết toàn bộ expression readable: bỏ qua — model nhỏ sẽ bịa hoặc làm đổi ngữ nghĩa, và không có cách kiểm chứng ngoài việc so AST.
+- Chỉ dùng tên tất định, bỏ hẳn LLM: giữ làm fallback, nhưng bỏ được phần "đọc như tiếng Anh" mà model đóng góp.
+- Cho LLM tự chọn node cần đặt tên: bỏ qua — mở đường cho model thêm hoặc bỏ node, vi phạm bất biến "tên chỉ đổi, không thêm không bớt".
+
+**Rationale:** ranh giới "model đổi tên, Python đổi cấu trúc" biến một bài toán không kiểm chứng được (LLM viết code) thành bài toán kiểm chứng được (so AST). Vì vậy verify_expansion kiểm 4 điều kiện và raise khi lỗi, thay vì sửa: một alpha sai phải bị loại chứ không được sửa âm thầm.
+
+**Impact on reported results:** không có con số nào bị ảnh hưởng, nhưng nó quyết định alpha nào được nộp. Nếu reviewer hỏi "alpha nộp lên có đúng bằng alpha sinh ra không", câu trả lời là có, vì đẳng thức AST được kiểm mỗi lần build, và bằng chứng là trong Docs/readable-alpha.md §5.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp tính hợp lệ của mọi alpha được nộp.

@@ -879,3 +879,193 @@ Giờ caller có thể:
 **Reusable in:** mọi guard hoặc phép cộng hằng số muốn tránh một call. Rủi ro: nếu platform tính `+` là operator thì ngưỡng 64 bị vượt mà main.py không biết; chưa xác nhận.
 
 **Sentiment:** 5 — thủ thuật nhỏ, nhưng phụ thuộc cách platform đếm operator.
+
+## 2026-10-30T15:26:02Z | code-technique | score: 5
+
+**Where:** Functions/cache.py:244 ScopeCache.take, gọi từ ExpressionBuilder._sample / draw_fields
+
+**Pattern:** đo trước khi tối ưu; điểm nóng của một lần draw+build là giải nén block npz, không phải logic sinh expression.
+
+**Why:** tránh viết lại _tree, _join_round, _leaf mà không được gì (dưới 8% thời gian). Mỗi draw_fields giải nén mọi cột (kể cả cột metadata) của các block chứa hàng được chọn, 2 lần take mỗi lần gọi.
+
+**Reusable in:** bất kỳ vòng lặp sinh hàng loạt alpha; nếu cần tăng tốc, nên cache block đã giải nén trong ScopeCache hoặc dùng lại draw giữa các n, và đo lại.
+
+**Sentiment:** 5 — hữu ích cho quyết định, nhưng không đổi code.
+
+## 2026-10-30T15:32:55Z | code-technique | score: 7
+
+**Where:** main.py ExpressionBuilder._wrap, gọi từ _leaf và _post_wrap
+
+**Pattern:** kiểm tương đương refactor bằng thay nguồn ngẫu nhiên: ghi đè IntegerSampler.sample, FloatSampler.sample và os.urandom bằng một random.Random cùng seed, rồi chạy bản cũ và bản mới và so chuỗi expression, profile JSON, replicate.
+
+**Why:** mọi draw lấy entropy OS nên không thể so từng bit; cố định dòng ngẫu nhiên thì thứ tự và số lần gọi sampler phải y hệt, nên phép so bắt được cả việc đổi thứ tự draw (ví dụ gọi _pick trước hay sau IntegerSampler.sample((0, 1))). Có kiểm phản chứng: 25 seed ra 25 expression khác nhau.
+
+**Reusable in:** mọi refactor của builder, _join_round, draw_fields.
+
+**Sentiment:** 7 — cách kiểm không tầm thường, reviewer sẽ hỏi làm sao biết refactor không đổi phân phối.
+
+## 2026-10-30T15:52:45Z | code-technique | score: 7
+
+**Where:** (đề xuất, chưa code) vòng sinh alpha trong main()
+
+**Pattern:** sinh song song bằng process, mỗi worker dựng ExpressionBuilder một lần trong initializer, kết quả lấy theo thứ tự hoàn thành (as_completed, hoặc joblib.Parallel(return_as="generator_unordered") từ joblib 1.3).
+
+**Why:** thread chậm hơn tuần tự (3.7/s với 8 thread so với 12.8/s với 1) còn process tăng từ 13.1 lên 86.8 alpha/s với 8 process; mỗi worker mở snapshot một lần thay vì mỗi tác vụ.
+
+**Reusable in:** bất kỳ bước sinh hàng loạt; điều kiện là tác vụ không giữ trạng thái chung và kết quả nhỏ (chuỗi expression và profile).
+
+**Sentiment:** 7 — số đo, không phải phỏng đoán, và đổi quyết định thiết kế.
+
+## 2026-10-30T16:21:06Z | code-technique | score: 7 | tag: Expression-builder accelerate
+
+**Tags:** Expression-builder accelerate
+
+**Where:** main.py _init_worker, _generate, và vòng ProcessPoolExecutor trong main()
+
+**Pattern:** process pool với initializer: mỗi worker nhận ExpressionBuilder qua initargs một lần, tác vụ chỉ mang N; kết quả lấy theo as_completed để xong cái nào in cái đó.
+
+**Why:** thread chậm hơn tuần tự vì bước sinh là CPU-bound và chi phí nằm ở giải nén zlib; process tránh tranh chấp đó. initializer tránh dựng lại builder cho từng alpha. Số worker nên nhỏ hơn số CPU (16 trên 20 CPU nhanh hơn 20 khoảng 3 đến 6%).
+
+**Reusable in:** bất kỳ bước sinh hàng loạt khác; hàm giao cho pool phải ở cấp module.
+
+**Sentiment:** 7 — mẫu tái dùng, kèm số đo chọn số worker.
+
+## 2026-10-30T17:03:57Z | code-technique | score: 6 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** main.py explain_expression, EXPLAIN_PROMPT
+
+**Pattern:** LLM chỉ sinh comment, expression được ghép lại từ biến gốc (f"/*\n{text}\n*/\n{expression}"); "*/" trong văn bản LLM được thay bằng "* /" để không đóng comment sớm.
+
+**Why:** LLM không có đường nào sửa được chuỗi nộp; hàm trả về expression đúng từng ký tự theo cấu trúc, không cần kiểm so sánh. Prompt dùng tree thay vì chuỗi render, và chỉ gửi định nghĩa của operator có trong chuỗi (lọc bằng OPERATOR_CALL) để prompt ngắn.
+
+**Reusable in:** bước render dạng đọc được có biến (cùng tag), cache theo hash profile.
+
+**Sentiment:** 6 — ranh giới an toàn giữa LLM và chuỗi nộp.
+
+## 2026-10-30T17:13:19Z | code-technique | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** main.py ReadableAlpha, explain_expression, _outside_quotes
+
+**Pattern:** ép đầu ra LLM bằng schema pydantic rồi không tin nó: expand ngược các phép gán, so với chuỗi gốc sau khi bỏ khoảng trắng nằm ngoài '...'; sai thì raise.
+
+**Why:** schema chỉ đảm bảo hình dạng, không đảm bảo nội dung. Kiểm bằng so sánh chuỗi bắt được các lỗi đã quan sát: mất dấu ngoặc, đổi tên operator. Khoảng trắng bên trong chuỗi trong dấu nháy được giữ vì đó là dữ liệu của tham số, không phải định dạng. Tên gán trùng với identifier có sẵn trong expression bị từ chối để regex thay thế theo \b không đụng nhầm field.
+
+**Reusable in:** mọi bước cho LLM sửa code phải đúng ngữ nghĩa.
+
+**Sentiment:** 8 — kiểm xác định đã bắt được 2/2 lỗi thật của model.
+
+## 2026-10-30T18:45:13Z | code-technique | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** main.py _calls, _verify_aliases, explain_expression
+
+**Pattern:** LLM chọn id của node, chương trình dựng code. Lexer một regex (chuỗi nháy, số, identifier, ký tự đơn), tìm lời gọi hàm bằng ngăn xếp ngoặc, dựng alias bằng cắt khoảng từ chuỗi gốc, rồi kiểm lại bằng cách mở rộng alias và so danh sách lexeme với chuỗi gốc.
+
+**Why:** đầu ra LLM không chứa code nên không thể làm hỏng code; lexeme so sánh bắt đổi số, đối số, ngoặc; khoảng trắng trong chuỗi nháy giữ nguyên vì là dữ liệu. Chỉ cho đặt tên lời gọi hàm (tự đóng ngoặc) nên không phụ thuộc thứ tự ưu tiên toán tử của platform, vốn chưa kiểm. Danh sách tên cấm gửi kèm payload (toàn bộ tên operator, field, từ khóa) vì chạy thật thấy LLM đặt tên alias trùng tên operator của chính nó (ts_sum, ts_regression, group_rank).
+
+**Reusable in:** mọi bước cần LLM biến đổi code mà không được đổi ngữ nghĩa.
+
+**Sentiment:** 9 — chuyển từ "kiểm rồi từ chối" sang "không cho LLM chạm vào code", từ 1/3 lên 8/8 trên LLM thật.
+
+## 2026-10-30T19:20:42Z | code-technique | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** main.py _repair_aliases
+
+**Pattern:** sửa đầu ra LLM ở mức nhãn thay vì loại bỏ cả kết quả: tên trùng được đổi thành tên dẫn xuất có hậu tố, alias thừa bị cắt, và mọi thay đổi được log ra stderr.
+
+**Why:** tên alias chỉ là nhãn cho sub-expression; tên nó không đổi ngữ nghĩa alpha, nên hỏng tên không phải lý do để bỏ cả alpha. LLM nhỏ hay đặt tên trùng operator (log, rank, group_rank), nên trước đây 1/30 alpha mất chú thích. Sau khi sửa 40/40 qua, và tỷ lệ có alias tăng từ 4/28 lên 36/40 vì không còn bị loại.
+
+**Reusable in:** mọi bước LLM sinh nhãn (tên biến, tên hàm, slug) cho dữ liệu đã sinh bởi chương trình.
+
+**Sentiment:** 8 — phân biệt lỗi nhãn với lỗi nội dung, áp dụng rộng.
+
+## 2026-10-30T19:42:46Z | code-technique | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** main.py _split_arguments, _resolve_arguments, comment()
+
+**Pattern:** resolve đối số cho từng lời gọi hàm: tách đối số ở độ sâu 0, phân loại field/call/literal, gắn metadata của field và mô tả operator, rồi lồng đệ quy. Lọc markdown ở lớp comment (bỏ fence, heading, **, `, giữ nội dung bên trong fence).
+
+**Why:** payload cũ chỉ có danh sách field và chuỗi thô, nên model phải tự đoán field nào nằm ở đâu; với group_mean, group_*, ts_* đối số lồng nhau thì đoán sai ngay. Sau khi resolve, model mô tả đúng field nào đóng góp vào phép tính nào. Lọc markdown vì model trả code fence vào comment, và parser comment của platform chưa được kiểm.
+
+**Reusable in:** mọi bước đưa code cho LLM đọc; mọi bước đưa văn bản LLM vào nơi cú pháp đặc biệt.
+
+**Sentiment:** 8 — mẫu resolve đối số tái dùng được cho bất kỳ ngôn ngữ nào có cấu trúc lồng.
+
+## 2026-10-30T19:52:15Z | code-technique | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** main.py, khối LLM (explain_expression và các hàm trợ giúp)
+
+**Pattern:** snapshot-diff bằng fake LLM đối kháng. Một LLM giả, xác định theo hash của prompt, trả alias trùng tên operator/field/từ khoá, node không tồn tại, node lặp, status "supported", và text có markdown, `*/`, `/*`, unicode, rỗng, None. Chạy trên 600 alpha cố định, ghi cả messages gửi cho LLM, kết quả, và stderr; so file JSON bằng cmp trước và sau refactor.
+
+**Why:** LLM thật không xác định nên không so được. Fake LLM ép đi qua mọi nhánh sửa lỗi (đổi tên alias, bỏ node lạ, lọc comment) mà LLM thật hiếm khi chạm. Kiểm độ nhạy bằng 4 mutation: cả 4 đều bị phát hiện.
+
+**Reusable in:** mọi refactor của code bọc quanh LLM hoặc nguồn ngẫu nhiên.
+
+**Sentiment:** 7 — kiểm chứng được hành vi không đổi dù thành phần chính là LLM.
+
+## 2026-10-31T02:14:42Z | code-technique | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** main.py _trim, _is_instruction, _fallback_description
+
+**Pattern:** cắt văn bản LLM theo ranh giới câu thay vì theo ký tự, kèm một bộ tiền tố để phát hiện văn bản viết sai thể loại và thay bằng mô tả dự phòng dựng từ profile.
+
+**Why:** model 0.8b hay viết dài kèm ví dụ Python và khung "The user wants to create...". Cắt theo ký tự hay cắt giữa câu; cắt theo ranh giới câu giữ được mạch văn. Nhận diện thể loại sai rồi thay bằng nguồn tin cậy (profile) tốt hơn là cắt.
+
+**Reusable in:** mọi nơi đưa văn bản do LLM sinh ra vào chỗ có dung lượng hạn chế.
+
+**Sentiment:** 7 — mẫu nhỏ nhưng tái dùng được.
+
+## 2026-10-31T16:15:26Z | code-technique | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** Functions/readable.py, main.py explain_expression
+
+**Pattern:** payload gửi cho model LLM phải là văn bản thuần, không phải JSON lồng nhau. Chi tiết node và đối số được dựng thành text nhiều dòng (describe_arguments) thay vì dict lồng.
+
+**Why:** Model 0.8b đọc candidate_AST_nodes dạng JSON rồi tưởng đó là đề bài và mô tả chính cái JSON ("The user has provided a JSON-like structure..."). Đo trên 25 alpha: impl_instruction 10/25 khi payload JSON, 0/25 khi payload văn bản thuần. Bỏ builder_tree_optional không giải quyết được; chỉ đổi candidate node sang text mới có tác dụng.
+
+**Reusable in:** mọi prompt gửi JSON phức tạp cho model nhỏ.
+
+**Sentiment:** 9 — lỗi khó đoán, phải loại từng giả thuyết mới tìm ra.
+
+## 2026-10-31T16:46:54Z | code-technique | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** main.py ReadableAlphaBuilder
+
+**Pattern:** khi gom code module-level vào class, literal nhiều dòng (prompt) phải để ở module level, không đưa vào class body.
+
+**Why:** thụt lề một triple-quoted string sẽ chèn khoảng trắng vào từng dòng của chuỗi, nên nội dung prompt thay đổi byte. Class attribute trong Python cho phép giữ literal ở cấp module mà vẫn dùng được qua tên lớp nếu tách riêng.
+
+**Reusable in:** mọi lần refactor có chuỗi nhiều dòng cần giữ nguyên.
+
+**Sentiment:** 7 — dễ sai lặng lẽ, reviewer có thể hỏi tại sao prompt không nằm trong class.
+
+## 2026-10-31T17:13:49Z | code-technique | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Where:** Functions/readable.py verify_expansion, node_signature
+
+**Pattern:** kiểm tra tương đương bằng chữ ký AST kèm chính tả lexeme của từng lá, rồi fail closed bằng raise.
+
+**Why:** một AST giống nhau về cấu trúc không bảo đảm expression giống nhau nếu một literal đổi chính tả (1 vs 1.0). So sánh (kind, label, children) của từng lá bắt được khác biệt đó. Raise thay vì sửa: expression sửa sai phải chết trước khi lên platform, không được đẩy lên rồi hy vọng.
+
+**Reusable in:** mọi chỗ rewrite code do LLM sinh — parser, optimizer, formatter. Kèm bước kiểm token không-whitespace trước khi so AST.
+
+**Sentiment:** 7 — reviewer sẽ hỏi tại sao không so string, và đáp án là "string so sẽ bỏ sót khác biệt chính tả số".

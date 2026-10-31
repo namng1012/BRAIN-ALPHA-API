@@ -204,9 +204,11 @@ class CatalogBuilder:
         refetch_stale: bool = True,
         scopes_path: Path = SCOPES_PATH,
         max_value_score: float | None = None,
+        min_value_score: float | None = None,
     ):
         self.min_coverage = min_coverage
         self.max_value_score = max_value_score
+        self.min_value_score = min_value_score
         self.refetch_stale = refetch_stale
         self.scopes = yaml.safe_load(scopes_path.read_text(encoding="utf-8"))["scopes"]
         self.cache = CatalogCache()
@@ -344,16 +346,19 @@ class CatalogBuilder:
 
         `theme` keeps rows whose `categoryid` is in it (empty keeps all rows).
         `max_value_score` keeps rows whose dataset `dataset_valueScore` is
-        strictly below it (None keeps all rows). The score filter is applied
-        here, on the stored column, rather than at fetch time, so it takes
-        effect on snapshots already on disk. A missing score is NaN and fails
-        the comparison.
+        strictly below it (None keeps all rows). `min_value_score` keeps rows
+        whose score is at least it (None keeps all rows). The score filters are
+        applied here, on the stored column, rather than at fetch time, so they
+        take effect on snapshots already on disk. A missing score is NaN and
+        fails both comparisons.
         """
         mask = np.ones(cache.n_rows, dtype=bool)
         if len(theme):
             mask &= np.isin(cache.column("categoryid"), theme)
         if self.max_value_score is not None:
             mask &= cache.column("dataset_valueScore") < self.max_value_score
+        if self.min_value_score is not None:
+            mask &= cache.column("dataset_valueScore") >= self.min_value_score
         return np.flatnonzero(mask)
 
     def sample_field_ids(
@@ -375,8 +380,8 @@ class CatalogBuilder:
         metadata belongs to which field.
 
         Every stored row already clears the coverage filter (`fetch_scope`
-        applies it before writing); the `max_value_score` cut, if set, is
-        applied here by `drawable_positions`. Positions are drawn with `replace=False`; asking for
+        applies it before writing); the value-score cuts, if set, are applied
+        here by `drawable_positions`. Positions are drawn with `replace=False`; asking for
         more than the archive holds returns the whole archive instead of raising,
         because a smaller sample is still a valid answer.
 

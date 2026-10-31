@@ -2372,3 +2372,651 @@
 **Open questions:** dạng đọc được được nộp thay chuỗi, hay chỉ làm mô tả đi kèm.
 
 **Sentiment:** 6 — gom context để quay lại sau.
+
+## 2026-10-30T15:16:57Z | chat-summary | score: 5
+
+**Request:** Hỏi có cách "tối ưu" class ExpressionBuilder (main.py 15-590) mà không đổi behavior không.
+
+**Outcome:** Chỉ phân tích, không sửa file, không profile. Đọc lại class, IntegerSampler.sample (Functions/random.py) và drawable_positions/sample_field_ids (Functions/data.py). Kết luận: chỉ có cách dọn code an toàn (khối bọc wrapper lặp ở _leaf và _post_wrap, vài chỗ cosmetic); chưa thấy cách tăng tốc đáng kể mà giữ nguyên phân phối. Các cách trông an toàn nhưng đổi behavior: dùng chung một Generator cho mọi draw (đổi mô hình entropy "fresh OS entropy per draw" ghi trong docstring build), tái dùng cây giữa các lần retry của vòng while True trong build (đổi phân phối mẫu có điều kiện).
+
+**Files touched:** none
+
+**Open questions:**
+- Chưa profile nên chưa biết chỗ nào chậm; ứng viên cần đo: __init__ mở snapshot 4 lần, IntegerSampler.sample tạo default_rng mỗi draw, regex operator_count.
+- Docs/expression-builder.md ghi VARIADIC_MAX_OPERANDS = 4 còn main.py đang là 3 (chưa sửa, chưa rõ cái nào đúng ý user).
+
+**Sentiment:** 5 — phân tích có ích để tránh "tối ưu" làm lệch phân phối, chưa có thay đổi.
+
+## 2026-10-30T15:20:44Z | chat-summary | score: 5
+
+**Request:** Hỏi return của sample_field_ids (data.py 359-408) có được lưu vào profile của ExpressionBuilder không.
+
+**Outcome:** Đọc code, không sửa. Có: draw_fields gom các frame đó thành drawn, main() truyền drawn vào build(field_meta=drawn), _field_metadata ghép từng dòng vào profile["data"]["fields"]; frame của field GROUP (_sample("GROUP", 1)) vào profile["data"]["group"]. Seed của sample_field_ids không được lưu: hàm tạo seed bên trong và không trả ra, dù docstring ghi "returned with the draw (see main)" và main.py không có chữ seed.
+
+**Files touched:** none
+
+**Open questions:** docstring của sample_field_ids lệch với code (nói trả seed, thực tế không); chưa sửa vì chưa được yêu cầu và đổi chữ ký hàm là đổi API. Chưa chạy code để kiểm, chỉ đọc.
+
+**Sentiment:** 5 — làm rõ luồng metadata và một điểm replay chưa có.
+
+## 2026-10-30T15:26:02Z | chat-summary | score: 6
+
+**Request:** Quay lại việc "tối ưu" code class ExpressionBuilder mà không đổi behavior.
+
+**Outcome:** Profile cProfile 200 lần draw_fields + build trên một scope GLB, hai cấu hình: n=2 limit=14 (44 ms mỗi lần) và n=5 limit=40 (67 ms mỗi lần). Khoảng 92% thời gian (9.66s trong 10.52s; 14.54s trong 15.77s) nằm trong ScopeCache.take (Functions/cache.py:244), gọi từ draw_fields qua sample_field_ids: giải nén zlib và crc32 của các block npz cho mọi cột. Code của lớp (_tree, _join_round, _leaf, IntegerSampler.sample, operator_count) không vào top 8 theo tottime. Không sửa file. Script profile tạm đã xóa. Mặc định cấu hình main.py (n=5, limit=14) không chạy được trong profile vì build ném ValueError "No level fits 5 fields in OPERATOR_LIMIT = 14" (hành vi có sẵn của build).
+
+**Files touched:** none
+
+**Open questions:** giữ nguyên (đủ nhanh), hay giảm chi phí đọc archive trong cache.py (ngoài phạm vi lớp)?
+
+**Sentiment:** 6 — đo thay cho đoán; phủ nhận ứng viên IntegerSampler đã nêu ở lượt trước.
+
+## 2026-10-30T15:32:55Z | chat-summary | score: 6
+
+**Request:** Tìm cách tối ưu class ExpressionBuilder mà không làm thay đổi hành vi.
+
+**Outcome:** Profile lượt trước cho thấy 92% thời gian nằm ở ScopeCache.take (ngoài lớp), nên chỉ làm phần giảm code. Gộp khối "chọn Group hay MatrixUnary rồi kiểm ngân sách" của _leaf và _post_wrap vào một method _wrap; bỏ comprehension sao chép trong _profile (levels dùng thẳng operators_by_level). So bản cũ với bản mới trên 500 cặp (4 scope, 5 cấu hình n/limit, 25 seed, dòng ngẫu nhiên giả lập giống hệt): expression, profile JSON và chuỗi replicate trùng 500/500. 25 seed cho 25 expression khác nhau nên phép so không tầm thường.
+
+**Files touched:**
+- main.py
+
+**Open questions:** tốc độ thật nằm ở ScopeCache.take (cache.py), chưa đụng; bản chạy cũ-mới chỉ phủ các scope GLB và USA đầu danh sách.
+
+**Sentiment:** 6 — thay đổi nhỏ, có kiểm chứng tương đương.
+
+## 2026-10-30T15:52:45Z | chat-summary | score: 7
+
+**Request:** Hỏi có biết joblib và asyncio không; code này sinh alpha rất nhiều lần và cần FIFO, xong cái nào xuất cái đó.
+
+**Outcome:** Không sửa file dự án. Đo 120 alpha (n=5, limit=40, scope GLB, 20 CPU): thread 1/4/8 cho 12.8/5.8/3.7 alpha/s (càng thêm thread càng chậm, vì draw_fields tốn thời gian ở giải nén zlib trong ScopeCache.take giữ GIL hoặc tranh nhau cùng file npz); process 1/4/8 cho 13.1/52.6/86.8 alpha/s, kết quả đầu tiên sau 64 đến 297 ms. joblib chưa có trong pyproject.toml; asyncio chỉ hợp I/O mạng, mà bước sinh là CPU-bound. ace_lib.simulate_alpha_list đã dùng ThreadPool + imap_unordered (FIFO) cho phía nộp simulation, giới hạn 1..8 đồng thời.
+
+**Files touched:** none (script tạm đã xóa)
+
+**Open questions:** FIFO ở phía sinh hay phía nộp; có gắn sinh với nộp vào cùng một dòng chảy không; cách tái lập khi mỗi worker dùng entropy riêng.
+
+**Sentiment:** 7 — đo cho thấy thread phản tác dụng, process mở rộng gần tuyến tính.
+
+## 2026-10-30T15:55:16Z | chat-summary | score: 4
+
+**Request:** Giải thích lại kiểu eli20 phần joblib/asyncio/thread/process; FIFO tạm thời chỉ ở bước sinh alpha, chưa nộp.
+
+**Outcome:** Không sửa file. Phạm vi chốt: FIFO chỉ ở phía sinh, không nối với bước nộp simulation. Giải thích lại bằng ví dụ đời thường; chưa chọn giữa ProcessPoolExecutor (stdlib) và joblib (cần thêm dependency).
+
+**Files touched:** none
+
+**Open questions:** stdlib hay joblib; cách xử lý seed để replay draw field khi chạy song song.
+
+**Sentiment:** 4 — chốt phạm vi, chưa có quyết định thiết kế.
+
+## 2026-10-30T15:56:31Z | chat-summary | score: 3
+
+**Request:** "ProcessPoolExecutor ?" (hỏi nó là gì, theo mạch eli20 trước đó).
+
+**Outcome:** Không sửa file. Giải thích ProcessPoolExecutor (concurrent.futures, stdlib) và mẫu đã đo: initializer dựng ExpressionBuilder một lần mỗi worker, submit tác vụ, đọc kết quả bằng as_completed. Chưa quyết dùng stdlib hay joblib.
+
+**Files touched:** none
+
+**Open questions:** seed khi chạy song song; số worker; chưa code vì user chưa yêu cầu.
+
+**Sentiment:** 3 — giải thích khái niệm.
+
+## 2026-10-30T16:06:51Z | chat-summary | score: 8 | tag: parallel-generation
+
+**Tags:** parallel-generation
+
+**Request:** Thêm khái niệm process pool + FIFO vào main.py (chỉ kiểm soát trong main.py), sinh thử 1000 alpha và so với bản không dùng; cần ablation test.
+
+**Outcome:** main.py: thêm ProcessPoolExecutor, _init_worker, _generate ở cấp module; main() submit ALPHA_COUNT=1000 tác vụ cho WORKERS=8 và in từng alpha theo as_completed. Bỏ import json và lệnh in profile JSON khỏi vòng lặp (thay bằng một dòng mỗi alpha). Chạy main() thật: 1000 alpha trong 9.2s, exit 0, identical=True cả 1000. Ablation (N=2, GLB_1_TOPDIV3000, limit 14, 1000 alpha mỗi lần): tuần tự 22.4 alpha/s; pool x1 23.4; x4 88.5 (x3.95); x8 144.7 (x6.45); x16 180.7 (x8.05), máy 20 CPU. Hành vi: 13000 expression sinh ra, 13000 khác nhau; replicate khớp 100%; mean ops 6.84 đến 7.01; KS(ops) 0.016 đến 0.039 và TV(top-op) 0.107 đến 0.135 so với tuần tự, trong khi hai lần chạy tuần tự lệch nhau KS 0.027 và TV 0.132, tức độ lệch của pool nằm trong nhiễu lấy mẫu.
+
+**Files touched:**
+- main.py
+
+**Open questions:** seed không được lưu nên không replay được lần draw field; chưa thử scope/n/limit khác; ablation chỉ trên một scope; x16 chạy trên 20 CPU nên chưa biết trần.
+
+**Sentiment:** 8 — đổi cách chạy của entry point, kèm số đo và kiểm tra phân phối.
+
+## 2026-10-30T16:09:12Z | chat-summary | score: 2 | tag: parallel-generation
+
+**Tags:** parallel-generation
+
+**Request:** Hỏi "pool x16" là gì vì không thấy trong main.py.
+
+**Outcome:** Làm rõ: "pool x16" là nhãn nhánh ablation (ProcessPoolExecutor với 16 process) trong script tạm đã xóa; main.py chỉ có WORKERS = 8. Không sửa file.
+
+**Files touched:** none
+
+**Open questions:** có đổi WORKERS sang 16 không (180.7 so với 144.7 alpha/s).
+
+**Sentiment:** 2 — làm rõ thuật ngữ.
+
+## 2026-10-30T16:11:40Z | chat-summary | score: 5 | tag: parallel-generation
+
+**Tags:** parallel-generation
+
+**Request:** Đổi mặc định WORKERS sang 16; hỏi có đổi sang 20 được không.
+
+**Outcome:** main.py: WORKERS = 16, comment cập nhật theo số đo ablation 1000 alpha. Đo 16 so với 20 worker (1000 alpha, 3 lần mỗi cấu hình, xen kẽ): 16 cho 176.9 và 179.7 alpha/s; 20 cho 172.0 và 169.4 alpha/s. 20 không nhanh hơn, chậm hơn khoảng 3 đến 6%. Máy có 20 CPU nên 20 worker tranh luôn lõi với tiến trình chính.
+
+**Files touched:**
+- main.py
+
+**Open questions:** nguyên nhân 20 chậm hơn (tranh lõi với tiến trình chính, giải nén zlib) chưa đo riêng; chỉ đo trên GLB_1_TOPDIV3000, N=2, limit 14.
+
+**Sentiment:** 5 — đổi một hằng số, có đo.
+
+## 2026-10-30T16:21:06Z | chat-summary | score: 8 | tag: Expression-builder accelerate
+
+**Tags:** Expression-builder accelerate
+
+**Request:** Tạm thời dùng cấu hình hiện tại (WORKERS = 16) và ghi lại vào diary với tag "Expression-builder accelerate".
+
+**Outcome:** Chốt tạm: main.py sinh alpha bằng ProcessPoolExecutor, WORKERS = 16, ALPHA_COUNT = 1000, in từng alpha theo as_completed (FIFO, chưa nộp). Tóm tắt chuỗi tăng tốc: (1) profile cho thấy 92% thời gian của draw_fields + build nằm ở ScopeCache.take (giải nén zlib), không phải logic ExpressionBuilder; (2) refactor an toàn _wrap, so cũ-mới 500/500 trùng; (3) thread chậm hơn tuần tự (3.7 so với 12.8 alpha/s ở 8 thread), process gần tuyến tính; (4) ablation 1000 alpha (N=2, GLB_1_TOPDIV3000, limit 14): tuần tự 22.4, x4 88.5, x8 144.7, x16 180.7 alpha/s; (5) 20 worker chậm hơn 16 (169 đến 172 so với 177 đến 180 alpha/s). Phân phối operator_count và operator ngoài cùng nằm trong nhiễu của hai lần chạy tuần tự.
+
+**Files touched:**
+- main.py
+
+**Open questions:** seed không lưu nên chưa replay được lần draw field; ablation chỉ một scope, N=2, limit 14; tăng tốc thêm phải giảm chi phí đọc archive trong Functions/cache.py (ngoài main.py); tạm thời giữ nguyên.
+
+**Sentiment:** 8 — chốt cấu hình tạm của cả chuỗi tăng tốc, có số đo cho từng bước.
+
+## 2026-10-30T16:22:07Z | chat-summary | score: 4 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Quay lại tag "reform alpha with LLM".
+
+**Outcome:** Đọc lại 6 entry conversation-log và 3 entry methodology của tag; không sửa code. Trạng thái: chỉ có phân tích và đề xuất, chưa code gì. Ràng buộc chốt là behavior của expression không đổi, không phải chuỗi không đổi. Đề xuất hiện tại: dạng đọc được render từ profile["tree"] (header comment, biến cho subtree lặp), LLM chỉ viết HYPOTHESIS và HINT. Điểm mới so với lúc chốt tag: main.py nay sinh alpha song song bằng ProcessPoolExecutor (tag Expression-builder accelerate), nên bước LLM sau đó có thể chạy riêng trên từng profile.
+
+**Files touched:** none
+
+**Open questions:** vẫn chưa xác nhận platform nhận comment block, nhiều câu lệnh, biến; user chưa nói bắt đầu từ phần nào (renderer, prompt LLM, hay kiểm platform).
+
+**Sentiment:** 4 — gom lại context, chưa có quyết định mới.
+
+## 2026-10-30T16:30:01Z | chat-summary | score: 4 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đọc lại LLM_example/example.py để hiểu code reference.
+
+**Outcome:** Đọc file (49 dòng), không sửa. Mẫu: ChatOllama (lfm2.5-thinking, localhost:11434, temperature 0.7) nối sau ChatPromptTemplate (system: quantitative research assistant, distinguish facts from hypotheses; human: {question}); chain.ainvoke chạy trong asyncio, asyncio.as_completed in kết quả theo thứ tự hoàn thành. Xác nhận langchain-ollama>=1.1.0 đã có trong pyproject.toml (đóng một điểm chưa xác nhận của tag). Ghi nhận: đây là chỗ asyncio hợp, vì chờ HTTP tới Ollama, khác với bước sinh alpha là CPU-bound dùng process pool.
+
+**Files touched:** none
+
+**Open questions:** Ollama xử lý mấy request song song (OLLAMA_NUM_PARALLEL, chưa kiểm trên máy); chưa chạy thử example.py nên chưa biết model có sẵn trên máy không; temperature 0.7 chưa hợp với cần tái lập.
+
+**Sentiment:** 4 — đọc reference, chưa có quyết định.
+
+## 2026-10-30T16:32:30Z | chat-summary | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** User đưa template alpha mẫu của BRAIN (header HYPOTHESIS / IMPLEMENTATION / HINT, alpha = -group_rank(fnd2_ebitdm, industry) - group_rank(fnd2_ebitfr, industry); rồi if_else(group_rank(fn_assets_fair_val_a, industry) > 0.5, alpha * 2, alpha)) và yêu cầu học logic bên trong.
+
+**Outcome:** Không sửa file. Rút logic: tín hiệu (hai group_rank trong ngành, trừ nhau) cộng cổng (group_rank của field thứ ba trên ngưỡng 0.5 thì nhân đôi). So với builder: khác ở cấu trúc cổng (điều kiện từ field riêng, hai nhánh là cùng một subtree alpha và alpha*2) so với if_else của builder (điều kiện là s1*ts_rank(x) > s2*ts_rank(y), hai nhánh là chính x và y). Xác nhận mọi thành phần đều được đưa về [0,1] bằng group_rank trước khi kết hợp, cùng ý với scale fix rank() của builder.
+
+**Files touched:** none
+
+**Open questions:** industry là group built-in (repo không định nghĩa, chỉ dùng group_id là field id); platform xử lý NaN của điều kiện thế nào; user muốn builder sinh kiểu tín hiệu cộng cổng hay chỉ dùng template cho bước render LLM.
+
+**Sentiment:** 7 — chỉ ra một kiểu cấu trúc alpha mà builder hiện không sinh được.
+
+## 2026-10-30T17:03:57Z | chat-summary | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Viết một def trong main.py dùng LLM để viết lại expression cho người đọc hiểu, tham chiếu example.py, chưa dùng asyncio (một input).
+
+**Outcome:** main.py: thêm EXPLAIN_PROMPT và explain_expression(llm, expression, profile, operators); import json, ChatOllama, ChatPromptTemplate. Hàm trả "/* HYPOTHESIS / IMPLEMENTATION / HINT */" rồi chuỗi expression giữ nguyên từng ký tự (LLM chỉ viết comment); prompt nhận fields, group, mô tả operator đã dùng (từ operators.csv) và profile["tree"]. main() tạo llm (lfm2.5-thinking, temperature 0.2) và in kết quả cho alpha đầu tiên xong. main() chạy exit 0, 1000 alpha, 8.1s. So 3 model local trên 3 alpha giống nhau: lfm2.5-thinking 1.3 đến 3.3s nhưng chung chung, không dùng tham số; lfm3:latest 18 đến 19s và trả nội dung rỗng cả 3 lần (chưa tìm nguyên nhân); qwen3:0.6b 2 đến 3s, cụ thể hơn nhưng có chỗ sai (gọi kth_element là backfill, nói group_scale không có trong expression).
+
+**Files touched:**
+- main.py
+
+**Open questions:** chất lượng văn bản chưa đạt với model 1B; platform có nhận comment block ở đầu chuỗi không (chưa kiểm); chưa kiểm expand comment trở về chuỗi gốc; temperature 0.2 là lựa chọn của trợ lý chưa thử so; lfm3 trả rỗng là do thinking hay do prompt.
+
+**Sentiment:** 8 — đầu ra LLM đầu tiên trong pipeline, kèm so sánh model và lỗi đã quan sát.
+
+## 2026-10-30T17:13:19Z | chat-summary | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Điều chỉnh prompt vì LLM có thể không hiểu syntax BRAIN và làm đổi behavior; dùng pydantic để ép đầu ra; chỉ chạy 2 lần, không chạy 1000.
+
+**Outcome:** main.py: thêm Assignment, ReadableAlpha (hypothesis, implementation, hint, assignments, alpha), EXPLAIN_PROMPT mới (nêu luật FASTEXPR, chỉ cho phép một sửa đổi là đặt tên cho sub-expression lặp), explain_expression dùng llm.with_structured_output(ReadableAlpha) rồi tự kiểm: thay ngược từng tên vào alpha, bỏ khoảng trắng ngoài chuỗi trong dấu nháy, so với expression gốc; lệch thì raise ValueError. ALPHA_COUNT = 2. pyproject.toml và uv.lock: thêm pydantic (uv add; đã có sẵn trong lock qua langchain). Kiểm checker với đầu ra giả: 4 ca hợp lệ được nhận, 5 ca sai (đổi số, đổi thứ tự đối số, đổi khoảng trắng trong chuỗi, tên trùng field, gán sai) bị từ chối. Chạy thật main(): alpha 1 (2 operator) qua kiểm; hai alpha phức tạp hơn thử riêng đều bị từ chối: một lần LLM làm mất dấu ngoặc đóng cuối, một lần đổi group_scale thành ts_rank.
+
+**Files touched:**
+- main.py
+- pyproject.toml
+- uv.lock
+
+**Open questions:** tỷ lệ rewrite bị từ chối với lfm2.5-thinking (mới có 1 qua, 2 rớt, ít mẫu); main() sẽ dừng ở ValueError nếu rewrite sai, chưa quyết xử lý (thử lại, hay rơi về dạng chỉ có header); platform có nhận "name = ...;" và comment đầu chuỗi không (chưa kiểm).
+
+**Sentiment:** 9 — lần đầu có phép kiểm xác định trên đầu ra LLM, và đo được LLM nhỏ làm hỏng expression.
+
+## 2026-10-30T17:18:02Z | chat-summary | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đổi thử model lfm3 hoặc gemmacode (codegemma) xem sao.
+
+**Outcome:** Không sửa file nào; model trong main() vẫn là lfm2.5-thinking. Thử lfm3:latest và codegemma:2b trên 3 alpha (3 đến 9 operator) với schema ReadableAlpha và phép kiểm tương đương: cả hai rớt 3/3. lfm3: là model thinking, dùng hết token cho phần nghĩ (done_reason=length, content rỗng, kể cả num_ctx 8192, 43s); với reasoning=False có JSON nhưng trường alpha là "...", "join" hoặc rỗng. codegemma:2b: không có capability thinking, trả alpha rỗng (3/3). Đối chiếu với lfm2.5-thinking: 1 qua, 2 rớt trên 3 alpha trước đó.
+
+**Files touched:** none
+
+**Open questions:** chưa thử model lớn hơn (danh sách máy chỉ có qwen3.5:0.8b, lfm3, qwen3:0.6b, codegemma:2b, lfm2.5-thinking; qwen3.5:0.8b và qwen3:0.6b chưa thử với schema); chưa thử tách bước (LLM chỉ viết văn, code lấy từ tree).
+
+**Sentiment:** 8 — loại hai ứng viên bằng đo đạc, và chỉ ra nguyên nhân lfm3 trả rỗng.
+
+## 2026-10-30T18:45:13Z | chat-summary | score: 10 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đoạn main.py 616-728 có vấn đề; đọc readable_alpha_ollama.py, kiểm tra kỹ, đưa vào main.py và test lại.
+
+**Outcome:** Đọc và chạy thử file tham chiếu: self-test pass; parser + render + verify pass 3000/3000 expression thật từ builder (alias chọn ngẫu nhiên). main.py: bỏ Assignment/ReadableAlpha/EXPLAIN_PROMPT/_outside_quotes, ChatPromptTemplate; thêm AliasChoice, ReadablePlan, READABLE_PROMPT, _calls, _verify_aliases, explain_expression mới. LLM chỉ chọn node_id của các lời gọi hàm để đặt tên và viết văn; code được cắt từ chính chuỗi gốc. Kiểm bằng 37 ca với LLM giả (tiêm */, tên trùng operator/field/keyword, node lạ/trùng, 9 alias, ngoặc lệch, đổi số, tham chiếu trước, alias thừa...), 3000/3000 expression thật qua với picker ngẫu nhiên (2452 có alias), 8/8 với lfm2.5-thinking thật (cũ: 1/3). main() chạy 2 alpha, exit 0.
+
+**Files touched:**
+- main.py
+- Diary/conversation-log.md
+- Diary/code-technique.md
+- Diary/methodology.md
+
+**Open questions:** văn bản của model 1.2B kém: IMPLEMENTATION chỉ là "compute_quantile_rank" / "compute", HINT chép lại câu trong prompt; main() dừng ở ValueError nếu LLM chọn alias không hợp lệ (chưa quyết xử lý); platform có nhận "name = ...;" và comment đầu chuỗi hay không (chưa kiểm); file tham chiếu không bị sửa, vẫn nằm trong LLM_example/.
+
+**Sentiment:** 10 — thay đổi bảo đảm bằng cấu trúc rằng LLM không thể đổi chuỗi alpha, có đo 3000 expression thật.
+
+## 2026-10-30T18:46:22Z | chat-summary | score: 3 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** "có alias" trong kết quả 3000 expression nghĩa là gì?
+
+**Outcome:** Giải thích: có alias = bản viết lại có ít nhất một dòng "tên = lời_gọi;". 2452/3000 có alias, 548 không; chưa tách được lý do (picker chọn 0 hay expression không có lời gọi con). Không sửa file nào.
+
+**Files touched:** none
+
+**Open questions:** none
+
+**Sentiment:** 3 — làm rõ thuật ngữ, ghi nhận giới hạn của số liệu 2452.
+
+## 2026-10-30T18:50:40Z | chat-summary | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Tỷ lệ sai so với expression gốc là bao nhiêu?
+
+**Outcome:** Chạy lfm2.5-thinking thật trên 30 alpha (n=2, limit=14, GLB_1_TOPDIV3000), kiểm chấp nhận bằng một phép mở rộng văn bản độc lập với _verify_aliases. Kết quả: 28 chấp nhận (4 có alias), 2 bị từ chối (node_id "log" không có trong danh sách; alias "group_rank" trùng tên operator), 0 chấp nhận mà khác gốc. Không sửa file nào.
+
+**Files touched:** none
+
+**Open questions:** 2/30 bị từ chối làm main() dừng với ValueError; chưa quyết thử lại hay bỏ qua; mẫu 30 alpha nhỏ, mỗi alpha ít operator (n=2).
+
+**Sentiment:** 7 — số đo đầu tiên của tỷ lệ lỗi trên LLM thật với thiết kế mới.
+
+## 2026-10-30T19:12:40Z | chat-summary | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đổi model sang qwen3.5:0.8b và test lại toàn bộ.
+
+**Outcome:** main.py: model = qwen3.5:0.8b, reasoning=False, READABLE_PROMPT sửa (cấm rõ tên alias trùng operator, ví dụ đổi tên, cho phép trả 0 alias). Nguyên nhân reasoning=False: qwen3.5 là thinking model, bật reasoning thì ăn hết token suy nghĩ (done=length, content rỗng) kể cả num_predict 32768; tắt thì trả lời trong 0.8s và JSON hợp lệ. Test lại: 3000 expression thật với picker ngẫu nhiên 3000/3000 (2434 có alias); 30 alpha với LLM thật: 29 chấp nhận (28 có alias), 1 từ chối (alias "log" trùng tên operator), 0 chấp nhận mà khác gốc, 40s cho 30 alpha. So với lfm2.5-thinking: 28/30 chấp nhận, 4/28 có alias, 203s. main() chạy exit 0, 4.7s.
+
+**Files touched:**
+- main.py
+
+**Open questions:** văn bản vẫn sai: ví dụ gọi rank là "rank function that computes the position... based on a delta value", và đặt tên "momentum_score" cho group_scale, "total_volume" cho rank(vec_avg) (tên bịa theo prompt ví dụ); 1/30 vẫn bị từ chối nên main() có thể dừng; chưa kiểm platform nhận "name = ...;".
+
+**Sentiment:** 9 — đổi model kèm sửa prompt, đo lại toàn bộ, tỷ lệ bị từ chối từ 2/30 xuống 1/30 và có alias từ 4/28 lên 28/29.
+
+## 2026-10-30T19:14:36Z | chat-summary | score: 4 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Giải thích câu "một ca bị từ chối: alias tên log" và "0 alpha khác gốc, kiểm bằng cách mở rộng alias độc lập với hàm verify của pipeline".
+
+**Outcome:** Không sửa file. Làm rõ hai tầng: (1) cấm tên alias trùng tên có sẵn trong expression, keyword và tên operator, vì tên sẽ thay thế code trong dòng cuối nên tên trùng sẽ đổi nghĩa; (2) kiểm tương đương hai tầng: _verify_aliases của pipeline và một đoạn regex độc lập trong test, để không tự chấm bài mình. Kết quả: 29/30 chấp nhận và cả 29 mở rộng ra đúng chuỗi gốc.
+
+**Files touched:** none
+
+**Open questions:** none
+
+**Sentiment:** 4 — làm rõ thuật ngữ.
+
+## 2026-10-30T19:20:42Z | chat-summary | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Cần phương án giải quyết việc LLM đặt tên alias trùng tên operator (log) làm cả alpha bị từ chối.
+
+**Outcome:** main.py: thay phần "từ chối toàn bộ" bằng _repair_aliases: tên alias trùng tên đã dùng được đổi thành tên dẫn xuất ("log" thành "rank_value", thêm hậu tố _2 nếu vẫn trùng); alias cho node lạ bị bỏ; node trùng bị bỏ; quá MAX_ALIASES thì cắt. Mọi thay đổi được in ra stderr dạng "[llm] renamed alias log to rank_value". Tên alias chỉ là nhãn nên đổi tên không đổi ngữ nghĩa; phép kiểm mở rộng vẫn phải qua. Test: 11 ca với LLM giả (tên log/rank/group_rank/trùng nhau/trùng field/trùng keyword/trùng alpha, node lạ, node trùng, 9 alias) đều không còn lỗi và mở rộng vẫn bằng gốc; 3000 expression thật với picker ngẫu nhiên trong đó 50% alias đặt tên trùng operator của chính nó: 3000/3000 qua, 0 khác gốc; 40 alpha LLM thật: 40/40 chấp nhận (36 có alias), 0 khác gốc, 54s; trước đó 39/40. main() exit 0, 4.0s.
+
+**Files touched:**
+- main.py
+
+**Open questions:** vẫn còn đường raise: nếu bản mở rộng không bằng gốc thì ValueError (chưa xảy ra trong các test); tên dẫn xuất như "rank_value" không mô tả ngữ nghĩa, chỉ là nhãn an toàn; văn bản IMPLEMENTATION của qwen3.5 vẫn sai (gọi vec_range là "difference between the maximum and minimum values", ví dụ trong prompt khiến model đặt tên sai).
+
+**Sentiment:** 9 — biến lỗi chặn cả alpha thành sửa nhãn không ảnh hưởng ngữ nghĩa, có đo lại toàn bộ.
+
+## 2026-10-30T19:25:44Z | chat-summary | score: 4 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** In bản expression gốc và bản của LLM cho mọi alpha, không chỉ alpha đầu tiên.
+
+**Outcome:** main.py: bỏ điều kiện "if done == 1", giờ mỗi alpha in bản gốc (dòng [k]) rồi bản có chú thích của LLM ngay dưới. Chạy 2 alpha, exit 0, 8.8s.
+
+**Files touched:**
+- main.py
+
+**Open questions:** với ALPHA_COUNT lớn thì mỗi alpha gọi LLM một lần, tốn thời gian và token; chưa xử lý.
+
+**Sentiment:** 4 — thay đổi nhỏ về cách in.
+
+## 2026-10-30T19:42:46Z | chat-summary | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** LLM không tạo được HYPOTHESIS; profile đã chứa metadata field (field_description, datasetname, categoryname...), nạp vào để phần mô tả có ý nghĩa hơn.
+
+**Outcome:** main.py: thêm _split_arguments và _resolve_arguments, tách đối số của từng call và gắn mỗi đối số field với field_description/datasetname/categoryname, đối số call với mô tả operator và đối số con đã resolve, đối số số với giá trị. Payload gửi "arguments" cho từng candidate_call thay vì chỉ chuỗi thô. Sửa prompt: yêu cầu dùng đối số đã resolve, mô tả từ ngoài vào trong, và cho phép HYPOTHESIS "tentative" dựa trên cơ chế kinh tế từ mô tả field. Sửa thêm: prompt HINT (model chép nguyên câu lệnh), và lọc markdown trong comment (model trả về heading, **, code fence; giữ nội dung fence nhưng bỏ dấu fence). Kết quả LLM thật 40 alpha: 40/40 chấp nhận, 0 khác gốc, hypothesis tentative 33/40 (trước khi thêm resolve: 0/40 có nội dung), markdown còn sót 0, hint rỗng 15/40. 3000 expression với picker ngẫu nhiên: 3000/3000. main() exit 0, 4.6s.
+
+**Files touched:**
+- main.py
+
+**Open questions:** hint vẫn rỗng 15/40; mô tả operator của vài operator trong cache/operators.csv sai (vec_range ghi "Difference between maximum and minimum" trong khi đó là max-min đúng nhưng model đọc thành hiệu; group_mean ghi "harmonic mean" nhưng builder dùng weight thành phần); chưa kiểm platform nhận comment và "name = ...;".
+
+**Sentiment:** 9 — vá lỗ hổng thông tin trong payload, HYPOTHESIS chuyển từ 0/40 có nội dung lên 33/40 tentative.
+
+## 2026-10-30T19:43:56Z | chat-summary | score: 3 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** "33/40 tentative" nghĩa là gì.
+
+**Outcome:** Không sửa file. Giải thích: 33/40 alpha có hypothesis_status "tentative" (LLM nêu được cơ chế kinh tế và tự ghi đó là phỏng đoán), 7/40 là "not_established" (không nêu được cơ chế, in dòng mặc định). "supported" không xuất hiện vì pipeline không có bằng chứng độc lập, nên bị hạ về not_established.
+
+**Files touched:** none
+
+**Open questions:** 7 alpha không có hypothesis là do field không có mô tả hay do model từ chối, chưa tách.
+
+**Sentiment:** 3 — làm rõ thuật ngữ.
+
+## 2026-10-30T19:52:15Z | chat-summary | score: 6 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Khối LLM trong main.py (616-980) cồng kềnh; tối ưu, làm tường minh hơn mà không làm mất behaviour.
+
+**Outcome:** main.py: explain_expression từ khoảng 115 dòng xuống 52, tách thành _readable_payload, _apply_aliases, _clean_comment; _repair_aliases nhận list alias thay vì cả plan; _split_arguments bỏ nhánh quote vô dụng; _resolve_arguments bỏ tham số operator và depth không dùng. Kiểm bằng snapshot 600 alpha với fake LLM đối kháng: đầu vào gửi LLM, output, stderr giống hệt bit-exact. Tổng số dòng khối này không giảm (361 -> 362).
+
+**Files touched:**
+- main.py
+
+**Open questions:** none
+
+**Sentiment:** 6 — refactor có đối chứng bit-exact, nhưng không đổi hành vi nên ít giá trị cho paper.
+
+## 2026-10-30T20:24:33Z | chat-summary | score: 2 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Xóa dòng "HINT TO TEST: No specific test established."
+
+**Outcome:** main.py explain_expression: dòng HINT TO TEST chỉ được in khi LLM trả hint có nội dung sau khi làm sạch; hint rỗng thì bỏ cả dòng, không còn text mặc định.
+
+**Files touched:**
+- main.py
+
+**Open questions:** terminal 1.txt có OutputParserException (LLM trả chuỗi rỗng, JSON không parse được) làm main() dừng; chưa xử lý vì chưa được yêu cầu.
+
+**Sentiment:** 2 — thay đổi định dạng nhỏ.
+
+## 2026-10-30T20:45:38Z | chat-summary | score: 6 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Test qwen3.5:0.8b với temperature=0.0, reasoning=False trên 100 alpha.
+
+**Outcome:** Chạy bản sao tạm của main.py (n=2, 100 alpha, 16 workers, 642s tổng). 99/100 explain_expression thành công, 1 lỗi OutputParserException (JSON không khớp ReadablePlan, chưa xác định nguyên nhân vì thông báo bị cắt). replicate identical=True 100/100. Thời gian mỗi alpha: median 4.0s, p90 18.9s, max 24.0s. HYPOTHESIS: 10 tentative, 89 not_established; HINT TO TEST xuất hiện ở 45/99. 130 ghi chú [llm] đổi tên alias, chủ yếu rank -> rank_value.
+
+**Files touched:** none (bản sao tạm đã xóa)
+
+**Open questions:** (1) Tỉ lệ tentative giảm từ 33/40 xuống 10/99; chưa biết do temperature 0.0 hay do thay đổi khác, chưa tách. (2) Nguyên nhân 1 lỗi parse. (3) Không có lần chạy lặp nên chưa biết temperature 0.0 có cho kết quả giống nhau giữa các lần.
+
+**Sentiment:** 6 — số liệu thực nghiệm đầu tiên ở quy mô 100.
+
+## 2026-10-30T21:04:43Z | chat-summary | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Tìm cách vá lỗi OutputParserException (model trả chuỗi rỗng, main() dừng).
+
+**Outcome:** main.py main(): bọc explain_expression bằng try/except OutputParserException; alpha lỗi bị bỏ phần readable, in llm_output thô ra stderr, vòng lặp chạy tiếp. Không tái hiện được lỗi: 200 lần gọi thật (temperature 0.0, 4 thread) cho 0 lỗi, thêm 17 lần ở num_ctx mặc định cũng 0 lỗi. Nguyên nhân gốc chưa xác định. Phát hiện phụ: prompt_eval_count ở num_ctx mặc định (4096) luôn bằng 2050 với prompt 18k-46k ký tự, trong khi num_ctx=16384 cho 4.5k-11.8k token. Nghĩa là prompt bị cắt còn khoảng một nửa ngữ cảnh. Một lần chạy 16k sinh 11885 token và dừng vì length.
+
+**Files touched:**
+- main.py
+
+**Open questions:** (1) Prompt bị cắt ở num_ctx mặc định: có nên đặt num_ctx? Đổi num_ctx đổi input thực tế của LLM nên cần user quyết. (2) Lỗi gốc chưa tái hiện được. (3) Chạy ctx2 bị timeout nên chỉ có 17/40 mẫu, chưa có dòng tổng kết.
+
+**Sentiment:** 7 — phát hiện prompt bị cắt ảnh hưởng chất lượng mọi giải thích LLM.
+
+## 2026-10-30T21:05:24Z | chat-summary | score: 4 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** (system notification) báo kết quả hai task nền đã xong.
+
+**Outcome:** Task 200 lần gọi qwen3.5:0.8b: 0 lỗi (đã báo ở lượt trước). Task lfm3 1000 alpha (3103s, 3.04s/alpha): 993 accepted, 7 rejected (4 OutputParserException, 2 ResponseError "unexpected EOF" từ Ollama, 1 OutputParserException do JSON rỗng {}); DIFFERENT=0; non_ascii=0; hint_default=968 (số liệu trước khi bỏ dòng HINT mặc định, chưa xác nhận bản code đã chạy).
+
+**Files touched:** none
+
+**Open questions:** try/except mới trong main() chỉ bắt OutputParserException; ResponseError của Ollama vẫn làm dừng main().
+
+**Sentiment:** 4 — breadcrumb kết quả test.
+
+## 2026-10-30T21:19:37Z | chat-summary | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Không muốn "HYPOTHESIS [not_established]: Not established; do not infer predictive power from code alone."; đảm bảo alpha luôn được mô tả và có giả thuyết.
+
+**Outcome:** main.py: bỏ trường hypothesis_status khỏi ReadablePlan và bỏ import Literal; nhãn HYPOTHESIS luôn là "tentative" vì mọi giả thuyết ở đây đều là phỏng đoán (operator rút ngẫu nhiên). Thêm _fallback_description: khi model trả implementation hoặc hypothesis rỗng, profile tự sinh mô tả (danh sách field + mô tả catalog + số operator theo category + cây operator theo level) và giả thuyết (cơ chế kinh tế suy từ mô tả field, hoặc nói rõ không có mô tả nào). Prompt đổi: hypothesis luôn phải có, không được null, không được từ chối. Test LLM thật 60 alpha (temperature 0.0): 60/60 accepted, 60/60 có hypothesis, 60/60 có implementation, 0 dòng default, 60/60 nhãn tentative, 0 alpha khác gốc, 115s. main() exit 0, 6.5s.
+
+**Files touched:**
+- main.py
+
+**Open questions:** IMPLEMENTATION của model đôi khi viết như hướng dẫn cho người dùng ("The user wants to create a custom group...") kèm ví dụ Python, dài 2000 ký tự; vẫn đúng cú pháp comment nhưng không phải mô tả thuần.
+
+**Sentiment:** 8 — bỏ được dòng mặc định và bảo đảm mọi alpha có mô tả lẫn giả thuyết.
+
+## 2026-10-31T02:14:42Z | chat-summary | score: 8 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đồng ý cắt bớt phần IMPLEMENTATION dài và viết sai kiểu hướng dẫn.
+
+**Outcome:** main.py: thêm _trim (cắt theo ranh giới câu) với giới hạn HYPOTHESIS_LIMIT=400, IMPLEMENTATION_LIMIT=700, HINT_LIMIT=300; thêm _is_instruction để nhận văn bản viết theo kiểu hướng dẫn ("The user wants to create...", "Example usage...", "Here is...") và thay bằng mô tả dự phòng từ profile; áp dụng cho cả hypothesis, implementation và hint. Prompt thêm giới hạn độ dài và cấm code example. Test 60 alpha LLM thật: 60/60 accepted, 60/60 có hypothesis, 60/60 có implementation, user_framing 0 (trước 10/60), python_code 0, độ dài header tối đa 1379 ký tự (trước có ca 2000+), 7 alpha dùng implementation dự phòng, 27/60 có HINT, 0 alpha khác gốc, 127s. main() exit 0, 5.2s.
+
+**Files touched:**
+- main.py
+
+**Open questions:** _is_instruction dựa trên tiền tố chuỗi nên có thể bỏ sót cách viết khác; chưa đo tỷ lệ bỏ sót ngoài 60 mẫu.
+
+**Sentiment:** 8 — vá được lỗi nội dung mà không ảnh hưởng chuỗi alpha.
+
+## 2026-10-31T16:15:26Z | chat-summary | score: 9 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Thay khối 616-1082 của main.py bằng code của LLM_example/readable_alpha_agent_v2.py, đọc kỹ tinh thần trước khi sửa. User chọn: hybrid (giữ prose của LLM) + pretty-print.
+
+**Outcome:** Tạo Functions/readable.py chứa máy của v2 (Pratt parser, AST verify, deterministic_choices, pretty_expression, factual_implementation). main.py đổi từ 57971 xuống 47119 ký tự; khối cũ bị thay bằng adapter dùng máy v2. Nguyên tắc mới: Python chọn node, LLM chỉ đổi tên, không được bỏ bớt; verify theo AST; output pretty-print nhiều dòng; prose của LLM vẫn dùng, fallback về mô tả tất định khi rỗng hoặc sai thể loại.
+
+**Files touched:**
+- Functions/readable.py (mới)
+- main.py
+
+**Open questions:** (1) Tên của LLM bị loại 76/99 vì trùng tên operator, dù đã sửa prompt; chưa đo lại sau khi sửa payload. (2) parse_error của LLM vẫn xảy ra khi model cắt cụt JSON.
+
+**Sentiment:** 9 — thay đổi cấu trúc lớn, có kiểm chứng AST cho 400 alpha.
+
+## 2026-10-31T16:21:46Z | chat-summary | score: 4 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Thêm một ngưỡng "min" cho dataset_valueScore cạnh MAX_VALUE_SCORE (main.py 883-886).
+
+**Outcome:** Thêm MIN_VALUE_SCORE = 2 ở main.py; CatalogBuilder nhận min_value_score; drawable_positions lọc dataset_valueScore >= min_value_score (NaN fail, mất field). Docs/data-field-sampling.md 7.4 cập nhật, đồng thời sửa con số MAX_VALUE_SCORE mà docs ghi là 4 trong khi code đặt 3.
+
+**Files touched:**
+- main.py
+- Functions/data.py
+- Docs/data-field-sampling.md
+
+**Open questions:** Chưa đo trên toàn bộ 41 scope, chỉ đo GLB_1_MINVOL10M: MATRIX 9113 -> 6370, VECTOR 1267 -> 458, GROUP 141 -> 113. VECTOR còn 458 dòng nên vẫn trên MIN_POOL_SIZE, nhưng scope nhỏ có thể rơi dưới ngưỡng.
+
+**Sentiment:** 4 — thay đổi nhỏ, đối xứng với cái đã có.
+
+## 2026-10-31T16:46:54Z | chat-summary | score: 6 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đưa main.py 617-867 thành 1 class hoàn chỉnh, không overengineer, giữ nguyên behaviour.
+
+**Outcome:** Gom thành class ReadableAlphaBuilder với hằng số (MAX_CANDIDATES, MAX_ALIASES, LINE_WIDTH, 3 giới hạn độ dài) làm class attribute, schema ReadablePlan thành nested class Plan, và 4 hàm _is_instruction/_trim/_sanitize/_deterministic_hypothesis thành staticmethod. READABLE_PROMPT giữ ở module level vì thụt lề literal sẽ đổi byte của chuỗi. verify_expansion của bản cũ trong explain_expression đã bỏ vì Functions/readable.py đã có verify_expansion (trùng lặp). Call site trong main() đổi sang ReadableAlphaBuilder.explain.
+
+**Files touched:**
+- main.py
+
+**Open questions:** none
+
+**Sentiment:** 6 — refactor thuần, đã verify byte-for-byte.
+
+## 2026-10-31T17:00:09Z | chat-summary | score: 7 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Trong ExpressionBuilder.build, gắn thêm ReadableAlphaBuilder.explain(llm, expression, profile, operators) vào profile với tên là Xexpression.
+
+**Outcome:** build() nhận thêm llm=None, operators=None; khi cả hai khác None, profile["readable_expression"] = ReadableAlphaBuilder.explain(...). Worker process tự tạo ChatOllama trong _init_worker vì ChatOllama giữ httpx client có cookie jar chứa RLock nên không pickle được; OperatorTable là DataFrame nên pickle được. main() in profile["readable_expression"] thay vì gọi explain riêng, nên try/except OutputParserException trong main() không còn dùng và import đã bị xóa. Hằng số LLM_MODEL/LLM_BASE_URL/LLM_TEMPERATURE đưa lên module level.
+
+**Files touched:**
+- main.py
+
+**Open questions:** Tên field đã dùng là "readable_expression" (đọc rõ hơn "Xexpression"); nếu user muốn đúng tên "Xexpression" thì đổi một dòng.
+
+**Sentiment:** 7 — thay đổi nhỏ nhưng phải xử lý vấn đề pickle của ChatOllama.
+
+## 2026-10-31T17:03:41Z | chat-summary | score: 3 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Bỏ hằng số LLM_MODEL/LLM_BASE_URL/LLM_TEMPERATURE ở module level, hard-code thẳng trong _init_worker.
+
+**Outcome:** Xóa 3 hằng số ở main.py 18-26; _init_worker dùng literal "qwen3.5:0.8b", "http://localhost:11434", 0.3. Giữ lại comment về reasoning=False tại chỗ dùng. main() exit 0, 5.7s.
+
+**Files touched:**
+- main.py
+
+**Open questions:** none
+
+**Sentiment:** 3 — thay đổi hình thức, không ảnh hưởng hành vi.
+
+## 2026-10-31T17:06:58Z | chat-summary | score: 5 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Xóa các phần không sử dụng trong _profile.
+
+**Outcome:** _profile bỏ hai tham số field_ids và field_types — chúng không được dùng trong thân hàm, fields lấy từ cây qua _walk. Docstring đổi "three parts" thành "four parts" (thực tế có data, levels, counts, tree). Docstring build thêm câu về readable_expression. Quét AST toàn file: không còn tham số không dùng, không còn method chết. Kiểm 120 profile: replicate vẫn khớp, counts khớp số field. main() exit 0, 6.8s.
+
+**Files touched:**
+- main.py
+
+**Open questions:** none
+
+**Sentiment:** 5 — dọn dẹp, không ảnh hưởng kết quả.
+
+## 2026-10-31T17:13:49Z | chat-summary | score: 6 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Comment và docstring cho Functions/readable.py, cập nhật diary.
+
+**Outcome:** Thêm docstring cho toàn bộ class/hàm còn thiếu trong Functions/readable.py (ParseError, AliasChoice, Assignment, ReadableAlpha, Token, Node, FastExprParser và 6 method của nó, cùng 20 hàm module-level). Thêm comment giải thích 6 chỗ logic không hiển nhiên: postorder trong deterministic_choices, vòng while tránh trùng tên, copy verbatim trong render_node, ngưỡng 60 ký tự của call lồng call, tách keyword khỏi span, chỉ trích literal parameter trong factual_implementation, và chiều rộng hẹp hơn cho assignment. Xóa tham số indent không dùng của describe_arguments. Viết Docs/readable-alpha.md mới (8 mục) và thêm liên kết chéo từ Docs/expression-builder.md.
+
+**Files touched:**
+- Functions/readable.py
+- Docs/readable-alpha.md
+- Docs/expression-builder.md
+
+**Open questions:** none
+
+**Sentiment:** 6 — tài liệu hoá, không đổi hành vi.
+
+## 2026-10-31T17:22:03Z | chat-summary | score: 6 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đưa class ReadableAlphaBuilder ra khỏi main.py. Vì readable.py và class này cùng họ, tạo folder LLM_Explain chứa cả hai. Folder này phải nằm bên trong Functions/.
+
+**Outcome:** Tạo package Functions/LLM_Explain/ với readable.py (move từ Functions/readable.py, dùng git mv không được vì file chưa được track) và builder.py (mới, chứa READABLE_PROMPT + class ReadableAlphaBuilder). builder.py import `from . import readable` nên relative import đúng dù package nằm ở đâu. main.py xóa khối 635-891, import đổi thành `from Functions.LLM_Explain.builder import ReadableAlphaBuilder`. Bốn import không còn dùng ở main.py bị xóa: json, numpy, pydantic (BaseModel/ConfigDict/Field). Docs/readable-alpha.md cập nhật đường dẫn và bảng ranh giới; Docs/expression-builder.md sửa link. Kiểm 80 expression qua explain: output đúng. main() exit 0.
+
+**Files touched:**
+- Functions/LLM_Explain/__init__.py (mới)
+- Functions/LLM_Explain/readable.py (move từ Functions/readable.py)
+- Functions/LLM_Explain/builder.py (mới)
+- main.py
+- Docs/readable-alpha.md
+- Docs/expression-builder.md
+
+**Open questions:** none
+
+**Sentiment:** 6 — tách cấu trúc, hành vi giữ nguyên.
+
+## 2026-10-31T17:25:24Z | chat-summary | score: 6 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Biến main.py 601-629 (hai hàm module-level _init_worker và _generate, cùng dict _worker) thành 1 class.
+
+**Outcome:** Tạo class AlphaWorker. State (expressions, operators, llm) nằm trên class attribute `state`, khởi tạo bằng classmethod init_worker; `generate` là classmethod đọc `cls.state`. Lý do phải là classmethod: ProcessPoolExecutor pickle hàm được truyền vào submit, nên state phải nằm trên class chứ không nằm trong instance (instance sẽ phải đi kèm mỗi task). llm vẫn được tạo trong worker vì ChatOllama không pickle được. Call site trong main() đổi sang AlphaWorker.init_worker và AlphaWorker.generate.
+
+**Files touched:**
+- main.py
+
+**Open questions:** none
+
+**Sentiment:** 6 — refactor thuần, hành vi giữ nguyên.
+
+## 2026-10-31T17:28:57Z | chat-summary | score: 5 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đưa class AlphaWorker (main.py 601-649) vào folder Functions với tên file alpha_worker.py.
+
+**Outcome:** Tạo Functions/alpha_worker.py (63 dòng) chứa class AlphaWorker; import ChatOllama chuyển sang file này. main.py (còn 792 dòng) chỉ giữ `from Functions.alpha_worker import AlphaWorker`. Hai import không còn dùng ở main.py bị xóa: ChatOllama và OperatorProfile. Docs/expression-builder.md thêm mục 1.1 về ràng buộc multiprocessing: state nằm trên class vì pool pickle hàm submit, và model phải tạo trong worker vì httpx cookie jar chứa RLock.
+
+**Files touched:**
+- Functions/alpha_worker.py (mới)
+- main.py
+- Docs/expression-builder.md
+
+**Open questions:** none
+
+**Sentiment:** 5 — di chuyển file, không đổi hành vi.
+
+## 2026-10-31T17:31:21Z | chat-summary | score: 2 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** "cập nhật diary chưa" — kiểm tra diary đã ghi đủ cho các turn trước chưa.
+
+**Outcome:** Kiểm tra cả ba file: conversation-log.md có entry cho các turn refactor gần đây (gom class thành ReadableAlphaBuilder, tách LLM_Explain, đổi MIN_VALUE_SCORE, chuyển AlphaWorker vào Functions/alpha_worker.py); code-technique.md có entry về pattern so AST + fail closed (score 7); methodology.md có entry về quyết định "model đổi tên, Python đổi cấu trúc" (score 8). Không thiếu entry nào.
+
+**Files touched:**
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 2 — kiểm tra hình thức, không có thay đổi code.

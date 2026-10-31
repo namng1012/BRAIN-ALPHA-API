@@ -322,13 +322,15 @@ Trước đây hàm trả `list[str]` (chỉ `fieldid`) và bỏ phần metadata
 
 ### 7.4 Cắt theo `dataset_valueScore`
 
-`CatalogBuilder(max_value_score=...)` giữ lại khi bốc những field có `dataset_valueScore < max_value_score` (so sánh chặt, `None` tắt cắt). `main.py` đặt `MAX_VALUE_SCORE = 4`.
+`CatalogBuilder(max_value_score=..., min_value_score=...)` giữ lại khi bốc những field có `max_value_score > dataset_valueScore >= min_value_score` (so sánh chặt ở cả hai đầu, `None` tắt từng cắt). `main.py` đặt `MAX_VALUE_SCORE = 3` và `MIN_VALUE_SCORE = 2`.
 
 Cắt áp dụng lúc **bốc** (`drawable_positions`, dùng chung cho `sample_field_ids` và `_pool_size`), không phải lúc fetch, nên cache trên đĩa không đổi và có hiệu lực ngay trên snapshot cũ. Khác với `MIN_COVERAGE` (cắt lúc fetch, đã nằm trong archive).
 
 `dataset_valueScore` là score của **dataset**, không phải của field: mọi field cùng dataset có cùng score. Đo trên 123 archive đang có: không có NaN, score từ 1.0 đến 8.0 (MATRIX, VECTOR) và 1.0 đến 6.0 (GROUP). `< 4` giữ 329 085/460 153 dòng MATRIX (71.5 %), 85 594/139 925 VECTOR (61.2 %), 27 006/39 274 GROUP (68.8 %).
 
 Hệ quả: pool nhỏ đi, nên `MIN_POOL_SIZE` có thể loại thêm field type ở scope nhỏ; `pools` in ra ở đầu `main` đã phản ánh số sau cắt.
+
+`MIN_VALUE_SCORE` là chiều ngược của `MAX_VALUE_SCORE`: nó loại các dataset rẻ nhất và giữ lại dataset platform đánh giá cao. Ở scope `GLB_1_MINVOL10M`, MATRIX có score 1.0 đến 4.0 với 2138/8192 dòng dưới 2, nên khoảng `[2, 3)` giữ phần lớn dataset có giá trị. Đặt `MIN_VALUE_SCORE = None` trả về hành vi cũ (chỉ cắt trên).
 
 ---
 

@@ -3,7 +3,7 @@ from langchain_ollama import ChatOllama
 from langchain_core.prompts import ChatPromptTemplate
 
 llm = ChatOllama(
-    model="lfm2.5-thinking",
+    model="lfm3:latest",
     base_url="http://localhost:11434",
     temperature=0.7,
 )

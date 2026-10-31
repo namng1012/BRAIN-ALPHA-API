@@ -1,15 +1,16 @@
 import re
 import sys
-import json
 from collections import Counter
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
-import numpy as np
 import pandas as pd
+from Functions.alpha_worker import AlphaWorker
 from Functions.cache import CATALOG_MAX_AGE_SECONDS
 from Functions.data import BrainData, CatalogBuilder
 from Functions.login import RELOGIN_THRESHOLD_SECONDS, BrainLogin
-from Functions.operators import OPERATORS_CSV_PATH, MatrixBinary, MatrixUnary, Vector, Group, OperatorProfile, OperatorTable, Variadic
+from Functions.operators import OPERATORS_CSV_PATH, MatrixBinary, MatrixUnary, Vector, Group, OperatorTable, Variadic
 from Functions.random import IntegerSampler
+from Functions.LLM_Explain.builder import ReadableAlphaBuilder
 
 
 class ExpressionBuilder:
@@ -197,7 +198,8 @@ class ExpressionBuilder:
         drawn = pd.DataFrame(rows)
         return field_types, field_ids, drawn
 
-    def build(self, field_ids, field_types, max_wrappers=2, field_meta=None):
+    def build(self, field_ids, field_types, max_wrappers=2, field_meta=None,
+              llm=None, operators=None):
         """Build one FASTEXPR from `field_ids` that fits `operator_limit`.
 
         Layers: a VECTOR field is reduced by one vec_* operator; each leaf gets
@@ -219,7 +221,9 @@ class ExpressionBuilder:
         expression: the data fields it reads, the operators at each level, and
         the counts that follow from them. `field_meta` is the metadata frame of
         the drawn fields (see `draw_fields`); when it is None the profile lists
-        the field ids without their metadata.
+        the field ids without their metadata. When `llm` and `operators` are
+        given, the readable form of the expression is attached to the profile
+        under "readable_expression".
         """
         if len(field_ids) == 0:
             raise ValueError(
@@ -258,9 +262,12 @@ class ExpressionBuilder:
                     # against whatever the tree left over, so they never push
                     # the expression past the limit.
                     expression, post = self._post_wrap(tree, pools[1], pools[2])
-                    return expression, self._profile(
-                        expression, post, field_ids, field_types, field_meta
-                    )
+                    profile = self._profile(expression, post, field_meta)
+                    if llm is not None and operators is not None:
+                        profile["readable_expression"] = ReadableAlphaBuilder.explain(
+                            llm, expression, profile, operators
+                        )
+                    return expression, profile
                 if allowance == 1:
                     break
                 allowance //= 2
@@ -270,10 +277,10 @@ class ExpressionBuilder:
             f"join_cost = {self.join_cost} is below the real cost of a join."
         )
 
-    def _profile(self, expression, tree, field_ids, field_types, field_meta):
+    def _profile(self, expression, tree, field_meta):
         """Assemble the profile of one built expression.
 
-        The profile has three parts:
+        The profile has four parts:
 
         - `data`: the fields the expression reads, each with its full metadata
           from the catalog. A MATRIX or VECTOR field is a leaf of the
@@ -301,10 +308,7 @@ class ExpressionBuilder:
                 "fields": self._field_metadata(fields, field_meta),
                 "group": self._group_metadata(),
             },
-            "levels": {
-                level: {name: calls for name, calls in calls_by_name.items()}
-                for level, calls_by_name in operators_by_level.items()
-            },
+            "levels": operators_by_level,
             "counts": self._counts(operators_by_level, fields),
             "tree": self._tree_profile(tree),
         }
@@ -437,6 +441,23 @@ class ExpressionBuilder:
             nodes = self._join_round(nodes, binary_pool, variadic_pool)
         return nodes[0]
 
+    def _wrap(self, expression, unary_pool, group_pool, budget):
+        """Wrap `expression` in one GROUP or MATRIX_UNARY operator.
+
+        Returns (wrapped, operator), or None when no pool is left to draw from
+        or the wrapper would push the operator count past `budget`: a repeating
+        wrapper renders its argument several times, so it can overshoot.
+        """
+        if self.group_id is not None and group_pool and IntegerSampler.sample((0, 1)) == 0:
+            wrapped, operator = Group.get(self._pick(group_pool), expression, self.group_id)
+        elif unary_pool:
+            wrapped, operator = MatrixUnary.get(self._pick(unary_pool), expression)
+        else:
+            return None
+        if self.operator_count(wrapped) > budget:
+            return None
+        return wrapped, operator
+
     def _post_wrap(self, node, unary_pool, group_pool):
         """Apply 0..post_wrappers wrappers on top of the joined tree.
 
@@ -447,17 +468,10 @@ class ExpressionBuilder:
         expression = node["expression"]
         operators = []
         for _ in range(IntegerSampler.sample((0, self.post_wrappers))):
-            if self.group_id is not None and group_pool and IntegerSampler.sample((0, 1)) == 0:
-                wrapped, operator = Group.get(self._pick(group_pool), expression, self.group_id)
-            elif unary_pool:
-                wrapped, operator = MatrixUnary.get(self._pick(unary_pool), expression)
-            else:
+            wrapped = self._wrap(expression, unary_pool, group_pool, self.operator_limit)
+            if wrapped is None:
                 break
-            # A repeating wrapper renders its argument several times, so it can
-            # push the whole expression past the operator limit.
-            if self.operator_count(wrapped) > self.operator_limit:
-                break
-            expression = wrapped
+            expression, operator = wrapped
             operators.append(operator)
         return expression, {
             "expression": expression,
@@ -474,16 +488,10 @@ class ExpressionBuilder:
             operators.append(operator)
 
         for _ in range(IntegerSampler.sample((0, max_wrappers))):
-            if self.group_id is not None and group_pool and IntegerSampler.sample((0, 1)) == 0:
-                wrapped, operator = Group.get(self._pick(group_pool), leaf, self.group_id)
-            elif unary_pool:
-                wrapped, operator = MatrixUnary.get(self._pick(unary_pool), leaf)
-            else:
+            wrapped = self._wrap(leaf, unary_pool, group_pool, allowance)
+            if wrapped is None:
                 break
-            # A repeating wrapper can blow a tiny leaf past its allowance.
-            if self.operator_count(wrapped) > allowance:
-                break
-            leaf = wrapped
+            leaf, operator = wrapped
             operators.append(operator)
         return {
             "expression": leaf,
@@ -606,7 +614,13 @@ def main():
     # Draws only pick fields whose dataset_valueScore is strictly below this.
     # Applied when drawing, not when fetching, so the cache on disk is unchanged.
     # None disables the cut.
-    MAX_VALUE_SCORE = 3
+    MAX_VALUE_SCORE = 4
+
+    # Draws only pick fields whose dataset_valueScore is at least this. The
+    # mirror of MAX_VALUE_SCORE: it drops the cheapest datasets and keeps the
+    # ones the platform rates highest. A missing score is NaN and fails the
+    # comparison, so those rows are dropped too. None disables the cut.
+    MIN_VALUE_SCORE = 1
 
     # Operator calls allowed in one FASTEXPR. Counted on the rendered text:
     # nested calls count, and an operator that repeats its argument multiplies
@@ -639,7 +653,8 @@ def main():
     print(f"LOGIN_ALLOW = {LOGIN_ALLOW}")
 
     builder = CatalogBuilder(
-        MIN_COVERAGE, refetch_stale=LOGIN_ALLOW, max_value_score=MAX_VALUE_SCORE
+        MIN_COVERAGE, refetch_stale=LOGIN_ALLOW, max_value_score=MAX_VALUE_SCORE,
+        min_value_score=MIN_VALUE_SCORE,
     )
 
     # One session serves every scope: logging in per scope would burn the
@@ -742,27 +757,35 @@ def main():
 
     # n leaves need n-1 joins, which eats the operator budget: at n=60 only
     # 5 operators remain and the expression degenerates into a bare `add` chain.
-    FIELD_COUNTS = (5,)
-    for n in FIELD_COUNTS:
-        field_types, field_ids, drawn = expressions.draw_fields(n)
-        if not field_ids:
-            print(f"\nN={n}  skipped: no field available in this scope.")
-            continue
-        expression, profile = expressions.build(field_ids, field_types, field_meta=drawn)
-        print(f"\nN={n}  types={field_types}")
-        for field_id in field_ids:
-            print(f"  field: {field_id}")
-        print(f"  drawn fields ({len(drawn)} rows, {len(drawn.columns)} columns):")
-        print(drawn[["fieldid", "type", "categoryid", "coverage"]].to_string(index=False))
-        print(f"  expression ({len(expression)} chars, {profile['operator_count']} operators):")
-        print(f"  {expression}")
-        # print(" profile:")
-        # print(json.dumps(profile, indent=2, default=str))
+    FIELD_COUNTS = (2,)
 
-        replicated = ExpressionBuilder.replicate(profile)
-        # print("  replicated from profile:")
-        # print(f"  {replicated}")
-        print(f"  identical to the original: {replicated == expression}")
+    # Alphas generated per entry of FIELD_COUNTS.
+    ALPHA_COUNT = 2
+
+    # Worker processes. Measured on 1000 alphas (n=2, limit=14, 20 CPUs):
+    # sequential 22 alpha/s, 4 processes 89, 8 processes 145, 16 processes 181;
+    # threads were slower than one.
+    WORKERS = 16
+
+    # Each alpha is printed the moment its worker finishes it (first done, first
+    # out), not in submission order and not after the whole batch.
+    with ProcessPoolExecutor(
+        WORKERS, initializer=AlphaWorker.init_worker, initargs=(expressions, operators)
+    ) as pool:
+        futures = [
+            pool.submit(AlphaWorker.generate, n)
+            for n in FIELD_COUNTS for _ in range(ALPHA_COUNT)
+        ]
+        for done, future in enumerate(as_completed(futures), start=1):
+            n, expression, profile = future.result()
+            if expression is None:
+                print(f"[{done}] N={n}  skipped: no field available in this scope.")
+                continue
+            identical = ExpressionBuilder.replicate(profile) == expression
+            print(f"[{done}] N={n} ops={profile['operator_count']} identical={identical}  {expression}")
+            # The readable version, printed under the original so both can be compared.
+            if "readable_expression" in profile:
+                print(profile["readable_expression"])
 
 
 if __name__ == "__main__":
