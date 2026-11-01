@@ -3020,3 +3020,84 @@
 **Open questions:** none
 
 **Sentiment:** 2 — kiểm tra hình thức, không có thay đổi code.
+
+## 2026-10-31T17:36:35Z | chat-summary | score: 5 | tag: reform alpha with LLM
+
+**Tags:** reform alpha with LLM
+
+**Request:** Đọc ACE_API__Gold_ để tìm hiểu về Multi-Simulation và Single-Simulation.
+
+**Outcome:** Đọc ace_lib.py: start_simulation, simulation_progress (single), multisimulation_progress (multi), simulate_single_alpha, simulate_multi_alpha, simulate_alpha_list, simulate_alpha_list_multi, generate_alpha. Cơ chế: cả hai đều POST /simulations với body là dict (single) hoặc list các dict (multi). Location header trỏ tới URL progress; poll tới khi Retry-After header bằng 0. Multi có thêm khái niệm children: mỗi child là một simulation con, lấy alpha id từ /simulations/{child}. simulate_multi_alpha tự rơi về single khi list chỉ có 1 phần tử. SuperAlpha không dùng được multi. how_to_use.py ghi: các alpha trong một list multi phải cùng region và delay.
+
+**Files touched:**
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 5 — đọc hiểu code tham khảo, chưa sửa gì.
+
+## 2026-10-31T17:38:11Z | chat-summary | score: 7 | tag: multi vs single simulation
+
+**Tags:** multi vs single simulation
+
+**Request:** Đọc ACE_API__Gold_ để tìm hiểu về Multi-Simulation và Single-Simulation; ghi diary với tag "multi vs single simulation".
+
+**Outcome:** Đọc ace_lib.py (start_simulation, simulation_progress, multisimulation_progress, simulate_single_alpha, simulate_multi_alpha, simulate_alpha_list, simulate_alpha_list_multi, generate_alpha, _delete_duplicates_from_result) và how_to_use.py §3. Tóm tắt cơ chế ở Docs/ace-simulation.md. Chưa sửa code dự án; project hiện chỉ sinh expression, chưa gọi POST /simulations.
+
+**Files touched:**
+- Diary/conversation-log.md
+- Docs/ace-simulation.md
+- Diary/README.md
+
+**Open questions:** Dự án chưa có lớp gọi simulation. Khi nối, cần quyết định dùng multi hay single cho batch, và quy tắc gom các alpha cùng region/delay vào một list multi.
+
+**Sentiment:** 7 — là bản đồ API cần thiết cho bước nối tiếp theo.
+
+## 2026-11-01T17:35:34Z | chat-summary | score: 7 | tag: alpha description template
+
+**Tags:** alpha description template
+
+**Request:** Mỗi lần submit alpha cần một description theo template ba dòng "Idea / Rationale for data used / Rationale for operators used". Suy trước rồi code trong main.py để dễ kiểm soát.
+
+**Outcome:** Tạo Functions/LLM_Explain/description.py. Template dùng làm cả wire format lẫn output format: model trả về ba dòng đúng label, parse lại bằng chính các marker đó, nên main.py không cần import lại pydantic. Payload cho model chứa sẵn field_description và description của operator (trích nguyên văn từ catalog và cache/operators.csv) cùng level của operator trong cây. Ba lỗi parser đã sửa: label lowercase, label viết inline giữa dòng (bị render hai lần), markdown sót. Caveat "operators drawn at random" do code tự thêm vào Idea vì model 0.8b không nói đáng tin cậy. Ba phần fallback tất định khi không có LLM. PART_LIMIT 400 ký tự mỗi phần. main.py gọi explain_description sau ReadableAlphaBuilder.explain, gắn vào profile["description"]. Docs/alpha-description.md mới.
+
+**Files touched:**
+- Functions/LLM_Explain/description.py (mới)
+- main.py
+- Docs/alpha-description.md
+
+**Open questions:** Chưa nối với platform. Khi nối dùng set_alpha_properties(regular_desc=profile["description"]).
+
+**Sentiment:** 7 — ảnh hưởng trực tiếp việc alpha có được submit hay không.
+
+## 2026-11-01T17:57:53Z | chat-summary | score: 7 | tag: alpha description template
+
+**Tags:** alpha description template
+
+**Request:** Dùng hai LLM chạy song song thay vì một LLM tuần tự cho readable và description; dùng lfm3:latest với reasoning=False cho description. Sau đó đổi ý: quay lại tuần tự để không hư hao GPU.
+
+**Outcome:** Thêm model thứ hai (lfm3:latest) vào AlphaWorker và thêm description_llm vào build(). Đã thử song song bằng ThreadPoolExecutor(2) trong worker, đo lại rồi bỏ. Lý do bỏ (có số đo): Ollama serialize hai request khác model — request đầu chậm 0.89s thành 1.91s khi chạy đồng thời, chỉ tiết kiệm 0.08s; speedup đo được 1.13x nằm trong nhiễu; throughput pool 8 worker / 24 alpha là 0.43/s (song song) và 0.42/s (tuần tự), không đổi. Cả hai model nằm trên một GPU RTX 3060 nên chạy đồng thời không tăng throughput. Code cuối cùng chạy tuần tự trong _explain, có ghi lý do trong docstring. Docs/alpha-description.md thêm mục 8.1 với bảng phép đo.
+
+**Files touched:**
+- main.py
+- Functions/alpha_worker.py
+- Docs/alpha-description.md
+
+**Open questions:** Trên máy có hai GPU và hai instance Ollama, chạy song song sẽ có lợi. Chưa kiểm tra trong dự án này.
+
+**Sentiment:** 7 — quyết định có số đo, không phải đoán.
+
+## 2026-11-01T18:00:45Z | chat-summary | score: 4 | tag: alpha description template
+
+**Tags:** alpha description template
+
+**Request:** "có dùng lfm3:latest để generate description không" — xác minh model nào thực sự phục vụ task nào.
+
+**Outcome:** Truy vết tầng ollama.Client.chat (không phải requests/httpx: langchain_ollama 1.1.0 dùng thư viện ollama client, nên spy httpx không bắt được). Kết quả theo thứ tự: qwen3.5:0.8b với system prompt readable, rồi lfm3:latest với system prompt description. Cả hai artifact đều có mặt. Lưu ý: reasoning=False map sang tham số think của Ollama API; với lfm3 (không có chế độ reasoning) tham số này bị server bỏ qua, nên vô hại nhưng cũng không có tác dụng; vẫn cần cho qwen3.5:0.8b là thinking model.
+
+**Files touched:**
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 4 — xác minh, không đổi code.

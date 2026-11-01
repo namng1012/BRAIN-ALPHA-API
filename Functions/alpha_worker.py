@@ -43,6 +43,16 @@ class AlphaWorker:
             model="qwen3.5:0.8b", base_url="http://localhost:11434",
             temperature=0.3, reasoning=False,
         )
+        # A second model, for the description the platform asks for. It is a
+        # separate model because the two tasks are different: one renames
+        # nodes of a parsed expression, the other writes three lines of prose.
+        # The two are called one after the other, never at the same time: the
+        # Ollama server keeps both models on one GPU and serializes the
+        # requests anyway, so overlapping them buys no time.
+        self.description_llm = ChatOllama(
+            model="lfm3:latest", base_url="http://localhost:11434",
+            temperature=0.3, reasoning=False,
+        )
 
     @classmethod
     def generate(cls, n):
@@ -58,6 +68,7 @@ class AlphaWorker:
             return n, None, None
         expression, profile = worker.expressions.build(
             field_ids, field_types, field_meta=drawn,
-            llm=worker.llm, operators=worker.operators,
+            llm=worker.llm, description_llm=worker.description_llm,
+            operators=worker.operators,
         )
         return n, expression, profile

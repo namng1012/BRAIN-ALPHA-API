@@ -103,8 +103,6 @@ class ReadableAlphaBuilder:
     IMPLEMENTATION_LIMIT = 700
     HINT_LIMIT = 300
 
-
-
     class Plan(BaseModel):
         """What the model must return: names for the requested nodes and the comment.
 

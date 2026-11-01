@@ -1170,3 +1170,38 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 **Impact on reported results:** không có con số nào bị ảnh hưởng, nhưng nó quyết định alpha nào được nộp. Nếu reviewer hỏi "alpha nộp lên có đúng bằng alpha sinh ra không", câu trả lời là có, vì đẳng thức AST được kiểm mỗi lần build, và bằng chứng là trong Docs/readable-alpha.md §5.
 
 **Sentiment:** 8 — ảnh hưởng trực tiếp tính hợp lệ của mọi alpha được nộp.
+
+## 2026-10-31T17:38:21Z | methodology | score: 7 | tag: multi vs single simulation
+
+**Tags:** multi vs single simulation
+
+**Decision:** Khi noi project voi BRAIN simulation, dung multi-simulation cho batch alpha thuong, va single cho SuperAlpha.
+
+**Alternatives considered:**
+- Chi dung single-simulation: bo qua — mot request cho mot alpha, lau hon nhieu khi can hàng tram alpha.
+- Multi cho moi thu ke ca SuperAlpha: bo qua — platform khong ho tro, code phai fallback ve single de dung.
+- Gom alpha theo region/delay roi moi chunk 10: dung — yeu cau cua platform la moi alpha trong mot list multi phai cung region va delay.
+
+**Rationale:** multi-simulation gom nhieu alpha vao mot POST, giam so request va so lan poll. Ranh gioi 2..10 alpha moi multi, 1..8 luong simulation chay song song. Rang buoc "cung region va delay" la dieu kien cua platform, khong phai kiem tra trong code — nen phan bo alpha vao cac list phai do ta chiu trach nhiem.
+
+**Impact on reported results:** khong con so nao bi anh huong hien tai (project chua goi simulation). Nhung no quyet dinh thoi gian chay cua chay loat alpha va do la bien doc khi so sanh so luong alpha moi mo mot phut.
+
+**Sentiment:** 7 — quyet dinh ton tai thoi diem noi vao API.
+
+## 2026-11-01T17:35:34Z | methodology | score: 8 | tag: alpha description template
+
+**Tags:** alpha description template
+
+**Decision:** Phần "Rationale for operators used" được viết theo nghĩa hậu nghiệm: mô tả operator làm gì tại vị trí đó trong cây, KHÔNG nói operator được chọn để đạt hiệu quả. Câu "operators were drawn at random" được code tự thêm vào phần Idea, không giao cho model.
+
+**Alternatives considered:**
+- Để model tự viết cả ba phần: bỏ qua — model sẽ bịa ý nghĩa vendor field và bịa lý do chọn operator.
+- Dùng schema pydantic riêng cho description: bỏ qua — template đã làm được việc đó, thêm schema là thêm tầng không cần.
+- Chỉ dùng text tất định, không dùng LLM: bỏ qua — mất phần diễn giải cơ chế, mà phần đó cần một người đọc.
+- Không thêm caveat random: bỏ qua — rationale về operator là hậu nghiệm, đọc như lý do thiết kế sẽ là tuyên bố sai.
+
+**Rationale:** trong dự án này operator được rút ngẫu nhiên từ pool, không phải chọn vì lý do. Vậy "rationale" chỉ có thể là mô tả post-hoc. Ranh giới này phải được giữ bằng code (payload chỉ chứa sự thật catalog; caveat do code thêm), không bằng lời dặn trong prompt — model 0.8b không làm theo lời dặn một cách đáng tin cậy.
+
+**Impact on reported results:** không có con số nào bị ảnh hưởng, nhưng nó quyết định alpha được đọc và chấp nhận thế nào. Nếu reviewer hỏi "rationale này có phải kết quả không", câu trả lời là không, và câu đó nằm ngay trong description.
+
+**Sentiment:** 8 — ranh giới giữa mô tả post-hoc và tuyên bố sai là điều reviewer sẽ soi.

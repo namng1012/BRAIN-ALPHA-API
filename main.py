@@ -11,6 +11,7 @@ from Functions.login import RELOGIN_THRESHOLD_SECONDS, BrainLogin
 from Functions.operators import OPERATORS_CSV_PATH, MatrixBinary, MatrixUnary, Vector, Group, OperatorTable, Variadic
 from Functions.random import IntegerSampler
 from Functions.LLM_Explain.builder import ReadableAlphaBuilder
+from Functions.LLM_Explain.description import explain as explain_description
 
 
 class ExpressionBuilder:
@@ -199,7 +200,7 @@ class ExpressionBuilder:
         return field_types, field_ids, drawn
 
     def build(self, field_ids, field_types, max_wrappers=2, field_meta=None,
-              llm=None, operators=None):
+              llm=None, description_llm=None, operators=None):
         """Build one FASTEXPR from `field_ids` that fits `operator_limit`.
 
         Layers: a VECTOR field is reduced by one vec_* operator; each leaf gets
@@ -223,7 +224,10 @@ class ExpressionBuilder:
         the drawn fields (see `draw_fields`); when it is None the profile lists
         the field ids without their metadata. When `llm` and `operators` are
         given, the readable form of the expression is attached to the profile
-        under "readable_expression".
+        under "readable_expression", and the three-line description the
+        platform asks for under "description". The two are computed one after
+        the other, by two different models (see `_explain`). `description_llm`
+        defaults to `llm`.
         """
         if len(field_ids) == 0:
             raise ValueError(
@@ -264,9 +268,11 @@ class ExpressionBuilder:
                     expression, post = self._post_wrap(tree, pools[1], pools[2])
                     profile = self._profile(expression, post, field_meta)
                     if llm is not None and operators is not None:
-                        profile["readable_expression"] = ReadableAlphaBuilder.explain(
-                            llm, expression, profile, operators
+                        readable_text, description_text = self._explain(
+                            llm, description_llm, expression, profile, operators
                         )
+                        profile["readable_expression"] = readable_text
+                        profile["description"] = description_text
                     return expression, profile
                 if allowance == 1:
                     break
@@ -276,6 +282,26 @@ class ExpressionBuilder:
             f"No level fits {n} fields in OPERATOR_LIMIT = {self.operator_limit}: "
             f"join_cost = {self.join_cost} is below the real cost of a join."
         )
+
+    @staticmethod
+    def _explain(llm, description_llm, expression, profile, operators):
+        """The readable form of the expression, then its description.
+
+        The two tasks do not depend on each other, so they could run at once.
+        They are run one after the other on purpose: the Ollama server holds
+        the two models on one GPU and serializes the requests anyway, so
+        running them together buys no time (measured: 1.13x, inside the noise;
+        pool throughput unchanged at 0.43 alphas/s) while it does keep the
+        GPU busy with two requests instead of one.
+        """
+        readable_text = ReadableAlphaBuilder.explain(
+            llm, expression, profile, operators
+        )
+        description_text = explain_description(
+            description_llm if description_llm is not None else llm,
+            expression, profile, operators,
+        )
+        return readable_text, description_text
 
     def _profile(self, expression, tree, field_meta):
         """Assemble the profile of one built expression.
@@ -609,7 +635,7 @@ def main():
     # dateCoverage (fraction of the history the field spans) must both clear the
     # threshold. dateCoverage is missing on ~4 % of records, and those rows
     # fail the comparison.
-    MIN_COVERAGE = 0.7
+    MIN_COVERAGE = 0.8
 
     # Draws only pick fields whose dataset_valueScore is strictly below this.
     # Applied when drawing, not when fetching, so the cache on disk is unchanged.
@@ -760,7 +786,7 @@ def main():
     FIELD_COUNTS = (2,)
 
     # Alphas generated per entry of FIELD_COUNTS.
-    ALPHA_COUNT = 2
+    ALPHA_COUNT = 10
 
     # Worker processes. Measured on 1000 alphas (n=2, limit=14, 20 CPUs):
     # sequential 22 alpha/s, 4 processes 89, 8 processes 145, 16 processes 181;
@@ -786,6 +812,9 @@ def main():
             # The readable version, printed under the original so both can be compared.
             if "readable_expression" in profile:
                 print(profile["readable_expression"])
+            # The description the platform asks for, a separate field of the alpha.
+            if "description" in profile:
+                print(profile["description"])
 
 
 if __name__ == "__main__":

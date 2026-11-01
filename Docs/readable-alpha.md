@@ -10,6 +10,7 @@ Hai file trong package này là bản chạy thật của `LLM_example/readable_
 | --- | --- |
 | `readable.py` | Cơ học thuần túy: lexer, parser, chọn node, render, verify, pretty-print, payload, mô tả tất định. Không biết LLM là gì. |
 | `builder.py` | `ReadableAlphaBuilder`: prompt, schema `Plan`, giới hạn độ dài comment, nhận diện câu sai thể loại, fallback tất định. |
+| `description.py` | Description ba dòng mà platform yêu cầu khi submit alpha. Xem `Docs/alpha-description.md`. |
 
 ## 1. Ranh giới với `main.py`
 

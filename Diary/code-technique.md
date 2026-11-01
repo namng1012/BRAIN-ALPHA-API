@@ -1069,3 +1069,31 @@ Giờ caller có thể:
 **Reusable in:** mọi chỗ rewrite code do LLM sinh — parser, optimizer, formatter. Kèm bước kiểm token không-whitespace trước khi so AST.
 
 **Sentiment:** 7 — reviewer sẽ hỏi tại sao không so string, và đáp án là "string so sẽ bỏ sót khác biệt chính tả số".
+
+## 2026-10-31T17:38:21Z | code-technique | score: 7 | tag: multi vs single simulation
+
+**Tags:** multi vs single simulation
+
+**Where:** ACE_API__Gold_/ace_lib.py — simulate_single_alpha, simulate_multi_alpha, simulation_progress, multisimulation_progress
+
+**Pattern:** phân biệt single và multi-simulation bằng HÌNH DẠNG BODY của POST /simulations và bằng CẤU TRÚC body progress.
+
+**Why:** một dict -> response có field "alpha"; một list các dict -> response có field "children", mỗi child là một simulation con và phải gọi thêm GET /simulations/{child} để lấy alpha id. Endpoint giống nhau nhưng đường đi dữ liệu khác nhau, và nhầm hai loại là mất alpha id.
+
+**Reusable in:** mọi client gọi BRAIN simulation. Kèm ba quy tắc vận hành: multi cần it nhat 2 alpha (list 1 phan tu phai tu dong lui ve single), SuperAlpha khong dung duoc multi (fallback ve single), va tat ca alpha trong mot list multi phai cung region va delay.
+
+**Sentiment:** 7 — reviewer se hoi tai sao code tach hai nhanh thay vi mot ham, dap la shape body khac nhau.
+
+## 2026-11-01T17:57:53Z | code-technique | score: 8 | tag: alpha description template
+
+**Tags:** alpha description template
+
+**Where:** Functions/alpha_worker.py, main.py ExpressionBuilder._explain
+
+**Pattern:** đo xem Ollama có thực sự chạy song song hai model khác nhau trước khi dùng thread để chạy đồng thời.
+
+**Why:** hai task độc lập thì chạy song song là điều hiển nhiên, nhưng server giữ cả hai model trên một GPU và serialize request. Đo trực tiếp bằng requests.post /api/generate với hai thread cho thấy request đầu chậm 0.89s thành 1.91s, tổng thời gian gần như không giảm. Nếu chỉ tin vào lý thuyết, code sẽ giữ một thread pool vô ích và làm GPU bận gấp đôi.
+
+**Reusable in:** mọi chỗ dùng Ollama hoặc một server suy luận cục bộ với nhiều model. Bộ đo gồm ba tầng: (1) hai request thô cùng lúc so với tuần tự, (2) speedup một task đơn lẻ, (3) throughput thật của cả pool — tầng 3 mới là tầng quyết định, vì tầng 1 và 2 có thể nhiễu.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao không chạy song song", và câu trả lời là vì đo thấy không được lợi.
