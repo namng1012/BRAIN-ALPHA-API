@@ -306,8 +306,11 @@ class ExpressionBuilder:
     def _profile(self, expression, tree, field_meta):
         """Assemble the profile of one built expression.
 
-        The profile has four parts:
+        The profile has five parts:
 
+        - `scope`: the (region, delay, universe) the expression was built for.
+          It is the scope the fields were drawn from, so the profile says
+          where its data comes from, not only what the data is.
         - `data`: the fields the expression reads, each with its full metadata
           from the catalog. A MATRIX or VECTOR field is a leaf of the
           expression; the GROUP field is the one every group operator groups by.
@@ -330,6 +333,11 @@ class ExpressionBuilder:
         return {
             "expression": expression,
             "operator_count": self.operator_count(expression),
+            "scope": {
+                "region": self.scope["region"],
+                "delay": self.scope["delay"],
+                "universe": self.scope["universe"],
+            },
             "data": {
                 "fields": self._field_metadata(fields, field_meta),
                 "group": self._group_metadata(),
@@ -670,7 +678,8 @@ def main():
 
     # Region codes the scope is drawn from (see config/scopes.yaml). Empty draws
     # the region uniformly over every region. Delay and universe are not
-    # filtered: they are drawn at random inside the chosen region.
+    # filtered: the delay is drawn among the region's (region, delay) pairs and
+    # the universe among that pair's universes.
     REGION = ['GLB']
 
     # Master switch for reaching the platform. True may log in and refetch; False
@@ -764,12 +773,20 @@ def main():
     # scope, run through every builder so the printed FASTEXPR is exactly what
     # the platform would receive. The snapshot id is printed because
     # frame_id + scope is what pins the two field ids to one catalog snapshot.
-    # The region is drawn first, then the scope inside it, so a region with many
-    # scopes (USA 12, EUR 10) is not favoured over one with a single scope.
-    regions = REGION or sorted({s["region"] for s in builder.scopes})
+    # The draw follows the shape of config/scopes.yaml: region, then the
+    # (region, delay) pair, then a universe of that pair. Each step is uniform
+    # over its own level, so a region with many scopes (USA 12, EUR 10) is not
+    # favoured over one with a single scope.
+    regions = REGION or sorted({p["region"] for p in builder.pairs})
     region = regions[IntegerSampler.sample((0, len(regions) - 1))]
-    in_region = [s for s in builder.scopes if s["region"] == region]
-    scope = in_region[IntegerSampler.sample((0, len(in_region) - 1))]
+    in_region = [p for p in builder.pairs if p["region"] == region]
+    pair = in_region[IntegerSampler.sample((0, len(in_region) - 1))]
+    universes = pair["universes"]
+    scope = {
+        "region": pair["region"],
+        "delay": pair["delay"],
+        "universe": universes[IntegerSampler.sample((0, len(universes) - 1))],
+    }
 
     expressions = ExpressionBuilder(
         builder, scope, THEME, OPERATOR_LIMIT, JOIN_COST, POST_WRAPPERS

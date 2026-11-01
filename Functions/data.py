@@ -210,7 +210,16 @@ class CatalogBuilder:
         self.max_value_score = max_value_score
         self.min_value_score = min_value_score
         self.refetch_stale = refetch_stale
-        self.scopes = yaml.safe_load(scopes_path.read_text(encoding="utf-8"))["scopes"]
+        # The file holds one entry per (region, delay) with its legal
+        # universes, so a scope is a universe drawn from a pair. The flat list
+        # of scopes is what the cache and the catalog requests need, because a
+        # scope is identified by the full triple.
+        self.pairs = yaml.safe_load(scopes_path.read_text(encoding="utf-8"))["scopes"]
+        self.scopes = [
+            {"region": pair["region"], "delay": pair["delay"], "universe": universe}
+            for pair in self.pairs
+            for universe in pair["universes"]
+        ]
         self.cache = CatalogCache()
 
     def needs_download(self) -> bool:

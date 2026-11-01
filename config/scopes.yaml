@@ -6,16 +6,16 @@
 # `instrumentType` is a platform constant ("EQUITY"), so the scope space is
 # spanned by region / delay / universe only.
 #
-# This file is an ENUMERATION of every scope the platform accepts: 41 entries,
-# one per legal (region, delay, universe) triple. Sampling a scope is therefore
-# a single draw from `scopes` — every entry is legal by construction, so no
-# post-draw validation is needed.
+# A scope is the triple (region, delay, universe). The platform publishes its
+# settings as a tree (universe under region under delay), and this file keeps
+# that shape: one entry per (region, delay), each listing the universes legal
+# for that pair. So a draw is region -> delay -> universe, and every triple
+# reachable that way is legal by construction — there is nothing to validate
+# after the draw.
 #
-# The API publishes its settings as a nested tree (universe under region under
-# delay), but the nesting is an artefact of the settings widget, not a
-# dependency: the universe set of a region is identical for every delay that
-# region supports (verified for all 11 regions). Flattening to the cross
-# product therefore loses nothing.
+# The universe set of a region is the same at every delay it supports
+# (verified for all 11 regions), so the tree below carries no information the
+# flat list did not, and the (region, delay) pair is the unit that matters.
 #
 # `ALL` region is excluded: it is not an equity market region but a size
 # partition of the whole platform, and its universes (LARGE / MEDIUM / SMALL)
@@ -30,146 +30,114 @@
 counts:
   regions: 11
   delays: 2
-  universes: 18
+  universe_names: 18
+  region_delay_pairs: 16
   valid_scope_combinations: 41
 
-# Every legal scope. Keys are uniform so a draw is a dict lookup.
+# One entry per (region, delay): the universes legal for that pair.
 scopes:
   - region: ASI
     delay: 1
-    universe: MINVOL10M
-  - region: ASI
-    delay: 1
-    universe: MINVOL1M
-  - region: ASI
-    delay: 1
-    universe: TOP500
+    universes:
+      - MINVOL10M
+      - MINVOL1M
+      - TOP500
   - region: CHN
     delay: 0
-    universe: TOP2000U
+    universes:
+      - TOP2000U
   - region: CHN
     delay: 1
-    universe: TOP2000U
+    universes:
+      - TOP2000U
   - region: DEU
     delay: 0
-    universe: TOP500
+    universes:
+      - TOP500
   - region: DEU
     delay: 1
-    universe: TOP500
+    universes:
+      - TOP500
   - region: EUR
     delay: 0
-    universe: TOP1200
-  - region: EUR
-    delay: 0
-    universe: TOP2500
-  - region: EUR
-    delay: 0
-    universe: TOP400
-  - region: EUR
-    delay: 0
-    universe: TOP800
-  - region: EUR
-    delay: 0
-    universe: TOPCS1600
+    universes:
+      - TOP400
+      - TOP800
+      - TOP1200
+      - TOP2500
+      - TOPCS1600
   - region: EUR
     delay: 1
-    universe: TOP1200
-  - region: EUR
-    delay: 1
-    universe: TOP2500
-  - region: EUR
-    delay: 1
-    universe: TOP400
-  - region: EUR
-    delay: 1
-    universe: TOP800
-  - region: EUR
-    delay: 1
-    universe: TOPCS1600
+    universes:
+      - TOP400
+      - TOP800
+      - TOP1200
+      - TOP2500
+      - TOPCS1600
   - region: GBR
     delay: 0
-    universe: TOP700
+    universes:
+      - TOP700
   - region: GBR
     delay: 1
-    universe: TOP700
+    universes:
+      - TOP700
   - region: GLB
     delay: 1
-    universe: MINVOL10M
-  - region: GLB
-    delay: 1
-    universe: MINVOL1M
-  - region: GLB
-    delay: 1
-    universe: TOP3000
-  - region: GLB
-    delay: 1
-    universe: TOPDIV3000
+    universes:
+      - MINVOL10M
+      - MINVOL1M
+      - TOP3000
+      - TOPDIV3000
   - region: HKG
     delay: 1
-    universe: TOP500
-  - region: HKG
-    delay: 1
-    universe: TOP800
+    universes:
+      - TOP500
+      - TOP800
   - region: IND
     delay: 1
-    universe: TOP500
+    universes:
+      - TOP500
   - region: KOR
     delay: 1
-    universe: TOP600
+    universes:
+      - TOP600
   - region: TWN
     delay: 1
-    universe: TOP100
-  - region: TWN
-    delay: 1
-    universe: TOP500
+    universes:
+      - TOP100
+      - TOP500
   - region: USA
     delay: 0
-    universe: TOP1000
-  - region: USA
-    delay: 0
-    universe: TOP200
-  - region: USA
-    delay: 0
-    universe: TOP2000
-  - region: USA
-    delay: 0
-    universe: TOP3000
-  - region: USA
-    delay: 0
-    universe: TOP500
-  - region: USA
-    delay: 0
-    universe: TOPSP500
+    universes:
+      - TOP200
+      - TOP500
+      - TOP1000
+      - TOP2000
+      - TOP3000
+      - TOPSP500
   - region: USA
     delay: 1
-    universe: TOP1000
-  - region: USA
-    delay: 1
-    universe: TOP200
-  - region: USA
-    delay: 1
-    universe: TOP2000
-  - region: USA
-    delay: 1
-    universe: TOP3000
-  - region: USA
-    delay: 1
-    universe: TOP500
-  - region: USA
-    delay: 1
-    universe: TOPSP500
+    universes:
+      - TOP200
+      - TOP500
+      - TOP1000
+      - TOP2000
+      - TOP3000
+      - TOPSP500
 
-# How many of the 41 scopes each region contributes. Useful for reporting the
-# sampling distribution, and for spotting a region the platform has retired.
-scopes_by_region:
-  ASI: 3
+# How many of the 16 (region, delay) pairs each region contributes. Useful for
+# reporting the sampling distribution, and for spotting a region the platform
+# has retired.
+region_delay_pairs_by_region:
+  ASI: 1
   CHN: 2
   DEU: 2
-  EUR: 10
+  EUR: 2
   GBR: 2
-  GLB: 4
-  HKG: 2
+  GLB: 1
+  HKG: 1
   IND: 1
   KOR: 1
-  TWN: 2
-  USA: 12
+  TWN: 1
+  USA: 2

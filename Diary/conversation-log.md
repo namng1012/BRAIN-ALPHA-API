@@ -3101,3 +3101,57 @@
 **Open questions:** none
 
 **Sentiment:** 4 — xác minh, không đổi code.
+
+## 2026-11-01T18:11:20Z | chat-summary | score: 8 | tag: scope structure
+
+**Tags:** scope structure
+
+**Request:** Quay lại config/scopes.yaml. User muốn chia khác: scope chia theo region và delay, sau đó mỗi scope có universe_list riêng. Yêu cầu redteam, chưa code.
+
+**Outcome:** Redteam trên cache 41 scope (không cần login). Phát hiện quyết định: universe KHÔNG phải là biến độc lập — nó là thuộc tính của (region, delay) với 3 ngoại lệ thật. Đo trên 8 cặp (region,delay) nhiều universe: EUR/0, EUR/1, GLB/1, HKG/1, TWN/1, USA/0 (5/6 universe), USA/1 (5/6) cho field set IDENTICAL (frame_id giống hệt, diff=0). Ngoại lệ: ASI/1 (TOP500 thiếu 623 field so với MINVOL*), USA/0 TOPSP500 (thiếu 26), USA/1 TOPSP500 (thiếu 988). Đây là do coverage khác nhau, không phải universe khác. Hệ quả: cấu trúc region -> delay -> universe_list là ĐÚNG, vì nó nén được 41 scope còn 16 catalog + 3 ngoại lệ. Đề xuất: giữ 3 tầng nhưng universe_list là property của (region,delay), và ghi rõ 3 scope có pool khác biệt.
+
+**Files touched:**
+- Diary/conversation-log.md
+
+**Open questions:** Chưa quyết định draw distribution: uniform trên (region,delay) hay uniform trên region rồi delay rồi universe. Cần user chốt.
+
+**Sentiment:** 8 — phát hiện 3 ngoại lệ làm cấu trúc mới đúng hơn cấu trúc hiện tại.
+
+## 2026-11-01T18:22:54Z | chat-summary | score: 8 | tag: scope structure
+
+**Tags:** scope structure
+
+**Request:** "hãy thay đổi cấu trúc của config/scopes.yaml. Sau đó hãy xem xét main.py"
+
+**Outcome:** config/scopes.yaml viết lại theo cấu trúc 3 tầng: 16 entry (region, delay), mỗi entry liệt kê list universes — đúng hình thái API publish settings và là hình thái của draw. Đổi tên key counts.universes -> universe_names, scopes_by_region -> region_delay_pairs_by_region, thêm counts.region_delay_pairs = 16. Functions/data.py: CatalogBuilder giữ self.pairs (16) và bung self.scopes (41 scope phẳng) vì cache/request định danh scope bằng bộ ba. main.py: draw 3 tầng region -> (region,delay) -> universe, mỗi tầng uniform trên tầng của nó. Docs: data-field-sampling.md §3.2, Brain-Instruction-Code.md (2 chỗ) cập nhật mô tả cấu trúc.
+
+**Files touched:**
+- config/scopes.yaml
+- Functions/data.py
+- main.py
+- Docs/data-field-sampling.md
+- Docs/Brain-Instruction-Code.md
+
+**Verify:** YAML mới bung ra đúng 41 scope, set BẰNG bản cũ (git show HEAD:config/scopes.yaml, diff = 0). counts tự nhất quán: 16 pair, 11 region, 18 tên universe, region_delay_pairs_by_region khớp Counter. Draw 3 tầng 4000 lần: 0 scope illegal, đạt đủ 41/41 scope, region phân bố đều ~9% mỗi region (đều hơn hẳn cách cũ uniform trên 41 scope: USA 29%). main() exit 0, in "Cache (41 scopes...)", pool 11743 MATRIX.
+
+**Open questions:** Draw distribution giờ là uniform 3 tầng. Chưa chốt với user rằng đây là phân bố mong muốn — bản cũ là uniform trên 41 scope (USA 29%, KOR/IND 2.4%). Đây là thay đổi phân bố mẫu, có thể ảnh hưởng kết luận sau này.
+
+**Sentiment:** 8 — cấu trúc mới khớp với cả API lẫn cách draw, và đã kiểm chứng bằng so sánh set với bản cũ.
+
+## 2026-11-01T18:32:21Z | chat-summary | score: 6 | tag: expression-profile
+
+**Tags:** expression-profile
+
+**Request:** "trong profile của def build của class ExpressionBuilder cần có cả thông tin của region delay universe"
+
+**Outcome:** Thêm key "scope" vào profile trong ExpressionBuilder._profile, đặt ngay sau operator_count, chứa {region, delay, universe} lấy từ self.scope mà builder đã giữ sẵn. Docstring _profile đổi "four parts" -> "five parts" và thêm mô tả key scope. Docs/all-operators.md §10.4 thêm scope vào ví dụ profile kèm giải thích: đây là scope field được rút từ, đồng thời là settings.region/delay/universe lấy thẳng khi submit.
+
+**Files touched:**
+- main.py
+- Docs/all-operators.md
+
+**Verify:** profile["scope"] == scope truyền vào, đúng 3 key region/delay/universe. replicate(profile) vẫn trả expression giống từng ký tự (thêm key không đụng cây). profile vẫn JSON-serializable. main() exit 0.
+
+**Open questions:** none
+
+**Sentiment:** 6 — thêm metadata vào profile, có verify hậu quả.

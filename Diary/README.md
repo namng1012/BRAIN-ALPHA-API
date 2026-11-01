@@ -21,6 +21,7 @@ Current tags:
 | `reform alpha with LLM` | Chuyển FASTEXPR thô thành bản dễ đọc bằng LLM |
 | `multi vs single simulation` | Cơ chế Multi-Simulation và Single-Simulation của BRAIN API |
 | `alpha description template` | Description ba dòng BRAIN yêu cầu khi submit alpha |
+| `scope structure` | Cấu trúc `config/scopes.yaml` và cách draw scope |
 | `ace-lib-docs` | Đọc hiểu `ACE_API__Gold_/` |
 | `expression-profile` | Cấu trúc `profile` của một expression |
 | `scale-fix` | Rank-wrap operand của operator nhạy scale |

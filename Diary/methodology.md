@@ -1205,3 +1205,20 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 **Impact on reported results:** không có con số nào bị ảnh hưởng, nhưng nó quyết định alpha được đọc và chấp nhận thế nào. Nếu reviewer hỏi "rationale này có phải kết quả không", câu trả lời là không, và câu đó nằm ngay trong description.
 
 **Sentiment:** 8 — ranh giới giữa mô tả post-hoc và tuyên bố sai là điều reviewer sẽ soi.
+
+## 2026-11-01T18:22:54Z | methodology | score: 8 | tag: scope structure
+
+**Tags:** scope structure
+
+**Decision:** config/scopes.yaml lưu scope dưới dạng 16 cặp (region, delay) kèm list universes, thay vì 41 bộ ba phẳng. Phân bố draw là 3 tầng, mỗi tầng uniform trên tầng của nó: region -> (region, delay) -> universe.
+
+**Alternatives considered:**
+- Giữ 41 scope phẳng, chỉ đổi tên key: bỏ qua — không phản ánh quan hệ thật giữa universe và (region, delay), và không cho draw 3 tầng.
+- Cây region -> delay -> universe lồng sâu: bỏ qua — cấp thứ ba không mang thông tin (universe set độc lập delay) nhưng làm file khó đọc.
+- Cross product region x delay x universe: bỏ qua — 41 scope là 16 x (1..6), cross product sinh ra scope không tồn tại.
+
+**Rationale:** đo trên cache cho thấy universe set của một region giống nhau ở mọi delay, và phần lớn các universe trong cùng (region, delay) cho field set IDENTICAL — 3 ngoại lệ thật do coverage (ASI/1 TOP500, USA/0 TOPSP500, USA/1 TOPSP500). Nên cặp (region, delay) mới là đơn vị thật, và universe là lựa chọn trong đó. Draw 3 tầng sửa được lệch phân bố của cách cũ: uniform trên 41 scope cho USA 29.3% va EUR 24.4%, con uniform theo region cho 9.1% moi region.
+
+**Impact on reported results:** mau alphas phan bo theo region deu hon nhieu (USA 29.3% -> 9.1%). Neu ket luan nao phu thuoc vao "alpha cua USA" thi phai tinh lai ty le mau nay. Con so bao cao cu (41 scope, eligible counts) khong doi.
+
+**Sentiment:** 8 — thay doi phan bo mau, khong doi tap scope.

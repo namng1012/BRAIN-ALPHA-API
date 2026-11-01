@@ -151,6 +151,8 @@ Chỉ stage 5 là random; stage 1–4 deterministic. Toàn bộ chi phí nằm �
 
 `config/scopes.yaml` là **snapshot** của `OPTIONS /simulations` (41 scope). Một scope mà platform đã bỏ sẽ làm request catalog fail chứ không bị bỏ qua âm thầm — đây là hành vi cố ý.
 
+**Cấu trúc file:** một entry cho mỗi cặp `(region, delay)`, mỗi entry liệt kê `universes` hợp lệ của cặp đó — 16 entry, bung ra 41 scope. `CatalogBuilder` bung ra danh sách phẳng 41 scope vì cache và request catalog đều định danh scope bằng bộ ba đầy đủ. Cấu trúc 3 tầng khớp với cách API publish settings, và nó là hình thái của draw: region → cặp (region, delay) → universe.
+
 ### 3.3 Vì sao lọc trước, tách sau
 
 `fetch_scope` lọc coverage **trước** khi tách theo `type`, nên **mỗi archive chỉ chứa row đã eligible**. Đổi thứ tự sẽ khiến archive chứa field không đủ dùng, và `sample_field_ids` sẽ phải lọc lại lúc sample.

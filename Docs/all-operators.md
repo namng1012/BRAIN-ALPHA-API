@@ -684,6 +684,11 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 {
   "expression": "...",
   "operator_count": 13,
+  "scope": {
+    "region": "USA",
+    "delay": 1,
+    "universe": "TOP3000"
+  },
   "data": {
     "fields": [ {metadata catalog đầy đủ của từng field, cộng "type"} ],
     "group":  {metadata catalog đầy đủ của GROUP field, hoặc null}
@@ -702,6 +707,8 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
   "tree": { "level": ..., "operators": [...], "children": [...] }
 }
 ```
+
+**`scope`:** bộ ba `(region, delay, universe)` mà expression được dựng cho. Đây là scope các field được rút từ, nên profile nói được **data đến từ đâu**, chứ không chỉ data là gì. Nó cũng là thông tin platform cần khi submit: `settings.region` / `settings.delay` / `settings.universe` lấy thẳng từ đây.
 
 **`tree`:** cây operator mà `ExpressionBuilder.replicate` đọc để dựng lại expression. `levels` chỉ gom operator theo tên nên không nói được operator nào bọc operator nào; `tree` giữ thông tin đó. Chi tiết ở `Docs/expression-builder.md` §5.4 và §6.
 
