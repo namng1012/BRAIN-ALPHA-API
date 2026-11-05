@@ -196,6 +196,91 @@ class ReadableAlphaBuilder:
         )
         return readable.format_output(readable_alpha, line_width=cls.LINE_WIDTH)
 
+    @classmethod
+    def explain_reversed(cls, llm, expression, profile, operators):
+        """Return the readable form of `reverse(expression)`.
+
+        `reverse` is the platform's negation: its description is literally
+        "- x". Wrapping the alpha in it gives the same signal with the sign
+        flipped, which is how a negative correlation is turned into a positive
+        one.
+
+        The wrapper goes on the alpha, not on each assignment: the assignments
+        stay as they are, so the reader still sees the same sub-calls, and only
+        the outermost call changes. The rewritten alpha is verified the same
+        way the plain one is — the expansion of the assignments must have the
+        AST of `reverse(expression)`.
+        """
+        source = expression.strip()
+        reversed_source = f"reverse({source})"
+        reversed_root = readable.FastExprParser(reversed_source).parse()
+        available = readable.candidate_nodes(reversed_root, reversed_source, cls.MAX_CANDIDATES)
+        operator_names = {
+            readable.operator_name(n) for n in readable.walk(reversed_root) if n.kind == "call"
+        }
+        operator_names |= {str(row.get("name")) for row in readable.operator_rows(operators)}
+        required = readable.deterministic_choices(
+            reversed_root, available, reversed_source, cls.MAX_ALIASES, extra_forbidden=operator_names
+        )
+
+        field_meta = {f["fieldid"]: f for f in profile["data"]["fields"]}
+        payload = readable.model_payload(
+            reversed_source, profile, operators, reversed_root, available, field_meta
+        )
+        payload["requested_node_ids"] = [alias.node_id for alias in required]
+        payload["forbidden_alias_names"] = sorted(
+            readable.original_identifiers(reversed_source) | readable.RESERVED | operator_names
+        )
+        payload["requirement"] = "Suggest only names for requested_node_ids. Do not write code."
+
+        notes: list[str] = []
+        plan = None
+        if llm is not None and required:
+            try:
+                plan = llm.with_structured_output(cls.Plan).invoke([
+                    ("system", READABLE_PROMPT),
+                    ("human", "Return JSON. Input:\n" + json.dumps(payload, default=str, separators=(",", ":"))),
+                ])
+            except Exception as error:
+                notes.append(f"LLM unavailable or invalid: {type(error).__name__}: {error}")
+
+        if plan is None:
+            choices = required
+        else:
+            choices, repaired = readable.merge_model_names(
+                required, plan.aliases, reversed_source, operator_names
+            )
+            notes.extend(repaired)
+
+        assignments, alpha = readable.compile_aliases(reversed_source, reversed_root, choices)
+        readable.verify_expansion(reversed_root, assignments, alpha)
+
+        hypothesis = cls._sanitize(plan.hypothesis if plan is not None else "")
+        implementation = cls._sanitize(plan.implementation if plan is not None else "")
+        if not hypothesis or cls._is_instruction(hypothesis):
+            hypothesis = cls._deterministic_hypothesis(profile)
+        if not implementation or cls._is_instruction(implementation):
+            implementation = readable.factual_implementation(reversed_root, reversed_source, profile)
+        hypothesis = cls._trim(hypothesis, cls.HYPOTHESIS_LIMIT)
+        implementation = cls._trim(implementation, cls.IMPLEMENTATION_LIMIT)
+        hint = cls._trim(cls._sanitize(plan.hint if plan is not None else ""), cls.HINT_LIMIT)
+        if hint and cls._is_instruction(hint):
+            hint = ""
+
+        readable_alpha = readable.ReadableAlpha(
+            hypothesis=hypothesis,
+            implementation=implementation,
+            hint=hint,
+            assignments=assignments,
+            alpha=alpha,
+            hypothesis_status="tentative",
+            verified=True,
+            original_depth=readable.max_call_depth(reversed_root),
+            refactored_depth=readable.max_call_depth(readable.FastExprParser(alpha).parse()),
+            notes=notes,
+        )
+        return readable.format_output(readable_alpha, line_width=cls.LINE_WIDTH)
+
     @staticmethod
     def _is_instruction(text):
         """True when `text` reads as instructions to the reader, not as a description.

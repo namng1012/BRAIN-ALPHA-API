@@ -74,14 +74,22 @@ Fallback nói ít hơn, nhưng **không nói điều gì catalog không đỡ đ
 
 ## 8. Luồng trong `main()`
 
-`ExpressionBuilder.build` gọi `_explain(llm, description_llm, expression, profile, operators)` **ngay sau** khi dựng expression, rồi gắn kết quả vào `profile["readable_expression"]` và `profile["description"]`. `main()` in nó sau bản readable.
+`ExpressionBuilder.build` gọi `_explain(llm, description_llm, expression, profile, operators)` **ngay sau** khi dựng expression, rồi gắn kết quả vào `profile["readable_expression"]`, `profile["reverse_readable_expression"]`, `profile["description"]` và `profile["reverse_description"]`. `main()` in chúng theo thứ tự đó.
 
-### 8.1 Hai model, hai task, chạy **tuần tự**
+### 8.1 Hai model, bốn task, chạy **tuần tự**
 
 | Task | Model | Sinh ra |
 |---|---|---|
 | Đổi tên node | `qwen3.5:0.8b` | `profile["readable_expression"]` |
+| Đổi tên node (bản đảo) | `qwen3.5:0.8b` | `profile["reverse_readable_expression"]` |
 | Viết ba dòng | `lfm3:latest` | `profile["description"]` |
+| Viết ba dòng (bản đảo) | `lfm3:latest` | `profile["reverse_description"]` |
+
+Bản đảo có description riêng, vì nó là **một alpha khác**: nó mô tả `reverse(<expression>)`, và text phải thuộc về cái được submit. Payload cho model của bản đảo là `reverse(<expression>)` cùng các fact của operator gốc, cộng thêm `reverse` ở level `outer`.
+
+### 8.2 `_trim` giữ phần đầu, nên câu đảo phải đặt ở đầu
+
+`_trim` cắt text ở ranh giới câu khi vượt `PART_LIMIT = 400`, và nó giữ **đầu** text. Một câu giải thích về `reverse` thêm vào cuối sẽ là câu đầu tiên bị mất. Vì vậy trong `deterministic_idea` và `deterministic_operators`, câu đảo nằm **trước**, không phải sau.
 
 Hai task độc lập nhau, nên **có thể** chạy song song. Nhưng chúng **không** chạy song song, và đó là quyết định có đo:
 

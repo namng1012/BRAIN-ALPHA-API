@@ -121,6 +121,15 @@ def operator_facts(profile, operators):
     return facts
 
 
+# What `reverse` does, stated plainly. The operator table's own description of
+# it is "- x", which is exact but says nothing about the effect on the alpha:
+# the negation flips the ranking, so the same alpha ranks the opposite stocks.
+REVERSE_DESCRIPTION = (
+    "reverse(x) is -x: it negates the signal, so the alpha ranks the same "
+    "stocks in the opposite order"
+)
+
+
 def data_facts(profile):
     """What each field of the expression measures, from the catalog.
 
@@ -150,6 +159,30 @@ def build_payload(expression, profile, operators):
         "expression": expression,
         "fields": data_facts(profile),
         "operators": operator_facts(profile, operators),
+        "required_labels": list(LABELS),
+    }
+
+
+def build_reversed_payload(expression, profile, operators):
+    """The payload for the negated alpha: the same facts, plus the negation.
+
+    The expression handed to the model is `reverse(<expression>)`, so the model
+    writes about the alpha that is actually submitted. The operator facts are
+    those of the original expression, with `reverse` added at the top, because
+    `reverse` wraps the whole signal rather than sitting at one level of the
+    tree the profile records.
+    """
+    facts = operator_facts(profile, operators)
+    facts.append({
+        "operator": "reverse",
+        "level": "outer",
+        "description": REVERSE_DESCRIPTION,
+        "config": {},
+    })
+    return {
+        "expression": f"reverse({expression})",
+        "fields": data_facts(profile),
+        "operators": facts,
         "required_labels": list(LABELS),
     }
 
@@ -195,7 +228,33 @@ def explain(llm, expression, profile, operators):
     it is built from the catalog facts alone, so it says less but never says
     something the catalog does not support.
     """
-    payload = build_payload(expression, profile, operators)
+    return _render_from_model(llm, build_payload(expression, profile, operators), profile, operators)
+
+
+def explain_reversed(llm, expression, profile, operators):
+    """The description of the negated alpha, in the required template.
+
+    It describes `reverse(<expression>)`, so the text belongs to the alpha that
+    is submitted, not to the original one. The field facts are the same — the
+    negation reads the same fields — and `reverse` is added to the operator
+    facts, since it wraps the whole signal.
+    """
+    return _render_from_model(
+        llm, build_reversed_payload(expression, profile, operators), profile, operators,
+        negated=True,
+    )
+
+
+def _render_from_model(llm, payload, profile, operators, negated=False):
+    """Ask the model for the three parts, then fill in whatever is missing.
+
+    The deterministic text is the fallback for each part separately, so a model
+    that answers only one of the three does not lose the other two.
+
+    `negated` marks the alpha as the negated one. The deterministic text then
+    says so, because the fallback is built from the catalog facts and would
+    otherwise describe the original alpha.
+    """
     answer = ""
     if llm is not None:
         try:
@@ -211,11 +270,11 @@ def explain(llm, expression, profile, operators):
     for label in LABELS:
         parts[label] = _clean(parts[label])
     if not parts[IDEA]:
-        parts[IDEA] = deterministic_idea(profile)
+        parts[IDEA] = deterministic_idea(profile, negated=negated)
     if not parts[DATA]:
         parts[DATA] = deterministic_data(profile)
     if not parts[OPERATORS]:
-        parts[OPERATORS] = deterministic_operators(profile, operators)
+        parts[OPERATORS] = deterministic_operators(profile, operators, negated=negated)
     # The caveat is added here and not left to the model: a 0.8b model does
     # not reliably state it, and the operators really were drawn at random,
     # so the idea must not read as a validated finding.
@@ -275,7 +334,7 @@ def _with_random_caveat(text):
     )
 
 
-def deterministic_idea(profile):
+def deterministic_idea(profile, negated=False):
     """The idea, built from the catalog without the model."""
     described = [
         field["fieldid"]
@@ -289,11 +348,20 @@ def deterministic_idea(profile):
             "operators were drawn at random, so any reading of this alpha is a "
             "guess, not a finding."
         )
+    # The negation sentence comes first, because `_trim` keeps the beginning of
+    # the text and cuts the tail: a sentence added at the end would be the
+    # first thing lost when the part runs over its limit.
+    negation = (
+        "This alpha is the negated form of the signal below: reverse flips the "
+        "ranking, so it bets the opposite way and is the candidate to submit "
+        "when the original alpha's correlation comes out negative. "
+    ) if negated else ""
     return (
-        "The signal combines " + "; ".join(described) + ". If those quantities move "
-        "with future returns, the signal could be capturing the market pricing "
-        "that information slowly. The operators were drawn at random, so this "
-        "is a guess, not a finding."
+        negation
+        + "The signal combines " + "; ".join(described) + ". If those quantities "
+        "move with future returns, the signal could be capturing the market "
+        "pricing that information slowly. The operators were drawn at random, "
+        "so this is a guess, not a finding."
     )
 
 
@@ -319,7 +387,7 @@ def deterministic_data(profile):
     )
 
 
-def deterministic_operators(profile, operators):
+def deterministic_operators(profile, operators, negated=False):
     """The operator rationale, built from the operator table without the model."""
     facts = operator_facts(profile, operators)
     if not facts:
@@ -331,7 +399,14 @@ def deterministic_operators(profile, operators):
             lines.append(f"{fact['operator']} ({fact['level']} level)")
             continue
         lines.append(f"{fact['operator']} ({fact['level']} level): {description}")
-    return "The operators in the expression do the following. " + "; ".join(lines)
+    # The negation comes first for the same reason as in the idea: `_trim`
+    # keeps the head of the text and cuts the tail.
+    negation = (
+        "The whole expression is negated by reverse, which is -x: the alpha ranks "
+        "the same stocks in the opposite order, so every operator below acts on "
+        "the signal with its sign flipped. "
+    ) if negated else ""
+    return negation + "The operators in the expression do the following. " + "; ".join(lines)
 
 
 def _operator_rows(operators):

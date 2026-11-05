@@ -1222,3 +1222,101 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 **Impact on reported results:** mau alphas phan bo theo region deu hon nhieu (USA 29.3% -> 9.1%). Neu ket luan nao phu thuoc vao "alpha cua USA" thi phai tinh lai ty le mau nay. Con so bao cao cu (41 scope, eligible counts) khong doi.
 
 **Sentiment:** 8 — thay doi phan bo mau, khong doi tap scope.
+
+## 2026-11-04T15:55:34Z | methodology | score: 8 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Decision:** Tach settings thanh 3 nhom: 9 setting co dinh cho ca du an (FIXED_SETTINGS), 3 setting tham so (decay, neutralization, truncation), va 4 setting khong gui. Mot alpha = 15 setting + type + regular.
+
+**Alternatives considered:**
+- Fix ca 15 setting trong mot khong doi, khong doi giua cac alpha: rejected — ba setting nay doi truc tiep IS stats, fix chung lam cheo mau, va khong tach duoc alpha nao do chat hon alpha nao.
+- Gui ca 21 setting ma schema publish: rejected — componentActivation bi platform tu choi voi REGULAR (400), va maxPosition/lookback thua cho alpha REGULAR.
+- Bo testPeriod: rejected — schema cho required=false, nhung P1Y la ngan nhat phu mot chu ky thi truong.
+
+**Rationale:** ranh giop la "setting nao mo ta cach do, setting nao mo ta alpha nao". instrumentType/pasteurization/testPeriod/unitHandling/nanHandling/maxTrade/language/visualization/simulationMode deu mo ta cach do -> co dinh cho ca du an, de moi alpha so sanh duoc nhau. region/universe/delay va expression la cua alpha. decay/neutralization/truncation o giua: chung mo ta cach do NHUNG la cac tham so ha nghiem ve mat thong ke, nen de la tham so.
+
+**Impact on reported results:** neu ba tham so nay duoc gan cung cho moi alpha, moi so sanh giua cac alpha la cong bang — khong alpha nao duoc loi vi setting. Do la chuan de dung khi so sanh nhieu alpha. Ha nghiem: chi bang cach doi mot tham so tren mot tap alpha, khong dung de so sanh giua cac alpha.
+
+**Sentiment:** 8 — anh huong truc tiep tinh fair cua moi so sanh, nen phai noi ro trong paper.
+
+## 2026-11-04T15:59:52Z | methodology | score: 7 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Decision:** maxTrade fix theo region (ASI=ON, CHN=OFF, con lai=OFF) thay vi fix chung cho ca du an.
+
+**Alternatives considered:**
+- Fix chung OFF cho tat ca: rejected — user cho biet CHN can OFF trong khi ASI can ON.
+- De maxTrade la tham so (cùng decay/neutralization/truncation): rejected — user noi ro no "luon OFF" voi CHN va "luon ON" voi ASI, tuc la rule deterministic theo region, khong phai lua chon tuy bien.
+
+**Rationale:** quy tac deterministic theo region giong nhu region/delay/universe la thuoc tinh cua scope. Platform chap nhan ca hai gia tri o moi region (verify 201), nen day la quy tac cua du an chu khong phai rang buoc platform.
+
+**Impact on reported results:** alpha o ASI va CHN do voi maxTrade khac nhau, nen KHONG so sanh sharpe/fitness giua alpha o cac region khac nhau theo y nghia don vi. So sanh cong bang phai giu maxTrade theo region nhat dinh — quy tac nay dam bao dieu do.
+
+**Sentiment:** 7 — anh huong truc tiep tinh cong bang khi so sanh alpha giua cac region.
+
+## 2026-11-04T16:19:42Z | methodology | score: 9 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Decision:** Ba setting do (decay, neutralization, truncation) rut moi expression, ghi vao profile["settings"], va truyen nguyen bo do vao payload khi submit. neutralization chi rut trong 11 gia tri CHUNG cua moi region.
+
+**Alternatives considered:**
+- Fix ca 3 setting: rejected — user chon bien thien de alpha duoc do duoi nhieu dieu kien khac nhau.
+- Rut neutralization tuong doi theo tung region (goi COUNTRY cho ASI/EUR/GLB): rejected — neu chi mot phan nho alpha dung COUNTRY, phan lon dung gia tri chung, thi so sanh giua cac alpha roi vao 11 nhom khac nhau. Chi ruts gia tri chung giu moi alpha so sanh duoc trong bat ky region nao.
+
+**Rationale:** settings quyet dinh nghia cua sharpe/fitness, nen phai nam canh expression. Neu alpha A dung decay=0 va alpha B dung decay=20, thi "A tot hon B" khong co y nghia. Ghi vao profile la cach duy nhat de metrics luon di kem dieu kien do do.
+
+**PHAT HIEN QUAN TRONG ve nghhia cua "balanced":** FloatSampler dung BUCKET_FRACTIONS = (0.0198, 0.0873, 0.2619, 0.5) — day la quintile cua 252 ngay giao dich, KHONG phai 1/5 cua range. Tren range (0.01, 0.15) do rong 5 bucket la 0.0028 / 0.0094 / 0.0244 / 0.0333 / 0.0700, nen xac suat moi gia tri khac nhau rat nhau (do bang mau 72.0/unit o dau vs 2.9/unit o cuoi). Do do share tren 5 phan BANG NHAU cua range la 52.6 / 19.1 / 12.4 / 8.1 / 7.8 % — nghieng manh ve dau thap, khong phai phan bo phang bang. Uniform cho 20/20/20/20/20. "Balanced" trong ten sampler nghia la "moi bucket co 20% xac suat", KHONG phai "moi phan co do rong bang nhau".
+
+**Impact on reported results:** neu ba setting nay tiep tuc bien thien theo tung alpha, thi moi so sanh giua alpha phai ghi kem settings. Ty le mau theo tung gia tri truncation se nghieng ve dau thap (52.6% duoi 0.038) — mau se thieu dong dao o vung truncation cao. Neu can mau phan bo deu o ca 0.01..0.15, phai dung uniform, KHONG dung balanced. Neu can "balanced" theo y nghia 5 phan bang nhau, thi can sua BUCKET_FRACTIONS — nhung sua no se doi hanh vi cua TAT CA noi dung FloatSampler, nen la thay doi khoa hoc va phai bao cao.
+
+**Sentiment:** 9 — phat hien "balanced" khong con nghia phan bo deu la thu reviewer se hoi, va no anh huong truc tiep ty le mau.
+
+## 2026-11-05T16:29:35Z | methodology | score: 7 | tag: reverse readable expression
+
+**Tags:** reverse readable expression
+
+**Decision:** Sinh them mot ban readable nua: cung expression nhung boc reverse o ngoai cung, luu vao profile["reverse_readable_expression"].
+
+**Alternatives considered:**
+- Chi them reverse(...) vao expression raw: rejected — user muon ban readable (co comment + ten bien) cua alpha dao, de doc va de submit nhu ban thuong.
+- Boc reverse o moi assignment: rejected — se pha vong doi nghia: bien "a" o bang goc va "reverse(a)" o bang dao la hai bien khac nhau, doc se khong hieu gi. Boc o ngoai cung alpha giu nguyen cac sub-call.
+- Dung lai chinh explain() tren reverse(expression) ma khong viet method rieng: rejected — explain() ghep nhieu buoc (parse, chon node, hoi model, verify, format); goi lai no se nhan doi ma nhung phai tach code. Method rieng giu doc lap.
+
+**Rationale:** reverse la phep phu dinh "- x" cua platform. Mot alpha co correlation am la mot alpha co tin hieu nguoc dau, va bang cach doi dau ma giu nguyen toan bo phan tinh cua tin hieu, ta lay duoc alpha tot hon ma khong phai sinh lai. Bai viet comment cua ban dao do LLM viet lai cho dung phu dinh, nen no doc dung: implemention cua no bat dau bang "Computes reverse".
+
+**Impact on reported results:** ba setting + expression + ban dao deu nam trong profile, nen khong co thay doi gi so voi truoc. Thoi gian sinh alpha tang: moi alpha goi LLM 3 lan thay vi 2. Khi so sanh hai alpha phai biet alpha nao la ban dao, vi sharpe doi dau.
+
+**Sentiment:** 7 — anh huong thoi gian sinh alpha va cach bao cao so sanh, nen phai noi ro trong paper.
+
+## 2026-11-05T16:45:31Z | methodology | score: 8 | tag: simulation settings
+
+**Decision:** Payload builder nam trong `main.py`, khong tach ra module rieng, va duoi dang `simulation_payload(expression, scope, decay, neutralization, truncation)` tra dict co "type"/"settings"/"regular" theo dung thu tu key cua template.
+
+**Alternatives considered:**
+- Module rieng `Functions/simulation.py`: rejected — user da xoa co y module do va noi "chi sua trong main.py"; tach file ra se lap lai dung thu tuc bi loai bo.
+- Dung `**FIXED_SETTINGS` de gop setting co dinh: rejected — `**` dat key fixed LEN TRUOC, khong khop thu tu template (instrumentType phai dung dau). Dict literal ghi truc tiep moi setting la de thu tu kiem soat duoc.
+- Trong `profile` luon: rejected — profile mo ta alpha, settings la thu do luong khac alpha.
+
+**Rationale:** `main.py` la entry point cua pipeline (Rule 12: pipeline changes go in main()). Payload builder chi phuc vu main va khong duoc dung o cho nao khac. Thu tu key quan trong vi payload nao cung in ra terminal de nhin, va template cua user co thu tu co dinh.
+
+**Impact on reported results:** `decay`, `neutralization`, `truncation` lay tu `profile["settings"]` (random khi build), nen moi alpha co mot bo setting rieng — dung nhu dac ta, nhung alpha so sanh nhau phai dung chung setting. `maxTrade` theo rule region: ASI ON, CHN OFF, con lai OFF.
+
+**Sentiment:** 8 — quyet dinh noi dung payload len platform, anh huong truc tiep ket qua alpha.
+
+## 2026-11-05T16:45:31Z.1 | methodology | score: 8 | tag: reverse description
+
+**Decision:** Alpha dao co `reverse_description` rieng, va shape cua PATCH la `{"regular": {"description": <text>}}`.
+
+**Alternatives considered:**
+- Dung chung `description` cua alpha goc: rejected — alpha dao la MOT alpha khac, text phai mo ta `reverse(<expr>)`, dung chung se mo ta sai alpha duoc submit.
+- Key `regular_desc`: rejected — platform tra 400 `{"regularDesc":["Unexpected property."]}`. `ace_lib.set_alpha_properties` trong folder reference bien doi `regular_desc` thanh `regular.description` TRUOC khi gui, nen doc reference ma khong bien doi la copy sai shape cua API that.
+- `description` co chua `reverse`: rejected — khi `_trim` cat, cau o cuoi bi mat truoc (da gap loi nay).
+
+**Rationale:** Description la field rieng cua alpha, `PATCH /alphas/{id}`. Platform tra ve `regularDesc` trong error nen `regular_desc` khong phai key cua API — key that la nested trong `regular`. Verify duoc bang alpha that: POST 201 -> alpha `9qxlxq8e` COMPLETE -> PATCH 200 -> GET alpha echo lai description DUNG Y HET.
+
+**Impact on reported results:** Khong doi con so. Nhung khi so sanh alpha voi alpha, phai biet alpha nao la ban dao, vi sharpe doi dau. Bai deterministic fallback cua ban dao dat cau "negated" o DAU text, vi `_trim` giu phan dau va cat phan cuoi.
+
+**Sentiment:** 8 — shape sai thi alpha khong duoc submit, nen verify tren platform that chu khong chi doc reference.

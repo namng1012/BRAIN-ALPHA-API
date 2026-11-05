@@ -3155,3 +3155,225 @@
 **Open questions:** none
 
 **Sentiment:** 6 — thêm metadata vào profile, có verify hậu quả.
+
+## 2026-11-04T15:27:33Z | chat-summary | score: 7 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Request:** Hỏi ý nghĩa của "visualization" trong payload simulation, và cho biết sẽ fixed 7 attribute: pasteurization=ON, testPeriod=P0Y0M0D, unitHandling=VERIFY, instrumentType=EQUITY, type=REGULAR, nanHandling=ON, simulationMode=FULL.
+
+**Outcome:** Đọc schema sống từ OPTIONS /simulations (session cache còn sống, không cần login mới). 21 setting keys, 16 required=True. visualization: type=boolean, required=True, không có choices, không có default, label "Visualization" — không có mô tả nào trong schema. Tra tài liệu platform: visualization là cờ bật/tắt trả về dữ liệu trực quan (chart) của alpha; không ảnh hưởng IS stats. 7 attribute user định fix đều có giá trị hợp lệ trong schema sống: pasteurization choices=[ON,OFF], unitHandling choices=[VERIFY] (chỉ 1 giá trị), nanHandling choices=[ON,OFF], simulationMode choices=[FULL,QUICK] default=FULL, instrumentType choices=[EQUITY], type=REGULAR (top-level, không nằm trong settings), testPeriod type=string free-form.
+
+**Files touched:**
+- Diary/conversation-log.md
+
+**Open questions:** (1) nanHandling=ON thay đổi OFF mặc định của reference — ON thay NaN bằng 0, đây là thay đổi ngữ nghĩa số liệu, cần user xác nhận là cố ý. (2) Chưa chốt các setting còn lại: decay, neutralization, truncation, maxTrade, language, visualization, testPeriod, simulationMode — trong đó decay/neutralization/truncation ảnh hưởng trực tiếp IS stats nên có thể cần biến thiên.
+
+**Sentiment:** 7 — câu hỏi tra cứu, nhưng phát hiện schema có cờ required nên payload thiếu field sẽ bị từ chối.
+
+## 2026-11-04T15:42:33Z | chat-summary | score: 8 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Request:** Fixed thêm language=FASTEXPR, testPeriod=P1Y, visualization=False (sau turn trước đã fixed pasteurization, unitHandling, instrumentType, type, nanHandling, simulationMode).
+
+**Outcome:** Tạo Functions/simulation.py mới với FIXED_SETTINGS (9 setting cố định) + ALPHA_TYPE + hàm simulation_payload(expression, scope, decay, neutralization, truncation). Ba setting còn lại để tham số vì chúng đổi cách platform đo. Verify trên API sống: schema có 21 setting, 16 required=True; selectionHandling/selectionLimit tuy required nhưng thuộc loại SUPER, payload REGULAR không có vẫn được chấp nhận (POST /simulations -> 201). Poll thật -> alpha qML00YaV, sharpe -1.6, fitness -0.7, turnover 0.5883. Docs/ace-simulation.md thêm §9 (payload builder của dự án, bảng setting, kết quả đo).
+
+**Files touched:**
+- Functions/simulation.py (file moi)
+- Docs/ace-simulation.md
+- Diary/conversation-log.md
+
+**Verify:** (1) Payload hợp lệ theo schema sống: mọi setting required đều có mặt, mọi giá trị nằm trong choices/range, không có key lạ. (2) POST /simulations -> 201 Created. (3) Poll tới alpha id, đọc is metrics thật. (4) testPeriod P0Y0M0D vs P1Y vs P2Y: metrics VA checks GION HET NHAT (sharpe -1.6, fitness -0.7, cung bo fail LOW_2Y_SHARPE) — testPeriod khong anh huong do. (5) nanHandling ON vs OFF: metrics giong het tren expression nay (close coverage day du); khac biet chi hien voi field thua. (6) main.py exit 0, khong doi.
+
+**Open questions:** (1) decay/neutralization/truncation van de tham so — user chua chot dat gia tri. (2) Chua noi payload vao main.py (chua co buoc simulate) — theo yeu cau "khoan code" o cac turn truoc, hien chi tao module rieng.
+
+**Sentiment:** 8 — module payload duoc verify truc tiep tren platform, khong phai suy ra tu reference code.
+
+## 2026-11-04T15:55:34Z | chat-summary | score: 8 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Request:** "chốt lại các attribute fixed và những cái có thể thay đổi"
+
+**Outcome:** Chốt lại trong Functions/simulation.py (FIXED_SETTINGS 9 setting, ALPHA_TYPE, 3 tham so) + Docs/ace-simulation.md §9.1/9.1.1/9.1.2. Phat hien moi quan trong: componentActivation bi platform TU CHOI voi type REGULAR (HTTP 400: "Component activation mode IS is not allowed for simulation type REGULAR") — schema danh dau optional default IS nhung REGULAR khong duoc phep. maxPosition va lookback deu duoc chap nhan (201) nhung khong can cho REGULAR. Da them doan nay vao docstring cua simulation_payload.
+
+**Files touched:**
+- Functions/simulation.py
+- Docs/ace-simulation.md
+- Diary/conversation-log.md
+
+**Verify:** Payload 15 setting (9 fixed + region/universe/delay + decay/neutralization/truncation), top-level chi co type/settings/regular. Moi required setting co mat (tru selectionHandling/selectionLimit thuoc SUPER), moi key ton tai trong schema, moi value hop le -> POST /simulations 201. main.py exit 0.
+
+**Open questions:** (1) Ba tham so decay/neutralization/truncation chua co gia tri cu the cho tung scope — hien mac dinh cua platform. (2) Chua noi simulate vao main.py.
+
+**Sentiment:** 8 — chot lai ranh giop fixed/可变, va phat hien componentActivation bi loai REGULAR.
+
+## 2026-11-04T15:59:52Z | chat-summary | score: 8 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Request:** maxTrade khong fixed chung, ma doi theo region: CHN luon OFF, ASI luon ON.
+
+**Outcome:** maxTrade chuyen tu FIXED_SETTINGS sang bang rule theo region: MAX_TRADE_BY_REGION = {ASI: ON, CHN: OFF}, MAX_TRADE_DEFAULT = OFF cho 9 region con lai. simulation_payload lay maxTrade tu bang rule theo scope["region"]. Docs/ace-simulation.md them §9.1.1 va doi so §9.1.2/9.1.3.
+
+**Files touched:**
+- Functions/simulation.py
+- Docs/ace-simulation.md
+- Diary/conversation-log.md
+
+**Verify:** (1) Platform chap nhan ca ON va OFF o moi region — kiem o ASI/1/TOP500, CHN/0/TOP2000U, USA/1/TOP3000: 201 cho ca hai gia tri. (2) Rule dung tren TAT CA 41 scope: moi region chi ra mot gia tri, khop voi mong doi (ASI=ON, 10 region con lai=OFF). (3) POST that cho 3 region dac biet: 201/201/201 (lan USA bi 429 do rate limit tu loat truoc, cho lai sau 45s ra 201). (4) Moi required setting van co mat. (5) main.py exit 0.
+
+**Open questions:** Ly do "mot lenh don le du lam dich chuyen vi o Trung Quoc" do user dua ra, chua co can chuc kiem chung doc lap — da ghi vao comment cua code nhung khong phai do cua chinh toi.
+
+**Sentiment:** 8 — quy tac theo region, kiem duoc tren ca 41 scope va tren platform that.
+
+## 2026-11-04T16:19:42Z | chat-summary | score: 8 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Request:** Them vao profile cua build() 3 setting con lai, random: decay (IntegerSampler 0..20 unique), neutralization, truncation (FloatSampler 0.01..0.15 balanced, 4f). Note user: nen them cac def _*() trong class ExpressionBuilder truoc khi edit build().
+
+**Outcome:** Them 3 method _draw_decay / _draw_neutralization / _draw_truncation vao ExpressionBuilder truoc build(), kem 3 constant (DECAY_RANGE, TRUNCATION_RANGE, NEUTRALIZATIONS) va 3 entropy stream rieng (1,2,3). build() rut 3 setting moi expression va truyen vao _profile(), ghi vao profile["settings"]. Docs/all-operators.md §10.4 va Docs/ace-simulation.md §9.1.2 cap nhat.
+
+**Files touched:**
+- main.py
+- Docs/all-operators.md
+- Docs/ace-simulation.md
+- Diary/conversation-log.md
+
+**Verify:** (1) settings trong profile dung 3 key, decay int, truncation float 4 chu so thap phan. (2) replicate(profile) == expression, profile JSON-serializable. (3) Moi gia tri setting hop le theo schema song (decay 0..512, truncation 0..1, neutralization trong 11 gia tri chung cua 11 region). (4) Phan bo do bang: decay 21 gia tri deu ~280 lan/6000 (uniform), neutralization 11 muc deu ~545 (uniform), truncation 4 chu so thap phan. (5) Tương quan giua 3 draw ~0 (doc lap). (6) END-TO-END THAT tren platform: build -> profile -> simulation_payload(**profile["settings"]) -> POST /simulations 201 -> GET /alphas/{id} echo lai decay=6, neutralization=SUBINDUSTRY, truncation=0.0685 GION HET profile. (7) main.py exit 0.
+
+**Open questions:** (1) PHAT HIEN: FloatSampler "balanced" KHONG chia range thanh 5 phan bang nhau — no dung BUCKET_FRACTIONS la quintile cua 252 ngay giao dich (0.0198, 0.0873, 0.2619, 0.5) nen tren range (0.01,0.15) 5 bucket co do rong 0.0028/0.0094/0.0244/0.0333/0.0700. Do do share tren 5 phan bang nhau la 52.6/19.1/12.4/8.1/7.8 % — nghieng manh ve dau thap. Uniform se cho 20/20/20/20/20. Da ghi vao methodology, chua doi vi user yeu cau "balanced". (2) Chua noi simulate vao main.py.
+
+**Sentiment:** 8 — end-to-end verify tren platform that, va bat duoc mot lech ve y nghia cua "balanced".
+
+## 2026-11-04T16:52:21Z | chat-summary | score: 6 | tag: expression profile
+
+**Tags:** expression profile
+
+**Request:** "trong main.py (278-370) toi nghi khong can return ra expression vi profile da co gan nhu moi thu hay dieu chinh trong main.py"
+
+**Outcome:** ExpressionBuilder.build() doi tu tra tuple (expression, profile) sang tra profile. Expression van nam trong profile duoi key "expression" nen khong mat thong tin. Cap nhat 3 call site: main.py (future.result() tra (n, profile), lay expression = profile["expression"]), Functions/alpha_worker.py (generate() tra (n, profile)), va docstring cua build(). Docs/expression-builder.md §1 bang method + §5 profile, Docs/all-operators.md §10.4.
+
+**Files touched:**
+- main.py
+- Functions/alpha_worker.py
+- Docs/expression-builder.md
+- Docs/all-operators.md
+- Diary/conversation-log.md
+
+**Verify:** build() tra dict (profile) co 8 key: expression, operator_count, scope, settings, data, levels, counts, tree. replicate(profile) == profile["expression"] True. Profile JSON-serializable. Profile doc lap du de submit: simulation_payload(profile["expression"], profile["scope"], **profile["settings"]) ra payload REGULAR hop le. main.py exit 0, in [1] va [2] deu identical=True.
+
+**Open questions:** (1) Operator builders trong Functions/operators.py van tra tuple (expression, profile) — khong doi, vi chung la API public khac va tai lieu §8.1 cua all-operators.md mo ta rieng. (2) main_v0.py chi dung MatrixBinary.get, khong dung build.
+
+**Sentiment:** 6 — don gian hoa API, co verify lai khong mat thong tin.
+
+## 2026-11-05T16:09:17Z | chat-summary | score: 7 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Request:** In payload theo template (type/settings/regular) ra terminal moi lan chay main.py, voi settings theo dung thu tu template.
+
+**Outcome:** Them vao main.py (module level, ngay truoc def main()): MAX_TRADE_BY_REGION {ASI: ON, CHN: OFF} + MAX_TRADE_DEFAULT "OFF" + ham simulation_payload(expression, scope, decay, neutralization, truncation) tra payload REGULAR. Ham nay dung truc tiep FIXED_SETTINGS vao dict (khong dung **FIXED_SETTINGS) de thu tu key khop DUNG template: instrumentType, region, universe, delay, decay, neutralization, truncation, pasteurization, testPeriod, unitHandling, nanHandling, maxTrade, language, visualization, simulationMode. Trong main(), sau khi in expression, in them json.dumps(payload, indent=2) lay settings tu profile["scope"] va profile["settings"]. Them import json.
+
+**Files touched:**
+- main.py
+- Diary/conversation-log.md
+
+**Verify:** (1) Key order cua payload khop template (assert list(p) == ["type","settings","regular"] va 15 key trong settings dung thu tu) -> True. (2) Moi required setting co mat, moi key ton tai trong schema song, neutralization/decay/truncation trong choices/range -> SCHEMA OK. (3) main.py chay that: in payload day du cho alpha [1], region GLB, universe TOPDIV3000, decay 13, neutralization SUBINDUSTRY, truncation 0.0118, maxTrade OFF. exit 0.
+
+**Open questions:** (1) User da xoa co y Functions/simulation.py, Functions/simulate.py va Docs/simulation-waiting.md de lam lai tu dau — payload builder duoc viet lai trong main.py cho khop, khong con thanh module rieng. (2) Chua noi POST /simulations vao main.py — hien chi in.
+
+**Sentiment:** 7 — payload builder viet lai trong main.py theo y "chi sua trong main.py".
+
+## 2026-11-05T16:16:25Z | chat-summary | score: 7 | tag: readable expression
+
+**Tags:** readable expression
+
+**Request:** Thay gia tri "regular" trong payload (terminal 1.txt:17-39) bang readable_expression (terminal 1.txt:40-61).
+
+**Outcome:** Trong main(), payload giu "regular" = profile["readable_expression"] (comment + assignments + alpha) thay vi expression raw. Fallback ve expression raw khi profile khong co readable_expression. Comment giai thich: readable form cung expression voi ten bien con va comment, va expansion cua no da duoc verify co dung AST goc.
+
+**Files touched:**
+- main.py
+- Diary/conversation-log.md
+
+**Verify:** (1) main.py chay that — payload["regular"] bay "/* HYPOTHESIS ... */\nranked_value_1 = rank(...);\n..." thay vi expression raw. (2) Platform chap nhan ca hai dang: raw single-line POST 201, multi-line co assignment POST 201. (3) Raw single-line poll toi alpha qML7xjK1 COMPLETE.
+
+**Open questions:** (1) Payload JSON string "regular" bay chua comment + nhieu dong, nen terminal xem kho hon ban JSON don dong — can biet day co phai thu can cua user khong. (2) Chi in, chua noi POST /simulations vao main.py.
+
+**Sentiment:** 7 — thay theo yeu cau, verify tren platform that.
+
+## 2026-11-05T16:29:35Z | chat-summary | score: 7 | tag: reverse readable expression
+
+**Tags:** reverse readable expression
+
+**Request:** Trong def build() cua ExpressionBuilder, them "reverse-readable-expression" vao profile cung voi "readable-expression". Neu readable_expression ket thuc bang vector_neut(...) thi boc no voi reverse trong Functions/operators.py, va them ban do vao profile.
+
+**Outcome:** Them ReadableAlphaBuilder.explain_reversed(llm, expression, profile, operators) trong Functions/LLM_Explain/builder.py — parse reverse(<expression>), chon node, doi ten, verify, format, giong het explain(). _explain() trong main.py tra 3 gia tri (readable, reversed, description); build() gan profile["reverse_readable_expression"]. main() in ban dao sau ban readable. Docs/readable-alpha.md them §1.1, Docs/alpha-description.md §8.1 them task moi.
+
+**Files touched:**
+- Functions/LLM_Explain/builder.py
+- main.py
+- Docs/readable-alpha.md
+- Docs/alpha-description.md
+- Diary/conversation-log.md
+
+**Verify:** (1) explain_reversed voi llm=None: verify_expansion PASSED cho ca hai ban — ban dao mo rong ve dung AST cua reverse(<expression>), ban thuong ve dung AST cua <expression>. (2) Final alpha cua ban dao bat dau bang "reverse(" va khac ban thuong. (3) main.py chay that voi LLM: in ca hai ban, ban dao ket thuc bang reverse(intermediate_component_2). (4) PLATFORM THAT: POST ban dao readable lam "regular" -> 201, poll -> alpha 9qxlW3dd status COMPLETE.
+
+**Open questions:** (1) explain_reversed goi LLM mot LAN NUA cho ban dao, nen thoi gian sinh alpha tang ~1/3 (3 task tuyen tiep thay vi 2). (2) reverse la phep phu dinh don gian nen sharpe doi dau, khong phai tao alpha tot hon.
+
+**Sentiment:** 7 — tinh nang doc lap, verify bang chinh co che verify cua readable.py + test platform that.
+
+## 2026-11-05T16:42:02Z | chat-summary | score: 7 | tag: reverse description
+
+**Tags:** reverse description
+
+**Request:** Phien ban reverse cung can co payload (terminal 1.txt:147-177) va description rieng (terminal 1.txt:235-245).
+
+**Outcome:** Functions/LLM_Explain/description.py: them REVERSE_DESCRIPTION, build_reversed_payload (expression = reverse(<expr>), operator facts cua expr goc + reverse o level "outer"), explain_reversed, va tach _render_from_model de chia se phan parse + fallback. deterministic_idea va deterministic_operators nhan them tham so negated de fallback cua ban dao nhac reverse. main.py: _explain tra 4 gia tri, build() gan profile["reverse_description"], main() in them payload JSON cua ban dao + readonly + reverse_description.
+
+**Files touched:**
+- Functions/LLM_Explain/description.py
+- main.py
+- Docs/alpha-description.md
+- Diary/conversation-log.md
+
+**Verify:** (1) reverse_description (deterministic) khac description thuong, co nho "reverse". (2) main.py chay that voi LLM: in 2 payload JSON + 2 readable + 2 description, ban dao ket thuc bang reverse(...). (3) PLATFORM THAT: POST payload ban dao -> 201, poll -> alpha 9qxlxq8e COMPLETE; PATCH /alphas/{id} voi {"regular": {"description": desc}} -> 200, GET alpha echo lai description DUNG Y HET. (4) Key PATCH dung la "regular": {"description": ...}, KHONG phai "regular_desc" — ban "regular_desc" bi platform tu choi 400 "Unexpected property".
+
+**Open questions:** (1) PATCH shape dung duoc xac nhan tren alpha that nhung chua noi vao main.py — van chi in. (2) Bai deterministic_idea cua ban dao dat cau "negated" o DAU chu khong phai cuoi.
+
+**Sentiment:** 7 — truc tiep quyet dinh alpha co duoc submit hay khong, nen verify end-to-end tren platform.
+
+## 2026-11-05T16:45:41Z | chat-summary | score: 8 | tag: session summary
+
+**Tags:** session summary
+
+**Request:** Tong ket phiien lam viec 2026-11-05 (nhiều lượt): don gian hoa API build(), them payload builder, thay bang readable expression, them ban reverse.
+
+**Outcome:** Phiên gồm 5 thay đổi độc lập, tất cả đã verify và không đổi hành vi sinh expression:
+(1) `build()` đổi từ trả tuple `(expression, profile)` sang trả **profile thôi**; expression nằm trong profile dưới key "expression". 3 call site cập nhật (main.py, Functions/alpha_worker.py, docstring).
+(2) Thêm `simulation_payload()` + `MAX_TRADE_BY_REGION` trong main.py (module level) — user đã xóa Functions/simulation.py và Functions/simulate.py để làm lại từ đầu, nên payload builder viết lại trong main.py theo y "chỉ sửa trong main.py".
+(3) Payload dùng **readable_expression** làm giá trị "regular" (comment + assignments + alpha), không dùng expression raw.
+(4) Thêm `ReadableAlphaBuilder.explain_reversed()` -> `profile["reverse_readable_expression"]`: cùng expression bọc `reverse` ở ngoài cùng alpha.
+(5) Thêm `description.explain_reversed()` -> `profile["reverse_description"]`, cùng payload JSON riêng cho bản reverse trong main().
+
+**Files touched:**
+- main.py
+- Functions/alpha_worker.py
+- Functions/LLM_Explain/builder.py
+- Functions/LLM_Explain/description.py
+- Docs/expression-builder.md
+- Docs/all-operators.md
+- Docs/readable-alpha.md
+- Docs/alpha-description.md
+- Diary/conversation-log.md
+- Diary/code-technique.md
+- Diary/methodology.md
+
+**Verify:** (1) `build()` tra dict 8 key; `replicate(profile) == profile["expression"]` True; profile JSON-serializable; profile TỰ ĐỦ để submit (simulation_payload từ profile ra payload REGULAR hợp lệ). (2) Payload: key order khớp template, hợp lệ theo schema sống (mọi required setting có mặt, mọi value trong choices/range). (3) Platform nhận cả 3 dạng "regular": raw single-line 201, multi-line có assignment 201, readable form 201 + poll COMPLETE. (4) Bản reverse: verify_expansion PASSED (mở rộng về đúng AST của reverse(<expr>)); POST 201 -> alpha 9qxlxq8e COMPLETE; PATCH {"regular": {"description": ...}} 200; GET echo đúng y hết description. (5) main.py exit 0.
+
+**Open questions:** (1) Chưa nối POST /simulations và PATCH vào main.py — hiện chỉ in ra terminal. (2) `reverse` chỉ hữu ích khi alpha gốc ra correlation âm; không tạo alpha tốt hơn ngoài việc đổi dấu. (3) Sinh alpha giờ gọi LLM 4 lần thay vì 2 (2 readable + 2 description), tuần tự trên cùng GPU — thời gian tăng ~1/3.
+
+**Sentiment:** 8 — phiên đóng gói được toàn bộ đường từ sinh expression đến payload submit, mọi bước đều có verify trên platform thật.

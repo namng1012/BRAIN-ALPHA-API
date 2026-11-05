@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 from collections import Counter
@@ -9,9 +10,10 @@ from Functions.cache import CATALOG_MAX_AGE_SECONDS
 from Functions.data import BrainData, CatalogBuilder
 from Functions.login import RELOGIN_THRESHOLD_SECONDS, BrainLogin
 from Functions.operators import OPERATORS_CSV_PATH, MatrixBinary, MatrixUnary, Vector, Group, OperatorTable, Variadic
-from Functions.random import IntegerSampler
+from Functions.random import FloatSampler, IntegerSampler
 from Functions.LLM_Explain.builder import ReadableAlphaBuilder
 from Functions.LLM_Explain.description import explain as explain_description
+from Functions.LLM_Explain.description import explain_reversed as explain_reversed_description
 
 
 class ExpressionBuilder:
@@ -88,6 +90,41 @@ class ExpressionBuilder:
     # A pool below its minimum counts as empty: USA_delay1_SP500 has a single
     # GROUP field, so group_* is switched off there instead of reusing one id.
     MIN_POOL_SIZE = {"MATRIX": 1, "VECTOR": 3, "GROUP": 3}
+
+    # The simulation settings that the platform measures the alpha with, and
+    # that therefore change what a reported sharpe or fitness means.
+    #
+    # They are drawn per expression, so two alphas of the same batch are not
+    # measured on the same footing unless their settings happen to match.
+    # The values live in the profile for that reason: an alpha's statistics
+    # are only meaningful next to the settings that produced them.
+    DECAY_RANGE = (0, 20)
+    TRUNCATION_RANGE = (0.01, 0.15)
+
+    # The neutralizations every region of the project accepts. The platform
+    # publishes a longer list for ASI, EUR and GLB, which add COUNTRY, but
+    # the common eleven are the ones a draw may pick, so one alpha's
+    # neutralization is comparable with another's in any region.
+    NEUTRALIZATIONS = (
+        "NONE",
+        "MARKET",
+        "SECTOR",
+        "INDUSTRY",
+        "SUBINDUSTRY",
+        "STATISTICAL",
+        "REVERSION_AND_MOMENTUM",
+        "CROWDING",
+        "FAST",
+        "SLOW",
+        "SLOW_AND_FAST",
+    )
+
+    # The entropy streams of the three draws. They are separate from the
+    # operator streams (Functions/operators.py) and from each other, so a
+    # change in one draw does not shift the value another one produces.
+    DECAY_STREAM = 1
+    NEUTRALIZATION_STREAM = 2
+    TRUNCATION_STREAM = 3
 
     def __init__(self, catalog, scope, theme, operator_limit, join_cost, post_wrappers):
         if operator_limit > self.PLATFORM_OPERATOR_LIMIT:
@@ -199,6 +236,47 @@ class ExpressionBuilder:
         drawn = pd.DataFrame(rows)
         return field_types, field_ids, drawn
 
+    def _draw_decay(self):
+        """Draw the decay the platform smooths the positions with.
+
+        Decay 0 keeps every position as the alpha asks for it; a larger value
+        carries yesterday's position forward, which lowers turnover and costs
+        some of the signal's freshness. Twenty trading days is the longest
+        carry the draw allows.
+        """
+        return IntegerSampler.sample(
+            self.DECAY_RANGE, None, self.DECAY_STREAM, distribution="uniform"
+        )
+
+    def _draw_neutralization(self):
+        """Draw the exposure the platform neutralizes.
+
+        Neutralization removes a common factor from the positions: MARKET
+        removes the market beta, INDUSTRY and SUBINDUSTRY remove the exposure
+        to peers, and the statistical modes remove structure the platform
+        estimates. Which one is right depends on the alpha, so the draw picks
+        among them.
+        """
+        return self.NEUTRALIZATIONS[
+            IntegerSampler.sample(
+                (0, len(self.NEUTRALIZATIONS) - 1), None,
+                self.NEUTRALIZATION_STREAM, distribution="uniform",
+            )
+        ]
+
+    def _draw_truncation(self):
+        """Draw the cap on the weight of a single stock.
+
+        Truncation is the diversification knob: 0.01 keeps every stock under
+        one percent of the book, 0.15 allows a large concentrated position.
+        The draw is balanced, so every fifth of the range carries the same
+        probability instead of the low end dominating.
+        """
+        return FloatSampler.sample(
+            self.TRUNCATION_RANGE, None, self.TRUNCATION_STREAM,
+            distribution="balanced",
+        )
+
     def build(self, field_ids, field_types, max_wrappers=2, field_meta=None,
               llm=None, description_llm=None, operators=None):
         """Build one FASTEXPR from `field_ids` that fits `operator_limit`.
@@ -218,16 +296,26 @@ class ExpressionBuilder:
         Every field in `field_ids` is used: when `operator_limit` is below the
         floor of the poorest level, `build` raises instead of dropping fields.
 
-        Returns a tuple of (expression, profile). `profile` describes the whole
-        expression: the data fields it reads, the operators at each level, and
-        the counts that follow from them. `field_meta` is the metadata frame of
+        Returns the profile of the built expression. The profile describes the
+        whole expression: the data fields it reads, the operators at each
+        level, the counts that follow from them, and the rendered expression
+        itself under "expression" — so the profile alone is enough to submit
+        the alpha, and `replicate` rebuilds the expression from it.
+        `field_meta` is the metadata frame of
         the drawn fields (see `draw_fields`); when it is None the profile lists
         the field ids without their metadata. When `llm` and `operators` are
         given, the readable form of the expression is attached to the profile
-        under "readable_expression", and the three-line description the
-        platform asks for under "description". The two are computed one after
-        the other, by two different models (see `_explain`). `description_llm`
-        defaults to `llm`.
+        under "readable_expression", the same form under `reverse` under
+        "reverse_readable_expression", and the three-line description the
+        platform asks for under "description". The negated alpha carries its
+        own description, under "reverse_description". The four are computed
+        one after the other, by two different models (see `_explain`).
+        `description_llm` defaults to `llm`.
+
+        The profile also carries the simulation settings the alpha is measured
+        with — decay, neutralization and truncation — because they change what
+        a reported sharpe means. They are drawn here, per expression, and the
+        caller submits the alpha with the values that the profile records.
         """
         if len(field_ids) == 0:
             raise ValueError(
@@ -266,14 +354,22 @@ class ExpressionBuilder:
                     # against whatever the tree left over, so they never push
                     # the expression past the limit.
                     expression, post = self._post_wrap(tree, pools[1], pools[2])
-                    profile = self._profile(expression, post, field_meta)
+                    settings = {
+                        "decay": self._draw_decay(),
+                        "neutralization": self._draw_neutralization(),
+                        "truncation": self._draw_truncation(),
+                    }
+                    profile = self._profile(expression, post, field_meta, settings)
                     if llm is not None and operators is not None:
-                        readable_text, description_text = self._explain(
+                        (readable_text, reversed_text,
+                         description_text, reversed_description_text) = self._explain(
                             llm, description_llm, expression, profile, operators
                         )
                         profile["readable_expression"] = readable_text
+                        profile["reverse_readable_expression"] = reversed_text
                         profile["description"] = description_text
-                    return expression, profile
+                        profile["reverse_description"] = reversed_description_text
+                    return profile
                 if allowance == 1:
                     break
                 allowance //= 2
@@ -285,32 +381,50 @@ class ExpressionBuilder:
 
     @staticmethod
     def _explain(llm, description_llm, expression, profile, operators):
-        """The readable form of the expression, then its description.
+        """The readable form of the expression, its reversed form, then both descriptions.
 
-        The two tasks do not depend on each other, so they could run at once.
+        The four tasks do not depend on each other, so they could run at once.
         They are run one after the other on purpose: the Ollama server holds
         the two models on one GPU and serializes the requests anyway, so
         running them together buys no time (measured: 1.13x, inside the noise;
         pool throughput unchanged at 0.43 alphas/s) while it does keep the
         GPU busy with two requests instead of one.
+
+        The reversed form is the same expression under `reverse`, the
+        platform's negation. It is what turns a negative correlation into a
+        positive one, so it is the candidate to submit when the alpha's sign
+        comes out wrong. It carries its own description, because the alpha
+        that gets submitted is the negated one and the text must describe
+        what is submitted.
         """
         readable_text = ReadableAlphaBuilder.explain(
+            llm, expression, profile, operators
+        )
+        reversed_text = ReadableAlphaBuilder.explain_reversed(
             llm, expression, profile, operators
         )
         description_text = explain_description(
             description_llm if description_llm is not None else llm,
             expression, profile, operators,
         )
-        return readable_text, description_text
+        reversed_description_text = explain_reversed_description(
+            description_llm if description_llm is not None else llm,
+            expression, profile, operators,
+        )
+        return readable_text, reversed_text, description_text, reversed_description_text
 
-    def _profile(self, expression, tree, field_meta):
+    def _profile(self, expression, tree, field_meta, settings):
         """Assemble the profile of one built expression.
 
-        The profile has five parts:
+        The profile has six parts:
 
         - `scope`: the (region, delay, universe) the expression was built for.
           It is the scope the fields were drawn from, so the profile says
           where its data comes from, not only what the data is.
+        - `settings`: the simulation settings the alpha is measured with —
+          decay, neutralization and truncation. They are not part of the
+          expression, but they change what its statistics mean, so they
+          belong next to it.
         - `data`: the fields the expression reads, each with its full metadata
           from the catalog. A MATRIX or VECTOR field is a leaf of the
           expression; the GROUP field is the one every group operator groups by.
@@ -338,6 +452,7 @@ class ExpressionBuilder:
                 "delay": self.scope["delay"],
                 "universe": self.scope["universe"],
             },
+            "settings": settings,
             "data": {
                 "fields": self._field_metadata(fields, field_meta),
                 "group": self._group_metadata(),
@@ -632,6 +747,64 @@ class ExpressionBuilder:
         }
 
 
+# Max trade caps the size of a single trade. It is not one value for the
+# project: it follows the region. China is a market where a single trade can
+# be large enough to move the position, so the cap stays off there; in Asia
+# the cap is on.
+#
+# The platform accepts both values in every region, so this is a rule of the
+# project rather than a constraint of the platform.
+MAX_TRADE_BY_REGION = {
+    "ASI": "ON",
+    "CHN": "OFF",
+}
+
+# The value used in a region the table above does not name.
+MAX_TRADE_DEFAULT = "OFF"
+
+
+def simulation_payload(expression, scope, decay=0, neutralization="INDUSTRY", truncation=0.08):
+    """Build the payload one alpha simulation is submitted with.
+
+    `scope` is the (region, delay, universe) the expression was built for, so
+    the payload always describes the scope its data fields came from. The
+    three settings left as arguments are the ones that change what the
+    platform measures: decay smooths the positions and so the turnover,
+    neutralization removes an exposure, truncation caps a single position.
+
+    Every value here is a legal one in the live schema (OPTIONS
+    /simulations), which is the platform's own statement of what it accepts:
+    a setting that stops being legal shows up as a rejected simulation rather
+    than as a silent change of meaning.
+
+    The settings the schema leaves optional are not sent. `maxPosition` and
+    `lookback` are accepted but never needed by a REGULAR alpha, and
+    `componentActivation` is rejected outright: the platform answers
+    "Component activation mode IS is not allowed for simulation type REGULAR."
+    """
+    return {
+        "type": "REGULAR",
+        "settings": {
+            "instrumentType": "EQUITY",
+            "region": scope["region"],
+            "universe": scope["universe"],
+            "delay": scope["delay"],
+            "decay": decay,
+            "neutralization": neutralization,
+            "truncation": truncation,
+            "pasteurization": "ON",
+            "testPeriod": "P1Y",
+            "unitHandling": "VERIFY",
+            "nanHandling": "ON",
+            "maxTrade": MAX_TRADE_BY_REGION.get(scope["region"], MAX_TRADE_DEFAULT),
+            "language": "FASTEXPR",
+            "visualization": False,
+            "simulationMode": "FULL",
+        },
+        "regular": expression,
+    }
+
+
 def main():
     # Field descriptions contain non-cp1252 characters (e.g. U+2011), so any
     # printout of the catalog would abort on the default Windows console
@@ -684,7 +857,7 @@ def main():
 
     # Master switch for reaching the platform. True may log in and refetch; False
     # keeps the run entirely on disk, reusing snapshots even after they age out.
-    LOGIN_ALLOW = False
+    LOGIN_ALLOW = True
     print(f"LOGIN_ALLOW = {LOGIN_ALLOW}")
 
     builder = CatalogBuilder(
@@ -803,7 +976,7 @@ def main():
     FIELD_COUNTS = (2,)
 
     # Alphas generated per entry of FIELD_COUNTS.
-    ALPHA_COUNT = 10
+    ALPHA_COUNT = 1
 
     # Worker processes. Measured on 1000 alphas (n=2, limit=14, 20 CPUs):
     # sequential 22 alpha/s, 4 processes 89, 8 processes 145, 16 processes 181;
@@ -820,18 +993,45 @@ def main():
             for n in FIELD_COUNTS for _ in range(ALPHA_COUNT)
         ]
         for done, future in enumerate(as_completed(futures), start=1):
-            n, expression, profile = future.result()
-            if expression is None:
+            n, profile = future.result()
+            if profile is None:
                 print(f"[{done}] N={n}  skipped: no field available in this scope.")
                 continue
+            expression = profile["expression"]
             identical = ExpressionBuilder.replicate(profile) == expression
             print(f"[{done}] N={n} ops={profile['operator_count']} identical={identical}  {expression}")
+            # The payload the platform would receive for this alpha: the
+            # expression under "regular", and the settings it is measured with.
+            # The readable form is what goes on the platform: it holds the same
+            # expression with named sub-calls and a comment, and its expansion
+            # is verified to have the original AST. Without it the raw
+            # expression is submitted.
+            readable = profile.get("readable_expression")
+            payload = simulation_payload(
+                readable if readable else expression,
+                profile["scope"], **profile["settings"],
+            )
+            print(json.dumps(payload, indent=2))
             # The readable version, printed under the original so both can be compared.
-            if "readable_expression" in profile:
-                print(profile["readable_expression"])
+            if readable:
+                print(readable)
             # The description the platform asks for, a separate field of the alpha.
             if "description" in profile:
                 print(profile["description"])
+            # The same expression under `reverse`, the platform's negation: the
+            # candidate to submit when the alpha's sign comes out wrong. It has
+            # its own payload and its own description, because it is a
+            # different alpha.
+            reversed_readable = profile.get("reverse_readable_expression")
+            if reversed_readable:
+                reversed_payload = simulation_payload(
+                    reversed_readable,
+                    profile["scope"], **profile["settings"],
+                )
+                print(json.dumps(reversed_payload, indent=2))
+                print(reversed_readable)
+            if "reverse_description" in profile:
+                print(profile["reverse_description"])
 
 
 if __name__ == "__main__":

@@ -1097,3 +1097,45 @@ Giờ caller có thể:
 **Reusable in:** mọi chỗ dùng Ollama hoặc một server suy luận cục bộ với nhiều model. Bộ đo gồm ba tầng: (1) hai request thô cùng lúc so với tuần tự, (2) speedup một task đơn lẻ, (3) throughput thật của cả pool — tầng 3 mới là tầng quyết định, vì tầng 1 và 2 có thể nhiễu.
 
 **Sentiment:** 8 — reviewer sẽ hỏi "tại sao không chạy song song", và câu trả lời là vì đo thấy không được lợi.
+
+## 2026-11-04T15:42:33Z | code-technique | score: 8 | tag: simulation settings
+
+**Tags:** simulation settings
+
+**Where:** Functions/simulation.py, verify bang OPTIONS /simulations
+
+**Pattern:** dung chinh schema song cua platform (OPTIONS /simulations) lam chuan kiem tra payload, thay vi dua reference code.
+
+**Why:** schema publish 21 setting, 16 required=True. Hai setting (selectionHandling, selectionLimit) duoc danh dau required nhung chi ap dung cho type SUPER — payload REGULAR thieu chung van duoc platform chap nhan (POST 201). Neu chi doc reference code se khong biet required nao that su bat buoc, va se gui thieu field hoac du field thua.
+
+**Reusable in:** moi khi goi mot endpoint co settings. Bai kiem tra dung: (1) moi setting required deu co mat, (2) moi value nam trong choices/range, (3) moi key gui di deu ton tai trong schema. Sau do POST that len platform de chung minh chu nguoi doc reference.
+
+**Sentiment:** 8 — reviewer se hoi "sao biet setting nao bat buoc", cau tra loi la tu schema song chu phai tu tai liieu.
+
+## 2026-11-05T16:42:02Z | code-technique | score: 7 | tag: trim keeps the head
+
+**Tags:** trim keeps the head
+
+**Where:** Functions/LLM_Explain/description.py — _trim, deterministic_idea, deterministic_operators
+
+**Pattern:** Khi them mot cau giai thich vao mot text da bi gioi han do dai, cau do phai nam o DAU text, khong phai o cuoi.
+
+**Why:** _trim cat text o ranh gioi cau va giu PHAN DAU. Mot cau them o cuoi se bi cat truoc khi nguoi doc thay. Test bat loi: reverse_description trong 3 lan chay lien tiep VAN giong het description thuong, vi cau "This alpha is the negated form..." nam o cuoi idea nen bi _trim cat mat khi text vuot 400 ky tu. Sua bang cach chuyen cau sang dau.
+
+**Reusable in:** moi noi trien khai them thong tin vao mot chuoi co gioi han do dai (description, comment cua readable, ten bieu thi). Bat buoc: sau khi sua, test phai so sanh output cua hai bien the (co/khong tham so) chu khong chi kiem tra "co chay khong".
+
+**Sentiment:** 7 — loi rat de bo qua, output sai ma khong bao gio loi.
+
+## 2026-11-05T16:45:31Z | code-technique | score: 7 | tag: reference api shape
+
+**Tags:** reference api shape
+
+**Where:** Functions/LLM_Explain/description.py — shape cua PATCH /alphas/{id}
+
+**Pattern:** Doc reference code de hieu HAM, nhung lay shape cua API tu platform that chu khong copy tu reference.
+
+**Why:** `ACE_API__Gold_/ace_lib.py` het ham `set_alpha_properties` nhan tham so `regular_desc`, roi bien doi thanh `{"regular": {"description": ...}}` TRUOC khi PATCH. Copy nguyen `regular_desc` vao payload thi platform tra 400 `Unexpected property`. Shape that chi lay duoc tu request that.
+
+**Reusable in:** moi khi can biet request body cua platform, va moi khi reference code co lop bien doi ten tham so.
+
+**Sentiment:** 7 — mat mot vong chay that neu khong verify shape tren platform.

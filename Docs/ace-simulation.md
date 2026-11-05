@@ -123,3 +123,81 @@ Project đã có `Functions/data.py` lấy scope hợp lệ từ `OPTIONS /simul
 - Payload `REGULAR` từ `generate_alpha` khớp đúng shape `simulate_data` mà `simulate_single_alpha` nhận.
 - Expression của dự án là FASTEXPR thuần, khớp `settings["language"] = "FASTEXPR"` và field `regular`.
 - Ràng buộc "cùng region và delay" có thể tận dụng: `main()` hiện đã rút **một** scope cho cả batch, nên mọi alpha trong một lần chạy đã cùng region/delay — điều kiện multi được thoả mãn.
+
+## 9. Payload builder của dự án
+
+`Functions/simulation.py` dựng payload. Schema sống từ `OPTIONS /simulations` publish **21** setting, trong đó **16** đánh dấu `required: true` — thiếu một setting required thì platform **từ chối**, không tự default.
+
+### 9.1 Setting cố định cho cả dự án
+
+| Setting | Giá trị | Schema sống |
+| --- | --- | --- |
+| `instrumentType` | `"EQUITY"` | choice, chỉ 1 giá trị |
+| `pasteurization` | `"ON"` | choice `[ON, OFF]` |
+| `testPeriod` | `"P1Y"` | string, `P0Y0M0D`–`P6Y0M0D` |
+| `unitHandling` | `"VERIFY"` | choice, chỉ 1 giá trị |
+| `nanHandling` | `"ON"` | choice `[ON, OFF]` |
+| `language` | `"FASTEXPR"` | choice `[PYTHON, FASTEXPR]` |
+| `visualization` | `False` | boolean |
+| `simulationMode` | `"FULL"` | choice `[FULL, QUICK]`, default `FULL` |
+
+Top-level: `type = "REGULAR"`.
+
+### 9.1.1 `maxTrade` — fixed theo region
+
+`maxTrade` không phải một giá trị cho cả dự án, mà **theo region**:
+
+| Region | `maxTrade` | Lý do |
+| --- | --- | --- |
+| `ASI` | `"ON"` | Chặn trọng số một lệnh |
+| `CHN` | `"OFF"` | Một lệnh đơn lẻ đủ làm dịch chuyển vị thế ở thị trường này |
+| còn lại | `"OFF"` | Giá trị mặc định |
+
+Platform **chấp nhận cả hai giá trị ở mọi region** (đã kiểm ở ASI, CHN, USA: 201 cho cả ON và OFF), nên đây là quy tắc của dự án, không phải ràng buộc của platform.
+
+### 9.1.2 Ba setting có thể thay đổi
+
+Ba setting còn lại **không cố định** vì chúng đổi cách platform đo, nên chúng là tham số của `simulation_payload`:
+
+| Setting | Mặc định | Schema sống | Vì sao để tham số |
+| --- | --- | --- | --- |
+| `decay` | `0` | integer, `0`–`512` | Làm mượt position → đổi **turnover**, từ đó đổi sharpe |
+| `neutralization` | `"INDUSTRY"` | choice, lồng theo region | Bỏ một exposure (market / sector / industry…) → đổi trực tiếp IS stats |
+| `truncation` | `0.08` | float, `0`–`1` | Chặn trọng số một mã → đổi **fitness** |
+
+Ba giá trị mặc định lấy đúng của platform. `neutralization` hợp lệ ở **mọi** region của dự án: `INDUSTRY` có trong list của cả 11 region (3 region thêm `COUNTRY`: ASI, EUR, GLB).
+
+**Trong thực tế dự án không dùng mặc định:** `ExpressionBuilder.build` rút một bộ riêng cho mỗi expression và ghi vào `profile["settings"]` — `decay` uniform `0`–`20`, `neutralization` uniform trong 11 giá trị chung của mọi region, `truncation` balanced `0.01`–`0.15`. Payload dùng đúng bộ đó:
+
+```python
+payload = simulation_payload(expression, scope, **profile["settings"])
+```
+
+Đã verify end-to-end: platform echo lại `decay`, `neutralization`, `truncation` **giống hệt** profile.
+
+### 9.1.3 Setting không gửi
+
+| Setting | Schema | Vì sao không gửi |
+| --- | --- | --- |
+| `selectionHandling`, `selectionLimit` | required | Thuộc loại `SUPER`. Payload `REGULAR` thiếu chúng vẫn được chấp nhận (đã verify 201) |
+| `componentActivation` | optional, default `IS` | **Platform từ chối**: `"Component activation mode IS is not allowed for simulation type REGULAR."` — HTTP 400 |
+| `maxPosition` | optional | Được chấp nhận (201) nhưng không cần cho alpha `REGULAR` |
+| `lookback` | optional | Được chấp nhận (201) nhưng không cần cho alpha `REGULAR` |
+
+### 9.2 Đo thật trên platform
+
+| Kiểm tra | Kết quả |
+| --- | --- |
+| `POST /simulations` với payload của dự án | **201 Created** |
+| `+ maxPosition=OFF` / `+ maxPosition=ON` / `+ lookback=252` | 201 (đều được chấp nhận) |
+| `+ componentActivation=IS` hoặc `OS` | **400** — không được phép với `REGULAR` |
+| Poll tới alpha id | `qML00YaV`, status `WARNING` |
+| `is` metrics | sharpe `-1.6`, fitness `-0.7`, turnover `0.5883` |
+| `testPeriod` khác nhau (`P0Y0M0D` / `P1Y` / `P2Y`) | **metrics và checks giống hệt nhau** |
+| `nanHandling` `ON` vs `OFF` | metrics giống hệt trên expression có coverage đầy đủ |
+
+Điểm đáng chú ý ở dòng cuối: `LOW_2Y_SHARPE` fail ở cả ba giá trị `testPeriod`, và sharpe/fitness không đổi. Nghĩa là `testPeriod` **không** ảnh hưởng kết quả đo trong lần chạy này — check `LOW_2Y_SHARPE` dùng kỳ 2 năm riêng của nó, không phải kỳ test. `testPeriod` vẫn nên để `P1Y` (ngắn nhất phủ một chu kỳ thị trường).
+
+### 9.4 `visualization`
+
+Cờ boolean bật/tắt **dữ liệu trực quan** (chart) của alpha. Không ảnh hưởng IS stats — chỉ làm response nặng thêm. Schema không có mô tả cho nó (`type=boolean, required=true, no default`). Giữ `False`.

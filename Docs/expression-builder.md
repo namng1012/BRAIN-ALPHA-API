@@ -13,7 +13,7 @@ Expression sinh ra ở đây được đưa sang dạng dễ đọc (tên biến
 | Method | Việc |
 | --- | --- |
 | `draw_fields(n)` | Rút `n` field MATRIX/VECTOR khác nhau kèm metadata đầy đủ |
-| `build(field_ids, field_types, max_wrappers=2, field_meta=None)` | Dựng một FASTEXPR từ các field đó, trả `(expression, profile)` |
+| `build(field_ids, field_types, max_wrappers=2, field_meta=None)` | Dựng một FASTEXPR từ các field đó, trả **profile** |
 | `ExpressionBuilder.replicate(profile)` | Dựng lại **đúng** expression từ profile, không rút gì thêm |
 
 Luồng trong `main()`:
@@ -23,9 +23,15 @@ expressions = ExpressionBuilder(
     builder, scope, THEME, OPERATOR_LIMIT, JOIN_COST, POST_WRAPPERS
 )
 field_types, field_ids, drawn = expressions.draw_fields(n)
-expression, profile = expressions.build(field_ids, field_types, field_meta=drawn)
+profile = expressions.build(field_ids, field_types, field_meta=drawn)
+expression = profile["expression"]          # expression nằm trong profile
 replicated = ExpressionBuilder.replicate(profile)   # == expression
 ```
+
+`build` trả **profile thôi**, không trả tuple. Profile đã chứa sẵn expression
+dưới key `"expression"`, nên profile là thứ duy nhất cần giữ: dùng nó để
+submit, dùng `replicate` để dựng lại, dùng `profile["scope"]` và
+`profile["settings"]` để điền setting của simulation.
 
 `n = 1` hợp lệ: khi đó expression chỉ có tầng lá (không có join). `n = 0` raise `ValueError`.
 
@@ -158,12 +164,14 @@ Kết quả đo gần đây (scope `USA_1_TOP3000`, 60 mẫu mỗi n):
 
 ## 5. Profile
 
-`build` trả `(expression, profile)`. Profile mô tả **cái đã dựng**: nó được thu bằng cách đi trên cây (`_walk`), không parse text render.
+`build` trả **profile**. Profile mô tả **cái đã dựng**: nó được thu bằng cách đi trên cây (`_walk`), không parse text render.
 
 ```python
 {
   "expression": "...",
   "operator_count": 13,
+  "scope":  {"region": ..., "delay": ..., "universe": ...},
+  "settings": {"decay": ..., "neutralization": ..., "truncation": ...},
   "data":   {"fields": [...], "group": {...} | None},
   "levels": {"leaf": {...}, "join": {...}, "post": {...}},
   "counts": {...},

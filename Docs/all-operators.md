@@ -678,7 +678,7 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 
 ### 10.4 Profile của một expression
 
-`ExpressionBuilder.build` trả tuple `(expression, profile)`. Profile mô tả **toàn bộ** expression, dựng bằng cách đi trên cây đã build chứ không parse text render.
+`ExpressionBuilder.build` trả **profile**. Profile mô tả **toàn bộ** expression, dựng bằng cách đi trên cây đã build chứ không parse text render. Expression nằm trong profile dưới key `"expression"`.
 
 ```python
 {
@@ -688,6 +688,11 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
     "region": "USA",
     "delay": 1,
     "universe": "TOP3000"
+  },
+  "settings": {
+    "decay": 6,
+    "neutralization": "SUBINDUSTRY",
+    "truncation": 0.0685
   },
   "data": {
     "fields": [ {metadata catalog đầy đủ của từng field, cộng "type"} ],
@@ -709,6 +714,18 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 ```
 
 **`scope`:** bộ ba `(region, delay, universe)` mà expression được dựng cho. Đây là scope các field được rút từ, nên profile nói được **data đến từ đâu**, chứ không chỉ data là gì. Nó cũng là thông tin platform cần khi submit: `settings.region` / `settings.delay` / `settings.universe` lấy thẳng từ đây.
+
+**`settings`:** ba setting mà platform **đo** alpha bằng — `decay`, `neutralization`, `truncation`. Chúng không nằm trong expression, nhưng chúng **đổi nghĩa của một con số sharpe**, nên phải nằm cạnh expression. Mỗi expression rút một bộ riêng:
+
+| Setting | Cách rút | Khoảng |
+| --- | --- | --- |
+| `decay` | `IntegerSampler`, uniform | `0`–`20` |
+| `neutralization` | `IntegerSampler`, uniform trên 11 giá trị | `NONE` … `SLOW_AND_FAST` |
+| `truncation` | `FloatSampler`, **balanced**, 4 chữ số thập phân | `0.01`–`0.15` |
+
+`neutralization` chỉ rút trong **11 giá trị chung của mọi region** (platform publish thêm `COUNTRY` cho ASI, EUR, GLB) — nhờ vậy neutralization của một alpha vẫn so sánh được với alpha của alpha khác ở region bất kỳ.
+
+Bộ ba này truyền thẳng vào `simulation_payload(expr, scope, **profile["settings"])`, và platform echo lại **đúng y như profile** (đã verify: `decay=6, neutralization=SUBINDUSTRY, truncation=0.0685` → `POST /simulations` 201 → `GET /alphas/{id}` trả đúng ba giá trị đó).
 
 **`tree`:** cây operator mà `ExpressionBuilder.replicate` đọc để dựng lại expression. `levels` chỉ gom operator theo tên nên không nói được operator nào bọc operator nào; `tree` giữ thông tin đó. Chi tiết ở `Docs/expression-builder.md` §5.4 và §6.
 

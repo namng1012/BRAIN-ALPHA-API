@@ -58,17 +58,17 @@ class AlphaWorker:
     def generate(cls, n):
         """Build one alpha of `n` fields, with its readable form.
 
-        Returns (n, expression, profile). The expression is None when the
-        scope has no field to draw, which is not an error: the field count
-        simply cannot be served at this scope.
+        Returns (n, profile). The profile is None when the scope has no field
+        to draw, which is not an error: the field count simply cannot be
+        served at this scope.
         """
         worker = cls.state
         field_types, field_ids, drawn = worker.expressions.draw_fields(n)
         if not field_ids:
-            return n, None, None
-        expression, profile = worker.expressions.build(
+            return n, None
+        profile = worker.expressions.build(
             field_ids, field_types, field_meta=drawn,
             llm=worker.llm, description_llm=worker.description_llm,
             operators=worker.operators,
         )
-        return n, expression, profile
+        return n, profile
