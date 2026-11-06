@@ -173,7 +173,7 @@ Chỉ `MATRIX` và `VECTOR` mới dùng được trực tiếp làm input của 
 uv run main.py
 ```
 
-`main.py` **không còn nhận scope qua tham số**. Tập scope đọc từ `config/scopes.yaml` (41 scope hợp lệ) và `CatalogBuilder` duyệt hết; cờ `LOGIN_ALLOW` ở đầu `main()` quyết định run có được gọi platform hay không:
+`main.py` **không còn nhận scope qua tham số**. Tập scope đọc từ `config/scopes.yaml` (41 scope hợp lệ) và `CatalogBuilder` duyệt hết; cờ `LOGIN_ALLOW` ở module level của `main.py` quyết định run có được gọi platform hay không:
 
 | `LOGIN_ALLOW` | Hành vi |
 | --- | --- |
@@ -182,7 +182,9 @@ uv run main.py
 
 Sau khối login, `main.py` xử lý bảng operator **trước** catalog (xem `Docs/all-operators.md` §7.2): CSV có trên đĩa thì load, không có thì fetch nếu `LOGIN_ALLOW = True`, còn không thì báo lỗi và dừng.
 
-In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operator đã load hoặc ghi, scope cache hết hạn sớm nhất, và 2 field id cho mỗi field type (MATRIX / VECTOR / GROUP) lấy từ scope cuối cùng trong YAML.
+**Cấu trúc `main.py`:** toàn bộ hằng số của một run nằm ở module level, trên `main()`. `main()` chia thành bảy khối, mỗi khối có header comment đánh số: (1) catalog, (2) session, (3) bảng operator, (4) catalog trên đĩa, (5) scope của run, (6) builder, (7) các alpha.
+
+In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operator đã load hoặc ghi, scope cache hết hạn sớm nhất, pool field theo type, rồi từng alpha (expression, payload JSON, bản readable, description, và bản `reverse` tương ứng).
 
 Để đổi tập scope: sửa key `scopes` trong `config/scopes.yaml`. File này là **snapshot** của `OPTIONS /simulations` — một scope mà platform đã bỏ sẽ làm request catalog fail chứ không bị bỏ qua âm thầm.
 

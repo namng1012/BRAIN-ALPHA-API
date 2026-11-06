@@ -1320,3 +1320,54 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 **Impact on reported results:** Khong doi con so. Nhung khi so sanh alpha voi alpha, phai biet alpha nao la ban dao, vi sharpe doi dau. Bai deterministic fallback cua ban dao dat cau "negated" o DAU text, vi `_trim` giu phan dau va cat phan cuoi.
 
 **Sentiment:** 8 — shape sai thi alpha khong duoc submit, nen verify tren platform that chu khong chi doc reference.
+
+## 2026-11-05T16:59:10Z | methodology | score: 7 | tag: refactor
+
+**Tags:** refactor
+
+**Decision:** Payload builder la `static method` cua `ExpressionBuilder`, nhan `profile` thay vi `(expression, scope, **settings)`.
+
+**Alternatives considered:**
+- Giu `simulation_payload` la function cap module trong main.py: rejected — user hoi "can nhac dua vao thanh method cua class", va payload doc scope + settings tu profile nen hinh dang cu no se cho phep truyen settings khac alpha (sai).
+- Method khong static, dung `self.scope`: rejected — payload duoc dung cho ca alpha goc va ban reverse, hai alpha cung mot bo setting, nen doc tu profile dung hon; `self.scope` la scope cua builder, con ban reverse cung dung scope do nen giong nhau, nhung `self` lam tham so phai truyen rat ro.
+- `expression` bat buoc trong tham so: rejected — payload mac dinh lay `profile["expression"]`, `expression` chi de thay bang ban readable/ban reverse.
+
+**Rationale:** Profile la nguon su that duy nhat cua scope va settings cua mot alpha. Payload doc tu profile thi settings khong the lech voi alpha, va `expression` la thu tu chon de doi duy nhat bien do doc. Doi chu ky public API nen phai so payload cu bang dict va thu tu key — bang khong thi thay doi rat de bo so.
+
+**Impact on reported results:** Khong doi gi: payload y het truoc, thu tu key giu nguyen, platform van nhan (verify 201). Doi chu ky nen call site trong main.py va tai lieu phai cap nhat cung luc.
+
+**Sentiment:** 7 — bao dam payload khong lech voi alpha, va co bang so sanh truoc khi doi chu ky.
+
+## 2026-11-05T17:17:15Z | methodology | score: 8 | tag: docs
+
+**Tags:** docs
+
+**Decision:** Mọi con so trong Docs phai do lai tu cache/code hien tai, khong copy tu ban cũ. Cach do: doc truc tiep cot `coverage`/`dateCoverage`/`dataset_valueScore` trong 123 file .npz cua cache (41 scope x 3 type).
+
+**Alternatives considered:**
+- Sua duong dan va gia tri dua tren memory: rejected — da sai 3 lan (MIN_COVERAGE 0.7 vs 0.8, MAX/MIN_VALUE_SCORE 3/2 vs 4/1, VARIADIC_PROBABILITY 0.35 vs 0.3).
+- Bo so lieu do duoc va ghi "xem code": rejected — tai lieu loi de doc ma con so cu the la thu reviewer doi chieu ngay.
+- Fetch lai catalog o nguong moi de co archive sach: rejected — ton 41 request platform va thay doi cache tren dia; cache luu `coverage` va `dateCoverage` nen duoc phuc hoi o nguong moi ma khong can fetch lai.
+
+**Rationale:** Archive duoc loc luc fetch nen so dong trong cache la so DA LOC o nguong luc fetch, khong phai so con lai o nguong hien tai. Doc lai cot `coverage`/`dateCoverage` cho phep tinh so con lai o nguong moi ma khong can goi platform. Bai nay cung lo heo: gap ra `MIN_VALUE_SCORE = 1` khong cat gi vi score thap nhat trong catalog la 1.0 — mot tham so nham co ve gay anh huong nhung khong.
+
+**Impact on reported results:** Tai lieu dung lai so lieu nen khong con dung so dem ngay 2026-10-23. `MIN_COVERAGE = 0.8` lam VECTOR mat 35 % dong (139925 -> 90299) nhieu hon MATRIX (460153 -> 400772, mat 13 %) — nghi do dateCoverage cua vector thap hon vi vector gan voi mot boi so ma.
+
+**Sentiment:** 8 — so lieu trong tai lieu la thu reviewer doi chieu, sai thi ho khong tin tai lieu.
+
+## 2026-11-05T17:27:13Z | methodology | score: 8 | tag: platform busy
+
+**Tags:** platform busy
+
+**Decision:** Dung single simulation (`POST /simulations` voi mot `dict`, `"type": "REGULAR"`). KHONG dung multi-simulation (`POST /simulations` voi mot `list`).
+
+**Alternatives considered:**
+- Multi-simulation: rejected — trong multi, mot child loi (`alpha == 0`) lam CA batch bi coi la that bai (`ACE_API__Gold_/ace_lib.py` doc `multisimulation_progress`). Voi batch nho, mat ca batch vi mot alpha loi la doi doi xau. Multi chi duoc loi khi so alpha lon.
+- SUPER / `selection` + `combo`: rejected — thuoc loai alpha khac, khong phai alpha expression thuong ma du an sinh ra. Project cung khong sinh `COMBO`/`SELECTION` operator.
+- Giu ca hai va chon theo so luong: rejected — ton mot nhanh code va mot tap quy tac mau cho moi duong; du an can mot duong duy nhat de tai lieu va verify khong phai tach hai.
+
+**Rationale:** Endpoint giong nhau (`POST /simulations`) nhung hinh dang body khac nhau: single tra progress co field `alpha`, multi tra field `children`. Nham hai loai la mat alpha id. Single co mot duong duy nhat de doc va verify. Phan con lai cua Docs/ace-simulation.md van mo ta ca hai, vi do la ban do day du cua endpoint, nhung khi noi phan simulation chi dung duong single.
+
+**Impact on reported results:** Khong doi con so hien tai. Anh huong o kien truc: lop simulation se co mot duong duy nhat, va phai tu xu ly 429 `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` — reference khong cover case nay.
+
+**Sentiment:** 8 — quyet dinh kien truc lop simulation truoc khi viet, giu mot duong de tai lieu va verify kiem tra duoc.

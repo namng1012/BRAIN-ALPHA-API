@@ -4,6 +4,24 @@
 
 Dự án hiện **chưa** có lớp gọi simulation; nó mới chỉ sinh expression. Tài liệu này là bản đồ để nối tiếp.
 
+## 0. Quy ước của dự án: chỉ single simulation
+
+Dự án dùng **single simulation** (`POST /simulations` với một `dict`, `"type": "REGULAR"`). **Không** dùng multi-simulation (`POST /simulations` với một `list` các `dict`).
+
+Lý do:
+
+| | Multi | Single |
+| --- | --- | --- |
+| Body | `list` các `dict` | một `dict` |
+| Response progress có | field `children` | field `alpha` |
+| Số alpha | 2–10 | 1 |
+| Một alpha lỗi | **cả batch** bị coi là thất bại | chỉ alpha đó |
+| Đường đi dữ liệu | hai nhánh, dễ lẫn | một nhánh |
+
+Điểm quyết định là **dòng cuối**: trong multi, một child lỗi (`alpha == 0`) làm cả batch hỏng. Với một batch nhỏ, mất cả batch vì một alpha lỗi là đánh đổi xấu — và multi chỉ được lợi khi số alpha lớn.
+
+Phần còn lại của tài liệu này mô tả **cả hai**, vì đó là bản đồ đầy đủ của endpoint. Nhưng khi nối phần simulation của dự án, chỉ dùng đường single.
+
 ## 1. Cùng một endpoint, hai hình dạng body
 
 Cả single và multi đều `POST /simulations`. Khác biệt nằm ở **hình dạng của body**:
@@ -157,7 +175,7 @@ Platform **chấp nhận cả hai giá trị ở mọi region** (đã kiểm ở
 
 ### 9.1.2 Ba setting có thể thay đổi
 
-Ba setting còn lại **không cố định** vì chúng đổi cách platform đo, nên chúng là tham số của `simulation_payload`:
+Ba setting còn lại **không cố định** vì chúng đổi cách platform đo, nên chúng là tham số của `ExpressionBuilder.simulation_payload`:
 
 | Setting | Mặc định | Schema sống | Vì sao để tham số |
 | --- | --- | --- | --- |
@@ -170,8 +188,10 @@ Ba giá trị mặc định lấy đúng của platform. `neutralization` hợp 
 **Trong thực tế dự án không dùng mặc định:** `ExpressionBuilder.build` rút một bộ riêng cho mỗi expression và ghi vào `profile["settings"]` — `decay` uniform `0`–`20`, `neutralization` uniform trong 11 giá trị chung của mọi region, `truncation` balanced `0.01`–`0.15`. Payload dùng đúng bộ đó:
 
 ```python
-payload = simulation_payload(expression, scope, **profile["settings"])
+payload = ExpressionBuilder.simulation_payload(profile, expression)
 ```
+
+Payload builder là **static method** của `ExpressionBuilder` (`Functions/expression_builder.py`): nó đọc scope và settings từ profile, nên không thể lệch với alpha mà nó dựng. Tham số `expression` là tuỳ chọn — bỏ trống thì payload dùng `profile["expression"]`; truyền vào thì chỉ thay **expression**, giữ nguyên settings, đó là cách submit bản readable và bản `reverse` của cùng một alpha.
 
 Đã verify end-to-end: platform echo lại `decay`, `neutralization`, `truncation` **giống hệt** profile.
 
@@ -198,6 +218,48 @@ payload = simulation_payload(expression, scope, **profile["settings"])
 
 Điểm đáng chú ý ở dòng cuối: `LOW_2Y_SHARPE` fail ở cả ba giá trị `testPeriod`, và sharpe/fitness không đổi. Nghĩa là `testPeriod` **không** ảnh hưởng kết quả đo trong lần chạy này — check `LOW_2Y_SHARPE` dùng kỳ 2 năm riêng của nó, không phải kỳ test. `testPeriod` vẫn nên để `P1Y` (ngắn nhất phủ một chu kỳ thị trường).
 
+### 9.3 `testPeriod`
+
+`testPeriod` là chu kỳ test của alpha. Schema cho phép `P0Y0M0D` đến `P6Y0M0D`, default `P1Y`.
+
+Đo thật: `testPeriod` ở ba giá trị khác nhau cho **metrics và checks giống hệt**. Nghĩa là nó **không** ảnh hưởng kết quả đo — check `LOW_2Y_SHARPE` dùng kỳ 2 năm riêng của nó, không phải kỳ test. Giữ `P1Y` (ngắn nhất phủ một chu kỳ thị trường).
+
 ### 9.4 `visualization`
 
 Cờ boolean bật/tắt **dữ liệu trực quan** (chart) của alpha. Không ảnh hưởng IS stats — chỉ làm response nặng thêm. Schema không có mô tả cho nó (`type=boolean, required=true, no default`). Giữ `False`.
+
+### 9.5 Platform có "busy" không? — đo thật, và không có endpoint nào báo
+
+Câu hỏi: làm sao biết platform đang bận với simulation, để không POST thêm vào. Đo trực tiếp trên platform:
+
+| Cách thử | Kết quả |
+| --- | --- |
+| `GET /status`, `/health`, `/queue` | 404 |
+| `GET /options/simulations` | 404 (schema chỉ đọc được qua `OPTIONS /simulations`) |
+| `GET /simulations` | 405 — chỉ nhận `POST` |
+| `GET /users/self/status`, `/users/self/simulations` | 404 |
+| `GET /users/self/alphas` | 200, nhưng chỉ liệt kê alpha **đã tạo** (`status: UNSUBMITTED`), không phải simulation đang chạy |
+| Header `x-ratelimit-*` | chỉ có ở `POST /simulations` và `GET /data-fields`; **không** phản ánh tải simulation |
+
+**Kết luận: platform không có endpoint báo trạng thái busy.** Không có tín hiệu nào đọc được trước khi POST.
+
+**Tín hiệu duy nhất là phản hồi khi đã vượt giới hạn:**
+
+```
+HTTP 429
+{"detail":"CONCURRENT_SIMULATION_LIMIT_EXCEEDED"}
+```
+
+Đo thật: POST liên tiếp 12 single simulation (0.4 s giữa các lần) cho **7 lần 201** rồi **5 lần 429**. Giới hạn tính trên **số simulation đang chạy**, không phải số request/phút: chạy lại ngay sau đó thì **12/12 đều 429**, vì 7 simulation cũ chưa xong.
+
+Response 429 **không** có header `Retry-After` — client phải tự quyết định chờ bao lâu, rồi thử lại.
+
+**Cách duy nhất để biết đang bận trước khi POST:** giữ số simulation đồng thời dưới giới hạn (client-side), vì giới hạn không công bố.
+
+### 9.6 Reference code không xử lý 429
+
+`ACE_API__Gold_/ace_lib.py` có `_check_rate_limit` (dòng 1166) đọc 4 header `x-ratelimit-{limit,remaining}-{minute,second}` và ngủ 1 s / 60 s khi hết. Đó là **rate limit theo request**, không phải giới hạn concurrency — và tên header trong reference **đúng** với header live (`X-RateLimit-Remaining-Second`, `X-RateLimit-Limit-Minute`, …).
+
+Nhưng reference **không** xử lý `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED`: nó chỉ giới hạn concurrency ở phía client (`limit_of_concurrent_simulations` 1..8, mặc định 3). Nghĩa là giới hạn concurrency của platform là **thứ mà reference không biết** — nó chỉ chọn con số 3 vì kinh nghiệm, và nếu đặt 8 thì vẫn có thể đụng 429.
+
+Code mới của dự án phải tự xử lý 429: nhận diện `detail == "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"`, chờ, rồi thử lại — thay vì coi như lỗi.

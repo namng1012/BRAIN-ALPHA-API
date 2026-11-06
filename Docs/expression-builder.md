@@ -1,6 +1,6 @@
 # `ExpressionBuilder`: sinh FASTEXPR nhiều tầng, profile và replicate
 
-**Trạng thái: đã triển khai trong `main.py`.** Tài liệu này mô tả **bộ sinh** (cú pháp, ngân sách operator, cấu trúc, profile, replicate) và các phép đo tính đúng của nó. Nó **không** nói expression nào có alpha tốt: dự án chưa có local oracle để đo điều đó (xem `Docs/expression-search-experimental.md` §1).
+**Trạng thái: đã triển khai trong `Functions/expression_builder.py`.** Tài liệu này mô tả **bộ sinh** (cú pháp, ngân sách operator, cấu trúc, profile, replicate) và các phép đo tính đúng của nó. Nó **không** nói expression nào có alpha tốt: dự án chưa có local oracle để đo điều đó (xem `Docs/expression-search-experimental.md` §1).
 
 Quy tắc xuyên suốt: **không đổi quy tắc của bất kỳ primitive operator nào** (`Functions/operators.py`). Mọi thứ ở đây nằm ở lớp ghép (composition layer) phía trên chúng.
 
@@ -8,13 +8,14 @@ Expression sinh ra ở đây được đưa sang dạng dễ đọc (tên biến
 
 ## 1. Vai trò và API
 
-`ExpressionBuilder(catalog, scope, theme, operator_limit, join_cost, post_wrappers)` gồm ba việc:
+Class nằm ở `Functions/expression_builder.py`. `ExpressionBuilder(catalog, scope, theme, operator_limit, join_cost, post_wrappers)` gồm ba việc:
 
 | Method | Việc |
 | --- | --- |
 | `draw_fields(n)` | Rút `n` field MATRIX/VECTOR khác nhau kèm metadata đầy đủ |
 | `build(field_ids, field_types, max_wrappers=2, field_meta=None)` | Dựng một FASTEXPR từ các field đó, trả **profile** |
 | `ExpressionBuilder.replicate(profile)` | Dựng lại **đúng** expression từ profile, không rút gì thêm |
+| `ExpressionBuilder.simulation_payload(profile, expression=None)` | Dựng payload REGULAR để submit alpha, đọc scope và settings từ profile |
 
 Luồng trong `main()`:
 
@@ -89,7 +90,7 @@ Tầng lá chỉ bọc **từng field riêng lẻ**. Giá trị đã kết hợp
 Mỗi round:
 
 - **Xáo** các node bằng Fisher-Yates, nên mỗi round ghép theo thứ tự khác.
-- Duyệt từ đầu. Nếu `variadic_pool` không rỗng, còn ít nhất 3 node, và rút được xác suất `VARIADIC_PROBABILITY` (0.35), thì lấy `count` node (`3..min(VARIADIC_MAX_OPERANDS, remaining)`) và join bằng **một** lời gọi `max`/`min`.
+- Duyệt từ đầu. Nếu `variadic_pool` không rỗng, còn ít nhất 3 node, và rút được xác suất `VARIADIC_PROBABILITY` (0.3), thì lấy `count` node (`3..min(VARIADIC_MAX_OPERANDS, remaining)`) và join bằng **một** lời gọi `max`/`min`.
 - Ngược lại ghép cặp `(left, right)` bằng một operator `MatrixBinary`. Một node lẻ cuối round đi thẳng sang round sau.
 - Operator binary rút **không hoàn lại trong cùng một round**: có một "bag" bắt đầu bằng cả `binary_pool`, mỗi lần pop một operator, hết thì nạp lại. Sang round sau bag **bắt đầu đầy lại**. Mục đích: không có hai operator giống nhau chồng sát nhau trong một round.
 - Operator thuộc `NON_COMMUTATIVE` được hoán `left`/`right` với xác suất 1/2.
@@ -102,15 +103,15 @@ Nhiều join phụ thuộc độ lớn của operand: một field cỡ 1e9 sẽ 
 - `ts_covariance`, `ts_regression`, `vector_neut` **chưa** được bọc: chúng phụ thuộc scale nhưng chưa được review. Đây là điểm còn mở.
 - `rank` chèn thêm là `rank(x)` thuần, **không** có tham số `rate`, khác với `MatrixUnary.rank` (rate rút từ `{0,1,2}`).
 - Với `max`/`min`, wrap theo **từng operand**, không phải một `rank` quanh cả lời gọi. Hai dạng không tương đương: `rank(max(a, b))` xếp hạng giá trị lớn nhất trên cross-section, còn `max(rank(a), rank(b))` lấy giá trị lớn hơn của hai giá trị đã xếp hạng.
-- Mỗi join scale-sensitive tốn thêm 2 operator, nên `JOIN_COST = 3` (1 binary + 2 `rank`).
+- Mỗi join scale-sensitive tốn thêm 2 operator, nên `JOIN_COST` phải là **3** (1 binary + 2 `rank`) để phản ánh chi phí thật. Xem §4.2 về vì sao `main.py` hiện đặt `JOIN_COST = 2`.
 
 ### 3.4 Variadic join (`_variadic_join`)
 
-`max(a, b, c)` thay một chuỗi hai join nhị phân và chỉ tốn 1 operator cho lời gọi. Builder là `Variadic.get(name, operands)` trong `Functions/operators.py`. `VARIADIC_POOL` có 4 operator: `max`, `min`, và `add`, `multiply` (mô tả của platform trong `cache/operators.csv` ghi cả hai nhận "two or more inputs"). `subtract` và `divide` không vào: chúng là join nhị phân. Cả bốn operator variadic đều giao hoán. Dạng hai operand của `add`, `multiply` vẫn ở `MatrixBinary`. Chưa xác nhận trên simulation thật rằng platform chấp nhận lời gọi từ ba operand trở lên của `add` và `multiply`; căn cứ hiện tại chỉ là mô tả của platform. `VARIADIC_MAX_OPERANDS = 4` là lựa chọn ngân sách, không phải giới hạn platform (platform chỉ đòi ít nhất 2 operand).
+`max(a, b, c)` thay một chuỗi hai join nhị phân và chỉ tốn 1 operator cho lời gọi. Builder là `Variadic.get(name, operands)` trong `Functions/operators.py`. `VARIADIC_POOL` có 4 operator: `max`, `min`, và `add`, `multiply` (mô tả của platform trong `cache/operators.csv` ghi cả hai nhận "two or more inputs"). `subtract` và `divide` không vào: chúng là join nhị phân. Cả bốn operator variadic đều giao hoán. Dạng hai operand của `add`, `multiply` vẫn ở `MatrixBinary`. Chưa xác nhận trên simulation thật rằng platform chấp nhận lời gọi từ ba operand trở lên của `add` và `multiply`; căn cứ hiện tại chỉ là mô tả của platform. `VARIADIC_MAX_OPERANDS = 3` là lựa chọn ngân sách, không phải giới hạn platform (platform chỉ đòi ít nhất 2 operand).
 
 ### 3.5 Post-join wrapper (`_post_wrap`)
 
-Sau khi cây join xong, áp thêm `0..POST_WRAPPERS` (2) wrapper lên node gốc. Wrapper thử từng cái: nếu kết quả làm `operator_count` vượt `operator_limit` thì dừng (không áp cái đó). Vì vậy post-wrap chỉ dùng phần ngân sách mà cây còn dư.
+Sau khi cây join xong, áp thêm `0..POST_WRAPPERS` (1) wrapper lên node gốc. Wrapper thử từng cái: nếu kết quả làm `operator_count` vượt `operator_limit` thì dừng (không áp cái đó). Vì vậy post-wrap chỉ dùng phần ngân sách mà cây còn dư.
 
 Đo trên generator (3000 mẫu mỗi cấu hình), mean operator count:
 
@@ -146,6 +147,29 @@ Mỗi lá được cấp `allowance = max(1, (64 - 3*(n-1)) // n)` operator. `bu
 | 4 | chỉ `add` | không | không | không |
 
 Với mỗi level: dựng cây; nếu `operator_count > 64` thì **chia đôi** `allowance` và dựng lại, đến khi `allowance == 1`; rồi sang level kế. Khi `operator_limit >= floor`, level 4 luôn vừa nên `build` luôn trả expression trong giới hạn với đủ n field.
+
+### 4.2 `JOIN_COST = 2` trong `main.py` là nhỏ hơn chi phí thật
+
+Đo trực tiếp trên text đã render: một join scale-sensitive tốn **3** operator, không phải 2.
+
+```
+add(rank(field_a), rank(field_b), filter=true)   -> 3 operator
+```
+
+1 binary + 2 `rank`, đúng như §3.3 mô tả. `main.py` đặt `JOIN_COST = 2`, nên `floor = 2*(n-1) + n = 3n - 2`, trong khi sàn của một join scale-sensitive là `3*(n-1) + n = 4n - 3`.
+
+**Đo lại xem có vượt limit không.** Với `OPERATOR_LIMIT` 14 / 20 / 30 và n = 2 / 3 / 5 / 8, 30 lần draw mỗi cấu hình: **0 expression nào vượt limit** (đếm bằng `operator_count` trên text đã render). Lý do: `build` không dựa vào `floor` để quyết định, mà **đo lại** `operator_count` sau khi dựng cây, rồi chia đôi `allowance` nếu vượt. `floor` chỉ là cổng chặn sớm — với `JOIN_COST` thấp hơn thật, nó cho qua nhiều trường hợp mà lẽ ra phải raise, nhưng cơ chế đo lại vẫn giữ expression trong limit.
+
+**Hệ quả thực tế — `floor` lỏng hơn sàn thật.** Đo 60 lần mỗi cấu hình:
+
+| `OPERATOR_LIMIT` | n | `JOIN_COST = 2` | `JOIN_COST = 3` |
+| --- | --- | --- | --- |
+| 14 | 5 | build được 60/60 | **raise 60/60** ("need up to 17 operators") |
+| 20 | 5 | build được 60/60 | build được 60/60 |
+
+Vậy ở limit 14, n = 5: `JOIN_COST = 2` cho build chạy, còn sàn thật của một cây 5 lá toàn VECTOR là `3*4 + 5 = 17 > 14` — nghĩa là **không tồn tại** expression nào 5 lá vừa 14 operator nếu mọi join đều scale-sensitive. Expression vẫn được sinh (cơ chế đo lại + hy sinh wrapper tới mức level 4), nhưng nó nhỏ hơn nhiều so với một cây 5 lá bình thường.
+
+**Việc cần làm:** `JOIN_COST` nên là 3 để `floor` phản ánh chi phí thật, và comment ngay cạnh `JOIN_COST = 2` trong `main.py` — "1 binary + 2 rank()" — **không khớp** với giá trị đặt ra. Đây là điểm chưa chốt, xem §9.
 
 Kết quả đo gần đây (scope `USA_1_TOP3000`, 60 mẫu mỗi n):
 
@@ -288,21 +312,24 @@ Thay đổi (3) làm `config` của `Group` đổi hình dạng (thêm `bucket_r
 
 | Hằng số | Giá trị | Ý nghĩa |
 | --- | --- | --- |
-| `OPERATOR_LIMIT` | 64 | giới hạn operator của platform; đặt trong `main()` |
-| `JOIN_COST` | 3 | 1 binary + 2 `rank` cho mỗi join; đặt trong `main()` |
-| `VARIADIC_MAX_OPERANDS` | 4 | số operand tối đa của một `max`/`min` (chọn theo ngân sách) |
-| `VARIADIC_PROBABILITY` | 0.35 | xác suất dùng variadic khi còn >= 3 node |
-| `POST_WRAPPERS` | 2 | số wrapper tối đa trên cây đã join; đặt trong `main()` |
+| `OPERATOR_LIMIT` | 14 | ngân sách operator của một expression; đặt ở module level trong `main.py`. Trần cứng của platform là `PLATFORM_OPERATOR_LIMIT = 64` (class constant) |
+| `JOIN_COST` | 2 | 1 binary + 1 `rank` cho mỗi join; đặt ở module level trong `main.py`. **Nhỏ hơn chi phí thật (3) — xem §4.2** |
+| `VARIADIC_MAX_OPERANDS` | 3 | số operand tối đa của một `max`/`min` (chọn theo ngân sách) |
+| `VARIADIC_PROBABILITY` | 0.3 | xác suất dùng variadic khi còn >= 3 node |
+| `POST_WRAPPERS` | 1 | số wrapper tối đa trên cây đã join; đặt ở module level trong `main.py` |
 | `MIN_POOL_SIZE` | MATRIX 1, VECTOR 3, GROUP 3 | pool nhỏ hơn mức này coi như rỗng |
 | `max_wrappers` (tham số `build`) | 2 | số wrapper tối đa mỗi lá |
 
-Pool operator: `BINARY_POOL` (9), `UNARY_POOL` (40), `VECTOR_POOL` (7), `GROUP_POOL` (9), `VARIADIC_POOL` (4). `power` bị loại khỏi `BINARY_POOL` có chủ ý: cơ số âm với số mũ không nguyên làm simulation lỗi và tốn một slot. `divide` nằm trong `BINARY_POOL` (10 operator), builder render `divide(x, y + x + 0.0001)`, tức giá trị `x / (x + y + 0.0001)`: tỷ trọng của x trong x + y, không phải x / y. Viết infix nên `OPERATOR_CALL` không đếm thêm call nào; chưa xác nhận platform có đếm `+` infix là một operator hay không. `x` được render hai lần nên `divide` nằm trong `REPEATING`. `divide` không giao hoán nên nằm trong `NON_COMMUTATIVE` và có thể bị đảo operand; chưa nằm trong `SCALE_SENSITIVE`, nên không được rank-wrap.
+Pool operator: `BINARY_POOL` (10), `UNARY_POOL` (41), `VECTOR_POOL` (7), `GROUP_POOL` (9), `VARIADIC_POOL` (4). `power` bị loại khỏi `BINARY_POOL` có chủ ý: cơ số âm với số mũ không nguyên làm simulation lỗi và tốn một slot. `divide` nằm trong `BINARY_POOL`, builder render `divide(x, y + x + 0.0001)`, tức giá trị `x / (x + y + 0.0001)`: tỷ trọng của x trong x + y, không phải x / y. Viết infix nên `OPERATOR_CALL` không đếm thêm call nào; chưa xác nhận platform có đếm `+` infix là một operator hay không. `x` được render hai lần nên `divide` nằm trong `REPEATING`. `divide` không giao hoán nên nằm trong `NON_COMMUTATIVE` và có thể bị đảo operand; chưa nằm trong `SCALE_SENSITIVE`, nên không được rank-wrap.
+
+`REPEATING` gồm 11 operator: `sqrt` (4 lần), `trade_when` (3), `if_else` (2), `divide` và 7 `group_*` (2).
 
 Các hằng `VARIADIC_MAX_OPERANDS`, `VARIADIC_PROBABILITY`, `POST_WRAPPERS`, `max_wrappers` là **lựa chọn thiết kế chưa được tối ưu theo kết quả platform**. Không có bằng chứng hiện tại rằng giá trị nào tốt hơn.
 
 ## 9. Việc còn mở
 
 - `ts_covariance`, `ts_regression`, `vector_neut` chưa được scale-fix.
+- **`JOIN_COST` trong `main.py` là 2, trong khi chi phí thật của một join là 3** (§4.2). Comment cạnh nó nói "1 binary + 2 rank()" nên không khớp giá trị. Chưa sửa vì đổi `JOIN_COST` sang 3 sẽ làm `build` raise ở n = 5 với limit 14, tức thu hẹp không gian draw — cần quyết định xem có chấp nhận điều đó không.
 - n >= 22 có thể vượt 64 operator (mục 4.1).
 - BOOLEAN chưa có builder; cần sửa bộ đếm cho toán tử infix trước.
 - Mode 4 và mode 5 của `Group` sinh cùng một chuỗi (`Docs/all-operators.md` §10.3).

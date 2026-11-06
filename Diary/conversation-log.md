@@ -3377,3 +3377,108 @@
 **Open questions:** (1) Chưa nối POST /simulations và PATCH vào main.py — hiện chỉ in ra terminal. (2) `reverse` chỉ hữu ích khi alpha gốc ra correlation âm; không tạo alpha tốt hơn ngoài việc đổi dấu. (3) Sinh alpha giờ gọi LLM 4 lần thay vì 2 (2 readable + 2 description), tuần tự trên cùng GPU — thời gian tăng ~1/3.
 
 **Sentiment:** 8 — phiên đóng gói được toàn bộ đường từ sinh expression đến payload submit, mọi bước đều có verify trên platform thật.
+
+## 2026-11-05T16:50:17Z | chat-summary | score: 6 | tag: refactor
+
+**Tags:** refactor
+
+**Request:** Di chuyen class ExpressionBuilder trong main.py vao folder Functions, tao file Functions/expression_builder.py chua no.
+
+**Outcome:** Tach class (main.py dong 19-747) sang Functions/expression_builder.py, them module docstring mo ta lop ghép. main.py giam tu 1039 xuong 309 dong, giu nguyen MAX_TRADE_BY_REGION/MAX_TRADE_DEFAULT/simulation_payload/main(). Import cua main.py rut gon con 9 dong (bo re, Counter, pandas, MatrixBinary/MatrixUnary/Vector/Group/Variadic, FloatSampler, ReadableAlphaBuilder, 2 ham description) — chi con IntegerSampler va OperatorTable la thuc su dung trong main(). Module moi import dung nhu can: re, Counter, pandas, ReadableAlphaBuilder, 2 ham description, Group/MatrixBinary/MatrixUnary/Variadic/Vector, FloatSampler/IntegerSampler. Docs/expression-builder.md §1, Docs/readable-alpha.md §1, Docs/all-operators.md §10.3 tro ve duong dan moi.
+
+**Files touched:**
+- Functions/expression_builder.py (moi)
+- main.py
+- Docs/expression-builder.md
+- Docs/readable-alpha.md
+- Docs/all-operators.md
+- Diary/conversation-log.md
+
+**Verify:** (1) py_compile ca 3 file OK; import Functions.expression_builder.ExpressionBuilder OK; import main OK — khong circular import. (2) AST check ca 2 file: khong con import thua. (3) main.py chay that exit 0: 109 dong output, 2 payload JSON, 2 description, "identical=True".
+
+**Open questions:** (1) Functions/alpha_worker.py khong import ExpressionBuilder (nhan qua state) nen khong can sua. (2) main.py van giu simulation_payload va MAX_TRADE_BY_REGION — user chua noi tach them.
+
+**Sentiment:** 6 — di chuyen file thuan, khong doi hanh vi, verify bang chay that.
+
+## 2026-11-05T16:59:10Z | chat-summary | score: 6 | tag: refactor
+
+**Tags:** refactor
+
+**Request:** Can nhac dua MAX_TRADE_BY_REGION/MAX_TRADE_DEFAULT/simulation_payload (main.py 16-71) vao thanh method cua class ExpressionBuilder.
+
+**Outcome:** Chuyen MAX_TRADE_BY_REGION va MAX_TRADE_DEFAULT thanh class attribute cua ExpressionBuilder (dat cung cac setting khac). simulation_payload thanh static method `ExpressionBuilder.simulation_payload(profile, expression=None)` — doi chu ky tu (expression, scope, **settings) sang (profile, expression=None): doc scope va settings tu profile nen payload KHONG THE lech voi alpha ma no dung. `expression` la tu chon: bo trong thi dung profile["expression"], truyen vao thi chi thay expression va giu nguyen settings — dung de submit ban readable va ban reverse cua cung mot alpha ma khong rut setting moi. main.py giam tu 304 xuong 244 dong, het import cua simulation_payload. Docs/ace-simulation.md §9.1.2, Docs/all-operators.md §10.3, Docs/expression-builder.md §1 cap nhat.
+
+**Files touched:**
+- Functions/expression_builder.py
+- main.py
+- Docs/ace-simulation.md
+- Docs/all-operators.md
+- Docs/expression-builder.md
+- Diary/conversation-log.md
+
+**Verify:** (1) Payload moi BANG Y HET payload cu (so sanh dict va thu tu key) -> True. (2) `expression` override chi doi "regular", khong doi settings -> True. (3) main.py chay that exit 0: 2 payload JSON + 2 description. (4) PLATFORM THAT: POST payload tu method moi -> 201 (Location 3XHfms3um4tqbkt8DzoqyIS).
+
+**Open questions:** (1) Lan poll platform truoc do timeout 270s — platform ban, khong phai loi code; lan sau POST 201 ngay. (2) Payload builder la static method nen goi qua class, khong qua instance.
+
+**Sentiment:** 6 — doi chu ky public API cua payload builder, xu ly trong cung file nen doc lai deu.
+
+## 2026-11-05T17:06:00Z | chat-summary | score: 6 | tag: refactor
+
+**Tags:** refactor
+
+**Request:** Tai cau truc main() (main.py 14-238) vi no lon xon. Dat constant o cho rieng va tach tung khoi comment rieng de hieu chuc nang tung khoi.
+
+**Outcome:** Chuyen 12 constant (MIN_COVERAGE, MAX_VALUE_SCORE, MIN_VALUE_SCORE, OPERATOR_LIMIT, JOIN_COST, POST_WRAPPERS, THEME, REGION, LOGIN_ALLOW, FIELD_COUNTS, ALPHA_COUNT, WORKERS) tu trong main() len module level, tren main(), duoi header comment "The knobs of one run". main() chia thanh 7 khoi, moi khoi co header comment danh so: (1) catalog, (2) session, (3) bang operator, (4) catalog tren dia, (5) scope cua run, (6) builder, (7) cac alpha. print(f"LOGIN_ALLOW = ...") chuyen len dau main() (truoc day nam canh constant). Docs/data-description.md them mo ta cau truc 7 khoi.
+
+**Files touched:**
+- main.py
+- Docs/data-description.md
+- Diary/conversation-log.md
+
+**Verify:** (1) py_compile OK. (2) main.py chay that exit 0: 2 payload JSON + 2 description, "identical=True". (3) Doc 12 constant tu module: gia tri giong het truoc (MIN_COVERAGE=0.8, OPERATOR_LIMIT=14, JOIN_COST=2, POST_WRAPPERS=1, THEME=[], REGION=['GLB'], FIELD_COUNTS=(2,), ALPHA_COUNT=1, WORKERS=16). (4) Khong module nao import main nen khong vo khong bien const ra ngoai.
+
+**Open questions:** (1) Docs/data-field-sampling.md §7 ghi "MIN_COVERAGE = 0.7" va "MAX_VALUE_SCORE = 3, MIN_VALUE_SCORE = 2" — dang cu, khong sua vi khong thuoc pham vi task nay. (2) Docs/all-operators.md §10.1 van noi "main.py in mot vi du cho moi builder" — cau noi do cung cu.
+
+**Sentiment:** 6 — lai to chuc, khong doi hanh vi, verify bang chay that.
+
+## 2026-11-05T17:17:15Z | chat-summary | score: 8 | tag: docs
+
+**Tags:** docs
+
+**Request:** Sua ca docs va cap nhat diary.
+
+**Outcome:** Docs/data-field-sampling.md: MIN_COVERAGE 0.7 -> 0.8 (bang §4, §5.1, §9, §11); MAX_VALUE_SCORE 3 -> 4 va MIN_VALUE_SCORE 2 -> 1 (§7.4); §5.1 do lai so eligible tren cache 41 scope (0.7 -> 0.8: MATRIX 460153 -> 400772, VECTOR 139925 -> 90299, GROUP 39274 -> 36732) bang cach doc cot coverage/dateCoverage trong npz; §9 #6 doi "sample 2 field moi type" -> "FIELD_COUNTS = (2,)"; them ghi chu MIN_VALUE_SCORE = 1 khong cat gi (score thap nhat la 1.0). Docs/expression-builder.md: bang §8 constant sua theo code that (OPERATOR_LIMIT 64->14, JOIN_COST 3->2, VARIADIC_MAX_OPERANDS 4->3, VARIADIC_PROBABILITY 0.35->0.3, POST_WRAPPERS 2->1); §3.2 VARIADIC_PROBABILITY 0.35->0.3; §3.4 VARIADIC_MAX_OPERANDS 4->3; §3.5 POST_WRAPPERS 2->1; pool count §8 (BINARY 9->10, UNARY 40->41); them REPEATING 11 operator; them §4.2 moi. Docs/all-operators.md §10.1 bo cau "main.py in mot vi du cho moi builder". Docs/data-description.md §2: cau "cua LOGIN_ALLOW o dau main()" -> "module level" + mo ta 7 khoi; dong "in ra" sua theo output hien tai.
+
+**Files touched:**
+- Docs/data-field-sampling.md
+- Docs/expression-builder.md
+- Docs/all-operators.md
+- Docs/data-description.md
+- Diary/conversation-log.md
+- Diary/methodology.md
+
+**Verify:** (1) Do lai eligible tren 123 archive: total MATRIX 460153 / VECTOR 139925 / GROUP 39274 khop bang §5.1 cu. (2) Do valueScore: cut 1 <= score < 4 giu DUNG BANG cut score < 4 (329085 / 85594 / 27006) -> xac nhan MIN_VALUE_SCORE = 1 khong cat gi. (3) Do builder that: 70/84 co builder (MATRIX_BINARY 10, MATRIX_UNARY 40, VARIADIC 2, SELECT 2, VECTOR 7, GROUP 9) -> §10.1 dung. (4) Do pool that: BINARY 10, UNARY 41, VECTOR 7, GROUP 9, VARIADIC 4, REPEATING 11 -> §8 dung.
+
+**Open questions:** (1) PHAT HIEN: JOIN_COST = 2 trong main.py nho hon chi phi that cua mot join (3 = 1 binary + 2 rank). Comment canh no noi "1 binary + 2 rank()" nen KHONG KHOP gia tri. Da ghi vao Docs/expression-builder.md §4.2 va §9, CHUA sua code vi doi sang 3 se lam build raise o n=5 limit 14 (do: JOIN_COST=2 build 60/60, JOIN_COST=3 raise 60/60) -> thu hep khong gian draw, can user quyet. (2) Expression khong bao gio vuot OPERATOR_LIMIT (do 30 lan moi cau hinh limit 14/20/30 x n 2/3/5/8: 0 vuot) vi build do lai operator_count sau khi dung cay, floor chi la cong chan som.
+
+**Sentiment:** 8 — sua docs phai the do luong that chu khong the so trong, va phat hien mot mau thuan that giua comment va gia tri.
+
+## 2026-11-05T17:27:13Z | chat-summary | score: 8 | tag: platform busy
+
+**Tags:** platform busy
+
+**Request:** Co cach nao kiem tra platform dang busy voi simulation khong, trong ACE_API__Gold_ co de cap khong. Sau do quy uoc: chi dung single simulation, KHONG multi.
+
+**Outcome:** (1) Kiem tra trong reference: khong co gi dung de do busy. Reference chi co `_check_rate_limit` (ace_lib.py:1166) doc 4 header x-ratelimit-{limit,remaining}-{minute,second} — do la RATE LIMIT THEO REQUEST, khong phai concurrency. (2) Do tren platform that: KHONG co endpoint nao bao busy — GET /status, /health, /queue, /options/simulations, /users/self/status, /users/self/simulations deu 404; GET /simulations 405; GET /users/self/alphas 200 nhung chi liet ke alpha DA TAO (UNSUBMITTED), khong phai simulation dang chay. (3) Tin hieu duy nhat: HTTP 429 body {"detail":"CONCURRENT_SIMULATION_LIMIT_EXCEEDED"}. Do that: POST 12 lien tiep (0.4s) cho 7 lan 201 roi 5 lan 429. Gioi han tinh tren SO SIMULATION DANG CHAY, khong phai request/phut — chay lai ngay sau do thi 12/12 deu 429 vi 7 simulation cu chua xong. Response 429 KHONG co header Retry-After. (4) Reference KHONG xu ly 429: no chi gioi han concurrency o phia client (limit_of_concurrent_simulations 1..8, mac dinh 3) — tuc la gioi han concurrency cua platform la thu reference khong biet. (5) Quy uoc: them Docs/ace-simulation.md §0 "Quy uoc cua du an: chi single simulation", ly do chinh la trong multi mot child loi lam ca batch hong; Docs/all-operators.md them ghi chu chi dung scope REGULAR.
+
+**Files touched:**
+- Docs/ace-simulation.md
+- Docs/all-operators.md
+- Diary/conversation-log.md
+- Diary/methodology.md
+
+**Verify:** (1) 12 endpoint da thu tren platform that, ket qua ghi trong §9.5. (2) Do 429 bang 2 lan do lap (12 POST) — cung ket qua: 7 x 201 roi 429. (3) Header x-ratelimit tren GET /data-fields: xac nhan ten header trong reference DUNG voi header live. (4) OPTIONS /simulations doc lai schema song: type co REGULAR/SUPER, khong co type MULTI_SIMULATION.
+
+**Open questions:** (1) Chua co code nao xu ly 429 — can quyet dinh co them retry-backoff trong lop simulation khi noi platform khong. (2) Gia tri 7 la gioi han concurrency quan sat duoc, co the la nhom/cai dat rieng chu khong phai hard-code platform.
+
+**Sentiment:** 8 — quy uoc single-only quyet dinh kien truc lop simulation truoc khi viet, va phat hien 429 la thu reference khong cover.

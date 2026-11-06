@@ -25,6 +25,8 @@ Một operator publish thuộc nhiều scope: sau `explode("scope")` có **212 d
 
 `REGULAR` là scope dùng cho alpha expression thường. `SELECTION` là các operator dùng trong Selection expression (khác cú pháp), `COMBO` là operator ghép.
 
+**Quy ước của dự án: chỉ dùng scope `REGULAR`.** `SELECTION` và `COMBO` thuộc loại `SUPER` (multi-simulation), dự án không dùng — xem `Docs/ace-simulation.md` §0.
+
 **Điểm vận hành:** `/operators` cần auth, nên tốn login. Bảng được cache thành **một file CSV duy nhất** ở `cache/operators.csv`; từ lần chạy thứ hai trở đi, file còn trên đĩa là không cần gọi platform nữa. Luồng xử lý 3 nhánh trong `main.py` xem §7.2.
 
 Tài liệu này gồm ba phần: **§1–§7** mô tả bảng phân loại 84 operator (sinh từ `/operators`), **§8** mô tả phần dựng FASTEXPR từ operator đó (`MatrixBinary`, `MatrixUnary`, `Vector`, `Group` + sampler), và **§10** chốt trạng thái giai đoạn 1 (expression cơ bản) làm đầu vào cho giai đoạn 2.
@@ -653,7 +655,7 @@ Giai đoạn 1 là dựng **expression cơ bản**: mỗi operator có builder t
 | `Variadic` | `VARIADIC` | 2 |
 | | **Tổng** | **70** |
 
-Cách kiểm: chạy từng tên operator của CSV qua `get()` của class tương ứng; tên nào `get()` từ chối (`KeyError`/`ValueError`) thì tính là chưa có builder. `main.py` in một ví dụ cho mỗi builder (`if_else` trong vòng binary, `trade_when` trong vòng unary).
+Cách kiểm: chạy từng tên operator của CSV qua `get()` của class tương ứng; tên nào `get()` từ chối (`KeyError`/`ValueError`) thì tính là chưa có builder. Bộ sinh expression trong `Functions/expression_builder.py` bốc ngẫu nhiên trong các pool của nó, nên một lần chạy không in hết ví dụ cho mọi builder.
 
 ### 10.2 Chưa có builder: 14 operator
 
@@ -663,7 +665,7 @@ Cách kiểm: chạy từng tên operator của CSV qua `get()` của class tư�
 | `BOOLEAN` | 10 | `and`, `equal`, `greater`, `greater_equal`, `is_nan`, `less`, `less_equal`, `not`, `not_equal`, `or` |
 | `GROUPING` | 3 | `bucket`, `densify`, `group_cartesian_product` |
 
-Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **so sánh infix** (`input1 > input2`), không phải function call: `OPERATOR_CALL` trong `main.py` chỉ match `name(`, nên một expression có điều kiện boolean sẽ bị đếm thiếu trong ngân sách operator. Cần sửa bộ đếm trước khi viết builder cho nhóm này.
+Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **so sánh infix** (`input1 > input2`), không phải function call: `OPERATOR_CALL` trong `Functions/expression_builder.py` chỉ match `name(`, nên một expression có điều kiện boolean sẽ bị đếm thiếu trong ngân sách operator. Cần sửa bộ đếm trước khi viết builder cho nhóm này.
 
 `bucket`, `densify`, `group_cartesian_product` đã xuất hiện **bên trong** expression do `Group` dựng (mode 2 đến 5), nhưng chưa có builder độc lập.
 
@@ -725,7 +727,7 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 
 `neutralization` chỉ rút trong **11 giá trị chung của mọi region** (platform publish thêm `COUNTRY` cho ASI, EUR, GLB) — nhờ vậy neutralization của một alpha vẫn so sánh được với alpha của alpha khác ở region bất kỳ.
 
-Bộ ba này truyền thẳng vào `simulation_payload(expr, scope, **profile["settings"])`, và platform echo lại **đúng y như profile** (đã verify: `decay=6, neutralization=SUBINDUSTRY, truncation=0.0685` → `POST /simulations` 201 → `GET /alphas/{id}` trả đúng ba giá trị đó).
+Bộ ba này truyền thẳng vào `ExpressionBuilder.simulation_payload(profile, expr)`, và platform echo lại **đúng y như profile** (đã verify: `decay=6, neutralization=SUBINDUSTRY, truncation=0.0685` → `POST /simulations` 201 → `GET /alphas/{id}` trả đúng ba giá trị đó).
 
 **`tree`:** cây operator mà `ExpressionBuilder.replicate` đọc để dựng lại expression. `levels` chỉ gom operator theo tên nên không nói được operator nào bọc operator nào; `tree` giữ thông tin đó. Chi tiết ở `Docs/expression-builder.md` §5.4 và §6.
 

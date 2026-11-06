@@ -23,7 +23,7 @@ Hai file trong package này là bản chạy thật của `LLM_example/readable_
 
 `readable.py` là cơ học thuần túy: không gọi network, không biết model, chỉ nhận AST và trả về text.
 
-`main.py` chỉ còn một điểm chạm: `ExpressionBuilder.build` gọi `ReadableAlphaBuilder.explain(llm, expression, profile, operators)` và gắn kết quả vào `profile["readable_expression"]`, rồi gọi `ReadableAlphaBuilder.explain_reversed(llm, expression, profile, operators)` và gắn vào `profile["reverse_readable_expression"]`.
+`main.py` chỉ còn một điểm chạm: `ExpressionBuilder.build` trong `Functions/expression_builder.py` gọi `ReadableAlphaBuilder.explain(llm, expression, profile, operators)` và gắn kết quả vào `profile["readable_expression"]`, rồi gọi `ReadableAlphaBuilder.explain_reversed(llm, expression, profile, operators)` và gắn vào `profile["reverse_readable_expression"]`.
 
 ## 1.1 Bản đảo: `explain_reversed`
 

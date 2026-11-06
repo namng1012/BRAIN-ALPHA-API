@@ -225,7 +225,7 @@ eligible = (fields["coverage"] > min_coverage) & (fields["dateCoverage"] > min_c
 
 | Tiêu chí                 | Dữ liệu                        | Code hiện tại                           | Ghi chú                                   |
 | ------------------------ | ------------------------------ | --------------------------------------- | ----------------------------------------- |
-| `coverage`               | p10 = 0.50                     | `> MIN_COVERAGE`                        | `main.py` đặt `MIN_COVERAGE = 0.7`        |
+| `coverage`               | p10 = 0.50                     | `> MIN_COVERAGE`                        | `main.py` đặt `MIN_COVERAGE = 0.8`        |
 | `dateCoverage`           | thiếu 4.3 %                    | `> MIN_COVERAGE`                        | NaN fail so sánh → tự động bị loại        |
 | `type`                   | xem §4                         | tách 3 archive: MATRIX / VECTOR / GROUP | **không** lọc bỏ type nào                 |
 | `userCount`/`alphaCount` | 25 549 field = 0               | **không lọc**                           | xem §6                                    |
@@ -233,29 +233,28 @@ eligible = (fields["coverage"] > min_coverage) & (fields["dateCoverage"] > min_c
 | `id`                     | 100 % sạch                     | không lọc                               | —                                         |
 
 
-**Ngưỡng dùng** `>` **chứ không phải** `>=`**.** Với `MIN_COVERAGE = 0.7`, đây là ngưỡng nghiêm hơn đề xuất `≥ 0.5` của tài liệu cũ. Chênh lệch này là quyết định nghiên cứu, chưa có lý do sinh học — xem §9.
+**Ngưỡng dùng** `>` **chứ không phải** `>=`**.** Với `MIN_COVERAGE = 0.8`, đây là ngưỡng nghiêm hơn đề xuất `≥ 0.5` của tài liệu cũ. Chênh lệch này là quyết định nghiên cứu, chưa có lý do sinh học — xem §9.
 
 **Ba type được cache đều nhau.** Bản tài liệu cũ đề xuất MATRIX-only với lý do "VECTOR cần chính sách aggregate riêng". Code hiện tại lưu cả ba. Đây là lựa chọn *giữ lựa chọn*: pipeline không quyết type nào hợp lệ, việc đó để cho tầng alpha.
 
 ### 5.1 Số eligible thực tế trong cache
 
-Đọc từ `cache/` ngày 2026-10-23, `MIN_COVERAGE = 0.7`, tổng 41 scope:
+Đọc từ `cache/` ngày 2026-11-06, tổng 41 scope. Archive trên đĩa được fetch với `MIN_COVERAGE = 0.7`, nên cột "trong cache" là số dòng đã lọc ở 0.7 và cột "còn lại ở 0.8" là số dòng trong đó vẫn vượt ngưỡng 0.8 hiện tại:
 
-
-| Type   | Eligible rows (41 scope) |
-| ------ | ------------------------ |
-| MATRIX | 460 153                  |
-| VECTOR | 139 925                  |
-| GROUP  | 39 274                   |
-
+| Type   | Trong cache (lọc ở 0.7) | Còn lại ở 0.8 |
+| ------ | ----------------------- | ------------- |
+| MATRIX | 460 153                 | 400 772       |
+| VECTOR | 139 925                 | 90 299        |
+| GROUP  | 39 274                  | 36 732        |
 
 Vài scope đơn lẻ, để thấy độ lệch giữa scope:
 
-
 | Scope             | catalog_total | MATRIX eligible | VECTOR | GROUP |
 | ----------------- | ------------- | --------------- | ------ | ----- |
-| `USA_1_TOPSP500`  | 74 769        | 35 866          | 9 167  | 1 670 |
-| `ASI_1_MINVOL10M` | 23 512        | 8 161           | 3 119  | 1 413 |
+| `USA_1_TOPSP500`  | 74 769        | 33 162          | 6 757  | 1 621 |
+| `ASI_1_MINVOL10M` | 23 512        | 6 412           | 2 060  | 1 393 |
+
+**Vì sao VECTOR mất nhiều nhất:** `dateCoverage` của field vector thường thấp hơn field matrix — vector gắn với một bội số mã, nên lịch sử của nó thường ngắn hơn. Ở `USA_1_TOPSP500`, VECTOR rớt từ 9 167 xuống 6 757 (giữ 74 %) trong khi MATRIX giữ 92 %. Vì `MIN_POOL_SIZE` là 3, pool vector vẫn đủ ở mọi scope đã kiểm, nhưng đây là thứ cần theo dõi nếu ngưỡng còn tăng.
 
 
 Mỗi archive giữ `catalog_total` (số trước khi lọc) và `catalog_frame_id` (hash tập field trước khi lọc), nên vẫn truy được filter đã loại bao nhiêu.
@@ -324,15 +323,17 @@ Trước đây hàm trả `list[str]` (chỉ `fieldid`) và bỏ phần metadata
 
 ### 7.4 Cắt theo `dataset_valueScore`
 
-`CatalogBuilder(max_value_score=..., min_value_score=...)` giữ lại khi bốc những field có `max_value_score > dataset_valueScore >= min_value_score` (so sánh chặt ở cả hai đầu, `None` tắt từng cắt). `main.py` đặt `MAX_VALUE_SCORE = 3` và `MIN_VALUE_SCORE = 2`.
+`CatalogBuilder(max_value_score=..., min_value_score=...)` giữ lại khi bốc những field có `max_value_score > dataset_valueScore >= min_value_score` (so sánh chặt ở cả hai đầu, `None` tắt từng cắt). `main.py` đặt `MAX_VALUE_SCORE = 4` và `MIN_VALUE_SCORE = 1`.
 
 Cắt áp dụng lúc **bốc** (`drawable_positions`, dùng chung cho `sample_field_ids` và `_pool_size`), không phải lúc fetch, nên cache trên đĩa không đổi và có hiệu lực ngay trên snapshot cũ. Khác với `MIN_COVERAGE` (cắt lúc fetch, đã nằm trong archive).
 
-`dataset_valueScore` là score của **dataset**, không phải của field: mọi field cùng dataset có cùng score. Đo trên 123 archive đang có: không có NaN, score từ 1.0 đến 8.0 (MATRIX, VECTOR) và 1.0 đến 6.0 (GROUP). `< 4` giữ 329 085/460 153 dòng MATRIX (71.5 %), 85 594/139 925 VECTOR (61.2 %), 27 006/39 274 GROUP (68.8 %).
+`dataset_valueScore` là score của **dataset**, không phải của field: mọi field cùng dataset có cùng score. Đo trên 123 archive đang có (41 scope × 3 type): không có NaN, score từ 1.0 đến 8.0 (MATRIX, VECTOR) và 1.0 đến 6.0 (GROUP). Cắt `score < 4` giữ 329 085/460 153 dòng MATRIX (71.5 %), 85 594/139 925 VECTOR (61.2 %), 27 006/39 274 GROUP (68.8 %).
 
 Hệ quả: pool nhỏ đi, nên `MIN_POOL_SIZE` có thể loại thêm field type ở scope nhỏ; `pools` in ra ở đầu `main` đã phản ánh số sau cắt.
 
-`MIN_VALUE_SCORE` là chiều ngược của `MAX_VALUE_SCORE`: nó loại các dataset rẻ nhất và giữ lại dataset platform đánh giá cao. Ở scope `GLB_1_MINVOL10M`, MATRIX có score 1.0 đến 4.0 với 2138/8192 dòng dưới 2, nên khoảng `[2, 3)` giữ phần lớn dataset có giá trị. Đặt `MIN_VALUE_SCORE = None` trả về hành vi cũ (chỉ cắt trên).
+**`MIN_VALUE_SCORE = 1` hiện không cắt gì.** Score thấp nhất trong catalog là 1.0, nên điều kiện `dataset_valueScore >= 1` luôn đúng và tập giữ được **đúng bằng** tập của `score < 4`: 329 085 / 85 594 / 27 006 dòng (đo trên cache). Cắt dưới chỉ có tác dụng nếu `MIN_VALUE_SCORE` được nâng lên 2 trở lên — khi đó MATRIX mất 87 266 dòng (score < 2), VECTOR 20 950, GROUP 3 279.
+
+`MIN_VALUE_SCORE` là chiều ngược của `MAX_VALUE_SCORE`: nó loại các dataset rẻ nhất và giữ lại dataset platform đánh giá cao. Đặt `MIN_VALUE_SCORE = None` trả về hành vi chỉ cắt trên.
 
 ---
 
@@ -400,12 +401,12 @@ Cache format là **chunked** `.npz`, không phải parquet: `pyproject.toml` kh�
 
 | #   | Câu hỏi                                                            | Hiện trạng trong code                                                                                                                                                                          |
 | --- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Ngưỡng `coverage` bao nhiêu?                                       | `MIN_COVERAGE = 0.7`, dùng `>` cho cả `coverage` lẫn `dateCoverage`. Tài liệu cũ đề xuất `≥ 0.5` cho `coverage` và loại riêng record thiếu `dateCoverage`. **Chưa có lý do sinh học cho 0.7.** |
+| 1   | Ngưỡng `coverage` bao nhiêu?                                       | `MIN_COVERAGE = 0.8`, dùng `>` cho cả `coverage` lẫn `dateCoverage`. Tài liệu cũ đề xuất `≥ 0.5` cho `coverage` và loại riêng record thiếu `dateCoverage`. **Chưa có lý do sinh học cho 0.8.** |
 | 2   | Phương án lấy mẫu?                                                 | Chỉ A (§8). B / C / D chưa có.                                                                                                                                                                 |
 | 3   | `type` nào được phép làm alpha input?                              | Cache cả 3. Không có policy type nào ở tầng data. GROUP không phải alpha input nhưng vẫn được lưu.                                                                                             |
 | 4   | Field `userCount = alphaCount = 0`?                                | Giữ (§6). Chưa quyết.                                                                                                                                                                          |
 | 5   | `MIN_COVERAGE` là 1 số hay tách riêng `coverage` / `dateCoverage`? | Đang dùng chung 1 số. Tác giả có thể muốn `dateCoverage` nghiêm hơn vì nó đo độ sâu lịch sử chứ không phải độ phủ.                                                                             |
-| 6   | Bao nhiêu draw để ước lượng phân phối?                             | `main.py` hiện sample 2 field mỗi type, 1 scope. Chỉ là smoke test, chưa phải nghiên cứu phân phối.                                                                                            |
+| 6   | Bao nhiêu draw để ước lượng phân phối?                             | `main.py` hiện `FIELD_COUNTS = (2,)`, 1 scope. Chỉ là smoke test, chưa phải nghiên cứu phân phối.                                                                                                |
 | 7   | Cache cũ hơn `CATALOG_MAX_AGE_SECONDS` thì sao?                    | `refetch_stale` quyết định tải lại hay pin. Mặc định `True`. Xem `Functions/cache.py`.                                                                                                         |
 
 
@@ -415,7 +416,8 @@ Cache format là **chunked** `.npz`, không phải parquet: `pyproject.toml` kh�
 
 ## 11. Việc cần kiểm tra thêm
 
-- [ ] Ngưỡng 0.7 có làm mất field dùng được không — so sánh tỉ lệ eligible ở 0.5 / 0.6 / 0.7 / 0.8, xem có nhóm nào bị cắt đột ngột.
+- [ ] Ngưỡng 0.8 có làm mất field dùng được không — so sánh tỉ lệ eligible ở 0.5 / 0.6 / 0.7 / 0.8 / 0.9, xem có nhóm nào bị cắt đột ngột. Số đo ở 0.8: MATRIX 400 772, VECTOR 90 299, GROUP 36 732 (xem §5.1).
+- [ ] VECTOR mất 35 % dòng khi nâng ngưỡng 0.7 → 0.8, nhiều hơn MATRIX một nhiều. Cần biết là do `dateCoverage` thấp hay do `coverage` thấp.
 - [ ] Mối quan hệ giữa `coverage` và `dateCoverage` (hiện `dateCoverage` thiếu 4.3 % — các record thiếu có tập trung ở category nào không?)
 - [ ] 41 subcategory: có subcategory nào "rác" (chứa field không liên quan) không? Ví dụ `other-aiml-data` có 7 800 field — cần xem mẫu để biết đây là dữ liệu gì.
 - [ ] Kiểm tra `themes` — có bao nhiêu theme, phân bố ra sao, dùng được làm nhóm ngữ nghĩa thay `category` không?
