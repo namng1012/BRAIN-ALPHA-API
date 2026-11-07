@@ -1355,6 +1355,8 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 
 **Sentiment:** 8 — so lieu trong tai lieu la thu reviewer doi chieu, sai thi ho khong tin tai lieu.
 
+---
+
 ## 2026-11-05T17:27:13Z | methodology | score: 8 | tag: platform busy
 
 **Tags:** platform busy
@@ -1371,3 +1373,565 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 **Impact on reported results:** Khong doi con so hien tai. Anh huong o kien truc: lop simulation se co mot duong duy nhat, va phai tu xu ly 429 `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` — reference khong cover case nay.
 
 **Sentiment:** 8 — quyet dinh kien truc lop simulation truoc khi viet, giu mot duong de tai lieu va verify kiem tra duoc.
+
+## 2026-11-07T02:05:00Z | methodology | score: 8 | tag: multi vs single simulation
+
+**Decision:** Documented BRAIN simulation API workflow and `alpha_id` lifecycle management based on `ACE_API__Gold_/ace_lib.py` and `how_to_use.py`.
+
+**Key findings:**
+
+### Single-Simulation Flow
+1. `POST /simulations` with single `dict` payload → returns HTTP 202 + `Location` header
+2. Poll `GET {Location}` until `Retry-After == 0`
+3. Extract `alpha_id` from response JSON field `"alpha"` (not `"id"`)
+4. Fetch full result via `GET /alphas/{alpha_id}` → returns `{"is": {...}, "train": {...}, "test": {...}, "settings": {...}}`
+
+### Multi-Simulation Flow
+1. `POST /simulations` with `list[dict]` payload (2–10 alphas, same `region` and `delay`)
+2. Poll `GET {Location}` until `Retry-After == 0`
+3. Extract `children` list (simulation IDs, not alpha IDs)
+4. For each child: `GET /simulations/{child_id}` → extract `"alpha"` field → `alpha_id`
+5. Fetch each alpha result via `GET /alphas/{alpha_id}`
+
+**Multi-simulation constraints:**
+- All alphas in batch must share identical `region` and `delay`
+- Not supported for `type="SUPER"` alphas
+- Platform batch limit: 2–10 alphas per multi-simulation
+
+### Managing `alpha_id`
+- **Yearly stats:** `GET /alphas/{alpha_id}/recordsets/yearly-stats`
+- **PnL:** `GET /alphas/{alpha_id}/recordsets/pnl`
+- **Self correlation:** `GET /alphas/{alpha_id}/correlations/self`
+- **Production correlation:** `GET /alphas/{alpha_id}/correlations/prod`
+- **Submission checks:** `GET /alphas/{alpha_id}/check`
+- **Update properties:** `PATCH /alphas/{alpha_id}` with `{"regular": {"description": desc}, "name": name, "color": color, "tags": [...]}`
+
+**Observed error patterns:**
+- `componentActivation` field causes HTTP 400 for `REGULAR` alphas (omit it)
+- PATCH body uses `{"regular": {"description": ...}}` nested structure, not flat `regular_desc`
+
+**Alternatives considered:**
+- Polling at fixed intervals → rejected: `Retry-After` header provides dynamic backoff, reduces API load
+- Storing only simulation ID → rejected: `alpha_id` is the permanent identifier; simulation ID is transient
+- Batching all alphas in one multi-simulation → rejected: platform constraint (max 10), and failure of one child blocks the entire batch
+
+**Rationale:** Reference implementation (`ace_lib.py`) demonstrates production-tested polling + retry logic with rate-limit awareness. Multi-simulation offers 3× throughput for large-scale generation but requires scope homogeneity (same region/delay). Single-simulation remains fallback for heterogeneous scopes or `SUPER` alphas.
+
+**Impact on reported results:** Understanding this workflow is prerequisite for automated submission pipeline. Enables tracking alpha lifecycle from generation → simulation → post-hoc property updates (description, tags, color) without re-simulating.
+
+**Sentiment:** 8 — critical for next phase (automated submission); reviewer would ask "how do you track alphas post-simulation?" and this documents the contract.
+
+---
+
+## 2026-11-07T02:17:00Z | methodology | score: 8 | tag: simulation status polling
+
+**Decision:** Documented platform polling mechanism to track simulation progress in real-time via `Retry-After` header.
+
+**Key findings:**
+
+### Polling Protocol
+1. Sau `POST /simulations`, lấy URL từ header `Location`
+2. **Loop polling:** `GET {Location}` lặp lại đến khi điều kiện dừng
+3. **Điều kiện dừng:** `Retry-After == 0` (simulation đã hoàn tất hoặc lỗi)
+4. **Điều kiện tiếp tục:** `Retry-After > 0` → `sleep(Retry-After)` rồi poll lại
+
+### Xác định trạng thái simulation
+- **Đang chạy:** Header `Retry-After` > 0 (đơn vị: giây)
+- **Hoàn tất:** `Retry-After == 0` AND `response.json()["status"] != "ERROR"`
+- **Lỗi:** `Retry-After == 0` AND `response.json()["status"] == "ERROR"`
+- **Thành công:** `response.json()["alpha"]` tồn tại (single) hoặc `response.json()["children"]` tồn tại (multi)
+
+### Flow kiểm tra chi tiết
+
+**Single-simulation:**
+```python
+while True:
+    response = s.get(progress_url)
+    if response.headers.get("Retry-After", 0) == 0:
+        if response.json().get("status") == "ERROR":
+            # simulation lỗi
+            return {"completed": False}
+        # simulation xong
+        alpha_id = response.json()["alpha"]
+        return {"completed": True, "alpha_id": alpha_id}
+    # vẫn đang chạy
+    time.sleep(float(response.headers["Retry-After"]))
+```
+
+**Multi-simulation:**
+```python
+while True:
+    response = s.get(progress_url)
+    if response.headers.get("Retry-After", 0) == 0:
+        if response.json().get("status") == "ERROR":
+            return {"completed": False}
+        # lấy danh sách children (simulation IDs)
+        children = response.json()["children"]
+        # query từng child để lấy alpha_id
+        for child_id in children:
+            child_response = s.get(f"/simulations/{child_id}")
+            alpha_id = child_response.json()["alpha"]
+        return {"completed": True, "children": children}
+    time.sleep(float(response.headers["Retry-After"]))
+```
+
+**Alternatives considered:**
+- Poll với interval cố định (ví dụ 5s) → rejected: `Retry-After` cung cấp thời gian tối ưu do platform tính toán, tránh poll quá sớm (lãng phí request) hoặc quá muộn (chậm nhận kết quả)
+- Chỉ poll 1 lần rồi bỏ qua nếu chưa xong → rejected: simulation mất từ vài giây đến vài phút, bắt buộc phải poll đến khi xong
+- Lưu progress_url và poll sau (async) → hợp lý cho batch lớn, nhưng reference code dùng blocking loop vì đơn giản và đủ với throughput 3–8 concurrent simulations
+
+**Rationale:** `Retry-After` header là cơ chế chuẩn của HTTP 202 (Accepted) cho long-running tasks. Platform tính backoff dựa trên queue depth và compute load, client không cần đoán. Blocking loop phù hợp với ThreadPool concurrency (3–8 workers), mỗi thread block trên một simulation riêng.
+
+**Impact on reported results:** Không ảnh hưởng kết quả alpha. Nhưng hiểu polling protocol là điều kiện tiên quyết để build pipeline tự động submit hàng loạt alpha mà không bị timeout hoặc rate-limit.
+
+**Sentiment:** 8 — reviewer hỏi "làm sao biết alpha đã simulate xong?" thì đây là câu trả lời từ reference code production.
+
+## 2026-11-07T04:49:21Z | methodology | score: 8 | tag: session lifecycle, auto submit
+
+**Decision:** Phần submit của pipeline dùng một lớp `SessionGuard` làm cổng duy nhất cho mọi request tới platform. Khi gặp HTTP 401, guard re-login **đúng một lần** qua `login.get_session()` (kèm persona), thử lại request đó; nếu vẫn 401 hoặc persona không verify được thì đánh dấu `dead` và dừng toàn bộ chương trình.
+
+**Alternatives considered:**
+- Gọi `login.get_session()` trước mỗi POST trong vòng lặp submit — rejected: `get_session()` chỉ login thật khi `expiry <= RELOGIN_THRESHOLD_SECONDS` (1000s), nên nó vô hại về quota; nhưng nếu để nó tự quyết định thì sẽ có lúc chạy login và persona giữa chừng, khiến chương trình bị chặn chờ verify trong browser. Đưa việc này vào guard với cờ "chỉ 1 lần" làm ranh giới rõ ràng.
+- Bọc `requests.Session` bằng một adapter/middleware tự động — rejected: cần thêm tầng trừu tượng, và trường hợp URL progress nằm ngoài `base_url` không dùng được. Một class nhỏ với `request()` + `refresh()` là đủ.
+- Không re-login, chỉ dừng run khi gặp 401 — rejected: một run dài có thể mất hàng chục alpha chỉ vì session hết hạn giữa chừng, trong khi session mới sống tiếp ~4 giờ.
+- Re-login không giới hạn số lần — rejected: platform chỉ cho 25 lần đăng nhập/ngày; một vòng lặp 401 sẽ đốt hết quota trong vài giây.
+
+**Rationale:** Bốn ràng buộc người dùng xác nhận quyết định kiến trúc: (1) một lần login sống ~4 giờ — nên session phải dùng chung cho cả run, không tạo session per-slot; (2) `RELOGIN_THRESHOLD_SECONDS = 1000` đã có sẵn trong `Functions/login.py` — là hợp đồng, không sửa; (3) session sống thì chạy được nhiều simulation — nên giới hạn thật là concurrency 7 (đã đo) chứ không phải số lần login; (4) login luôn kèm persona, không verify được thì dừng chương trình — nên `SessionGuard` không bao giờ thử login thêm lần thứ hai. Cờ `relogin_used` + `threading.Lock` giải quyết đồng thời hai mối đe doạ: spam quota (1 lần/run) và race khi 3 slot cùng gặp 401 (chỉ 1 thread thực hiện login).
+
+**Impact on reported results:** Không ảnh hưởng số liệu alpha nào — re-login chỉ khôi phục khả năng gọi API. Nhưng nó ảnh hưởng *độ bao phủ* của một run: nếu không có cơ chế này, run dài hơn 4 giờ sẽ mất các alpha đang chờ poll. Vì vậy khi báo cáo số alpha hoàn thành phải ghi kèm đã có re-login hay không, và bao nhiêu lần.
+
+**Sentiment:** 8 — quyết định kiến trúc lớn nhất của hệ thống submit, và là ranh giới giữa "run bị chặn giữa chừng" với "run chạy suốt phiên".
+
+## 2026-11-07T04:49:21Z.1 | methodology | score: 8 | tag: result persistence
+
+**Decision:** Kết quả mỗi alpha lưu ở hai nơi: `results/alpha_metrics.csv` (một dòng per alpha, header cố định, append) và `results/alphas/{alpha_id}.json` (full alpha JSON của platform). Metrics lấy từ block `is`.
+
+**Alternatives considered:**
+- Chỉ lưu CSV — rejected: CSV là bảng đọc nhanh nhưng thiếu context (settings, checks, train/test) cần cho phân tích sâu; lại phải gọi lại API mỗi lần muốn xem chi tiết.
+- Chỉ lưu JSON per alpha — rejected: muốn xếp hạng 1000 alpha theo sharpe thì phải glob + parse 1000 file; CSV làm việc đó bằng `pd.read_csv`.
+- Lưu vào SQLite — rejected: thêm dependency và một tầng quản lý schema, trong khi nhu cầu hiện tại là đọc lại bằng pandas. `jsonl` append đã đủ để không mất `alpha_id` khi run bị giết.
+- Lấy metrics từ block `train` — rejected: đã verify hai block khác nhau (`train.sharpe = -1.54` vs `is.sharpe = -1.6`). Lấy `is` để mọi cột trong CSV cùng một kỳ đo.
+- Ghi CSV theo kiểu "ghi đè toàn bộ file mỗi lần" — rejected: mất dữ liệu của các alpha đã đo nếu run bị giết giữa chừng; append là hành vi đúng.
+
+**Rationale:** `GET /alphas/{alpha_id}` trả về toàn bộ alpha: `is`, `train`, `test`, `settings`, `regular`, `status`, `grade`, `checks`... Lưu nguyên response JSON cho từng alpha nghĩa là sau này phân tích sâu không phải gọi lại platform — điều quan trọng vì mỗi lần gọi lại đều tốn request trong budget rate limit. CSV tổng phục vụ nhu cầu khác: so sánh, xếp hạng, lọc theo ngưỡng sharpe. Cột `source` (`original` / `reverse`) là bắt buộc vì bản reverse là một alpha khác chứ không phải bản sửa của bản gốc — trộn hai loại mà không đánh dấu sẽ làm sai thống kê.
+
+**Impact on reported results:** Không ảnh hưởng giá trị metric, nhưng nó là nguồn dữ liệu cho mọi phân tích sau này. Cần quyết định duy nhất: thứ tự cột trong CSV là hợp đồng giữa các lần chạy, nên khai báo một lần ở module level chứ không suy ra từ dict.
+
+**Sentiment:** 8 — quyết định lưu trữ quyết định luôn cả câu hỏi "sau này phân tích lại thì lấy dữ liệu ở đâu".
+
+## 2026-11-07T05:00:40Z | methodology | score: 9 | tag: in-flight simulation recovery
+
+**Decision:** Sau khi re-login thành công, dispatcher phải **quét lại** mọi simulation đã POST nhưng chưa xong (theo progress URL đã lưu), phân loại thành ba nhánh: đã xong → lấy metrics + check submission + lưu; còn chạy → đưa vào hàng đợi poll riêng; lỗi → ghi log, **không** simulate lại.
+
+**Alternatives considered:**
+- Chỉ poll lại URL của slot đang 401 — rejected: cheo một ca cụ thể, bỏ qua các simulation của slot khác đã POST nhưng chưa xong.
+- Poll lại **tất cả** simulation đã POST sau khi re-login, chờ tới khi tất cả xong — rejected: chặn cả run. Simulation mới đã có thể chạy song song; đứng chờ là lãng phí throughput.
+- Không làm gì, để các alpha đó tự nằm trong account — rejected: alpha vẫn được tạo, nhưng ta mất metrics, description, và không biết alpha nào đáng reverse. Đó là mất dữ liệu âm thầm, tệ hơn cả lỗi tường minh.
+- Quét bằng endpoint liệt kê alpha của account (`/users/self/alphas`) thay vì progress URL — rejected: endpoint này không phân biệt được alpha nào thuộc run hiện tại với alpha nào từ run trước. Progress URL là định danh duy nhất ta tự giữ được.
+
+**Rationale:** Điểm mấu chốt: **session chết không làm simulation trên server dừng** — platform không gắn session vào simulation. Nên "session chết" và "alpha mất" là hai việc khác nhau. `alpha_id` chỉ xuất hiện trong body của progress URL khi simulation **kết thúc**; lúc đang chạy body chỉ có `Retry-After > 0` và chưa có field `alpha`. Vì vậy sau re-login có hai việc phải làm song song: (1) lấy kết quả của các simulation đã xong, (2) poll tiếp các simulation còn chạy.
+
+**Vì sao có hàng đợi `poll_queue` riêng, không dùng chung hàng đợi payload:** hai loại việc khác nhau về bản chất — payload trong hàng đợi thường là payload **chưa POST** (cần `POST /simulations`), còn progress URL là simulation **đã POST** (chỉ cần poll). Trộn chung sẽ phải thêm cờ phân biệt ở mọi nơi dùng và dễ sinh nhánh "poll nhầm payload". Thứ tự ưu tiên: reverse → normal → poll. `poll_queue` để cuối vì payload chưa POST càng sớm càng tốt, còn simulation đã POST sẽ tự xong ở phía server.
+
+**Impact on reported results:** Ảnh hưởng **độ bao phủ** của một run, không ảnh hưởng giá trị metric nào. Một run dài (> 4 giờ) sẽ mất alpha nếu không có cơ chế này. Vì vậy khi báo cáo số alpha hoàn thành phải ghi kèm: đã có re-login chưa, số lần re-login, số alpha phục hồi được, và số simulation còn nằm trong `poll_queue` khi run kết thúc (những cái đó đã tồn tại trong account nhưng chưa lấy được metrics).
+
+**Sentiment:** 9 — chi tiết vận hành này quyết định độ bao phủ của toàn hệ thống, và là điểm reviewer sẽ hỏi "run dài thì mất alpha à?".
+
+## 2026-11-07T05:00:40Z.1 | methodology | score: 8 | tag: concurrency bug in session guard
+
+**Decision:** `SessionGuard.refresh()` phải dùng `threading.Event` để các slot khác **chờ** session mới thay vì kết luận run chết, và phải so sánh `refresh_count` (đếm số lần refresh **thành công**) chứ không chỉ cờ boolean `relogin_used`.
+
+**Alternatives considered:**
+- Cờ boolean `relogin_used` + trả `False` ngay khi đã dùng — rejected: đây là **lỗi thật** trong bản plan đầu. Ba slot cùng gặp 401 trong cùng khoảnh khắc ⇒ slot 2 và 3 thấy `relogin_used == True` ⇒ `dead = True` ⇒ **dừng cả run**, dù re-login sẽ thành công. Yêu cầu của người dùng ("relogin thành công thì tiếp tục") bị vi phạm đúng ở ca mà nó quan trọng nhất.
+- `threading.Condition` với `notify_all()` — rejected: `notify_all()` có thể được gọi **trước** khi slot thứ hai kịp vào `wait()`, thì slot thứ hai chờ mãi. `Event` có trạng thái "đã set" bền vững nên không có cửa sổ miss.
+- Đếm số lần refresh bằng cờ boolean `refreshed` — rejected: khi slot gặp 401 lần thứ hai (sau khi slot khác đã refresh thành công), `refreshed == True` ⇒ trả True ⇒ thử lại request với session **cũ đã chết** ⇒ 401 ⇒ vòng lặp vô hạn. `refresh_count` chỉ tăng khi có session **thực sự mới**, nên "không tăng" ⇒ lần 401 thứ hai ⇒ dừng.
+- Giữ `self._lock` trong lúc gọi `login.get_session()` — rejected: `get_session()` có thể block tới `PERSONA_TIMEOUT_SECONDS` (600s) chờ persona. Giữ lock sẽ chặn cả hai slot còn lại vào `refresh()`. Phải gọi login **ngoài** lock.
+
+**Rationale:** Bốn ràng buộc tương tác với nhau theo cách mà chỉ một cách hiện thực là đúng: (1) chỉ 1 lần re-login/run; (2) 3 slot có thể cùng gặp 401; (3) re-login có thể block 600s; (4) sau re-login phải tiếp tục chạy. Yêu cầu (2) + (4) loại trừ cách "trả False ngay"; yêu cầu (3) loại trừ cách "giữ lock"; yêu cầu (1) + khả năng slot gặp 401 lần thứ hai buộc phải đếm số lần refresh thành công thay vì dùng cờ.
+
+**Impact on reported results:** Quyết định này quyết định liệu một run dài có sống sót qua lần session chết đầu tiên hay không. Nếu làm sai (bản plan đầu), mọi run có session chết đều chết hoàn toàn — tức là mất toàn bộ alpha của run, không chỉ mất vài alpha. Đây là lỗi có tác động lớn nhất trong toàn bộ phần session.
+
+**Sentiment:** 8 — lỗi logic tinh vi, chỉ lộ ra khi 3 thread thực sự chạy đồng thời, không thể phát hiện bằng test tuần tự.
+
+## 2026-11-07T05:34:04Z | methodology | score: 8
+
+**Decision:** Phân nhánh kết quả sau khi có `alpha_id` thành ba nhánh theo ngưỡng sharpe, với ba file CSV riêng: `success_submit.csv` (đã submit thành công), `potential_submit.csv` (đủ điều kiện nhưng chưa submit được), `failed_submit.csv` (không đủ điều kiện, hoặc bị 403).
+
+**Alternatives considered:**
+- Một CSV chung với cột trạng thái — loại bỏ vì người dùng cần "đọc file này để biết hôm nay còn submit được bao nhiêu alpha" mà không phải lọc.
+- Ghi mọi alpha vào `potential_submit.csv`, rồi xóa dần khi submit được — loại bỏ vì file đó phải là bản ghi bất biến của những alpha *đã* trở thành potential; việc submit lại là quyết định của người dùng.
+- Cột `outcome` thay cho ba file — loại bỏ vì yêu cầu là ba file tên cụ thể.
+
+**Rationale:** Điều kiện submit là *cần và đủ*: `sharpe > 1.25` **VÀ** check không có FAIL **VÀ** còn quota. Ngưỡng sharpe là điều kiện cần của ý định người dùng; check và quota là điều kiện đủ do platform áp đặt. Ba nhánh tương ứng ba trạng thái vận hành khác nhau: đã vào production / đáng đưa vào hàng đợi ngày mai / không dùng.
+
+**Impact on reported results:** Không có con số nào bị đổi, nhưng nhánh quyết định quyết định **alpha nào thực sự được submit lên platform**. Một alpha sharpe cao nhưng check fail sẽ không bao giờ vào `success_submit.csv`, dù chất lượng tốt. Đây là hệ quả có chủ đích: platform từ chối thì hệ thống không nên giả vờ đã submit.
+
+**Sentiment:** 8 — cấu trúc ba nhánh này là nơi ý định nghiên cứu gặp ràng buộc vận hành của platform; sai một chỗ là submit nhầm alpha hoặc vượt quota 4/ngày.
+
+## 2026-11-07T05:34:04Z | methodology | score: 8
+
+**Decision:** Quota submit = 4 alpha/ngày, cửa sổ **cố định 24h neo tại 15:00 UTC+7**, đếm bằng file `results/submit_quota.log` (append, mỗi dòng một timestamp UTC+7), trừ dưới `threading.Lock`, ghi file **trước** khi `POST /submit`.
+
+**Alternatives considered:**
+- Cửa sổ trượt 20h theo mô tả ban đầu (15:00 hôm nay → 11:00 mai) — loại bỏ vì cho 4 slot trong 20h bất kỳ = 4.8 slot/ngày, vượt hạn mức thật của platform. Người dùng đã xác nhận chọn cửa sổ 24h.
+- Cửa sổ neo theo 3 AM US/Eastern (= 15:00 UTC+7 mùa đông) — trùng với lựa chọn trên về mặt số giờ; giữ 15:00 UTC+7 cố định quanh năm vì người dùng định nghĩa theo giờ Việt Nam.
+- Bộ đếm trong RAM — loại bỏ vì quota là hạn mức theo ngày, không theo process: chạy script 3 lần/ngày với RAM counter sẽ tổng 12 submit.
+- Ghi log sau khi POST thành công — loại bỏ vì process bị kill giữa chừng sẽ mất lần ghi ⇒ tính thiếu ⇒ vượt hạn mức.
+
+**Rationale:** Tài liệu `brainapi-go-sdk` ghi rõ BRAIN reset ngày lúc 3 AM US/Eastern = 15:00 UTC+7, nên mốc neo 15:00 UTC+7 trùng với ranh giới ngày của chính platform — đây là cửa sổ đúng chứ không phải lựa chọn tùy ý. Ghi file trước hành động là chấp nhận "tiêu quota quá" (thận trọng, lãng phí 1 slot) hơn là "vượt hạn mức" (vi phạm platform). Có thêm xác nhận từ người dùng: hết quota thì **không dừng run**, vẫn simulate + đo, alpha đủ điều kiện ghi vào `potential_submit.csv`.
+
+**Impact on reported results:** Trong một ngày, tối đa 4 alpha được submit lên platform. Các alpha chất lượng cao bị hạn chế bởi quota sẽ nằm trong `potential_submit.csv` chứ không phải `success_submit.csv` — đây là giới hạn thật của pipeline, không phải lỗi.
+
+**Sentiment:** 8 — quota là ràng buộc không thể đoán; mốc neo sai một giờ là submit vượt hạn mức, và đó là vi phạm tài khoản.
+
+## 2026-11-07T05:48:27Z | methodology | score: 8
+
+**Decision:** Thứ tự hai bước kiểm tra là **check trước, quota sau**. Và tách `submitable.csv` (đã pass check, chỉ thiếu quota) khỏi `potential_submit.csv` (chưa chắc).
+
+**Alternatives considered:**
+- Quota trước, check sau — loại bỏ vì khi hết quota ta dừng sớm và không biết alpha pass check hay không; hai file `submitable`/`potential` không phân biệt được.
+- Gộp `submitable` vào `potential` — loại bỏ vì hai nhóm cần hành động khác nhau ngày mai: một nhóm submit thẳng, nhóm kia phải xem lại.
+- Ghi `submitable` khi hết quota mà không cần check pass — loại bỏ vì "đủ điều kiện" phải là kết luận của platform, không phải suy đoán của ta.
+
+**Rationale:** File kết quả phải trả lời được câu hỏi "ngày mai submit được bao nhiêu alpha?" mà không cần suy nghĩ thêm. `submitable.csv` trả lời "submit thẳng N alpha này"; `potential_submit.csv` trả lời "N alpha này cần xem lại trước". Thứ tự check-trước-quota là điều kiện để phân biệt hai nhóm đó.
+
+**Impact on reported results:** Thứ tự này tốn thêm một lệnh `GET /alphas/{id}/check` cho mọi alpha có sharpe > 1.25 kể cả khi đã hết quota — nhưng không có cách nào khác để biết alpha có submit được hay không. Ngân sách request tăng, độ chính xác của phân loại tăng.
+
+**Sentiment:** 8 — quyết định này quyết định trực tiếp danh sách alpha nào được submit ngày mai; sai thứ tự là mất alpha tốt hoặc submit alpha hỏng.
+
+## 2026-11-07T05:48:27Z | methodology | score: 9
+
+**Decision:** HTTP 403 (`POST /alphas/{id}/submit` bị từ chối) xếp vào `potential_submit.csv`, **không** vào `failed_submit.csv`.
+
+**Alternatives considered:**
+- 403 vào `failed_submit.csv` — loại bỏ vì 403 nghĩa là "chưa được submit thành công", không phải "alpha hỏng", và nguyên nhân trong body có thể tạm thời.
+- Tách thêm một file `rejected.csv` — loại bỏ vì thêm file không thêm thông tin (đã có `outcome` + `failed_checks`), và file thứ 5 làm loãng quyết định ngày mai.
+- Coi 403 là fail vĩnh viễn, bỏ qua alpha — loại bỏ vì mất alpha có thể submit được (correlation đang tính, quota phía platform đã hết).
+
+**Rationale:** Body 403 của BRAIN mang `is.checks[]` với `name`/`result`/`value`/`limit`, và các nguyên nhân rất khác nhau về bản chất: `REGULAR_SUBMISSION` với `value ≥ limit` là **hết quota hôm nay** (tạm thời), còn `SELF_CORRELATION`/`PROD_CORRELATION`/`IS_LADDER_SHARPE` là alpha thật sự bị chặn. Gộp cả hai vào một file "failed" là mất phân biệt giữa "alpha hỏng" và "alpha bị chặn tạm thời". Xếp 403 vào `potential` giữ cả hai loại trong nhóm "cần xem lại", đúng vì cả hai đều có thể trở thành submit được.
+
+**Impact on reported results:** `failed_submit.csv` giờ chỉ chứa alpha không đạt ngưỡng sharpe — tức đây là file của alpha **vô dụng**, sạch, có thể dùng để phân tích chất lượng mà không bị nhiễu bởi alpha bị chặn tạm thời.
+
+**Sentiment:** 9 — đây là điểm phân loại dữ liệu dễ sai nhất trong cả hệ thống, và sai thì hậu quả là mất alpha tốt hoặc lãng phí quota ngày mai.
+
+## 2026-11-07T05:54:33Z | methodology | score: 9
+
+**Decision:** HTTP 403 và 429 từ `POST /alphas/{id}/submit` xếp vào `submitable.csv`, **không** vào `potential_submit.csv`. `potential_submit.csv` giờ chỉ nhận `check_failed` (check FAIL lúc pre-check).
+
+**Alternatives considered:**
+- Giữ 403/429 ở `potential_submit.csv` — bị loại bỏ vì nhóm đó mang nghĩa "bản chất alpha sai", cần hành động sửa alpha (đổi expression / đổi data). Alpha bị 403/429 đã pass `/check` nên bản chất nó tốt; hành động đúng là submit lại, không phải sửa.
+- Xếp 403/429 vào `failed_submit.csv` — bị loại bỏ vì sẽ loại vĩnh viễn alpha tốt bị chặn tạm thời.
+- Tách file thứ 5 `system_error.csv` — bị loại bỏ vì `outcome` + `failed_checks` đã đủ thông tin, thêm file làm loãng quyết định ngày mai.
+
+**Rationale:** Ranh giới phân loại nay là **ai làm hỏng kết quả**: hệ thống hay bản chất alpha. 403 = platform từ chối vì hạn mức phía platform (`REGULAR_SUBMISSION` với `value ≥ limit`) hoặc correlation đang tính (`SELF_CORRELATION`/`PROD_CORRELATION`); 429 = `{"detail":"THROTTLED"}` khi hệ thống submit của BRAIN nghẽn. Cả hai đều tự khỏi theo thời gian và không phản ánh chất lượng alpha. Ngược lại, check FAIL là phán quyết của platform về chất lượng alpha — đó mới là bản chất sai.
+
+**Impact on reported results:** `submitable.csv` giờ là danh sách "ngày mai submit thẳng" bao gồm cả alpha bị 403/429 (có `outcome=submit_rejected`/`submit_throttled` để phân biệt). `potential_submit.csv` thuần hóa thành danh sách alpha cần sửa. Nếu reviewer đổi quyết định này, ranh giới file đổi hoàn toàn.
+
+**Sentiment:** 9 — đảo lại phân loại đã chốt trước đó; sai thì mất alpha tốt hoặc submit alpha hỏng.
+
+
+## 2026-11-07T06:14:58Z | methodology | score: 9
+
+**Decision:** Thêm file kết quả thứ năm `results/passcheck_unsubmitable.csv`, nhận alpha **đã pass `/check`** nhưng bị `POST /submit` từ chối bởi **chính sách platform đã thay đổi** (403 với check khác `REGULAR_SUBMISSION`). 403 `REGULAR_SUBMISSION` (hết quota) vẫn vào `submitable.csv`; 429 vào `submitable.csv`.
+
+**Alternatives considered:**
+- Gộp mọi 403 vào `submitable.csv` — bị loại bỏ vì lẫn alpha chỉ vướng quota (tạm thời) với alpha vướng policy (có thể vĩnh viễn), và ta mất khả năng biết alpha nào còn cơ hội ngày mai.
+- Gộp 403 policy vào `potential_submit.csv` — bị loại bỏ vì `potential` mang nghĩa "bản chất alpha sai, cần sửa alpha"; alpha đã pass check thì bản chất không sai.
+- Gộp 403 policy vào `failed_submit.csv` — bị loại bỏ vì file đó là của alpha vô dụng (sharpe ≤ ngưỡng); alpha đã pass check không vô dụng.
+- Tách file thứ 6 theo từng loại check — bị loại bỏ vì `failed_checks` đã ghi tên check, thêm file chỉ phân mảnh.
+- Re-check `GET /alphas/{id}/check` ngay sau 403 để xác nhận policy drift — bị loại bỏ vì tốn 1 request/alpha bị 403 mà không đổi quyết định: tên check trong body 403 đã đủ để phân loại.
+
+**Rationale:** `GET /alphas/{id}/check` và `POST /alphas/{id}/submit` là **hai thời điểm khác nhau**, và BRAIN có thể đổi chính sách giữa chúng (siết/thêm tiêu chí correlation, đổi ngưỡng ladder). Alpha pass check lúc T vẫn bị chặn lúc T+Δ dù bản thân alpha không đổi. Đây là lớp lỗi **thứ ba**, tách biệt với (i) bản chất alpha sai — check FAIL lúc pre-check, và (ii) lỗi hệ thống tạm thời — quota/nghẽn. Ranh giới phân loại vẫn là "ai làm hỏng kết quả", nay có ba nhánh: hệ thống tạm thời / chính sách platform / bản chất alpha. Vì ta **đã tự kiểm tra quota trước khi POST**, một 403 `REGULAR_SUBMISSION` còn xảy ra chỉ do race với slot khác — vẫn là lỗi hệ thống.
+
+**Impact on reported results:** `submitable.csv` giờ là danh sách "ngày mai submit thẳng" chỉ gồm alpha bị lỗi hệ thống tạm thời — đây là danh sách có cơ hội thật. `passcheck_unsubmitable.csv` là kho lưu alpha đã pass check nhưng bị chặn, **không bao giờ bị xóa**, kể cả khi BRAIN đổi policy nhiều lần. Nếu gộp nhóm thứ ba vào `submitable.csv`, mỗi ngày ta đốt 4 quota slot vào alpha vốn không thể submit.
+
+**Sentiment:** 9 — đây là điểm phân loại dữ liệu dễ sai nhất trong hệ thống; sai thì hậu quả là đốt quota vào alpha chết hoặc mất dấu alpha tốt.
+
+
+## 2026-11-07T06:23:23Z | methodology | score: 9
+
+**Decision:** Quota 4/ngày chỉ bị trừ khi submit **thành công**. Một lần POST bị 403/429/lỗi mạng thì alpha không lên platform, nên không tốn quota. Đổi cơ chế `try_consume()` (ghi log trước POST) thành 3 method: `reserve()` giữ chỗ trong RAM trước POST, `commit()` ghi `results/submit_quota.log` khi verdict thành công, `release()` trả slot về khi thất bại.
+
+**Alternatives considered:**
+- Giữ ghi log trước POST — bị loại bỏ vì tính thiếu quota: một lần 403 sẽ mất 1 slot dù không có gì được trừ trên platform. Người dùng xác nhận rõ: submit không thành công thì không tính quota.
+- Bỏ hẳn cơ chế giữ chỗ, chỉ đếm sau khi thành công — bị loại bỏ vì 3 slot có thể cùng thấy "còn 4 slot" và cùng POST → tổng 5 submit/ngày vượt hạn mức. `reserve()` đếm cả phần đang bay để chặn điều đó.
+- Ghi log sau POST mà không có lock — bị loại bỏ vì race khiến 3 slot cùng ghi.
+
+**Rationale:** Hạn mức 4/ngày là của **platform**, và platform chỉ trừ khi alpha thực sự được nhận. Quy tắc "chỉ thành công mới tốn" đảo ngược đánh đổi trước đây (ghi trước = thận trọng, chấp nhận mất slot; ghi sau = chính xác, chấp nhận rủi ro vượt 1 slot khi process bị kill). Hệ quả trực tiếp và có thể đo được: **performance trong ngày = số alpha thực sự lên platform**; nếu không submit được gì thì performance bằng 0, và quota ngày mai vẫn nguyên 4 slot. Đây là định nghĩa đúng của "performance" mà người dùng dùng để đánh giá hệ thống.
+
+**Impact on reported results:** `submit_quota.log` giờ là lịch sử **submit thành công**, nên số dòng của nó phải bằng số dòng `outcome=submitted` trong `success_submit.csv` — đây là một invariant có thể kiểm tra bằng smoke test. Rủi ro được chấp nhận: process chết sau khi platform nhận alpha nhưng trước khi `commit()` ghi file ⇒ mất 1 lần ghi ⇒ có thể vượt hạn mức 1 (cửa sổ vài ms). Cách tránh duy nhất là ghi log trước — trái với quy tắc đã chốt.
+
+**Sentiment:** 9 — thay đổi định nghĩa của bộ đếm quota và của "performance"; ảnh hưởng trực tiếp tới mọi con số báo cáo.
+
+
+## 2026-11-07T06:45:00Z | methodology | score: 8
+
+**Decision:** Alpha trong `passcheck_unsubmitable.csv` (và cả `submitable.csv`) **không** được hệ thống tự động re-check hay submit lại. Run ngày mai chỉ **generate random mới** rồi đi vòng lặp simulate → check → quota → submit như bình thường. Hai file kết quả này là **output thuần**, không phải input.
+
+**Alternatives considered:**
+- Re-check `GET /alphas/{id}/check` cho alpha trong `passcheck_unsubmitable.csv` rồi submit lại nếu pass — bị loại bỏ vì nguyên nhân chặn là **policy đã đổi** (nằm ở payload, không nằm ở hệ thống): re-check tốn 1 request với khả năng pass lại rất thấp, còn submit lại sẽ đốt 1 slot quota vô ích.
+- Tự động submit lại alpha trong `submitable.csv` — đã bị loại bỏ từ trước (người dùng muốn review trước khi đốt quota); quyết định này nhất quán cho cả hai file.
+
+**Rationale:** Quyết định của người dùng. Quan trọng về mặt khoa học: nếu ta tự động re-check rồi submit lại, mỗi lần chạy lại sẽ **tái tạo** alpha cũ thay vì tìm alpha mới, và các biến thể expression sẽ không còn độc lập — làm sai lệch kết luận về hiệu quả của bộ sinh expression ngẫu nhiên. Với `passcheck_unsubmitable.csv` còn có lý do riêng: alpha đó đã bị BRAIN đánh giá là không phù hợp chính sách hiện hành; giữ lại để **không mất dấu** và để người đọc sau này phân tích, chứ không phải để submit lại.
+
+**Impact on reported results:** Định nghĩa "performance trong ngày" giữ nguyên là số alpha submit **thành công**. Không có con số nào bị ảnh hưởng vì các alpha này vốn đã không submit được. Hệ quả vận hành: mỗi ngày là một mẫu alpha độc lập mới — đây là điều kiện cần để phép so sánh giữa các ngày có ý nghĩa.
+
+**Sentiment:** 8 — khóa một quyết định vòng lặp ảnh hưởng tới tính độc lập của mẫu thử qua các ngày.
+
+
+## 2026-11-07T06:58:00Z | methodology | score: 8
+
+**Decision:** Mọi dòng trong 5 CSV đều phải có (1) **ngày giờ simulate** và (2) **lý do không submit được** bằng lời người đọc hiểu được. Cột mới: `simulated_at` (lúc ta POST `/simulations`, ta tự ghi), `alpha_created_at` (`dateCreated` của platform, mốc chuẩn), `reason` (câu giải thích tiếng Việt). Alpha lỗi ngay ở bước POST (không có `alpha_id`, không có metrics) cũng phải có dòng trong `failed_submit.csv` với `outcome=simulation_error`.
+
+**Alternatives considered:**
+- Chỉ dùng `outcome` làm lý do — bị loại bỏ vì là mã tiếng Anh, không đọc được và không phân biệt được 2 alpha cùng outcome nhưng nguyên nhân khác nhau (ví dụ 403 với `SELF_CORRELATION` vs `PROD_CORRELATION`).
+- Chỉ giữ mốc `simulated_at` — bị loại bỏ vì lệch vài phút với mốc chuẩn của platform, và không tự phát hiện được alpha được tạo từ run trước.
+- Chỉ dùng `dateCreated` của platform — bị loại bỏ vì không biết được thời điểm ta *bắt đầu* simulate, quan trọng khi cần gom nhóm theo ngày chạy.
+- Không ghi alpha lỗi ở bước POST vào CSV (chỉ để trong `submitted_alphas.jsonl`) — bị loại bỏ: đọc CSV sẽ không thấy alpha đó, và tổng số alpha đã thử sẽ không khớp số dòng CSV.
+
+**Rationale:** Yêu cầu trực tiếp của người dùng. Về mặt phương pháp: CSV là **artefact nghiên cứu** — người đọc sau này phải trả lời được "alpha này tại sao không lên platform" mà không cần mở code hay gọi lại API. Cột `reason` bằng tiếng Việt làm điều đó; `outcome` giữ vai trò mã để gom nhóm. Về mặt reproducibility: hai mốc thời gian đặt cạnh nhau cho phép đối chiếu đồng hồ máy với đồng hồ platform — chênh > 1h là dấu hiệu alpha được tạo từ run trước hoặc đồng hồ lệch.
+
+**Impact on reported results:** Invariant "tổng dòng 5 CSV = số alpha có `alpha_id`" phải nới thành "= số alpha **đã thử**", và có thêm dòng với `alpha_id` rỗng. Số dòng CSV bây giờ phản ánh **số alpha đã thử**, không phải số alpha có metrics — tức gần với số payload thực sự gửi lên platform hơn. Không có con số báo cáo nào bị đổi, nhưng cách đếm bị đổi.
+
+**Sentiment:** 8 — thay đổi schema CSV và cách đếm alpha; mọi phân tích sau này phải dùng schema mới.
+
+
+## 2026-11-07T07:05:00Z | methodology | score: 8
+
+**Decision:** Bổ sung **giai đoạn B′ — smoke test offline** với HTTP server ảo (`Functions/mock_brain.py`) + 13 kịch bản pytest (`tests/test_submit_smoke.py`), mỗi kịch bản một run độc lập. Code submit **không đổi một dòng** — vẫn gọi API thật qua `requests.Session`, chỉ khác `base_url`.
+
+**Alternatives considered:**
+- Chờ tới sáng mai mới test — bị loại bỏ vì 10 nhánh quyết định của hệ thống sẽ nằm không test suốt 1 đêm, và lỗi ở đây là lỗi *phân loại kết quả* (làm sai báo cáo), không phải lỗi làm hỏng run.
+- Mock ở tầng `requests.Session` (patch method) — bị loại bỏ vì bỏ qua chính những chi tiết dễ sai nhất: header `Location`, `Retry-After`, status code, body 403 với `is.checks`. Mock ở tầng HTTP thì tất cả được kiểm tra giống production.
+- Gộp 13 kịch bản vào một run — bị loại bỏ vì hai cờ có tính cumulative toàn cục: `mark_platform_exhausted` (sau 403 `REGULAR_SUBMISSION` thì **toàn bộ** submit dừng) và quota 4/ngày (alpha thứ 5 → `no_quota`). Kịch bản sau sẽ bị kịch bản trước ảnh hưởng ⇒ mỗi kịch bản một run riêng với `tmp_path` riêng.
+- Test `main()` end-to-end — bị loại bỏ vì cần catalog cache + operator table + `ProcessPoolExecutor`; chậm và phụ thuộc đĩa. Unit test ở tầng dispatcher cô lập được từng nhánh quyết định.
+
+**Rationale:** Nguyên tắc phân tách: hệ thống submit có hai loại rủi ro rất khác nhau. (1) Rủi ro *logic* — phân loại sai alpha vào file nào, `outcome` nào, có tốn quota không. Lỗi này test được offline, và offline test bắt được trong ~1 giây thay vì vài giờ. (2) Rủi ro *hành vi platform* — `Retry-After` thật, concurrency limit 7, tỷ lệ 403 thật, `SELF_CORRELATION` thật, login + persona. Lỗi này **chỉ** test được online. Ranh giới này phải được nêu rõ trong Docs, nếu không người đọc sẽ tưởng offline test đã thay thế được giai đoạn B — và đó là một hiểu lầm nguy hiểm về độ tin cậy của kết quả.
+
+Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code submit **được verify trước khi chạm platform**. Mọi bug phân loại (sai file, sai `outcome`, ghi quota o) đều là bug có thể đã được viết vào code mà không ai phát hiện cho tới khi chạy thật — lúc đó alpha đã submit lên platform và không hoàn tác được.
+
+**Impact on reported results:** Không con số nào bị đổi. Nhưng độ tin cậy của phân loại tăng: 13 nhánh được assert tự động thay vì kiểm tra bằng mắt. Assert quan trọng nhất là **số lần `POST /alphas/{id}/submit` mà mock đếm == số alpha `submitted`** — nó bắt được lỗi submit trùng, mà trên platform thật sẽ đốt quota gấp đôi và không phát hiện được nữa.
+
+**Sentiment:** 8 — thay đổi cách kiểm chứng của toàn bộ hệ thống submit; giảm rủi ro "chạy thật mới biết sai".
+
+
+---
+
+## 2026-11-07T07:13:51Z | methodology | score: 9 | tag: submit triage offline validation
+
+**Decision:** Xác thực toàn bộ logic phân loại kết quả của hệ thống submit bằng một HTTP server ảo (`Functions/mock_brain.py`) + 13 kịch bản pytest offline (`tests/test_submit_smoke.py`), thay vì chờ login được platform.
+
+**Alternatives considered:**
+- Chờ tới ngày mai UTC rồi smoke test thật 10 payload: rejected như điều kiện duy nhất — platform chặn login tới 2026-11-08 UTC, và lỗi ở tầng phân loại kết quả (file đích, cột `outcome`, có tốn quota hay không) không cần platform thật để phát hiện.
+- Mock ở tầng `requests.Session` (patch method): rejected — bỏ qua đúng những chi tiết dễ sai nhất: header `Location`, `Retry-After`, status code, body 403 với `is.checks`. Mock ở tầng HTTP thì mọi thứ được kiểm tra như production.
+- Chạy `main()` end-to-end trong pytest: rejected — `main()` cần catalog cache + operator table + `ProcessPoolExecutor`; đó là integration test chậm và phụ thuộc đĩa. Unit test ở tầng dispatcher cô lập được từng nhánh quyết định.
+
+**Rationale:** Mười nhánh quyết định (sharpe → check → quota → submit) là mười quyết định khoa học riêng, và lỗi ở đó là lỗi **phân loại kết quả** — tức làm sai báo cáo chứ không làm hỏng run. Chạy được ngay hôm nay thay vì chờ. Mỗi kịch bản là một run độc lập vì hai cờ của hệ thống có tính cumulative toàn cục: `mark_platform_exhausted` (sau một 403 `REGULAR_SUBMISSION` thì **toàn bộ** submit dừng) và `SubmitQuota` (4 submit/ngày ⇒ alpha thứ 5 rơi vào `no_quota` dù mock trả 200 cho cả 5).
+
+**Kết quả đo (13/13 pass, 7.2 s):**
+
+| Kịch bản | outcome | File đích | Dòng `submit_quota.log` |
+|---|---|---|---|
+| submit OK | `submitted` | `success_submit.csv` | +1 |
+| 403 `REGULAR_SUBMISSION` | `no_quota` | `submitable.csv` | +0 |
+| 403 `SELF_CORRELATION` | `policy_drift` | `passcheck_unsubmitable.csv` | +0 |
+| 429 `THROTTLED` | `submit_throttled` | `submitable.csv` | +0 |
+| check FAIL | `check_failed` | `potential_submit.csv` | +0 |
+| sharpe −2.0 | `sharpe_negative` | `failed_submit.csv` | +0 |
+| sharpe 0.5 | `sharpe_below_threshold` | `failed_submit.csv` | +0 |
+| POST /simulations 500 | `simulation_error` | `failed_submit.csv` | +0 |
+| 5 alpha, quota 4 | 4×`submitted` + 1×`no_quota` | cả hai | +4 |
+| POST submit 201 → long-poll | `submitted` | `success_submit.csv` | +1 |
+| 401 một lần rồi OK | `submitted` (1 re-login) | `success_submit.csv` | +1 |
+| 401 vĩnh viễn | `session_dead=True` | — | +0 |
+| persona timeout | `session_dead=True` | — | +0 |
+
+**Invariant bắt buộc mọi kịch bản:** (1) số dòng 5 CSV = số alpha đã thử; (2) mọi dòng có `simulated_at` và `reason` khác rỗng; (3) `outcome` nhất quán với file chứa nó; (4) số dòng `submit_quota.log` **bằng** số dòng `outcome=submitted`; (5) không alpha nào bị POST `/submit` hai lần.
+
+**Hai lỗi thật phát hiện được nhờ test offline:**
+
+1. **Cột `failed_checks` lấy từ đâu.** Bản đầu lấy từ `/check` (lúc pre-check) ⇒ dòng `policy_drift` và `no_quota` có `failed_checks` rỗng, mất đúng thông tin cần giữ. Sửa: khi verdict là 403, `failed_checks` phải lấy từ **body của 403** (`is.checks`), vì 403 mới là phán quyết cuối và là nơi duy nhất nêu tên nguyên nhân.
+
+2. **Bản `reverse` phải đảo dấu sharpe.** Mock ban đầu trả cùng một sharpe cho payload `reverse(...)` ⇒ alpha reverse vẫn ra sharpe âm ⇒ dispatcher nạp tiếp bản reverse ⇒ **vòng lặp vô hạn**, và test treo 60 s (đúng bằng `drain` timeout). Đây là đặc tính của mô phỏng chứ không phải lỗi của pipeline: `reverse(<expr>)` là cùng signal đảo dấu, nên sharpe của nó phải đảo dấu. Sửa ở mock: sharpe của payload có `reverse` trong code = −sharpe.
+
+**Impact on reported results:** Chưa có con số báo cáo nào bị đổi (giai đoạn B chưa chạy). Nhưng hai lỗi trên đều là lỗi **phân loại**, tức nếu không có test offline thì báo cáo ngày mai sẽ phân loại sai mà không ai biết. Đồng thời: `submit_quota.log` được chứng minh là chỉ ghi khi submit **thành công** (kịch bản 403/429/500 cho 0 dòng, kịch bản 5 alpha cho đúng 4 dòng).
+
+**Còn chưa test được (nói rõ để không tưởng là đã xong):** login thật + persona; `Retry-After` thật của platform; giới hạn concurrency 7 simulation; tỷ lệ 403 `REGULAR_SUBMISSION` thật; `SELF_CORRELATION` thật. Giai đoạn B (smoke test thật 10 payload) vẫn là điều kiện bắt buộc.
+
+**Sentiment:** 9 — 13/13 pass chứng minh được toàn bộ logic phân loại, và bắt được hai lỗi phân loại thật mà không tốn một lần login nào.
+
+## 2026-11-07T08:15:00Z | methodology | score: 9
+
+**Decision:** Giai đoạn B′ (mock server offline) đã hoàn thành: **13/13 pytest pass** trong 7.16s. Ba lỗi thật do test offline bắt được trước khi chạm platform: (1) `failed_checks` lấy từ body 403 thay vì `/check`; (2) reverse payload sharpe đảo dấu; (3) POST truyền payload vào handler. Tất cả đã sửa tối thiểu.
+
+**Alternatives considered:** (bỏ qua, đã chốt ở turn 07:05)
+
+**Rationale:** Offline test kiểm chứng được **logic phân loại** — 10 nhánh quyết định của hệ thống. Lỗi ở đây là lỗi *phân loại kết quả* (file nào, outcome nào, quota nào) mà nếu không phát hiện sẽ làm sai báo cáo. Ba lỗi này là bằng chứng: (1) cột `failed_checks` bị rỗng ở 403; (2) reverse vòng lặp — hai lỗi này nếu chạy trên platform sẽ bị ẩn bởi ngắt timeout hoặc panic; (3) POST không truyền payload không phải lỗi logic nhưng cũng là kiểu lỗi "quên tham số" dễ miss.
+
+**Impact on reported results:** Không con số. Nhưng độ tin cậy tăng: logic phân loại đã được verify trước khi chạm platform. Assertion "số lần POST == số submitted" bắt được submit trùng, lỗi không phát hiện được trên platform thật.
+
+**Giai đoạn B (smoke test thật):** Vẫn bị chặn. Platform chặn login tới 2026-11-08 UTC. Sáng mai chạy 10 payload thật, đo throughput + 429 + policy drift.
+
+**Sentiment:** 9 — ba lỗi thật, offline test thay thế được phần lớn giá trị của giai đoạn B (logic kiểm chứng), mà giai đoạn B thật chỉ đo hành vi platform (Retry-After, concurrency limit, tỷ lệ 403).
+
+
+## 2026-11-07T07:55:00Z | methodology | score: 9
+
+**Decision:** Redteam toàn bộ pipeline submit (SessionGuard, SubmitQuota, SimulationRegistry, SubmitDispatcher, 9 helpers) + thêm test 10 alpha với response time khác nhau. Kết quả: **4 lỗi thật đã sửa**, 20/20 pytest pass.
+
+**Lỗi thật tìm được (đều là lỗi *phân loại* hoặc *mất dữ liệu*, không phải lỗi crash):**
+
+1. **Stale session-pairing trong `SessionGuard.refresh`** (nghiêm trọng nhất). Slot B gửi request bằng session cũ, nhận 401 **sau khi** slot A đã refresh xong. Code cũ đọc `refresh_count` bên trong `refresh()` → `1 > 1` → `guard.dead = True` → **cả run dừng** dù session đã sống lại. Fix: caller truyền `observed_count` (đọc **trước** request) vào `refresh(observed_count=...)`.
+2. **`SimulationRegistry.complete()` không phải claim.** Slot đang poll + `_recover_inflight()` sweep thấy cùng 1 simulation đã xong → **cả hai** `_process_completed()` → alpha bị **submit 2 lần**, ăn 2 quota slot. Fix: `complete()` trả `True` cho slot thắng claim.
+3. **`check` endpoint không gọi được bị phân loại thành "alpha sai".** `_check_submission` trả `submittable=None` khi endpoint lỗi; `if not check["submittable"]` ⇒ `None` → `check_failed` → alpha **tốt** vào `potential_submit.csv`. Fix: `None` → `submit_error` → `submitable.csv`.
+4. **Alpha mất dòng khi exception.** `_run_slot` catch exception chỉ `_log()`, không ghi CSV ⇒ vi phạm invariant "mỗi alpha một dòng". Fix: ghi `_save_failure` trong nhánh except.
+
+**Alternatives considered:**
+- Dùng `Condition` thay `Event` cho `_refresh_done`: bỏ — `notify_all()` trước khi slot thứ 2 kịp `wait()` ⇒ treo vĩnh viễn. `Event` giữ trạng thái set, không có cửa sổ miss.
+- Đếm quota bằng `has_quota()` rồi submit: bỏ — TOCTOU. `reserve()` là gate duy nhất, đếm cả in-flight.
+
+**Rationale:** Redteam tập trung vào **những lỗi mà test "outcome đúng, file đúng" vẫn pass** — tức lỗi chỉ lộ ra dưới concurrency thật. 3/4 lỗi trên đều thuộc loại đó: chúng không xảy ra khi chạy tuần tự 1 alpha, và không xảy ra trên platform thật theo cách quan sát được (mất alpha là âm thầm). Fix tối thiểu, không thêm abstraction.
+
+**Impact on reported results:** Chưa có con số báo cáo (giai đoạn B chưa chạy). Nhưng lỗi 1 và 2 **chắc chắn** sẽ xảy ra khi chạy 10 payload thật với 3 slot (session 4h, chạy >4h là chuyện bình thường; sweep recovery luôn chạy song song với slot). Lỗi 2 tốn quota thật — 1 alpha ăn 2 slot trong 4 slot/ngày.
+
+**Còn chưa test được (nói rõ):** login thật + persona; `Retry-After` thật của platform; concurrency limit 7 thật; tỷ lệ 403 `REGULAR_SUBMISSION` thật. Giai đoạn B vẫn là điều kiện bắt buộc.
+
+**Sentiment:** 9 — 4 lỗi thật, tất cả đều là lỗi im lặng mà test tuần tự không thấy; 3/4 có regression test chứng minh fix là load-bearing (revert fix ⇒ test fail).
+
+## 2026-11-07T07:55:00Z | methodology | score: 8
+
+**Decision:** Test "10 alpha, response time khác nhau" được thiết kế để **làm lộ thứ tự**, không chỉ để đếm dòng. Mock server giữ mỗi simulation lại một khoảng delay khác nhau (0.1 → 2.0 s), đo từ lúc POST (không phải từ lúc poll) để poll lại không cộng dồn.
+
+**Alternatives considered:**
+- Delay tính từ lúc GET (mỗi lần poll lại cộng thêm delay): bỏ — poll lại sẽ không bao giờ xong, và không mô phỏng đúng hành vi queue thật.
+- Delay theo `alpha_id` thay vì theo thứ tự POST: chọn **cả hai** — mock nhận key là sim_id, alpha_id, hoặc index; test dùng index (thứ tự POST) vì đó là thứ tự xác định được.
+
+**Rationale:** Slot 3 chạy song song với delay bất đồng bộ ⇒ kết quả về **không** theo thứ tự queue. Đây là điều kiện để bắt lỗi "dòng bị xen kẽ" và "alpha bị xử lý 2 lần" — với delay bằng nhau, race gần như không xảy ra trên máy test.
+
+**Impact on reported results:** Không. Đây là test hạ tầng. Giá trị: 3 slot + delay bất đồng bộ là hình dạng gần nhất với lúc chạy thật (platform trả về theo queue, không đồng bộ).
+
+**Kết quả:** 20/20 pytest pass (13 cũ + 1 test mới theo yêu cầu + 6 regression test). 3 fix đã verify là load-bearing bằng cách revert tạm và xác nhận test fail.
+
+**Sentiment:** 8 — test concurrency chỉ có giá trị nếu nó **thực sự** tạo ra interleaving; delay bằng nhau là test giả.
+
+## 2026-11-07T08:30:48Z | methodology | score: 9
+
+**Decision:** Stress test 8 kịch bản tiêu cực (10 alpha/scenario, 4 outcome trộn lẫn, session chết giữa chừng, poll timeout, metric NaN/null) trên pipeline submit. Kết quả: **3 lỗi thật đã sửa** trong `main.py`, 28/28 pytest pass.
+
+**Lỗi thật tìm được (đều là lỗi *phân loại* / *mất dữ liệu*, không phải lỗi crash):**
+
+1. **NaN sharpe lọt qua mọi ngưỡng và tới bước submit.** `NaN < -1.25` là `False` và `NaN <= 1.25` cũng là `False`, nên alpha có sharpe hỏng rơi thẳng vào nhánh "check rồi submit" và **ăn quota slot thật**. Fix: guard `math.isfinite(sharpe)` + `turnover is None` → `broken_metrics` → row đi `submitable.csv` (`submit_error`), **không** submit. Lý do phân loại: metric hỏng là lỗi *hệ thống*, không phải lỗi của alpha — đi `potential_submit.csv` sẽ bảo người đọc sửa expression hoàn toàn tốt.
+2. **Poll không bao giờ có timeout ⇒ slot treo vĩnh viễn.** `_poll_simulation` lặp lại mọi status khác 2xx vô hạn. Platform trả 503 (không kèm `Retry-After`) khi nó bỏ cuộc một request ⇒ client poll lại mãi mãi, run không bao giờ kết thúc. Fix: `SUBMIT_POLL_TIMEOUT_SECONDS` cho từng request + coi 503-không-`Retry-After` là timeout ⇒ `submit_error` (submitable.csv), vì simulation vẫn chạy trên server nên alpha **có thể vẫn được sinh ra**.
+3. **`drain()` chờ timeout vô hạn khi session đã chết.** Session chết ⇒ `session_dead = True` ⇒ các slot dừng, nhưng queue còn alpha ⇒ `drain()` đợi hết 600 s rồi trả `False`. Fix: `drain()` trả `True` ngay khi `session_dead`.
+
+**Quyết định phân loại quan trọng nhất phát hiện được (không phải lỗi code, là quy luật hệ thống):**
+
+`SubmitQuota.mark_platform_exhausted()` là **global**: một lần 403 `REGULAR_SUBMISSION` thì `reserve()` trả `False` cho mọi alpha còn lại ⇒ các alpha đứng sau **không bao giờ** tới bước submit ⇒ **không bao giờ** có thể quan sát được là `policy_drift`. Nghĩa là "3 no_quota + 3 policy_drift trong cùng một run" chỉ quan sát được nếu **nhóm policy-drift được submit trước**, khi quota vẫn còn. Đây là hệ quả trực tiếp của quy tắc "không spam 403", và nó là một thuộc tính của hệ thống chứ không phải bug — test phải encode đúng quy luật đó thay vì encode một thứ tự tưởng tượng.
+
+**Alternatives considered:**
+- Bỏ `mark_platform_exhausted` để mọi alpha đều thử submit: bỏ — sẽ spam 403 tới cuối run, tốn request vô ích và log rác.
+- Timeout poll theo "budget cả vòng lặp" thay vì "mỗi request": bỏ — một simulation chạy vài phút là bình thường, budget cả vòng lặp sẽ giết chính nó. Timeout phải là **per-request**.
+- Phân biệt timeout (system error) và `simulation_error` bằng cách dùng lại outcome cũ: bỏ — timeout nghĩa là simulation **vẫn chạy**, alpha **có thể vẫn sinh ra**; ghi vào `failed_submit.csv` ("alpha sai") là phân loại sai.
+
+**Rationale:** Stress test tập trung vào **kịch bản nhiều alpha / nhiều outcome đồng thời**, vì lỗi phân loại chỉ lộ ra khi các nhánh cạnh tranh nhau. NaN và timeout đều là lỗi mà test "outcome đúng, file đúng" của từng nhánh riêng lẻ **không thấy** — cùng một lý do như lần redteam trước.
+
+**Impact on reported results:** Chưa có con số báo cáo (giai đoạn B chưa chạy). Nhưng lỗi 1 **tốn quota thật**: NaN sharpe submit được là mất 1 slot trong 4 slot/ngày, và lỗi 2 làm **run không bao giờ kết thúc** — trên platform thật nghĩa là treo tới khi bị kill giữa chừng, mất kết quả của các alpha đã đo.
+
+**Còn chưa test được (nói rõ):** login thật + persona thật (chỉ mock `persona_fail`); `Retry-After` thật của platform; 429 `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` thật; concurrency limit 7 thật; 403 `REGULAR_SUBMISSION` thật. Giai đoạn B vẫn là điều kiện bắt buộc.
+
+**Sentiment:** 9 — 3 lỗi thật (NaN lọt vào submit, poll treo vĩnh viễn, drain treo), tất cả đều là lỗi im lặng; và phát hiện được một quy luật hệ thống mà không có stress test thì sẽ không bao giờ biết (quota 403 là global ⇒ policy_drift không quan sát được sau nó).
+
+## 2026-11-07T08:41:30Z | methodology | score: 8
+
+**Decision:** Giữ cả hai switch `LOGIN_ALLOW` và `SUBMIT_ALLOW` — chúng kiểm soát **hai quyền khác nhau**, không phải hai mức của cùng một quyền. Nhưng ghi nhận rõ `LOGIN_ALLOW` **không phải** một "offline switch" toàn diện.
+
+**Alternatives considered:**
+- Bỏ `SUBMIT_ALLOW`, chỉ giữ `LOGIN_ALLOW`: bỏ — sẽ mất khả năng "submit bằng cached session mà **không** login", tức không tốn 1 trong 25 login/ngày của platform chỉ để chạy pipeline submit.
+- Gộp thành một switch `ONLINE`: bỏ — làm mất chính case F/T (submit mà không refetch catalog, không login) và case T/F (refetch catalog + login, không submit) — hai case này có mục đích khác nhau và khác chi phí login.
+- Thêm `if LOGIN_ALLOW` vào block 7 để `SUBMIT_ALLOW` không bao giờ chạy khi `LOGIN_ALLOW=False`: **chưa áp dụng, cần user chốt** — vì nó thu hẹp hành vi hợp lệ hiện tại (submit bằng cached session, 0 login) và `LOGIN_ALLOW` được viết là "master switch for reaching the platform", tức ý định có vẻ là *cấm* chạm platform.
+
+**Rationale:** Ba lý do khiến `LOGIN_ALLOW=False` **không** tương đương "không chạm platform": (1) nhánh `else` (`main.py:1515-1522`) vẫn gọi `login.check_login(s)` ⇒ **một GET `/authentication` vẫn đi ra** — offline mode là "không *login* và không *fetch*", không phải "không *gọi mạng*"; (2) `SUBMIT_ALLOW=True` với cached session hợp lệ chạy trọn pipeline (simulate → check → submit) mà **không tốn login** — đã verify bằng mock: không có `POST /authentication` trong log; (3) nếu session chết giữa run, `SessionGuard.refresh` gọi `login.get_session()` ⇒ **login thật dù `LOGIN_ALLOW=False`** — đây là đường vòng thật, đã verify (log mock thấy `POST /authentication`). Điểm (3) là lý do `SUBMIT_ALLOW` vẫn cần giữ: nó là công tắc duy nhất quyết định có chạy pipeline tiêu thụ platform hay không, và nó **không** ngầm cấm login khi pipeline đã chạy.
+
+**Impact on reported results:** Không ảnh hưởng con số nào (giai đoạn B chưa chạy). Ảnh hưởng **ngân sách login**: mỗi run `LOGIN_ALLOW=False` tốn 1 request `GET /authentication` (không tính vào quota login), và một run `SUBMIT_ALLOW=True` có thể tốn **1 login thật** nếu session chết giữa chừng. Đây là hành vi cần nêu rõ trong README vì nó đụng tới giới hạn 25 logins/ngày.
+
+**Còn chưa test được (nói rõ):** với platform thật, `LOGIN_ALLOW=False` + `SUBMIT_ALLOW=True` có thể bị từ chối ngay ở `POST /simulations` nếu cookie cache đã hết hạn mà `check_login` trả 0 (guard `s is None` không bắt được) — mock không mô phỏng được việc cookie `t` bị server từ chối khi vẫn còn trong file cache. Đây là điểm cần smoke test thật.
+
+**Sentiment:** 8 — chốt được câu hỏi "cần cả hai không" bằng bằng chứng thực nghiệm thay vì suy luận, và phát hiện được một edge case (login phát sinh dù `LOGIN_ALLOW=False`) mà chỉ đọc code sẽ bỏ sót.
+
+## 2026-11-07T09:19:08Z | methodology | score: 7
+
+**Decision:** Luật ưu tiên của dispatcher được kiểm chứng như một **quy tắc thứ tự toàn cục**, không phải ưu tiên cục bộ: `queue_reverse` luôn được phục vụ trước `queue_normal`, bất kể item nào được enqueue trước.
+
+**Alternatives considered:**
+- Test bằng 3 slot + `run()` như các scenario khác: bỏ — khi 3 slot chạy song song, thứ tự deque thực tế không xác định (race giữa 3 thread), nên assert "reverse ra trước normal" sẽ là flaky. Dùng **1 slot** để thứ tự queue = thứ tự verdict.
+- Chỉ assert `queue_reverse` có phần tử sau khi alpha sai dấu: bỏ — chứng minh được *đã enqueue*, nhưng không chứng minh được *được phục vụ trước*, tức không bắt được lỗi "cả hai queue gộp thành một" hoặc "normal được ưu tiên nhầm".
+
+**Rationale:** Đây là quy luật định giá trị của cả pipeline: reverse của một alpha sai dấu là tín hiệu **đã biết là có giá trị** (đảo dấu sharpe âm thành dương), còn alpha gốc mới là mũi tên biểu. Test dùng `sharpe_by_index` để alpha 1 có sharpe -2.0 (dưới `REVERSE_SHARPE_THRESHOLD = -1.25`) và alpha 2 có sharpe 1.8; mock tự đảo dấu cho payload có chứa `reverse` trong code, nên reverse ra sharpe +2.0 và được submit.
+
+**Impact on reported results:** Không đổi số nào, nhưng nó khóa hành vi của `REVERSE_SHARPE_THRESHOLD`: nếu ai đó đổi ngưỡng này, hoặc đổi `_take()` để ưu tiên `queue_normal`, test sẽ đỏ. Assert thứ tự submit (`source == ["reverse", "original"]`) cũng khóa rằng alpha sai dấu **không** bị submit (nó vào `failed_submit.csv` với outcome `sharpe_negative`), tức quota không bị đốt vào một alpha biết là sai dấu.
+
+**Sentiment:** 7 — làm rõ một quy luật ưu tiên đã có trong code nhưng chưa có test bảo vệ; reviewer sẽ hỏi "reverse có thật sự được ưu tiên không, hay chỉ là comment".
+
+
+## 2026-11-07T09:35:00Z | methodology | score: 6
+
+**Decision:** Thêm `tests/test_progress_tracker.py` — 9 test cho `ProgressTracker` (counters, thread-safety, quota display, wiring với dispatcher). Thêm `SubmitQuota.used()` để display đọc số quota đã dùng trong ngày từ file log, thay vì từ counter của run hiện tại.
+
+**Alternatives considered:**
+- Dùng `submitted_count` của tracker cho quota display — bị loại bỏ vì nó đếm riêng run này, còn quota là ngân sách cả ngày. Run thứ hai trong ngày sẽ hiển thị sai (báo còn 4 dù đã dùng 2).
+- Không test phần quota display — bị loại bỏ vì đó là phần dễ sai nhất: hai nguồn đếm (RAM vs file) và test đã chứng minh chúng lệch nhau.
+
+**Rationale:** Quota 4/ngày là ràng buộc vận hành quan trọng nhất của hệ thống. Con số hiển thị cho người dùng phải là con số platform sẽ thấy — tức đọc từ log. Test cũng chứng minh `commit()` phải đi sau `reserve()`: `_inflight` có thể âm nếu không, và `remaining()` sẽ trả số lớn hơn `daily`.
+
+**Impact on reported results:** Không con số khoa học nào đổi. Đây là display + một API mới (`used()`). Bug `consumed()` không tồn tại được sửa — nếu không, mọi run online sẽ crash khi render progress bar đầu tiên.
+
+**Sentiment:** 6 — không đổi kết quả nghiên cứu, nhưng chặn được một crash chắc chắn.
+
+
+## 2026-11-07T10:35:00Z | methodology | score: 9
+
+**Decision:** Ghi nhận trạng thái phiên bản hiện tại của hệ thống submit tự động: **đã verify offline 100%, CHƯA verify online 1 lần nào.** Ghi kèm ranh giới rõ ràng giữa cái đã chứng minh và cái chưa chứng minh, và điều kiện để coi là xong.
+
+**Đã chứng minh (offline, mock server `Functions/mock_brain.py`):**
+
+| Hạng mục | Số test |
+|---|---|
+| Phân loại 10 nhánh quyết định (file CSV đích + cột `outcome` + lý do) | 29 |
+| Ưu tiên reverse (sharpe < -1.25 → `queue_reverse` → phục vụ trước normal) | 1 |
+| Quota 4/ngày: chỉ tốn khi submit thành công; `reserve()` → `commit()`/`release()` | đã khoá trong 29 test |
+| `SessionGuard`: re-login 1 lần + persona, fail-closed | đã khoá trong 29 test |
+| Progress tracker + quota display (thread-safe, đọc log ngày) | 9 |
+| Display lines (`readable` / `[PRIORITY] reverse`) | 11 |
+| Display qua tqdm bar thật (bar không bị vỡ, 2 thread ghi đồng thời) | 8 |
+| 3 lượt end-to-end: lượt 1 sai dấu → lượt 2 in reverse | 7 |
+| **Tổng** | **73/73 pass** |
+
+**Chưa chứng minh — cần giai đoạn B (smoke test thật, 10 payload, cần mạng):**
+
+| Hành vi | Vì sao offline không test được |
+|---|---|
+| Login thật + persona verification | Mock không có browser |
+| `Retry-After` thật của platform | Mock trả giá trị cố định |
+| Concurrency limit thật (7) | Mock không giới hạn |
+| Tỷ lệ 403 thật (policy drift) | Mock trả đúng kịch bản ta đặt |
+| `SELF_CORRELATION` / `PROD_CORRELATION` thật | Cần alpha đã submit để có dữ liệu correlation |
+| Throughput thật, tỷ lệ 429 thật | Chỉ đo được trên platform thật |
+| `main()` end-to-end (sinh payload → `simulation_payload` → enqueue kèm reverse) | Cần catalog cache + ProcessPoolExecutor |
+
+**Alternatives considered:**
+- Ghi diary như mọi lần khác (chỉ liệt kê test vừa viết) — bị loại bỏ vì tạo cảm giác "đã xong" trong khi §5.4.5 của plan nói rõ offline test **không** thay thế được giai đoạn B.
+- Không ghi gì — bị loại bỏ vì Rule 14 bắt buộc, và trạng thái "chưa test online" là thông tin quan trọng nhất cho reviewer.
+
+**Rationale:** Đây là bản code sẽ đi kèm paper. Người đọc phải phân biệt được: (a) logic phân loại kết quả — đã chứng minh bằng 73 test offline, bao gồm 2 bug thật được bắt (`consumed()` không tồn tại; `_display_reverse_line` chỉ đọc 1 trong 2 shape payload); (b) hành vi phụ thuộc platform — **chưa có bằng chứng nào**, và là nơi rủi ro còn lại tập trung. Ghi rõ điều này trong diary là điều kiện để không vô tình báo cáo kết quả chưa kiểm chứng.
+
+**Impact on reported results:** Không con số khoa học nào được báo cáo ở trạng thái hiện tại — đây là giai đoạn xây dựng hệ thống, chưa có kết quả alpha nào. Điều được báo cáo là **trạng thái kiểm thử**: 73/73 offline, 0 online. Mọi tuyên bố về throughput, tỷ lệ thành công, hay policy drift rate đều phải chờ giai đoạn B.
+
+**Điều kiện để coi là hoàn tất:**
+1. Giai đoạn B chạy được (login mở từ 2026-11-08 UTC) — 10 payload, `SUBMIT_SLOTS=3`.
+2. Checklist §5.2 của plan đạt: tổng số dòng 5 CSV = số alpha; `outcome` khớp file; `submit_quota.log` ≤ 4 dòng; không alpha nào submit 2 lần.
+3. Smoke test lần 2 xác nhận vấn đề đã sửa.
+4. Đối chiếu metrics CSV với `GET /alphas/{id}` trực tiếp.
+5. Ghi số liệu thật vào `Docs/ace-simulation.md` §10 và diary.
+
+**Sentiment:** 9 — thông tin này quyết định liệu hệ thống có được báo cáo như đã kiểm chứng hay không. Việc ghi rõ "0 test online" ngay bây giờ rẻ hơn nhiều so với phát hiện sai sót sau khi paper đi review.
+

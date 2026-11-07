@@ -1,0 +1,154 @@
+"""Fixtures for the offline smoke test of the submit pipeline.
+
+Every test gets its own mock server and its own temporary results
+directory. The isolation is not cosmetic: two flags of the pipeline are
+cumulative over a whole run, so a scenario that ran before would change
+the result of the next one.
+
+| Flag | Effect |
+|---|---|
+| `mark_platform_exhausted` | After a 403 REGULAR_SUBMISSION every later submit stops. The 403-quota scenario would block every submit-success scenario after it. |
+| `SubmitQuota` | 4 submissions a day. Five alphas with a sharpe above the threshold in one run: the fifth lands in `no_quota` even when the mock answers 200 for all five. |
+
+`results/` on disk holds the real smoke-test data of the earlier sessions,
+so the tests must never write into it.
+"""
+
+import csv
+import sys
+from pathlib import Path
+
+import pytest
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import main  # noqa: E402
+from Functions.mock_brain import MockBrain  # noqa: E402
+
+
+class FakeLogin:
+    """A stand-in for BrainLogin that never touches the platform.
+
+    `get_session` counts its calls so a test can assert that the run spent
+    exactly one re-login. `session_available = False` reproduces the
+    persona timeout: the login returns None, which is what
+    `BrainLogin.get_session` does when the persona could not be verified.
+    """
+
+    def __init__(self, base_url, session_available=True):
+        self.base_url = base_url
+        self.session_available = session_available
+        self.get_session_calls = 0
+
+    def get_session(self):
+        self.get_session_calls += 1
+        if not self.session_available:
+            return None
+        return requests.Session()
+
+
+@pytest.fixture
+def mock_brain():
+    """A running fake platform. The test updates `mock_brain.plan`."""
+    mock = MockBrain()
+    mock.start()
+    try:
+        yield mock
+    finally:
+        mock.stop()
+
+
+@pytest.fixture
+def results_dir(tmp_path, monkeypatch):
+    """Point every result path of main.py at a temporary directory."""
+    root = tmp_path / "results"
+    monkeypatch.setattr(main, "RESULTS_DIR", root)
+    monkeypatch.setattr(main, "ALPHA_DIR", root / "alphas")
+    monkeypatch.setattr(main, "SUBMIT_LOG_PATH", root / "submitted_alphas.jsonl")
+    monkeypatch.setattr(main, "SUBMIT_QUOTA_LOG_PATH", root / "submit_quota.log")
+    monkeypatch.setattr(main, "OUTCOME_CSV_PATH", {
+        "submitted": root / "success_submit.csv",
+        "no_quota": root / "submitable.csv",
+        "submit_throttled": root / "submitable.csv",
+        "submit_error": root / "submitable.csv",
+        "policy_drift": root / "passcheck_unsubmitable.csv",
+        "check_failed": root / "potential_submit.csv",
+        "sharpe_below_threshold": root / "failed_submit.csv",
+        "sharpe_negative": root / "failed_submit.csv",
+        "simulation_error": root / "failed_submit.csv",
+    })
+    # The retry waits are 30 s and 60 s in production; a test must not
+    # spend a minute waiting for a 500.
+    monkeypatch.setattr(main, "SUBMIT_RETRY_WAIT_SECONDS", 0)
+    monkeypatch.setattr(main, "SUBMIT_429_WAIT_SECONDS", 0)
+    return root
+
+
+@pytest.fixture
+def dispatcher(mock_brain, results_dir):
+    """A dispatcher wired to the mock platform, with the quota in tmp_path."""
+    login = FakeLogin(mock_brain.base_url)
+    guard = main.SessionGuard(login, requests.Session())
+    return main.SubmitDispatcher(guard, slots=3)
+
+
+def run_dispatcher(dispatcher, items=1, timeout=60, reverse=None):
+    """Enqueue `items` payloads, run the dispatcher and wait for the end.
+
+    `reverse` is the payload attached to every item as its reverse
+    candidate; the dispatcher only uses it when the original comes out
+    with a sharpe below the threshold.
+
+    Returns the list of the enqueued items.
+    """
+    import threading
+    import time
+
+    enqueued = []
+    for _ in range(items):
+        item = {
+            "payload": {"type": "REGULAR", "settings": {}, "regular": {"code": "add(a, b)"}},
+            "description": "test description",
+            "expression": "add(a, b)",
+            "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
+            "source": "original",
+            "reverse": reverse,
+        }
+        enqueued.append(item)
+        dispatcher.enqueue(item)
+
+    stop_event = threading.Event()
+    thread = threading.Thread(target=dispatcher.run, args=(stop_event,), daemon=True)
+    thread.start()
+    dispatcher.drain(timeout=timeout)
+    stop_event.set()
+    thread.join(timeout=timeout)
+    return enqueued
+
+
+def read_rows(path):
+    """The rows of a result CSV, empty when the file does not exist."""
+    path = Path(path)
+    if not path.exists():
+        return []
+    with path.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def all_rows(results_dir):
+    """Every row of the five result CSVs."""
+    rows = []
+    for name in ("success_submit.csv", "submitable.csv",
+                 "passcheck_unsubmitable.csv", "potential_submit.csv",
+                 "failed_submit.csv"):
+        rows.extend(read_rows(results_dir / name))
+    return rows
+
+
+def quota_log_lines(results_dir):
+    """How many successful submissions the quota log holds."""
+    path = Path(results_dir) / "submit_quota.log"
+    if not path.exists():
+        return 0
+    return len([line for line in path.read_text().splitlines() if line.strip()])

@@ -3482,3 +3482,406 @@
 **Open questions:** (1) Chua co code nao xu ly 429 — can quyet dinh co them retry-backoff trong lop simulation khi noi platform khong. (2) Gia tri 7 la gioi han concurrency quan sat duoc, co the la nhom/cai dat rieng chu khong phai hard-code platform.
 
 **Sentiment:** 8 — quy uoc single-only quyet dinh kien truc lop simulation truoc khi viet, va phat hien 429 la thu reference khong cover.
+
+## 2026-11-07T04:49:21Z | chat-summary | score: 8 | tag: auto submit pipeline
+
+**Tags:** auto submit pipeline, platform dependency, session lifecycle
+
+**Request:** (1) Thêm ý lưu kết quả sau mỗi simulation (alpha_id, sharpe, turnover, fitness, returns, drawdown) vào folder `Results`. (2) Thêm smoke test 10 payload để quan sát và cải thiện hệ thống. (3) Thêm ràng buộc "KHÔNG THAY ĐỔI BEHAVIOR" của code hiện có. (4) Nhắc lại các ràng buộc phụ thuộc platform: session sống ~4 giờ, `RELOGIN_THRESHOLD_SECONDS = 1000` có sẵn trong `Functions/login.py`, session sống thì chạy được nhiều simulation, login luôn kèm persona và không verify được thì dừng toàn bộ chương trình. (5) Session chết giữa lúc simulate được login lại 1 lần (kèm persona); không verify được thì dừng ngay, không spam vì chỉ 25 lần đăng nhập/ngày. (6) Cập nhật diary conversation trước. (7) Sau khi session chết được login thành công thì phải check các alpha_id giữa chừng simulate — nếu có thì lấy check kết quả xem có submit được không; nếu không có thì simulate mới như bình thường.
+
+**Outcome:** Viết plan `auto-submit-pipeline` (10 mục) tại `/home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md`. Chốt: 3 slot single simulation, hàng đợi reverse ưu tiên (ngưỡng sharpe < -1.25), lưu `results/alpha_metrics.csv` (append, header cố định) + `results/alphas/{alpha_id}.json` (full alpha JSON) + `results/submitted_alphas.jsonl`. Đã verify trên alpha thật (`GET /alphas/qML00YaV`) rằng block `is` chứa đủ `sharpe, turnover, fitness, returns, drawdown, margin, pnl, bookSize, longCount, shortCount` và có 2 sub-block `investabilityConstrained` / `riskNeutralized`. Thiết kế mới quan trọng nhất: lớp `SessionGuard` — mọi request đi qua guard, gặp 401 thì re-login **đúng 1 lần** qua `login.get_session()` (kèm persona), lock để 3 slot cùng gặp 401 chỉ tốn 1 lần login, lần 401 thứ hai hoặc persona timeout thì `dead = True` và dừng toàn bộ.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- Diary/conversation-log.md (entry này)
+
+**Verify:** (1) `GET /alphas/qML00YaV` trả block `is` với đủ key cần lưu — đã in ra xác nhận. (2) `GET /authentication` với session cache trả **204** (server không trả expiry) → `check_login()` trả 0. (3) `GET /alphas/qML00YaV` và `GET /data-fields` trả **429 `API rate limit exceeded`**. (4) Login mới bị platform chặn: *"You may have exceeded the number of sign-ins allowed today. Please try again tomorrow (UTC timezone)"*. (5) `git status` cho thấy 4 file docs/diary đang lệch HEAD do `git reset` + 3 stash trước đó; đã xác nhận bằng `git show HEAD:...` nội dung bị mất (đo 429 concurrency, quy ước single-only) và bằng `git diff` phần working tree có thêm (2 entry diary mới: "multi vs single simulation", "simulation status polling") — restore phải giữ cả hai.
+
+**Open questions:** (1) Smoke test 10 payload **không chạy được hôm nay** vì login bị chặn tới 2026-11-08 UTC — đây là điều kiện bắt buộc, không được coi là xong nếu chưa có số liệu thật. (2) Yêu cầu (7) — check alpha_id giữa chừng sau khi re-login — cần chốt cách lưu: `alpha_id` chỉ biết được sau khi poll xong, nên khi session chết giữa lúc poll thì URL progress có thể vẫn còn giá trị và alpha đã được tạo ở phía server.
+
+**Sentiment:** 8 — plan bám sát 4 ràng buộc platform đã xác nhận, và phát hiện gap về 429 concurrency khi đọc lại `HEAD`.
+
+## 2026-11-07T05:00:40Z | chat-summary | score: 8 | tag: in-flight recovery
+
+**Tags:** in-flight recovery, session lifecycle, concurrency bug
+
+**Request:** "cũng có trường hợp session expire nhưng vẫn simulate trong hệ thống của họ và relogin thành công nó vẫn chưa chạy xong cần cân nhắc cả nó vào" — tức là ngoài việc lấy lại `alpha_id` của simulation đã xong, còn phải xử lý trường hợp simulation **vẫn đang chạy** sau khi re-login thành công.
+
+**Outcome:** Bổ sung §3.4.1 vào plan: `SimulationRegistry` theo dõi progress_url của mọi simulation đã POST; sau re-login thành công, `_recover_inflight()` quét lại và phân loại ba nhánh — đã xong → lấy metrics + check submission + lưu; còn chạy → đưa vào `poll_queue` riêng (không chặn dispatch payload mới); lỗi → ghi log, không simulate lại. Thêm tham số `once=True` cho `_poll_simulation` để bước phục hồi không block slot.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- Diary/conversation-log.md (entry này)
+- Diary/methodology.md (2 entry)
+- Diary/code-technique.md (1 entry)
+
+**Verify:** (1) Đọc lại `ACE_API__Gold_/ace_lib.py` `simulation_progress` (L359–419) và `multisimulation_progress` (L452–511): xác nhận `alpha` chỉ xuất hiện khi `Retry-After == 0`, còn lúc đang chạy body không có field `alpha` ⇒ poll lại URL là cách duy nhất lấy được `alpha_id` khi xong. (2) Đọc `Functions/login.py`: `PERSONA_TIMEOUT_SECONDS = 600`, `RELOGIN_THRESHOLD_SECONDS = 1000` — xác nhận `get_session()` có thể block 600s ⇒ không được giữ lock trong lúc gọi. (3) Grep `ace_lib.py` toàn repo: không có endpoint liệt kê simulation đang chạy ⇒ registry phải tự giữ progress_url. (4) Sửa 2 lỗi thật phát hiện khi viết plan: `refresh()` trả `False` ngay khi `relogin_used` ⇒ 3 slot cùng gặp 401 sẽ **dừng cả run** dù re-login thành công (đổi sang `threading.Event` + `refresh_count`); và `poll_queue.put()` sai với `deque` (đổi sang `append`).
+
+**Open questions:** (1) Nếu slot bị giết giữa POST và `registry.track()`, progress_url mất dấu vết ⇒ alpha vẫn tồn tại trong account nhưng không lấy được metrics. Cửa sổ hẹp nhưng không triệt tiêu được; đã ghi §7.2 với cách phục hồi bằng cách đối chiếu `/users/self/alphas` với `submitted_alphas.jsonl`. (2) Nhánh "session chết **trước** POST → simulate mới" vẫn chưa có đường đi trong code (vì `_post_simulation` trả 401 ⇒ `dead` ⇒ run dừng). Đã để biến `posted` làm chỗ gắn, chờ smoke test mới quyết.
+
+**Sentiment:** 8 — yêu cầu này lộ ra một lỗi concurrency thật trong thiết kế session, tác động tới toàn bộ run chứ không chỉ vài alpha.
+
+## 2026-11-07T05:34:04Z | chat-summary | score: 8 | tag: triage architecture
+
+**Tags:** submit triage, daily quota, three-way split
+
+**Request:** "vẽ lại mermaid trong section Kiến trúc vì nó sai theo ý định của tôi" — kiến trúc cũ PATCH description mọi alpha rồi ghi một CSV chung, không khớp ý định. Yêu cầu mới: (1) sharpe > 1.25 → check submit được không, nếu được thì gắn description và submit luôn rồi lưu vào `success_submit.csv`, nếu không được thì lưu vào `potential_submit.csv`; 1 ngày (UTC+7, 15h hôm nay → 11h ngày mai) chỉ submit được 4. (2) sharpe < -1.25 → lưu `failed_submit.csv` nhưng lượt simulate kế tiếp ưu tiên bản `reverse_` của nó. (3) còn lại → `failed_submit.csv`. Tham chiếu `ACE_API__Gold_` để hiểu cách submit.
+
+**Outcome:** Vẽ lại mermaid §2 theo nhánh 3 tầng. Tra cứu `ACE_API__Gold_` → **không có hàm submit** (grep `submit` trong `ace_lib.py` không có match); endpoint chuẩn lấy từ web: `POST /alphas/{id}/submit` (không body) rồi poll `GET` cùng URL theo `Retry-After`; 503 = acceptance chứ không phải lỗi, 303 = đang xử lý, 403 = từ chối, 429 `THROTTLED` = hệ thống nghẽn. Bổ sung §3.6.1 lớp `SubmitQuota` (cửa sổ 24h neo 15:00 UTC+7, lưu `results/submit_quota.log`, trừ dưới lock, ghi file **trước** khi POST), §3.6.2 `_submit_alpha`, và viết lại `_process_completed` theo thứ tự bước bắt buộc. Ba CSV dùng chung header, thêm cột `outcome` để giữ lý do cụ thể.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- Diary/conversation-log.md (entry này)
+
+**Verify:** (1) Grep `ACE_API__Gold_/ace_lib.py` và `how_to_use.py`: xác nhận reference chỉ có `GET /alphas/{id}/check` (`get_check_submission`, L666–694) và **không** có hàm submit ⇒ phải tra cứu ngoài. (2) Tra `brainapi-go-sdk` (README) + `worldquant-brain` (GitHub): xác nhận `POST /alphas/{id}/submit` không body, poll `GET` cùng URL, 503=queued, 303=poll-again với `Location` scheme `http://` (requests từ chối redirect ⇒ phải poll trực tiếp), 429 body `{"detail":"THROTTLED"}`. (3) SDK xác nhận BRAIN reset ngày lúc **3 AM US/Eastern = 15:00 UTC+7** ⇒ mốc neo quota chọn 15:00 UTC+7 hợp lý. (4) Đọc `Docs/alpha-description.md` §9: shape `PATCH` là `{"regular": {"description": ...}}`, đã verify 200 trên alpha thật.
+
+**Open questions:** (1) Cửa sổ quota chọn **24h cố định neo 15:00** thay vì 20h theo mô tả ban đầu của người dùng — vì 15:00 UTC+7 khớp giờ BRAIN reset ngày, còn cửa sổ trượt 20h sẽ cho 4.8 slot/ngày, vượt hạn mức thật. Đã hỏi và được xác nhận. (2) Khi hết quota: **không dừng run**, vẫn simulate + đo, alpha tốt ghi vào `potential_submit.csv` để submit ngày mai. Đã hỏi và được xác nhận. (3) `SELF_CORRELATION` chỉ có verdict trong long-poll của `/submit`, không phải `GET /alphas/{id}` (giữ `PENDING` vĩnh viễn) ⇒ `/check` chỉ là pre-check, không đủ để biết chắc — ghi rõ trong plan.
+
+**Sentiment:** 8 — kiến trúc cũ sai ở đúng chỗ quyết định nghiệp vụ (khi nào submit, lưu file nào), và bản sửa này thay đổi hành vi thật của hệ thống.
+
+## 2026-11-07T05:48:27Z | chat-summary | score: 8 | tag: triage refinement
+
+**Tags:** submitable file, 403 redteam, quota branch order
+
+**Request:** (1) "bạn thấy chỗ hết quota không? vẫn check xem có submit được không nếu được thì lưu vào 1 csv tên submitable.csv còn không với vào potential_submit.csv" — tức nhánh hết quota phải **vẫn chạy check** để biết alpha đó pass hay fail mới mới quyết định vào file nào. (2) Redteam: nhánh 403 đang xếp vào `failed_submit.csv` là sai, phải vào `potential_submit.csv`. Tóm tắt: điều chỉnh mermaid cho đúng flow.
+
+**Outcome:** Mermaid §2 vẽ lại theo 4 file: check chạy **trước** quota (nếu quota trước thì khi hết quota không biết alpha pass check hay không — mà đó là thông tin quyết định `submitable.csv` vs `potential_submit.csv`). Thêm `submitable.csv` (đã pass check, chỉ còn thiếu quota → ngày mai submit thẳng). Đổi 403 và 429 từ `failed_submit.csv` sang `potential_submit.csv`. Thêm `_failed_checks(response)` để parse body 403 lấy tên check FAIL — vì body 403 có `is.checks` giống body của `/check`. Thêm mục giải thích HTTP status code (200/403/429/503) vì người dùng chưa rõ.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_5df8e102.plan.md
+- Diary/conversation-log.md (entry này)
+- Diary/methodology.md (2 entry)
+- Diary/code-technique.md (1 entry)
+
+**Verify:** (1) Đọc lại flow cũ: nhánh quota nằm trước nhánh check trong mermaid cũ ⇒ khi hết quota ta dừng ở `potential_submit.csv` mà **chưa hề biết** alpha đó có pass check hay không. Đó là lý do phải đảo thứ tự. (2) Redteam 403 dựa trên body shape đã tra: 403 của BRAIN mang `is.checks[]` với `name`/`result`/`value`/`limit`; `REGULAR_SUBMISSION` với `value ≥ limit` (4/4) là hết quota — **tạm thời**, không phải lỗi alpha. (3) `how_to_use.py` L494 xác nhận chỉ FAIL mới chặn submit, PENDING/WARNING không chặn.
+
+**Open questions:** (1) `submitable.csv` vẫn là snapshot của lúc hết quota — nếu qua ngày mà `/check` đã đổi (correlation với production thay đổi theo thời gian), alpha có thể không còn pass. Chưa xử lý; để người dùng quyết định có cần re-check khi submit lại ngày mai không.
+
+**Sentiment:** 8 — hai nhánh bị lẫn (quota-check và 403-failed) đều là lỗi phân loại dữ liệu, mà dữ liệu phân loại sai thì mọi quyết định ngày mai đều sai theo.
+
+## 2026-11-07T05:54:33Z | chat-summary | score: 8 | tag: triage refinement
+
+**Tags:** 403 routing, 429 routing, submitable vs potential
+
+**Request:** "tiếp tục chỉnh tiếp lỗi 403 và 429 thiof không nên lưu vào potential vì nó là do hẹ thống chứ không phải bản chất alpha sai. nên lưu vào submitable.csv"
+
+**Outcome:** Đổi routing 403 (`submit_rejected`) và 429 (`submit_throttled`) từ `potential_submit.csv` sang `submitable.csv` trong cả hai plan file. Cập nhật: mermaid §2, bảng 4 file, dict `OUTCOME_CSV_PATH`, docstring + code `_process_completed`, §5 data flow, §5.1 cấu trúc file, §5.2 checklist smoke test, §7.1 rủi ro, §6 quyết định đã chốt. `potential_submit.csv` giờ chỉ nhận `check_failed`.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_5df8e102.plan.md
+- Diary/conversation-log.md (entry này)
+- Diary/methodology.md (entry này)
+- Diary/code-technique.md (entry này)
+
+**Verify:** Grep lại toàn bộ `.cursor/plans` — không còn dòng nào còn ghi 403/429 → `potential_submit.csv` (chỉ còn các câu giải thích mang tính phủ định).
+
+**Open questions:** Entry methodology lúc 05:48:27Z ghi 403 → potential, nay bị entry này đảo ngược. Hai entry cùng tồn tại (append-only) — cần đọc entry mới hơn khi tái hiện lịch sử quyết định.
+
+**Sentiment:** 8 — sửa phân loại dữ liệu trước khi code chạy, còn hơn sửa sau khi đã submit nhầm alpha hỏng.
+
+
+## 2026-11-07T06:14:58Z | chat-summary | score: 8 | tag: policy drift
+
+**Tags:** passcheck_unsubmitable, policy drift, 403 routing
+
+**Request:** "nhiều khi dù đã pass check submission nhưng khi submit vẫn không được thì các payload alpha nên được lưu trong 1 file khác tên là passcheck_unsubmitable.csv ... không phải lỗi nghẽn hệ thông thường vì brain worldquant họ thường xuyên cập nhật chính sách, có khi không submit được vì alpha payload không phù hợp chính sách của brain tại thời điểm đó. chúng ta cần 1 cơ chế bảo vệ"
+
+**Outcome:** Thêm file thứ năm `results/passcheck_unsubmitable.csv` cho alpha đã pass check nhưng bị chặn bởi **lệch chính sách platform**. Tách 403 theo tên check qua hàm mới `_is_quota_rejection(failed)`: `REGULAR_SUBMISSION` → `submitable.csv` (`outcome=no_quota`); check khác → `passcheck_unsubmitable.csv` (`outcome=policy_drift`); 429 → `submitable.csv`. Cập nhật cả hai plan file: mermaid, bảng 5 file, dict `OUTCOME_CSV_PATH`, knobs (`PASSCHECK_UNSUBMITABLE_CSV_PATH`, `SUBMIT_QUOTA_CHECK_NAME`), `_process_completed`, §5 data flow, §5.1 cấu trúc file, §5.2 checklist (thêm 2 mục: file riêng có `failed_checks` khác rỗng; `no_quota` chứa `REGULAR_SUBMISSION` còn `policy_drift` thì không), §7.1 rủi ro.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_5df8e102.plan.md
+- Diary/conversation-log.md (entry này)
+- Diary/methodology.md (entry này)
+- Diary/code-technique.md (entry này)
+
+**Verify:** Grep toàn bộ `.cursor/plans` — không còn outcome `submit_rejected` (đã đổi thành `no_quota` / `policy_drift`); mọi nhánh 403 đều dẫn về `submitable.csv` hoặc `passcheck_unsubmitable.csv`.
+
+**Open questions:** Chưa quyết định cơ chế **submit lại** alpha trong `passcheck_unsubmitable.csv` ngày mai — có cần re-check trước khi submit lại không (vì policy có thể đã nới lỏng), hay submit thẳng rồi để body 403 quyết định? Hiện plan chỉ ghi file, người dùng tự quyết định submit lại.
+
+**Sentiment:** 8 — đây là lớp lỗi thứ ba, tách riêng là điều kiện để không đốt quota ngày mai vào alpha đã chết.
+
+
+## 2026-11-07T06:23:23Z | chat-summary | score: 8 | tag: quota accounting
+
+**Tags:** quota only on success, reserve commit release, performance
+
+**Request:** "thêm 1 ý nữa cho bạn hiểu nếu không submit thành công thì sẽ không được tính vào 4 quota 1 ngày. tức performance bằng 0 nếu không submit được gì cho platform ngày đó"
+
+**Outcome:** Đảo cơ chế tính quota: `try_consume()` (ghi log trước POST) → `reserve()` / `commit()` / `release()`. `submit_quota.log` giờ chỉ chứa timestamp của lần submit **thành công**. Thêm `_inflight` (đếm phần đang bay trong RAM) để 3 slot không vượt hạn mức 4 lần chạy đồng thời, và `mark_platform_exhausted()` để dừng thử khi platform báo 403 `REGULAR_SUBMISSION` trong khi bộ đếm cục bộ vẫn còn slot (tránh spam 403). Cập nhật §1 bảng quyết định, §3.6.1 (code + 5 đoạn giải thích), §3.9.1 `_process_completed`, §5 data flow, §5.1, §5.2 (thêm 2 mục: số dòng log phải bằng số dòng `submitted`; lần 403/429 không được ghi dòng log), §7.1 (thêm 2 rủi ro: quota tính thiếu khi process bị kill, slot rò khi exception), §10 tiêu chí nghiệm thu, cả hai plan file.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_5df8e102.plan.md
+- Diary/conversation-log.md (entry này)
+- Diary/methodology.md (entry này)
+- Diary/code-technique.md (entry này)
+
+**Verify:** Grep `try_consume` trong `.cursor/plans` — chỉ còn 1 chỗ, trong câu giải thích so sánh đánh đổi (có chủ đích).
+
+**Open questions:** (1) Cần try/finally quanh phần submit để `release()` khi `_submit_alpha` ném exception — đã ghi vào §7.1 nhưng chưa viết code. (2) Câu hỏi chưa trả lời từ lượt trước vẫn treo: ngày mai, alpha trong `passcheck_unsubmitable.csv` có cần re-check `GET /alphas/{id}/check` trước khi submit lại không.
+
+**Sentiment:** 8 — thay đổi định nghĩa của bộ đếm quota; mọi invariant cũ về "4 dòng log" phải viết lại theo nghĩa mới.
+
+
+## 2026-11-07T06:45:00Z | chat-summary | score: 7
+
+**Tags:** no re-check, no auto resubmit, daily loop
+
+**Request:** "ngày mai alpha trong passcheck_unsubmitable.csv có cần re-check GET /alphas/{id}/check trước khi submit lại không? không cần cứ generate random."
+
+**Outcome:** Chốt: không re-check, không submit lại alpha của hôm qua. Run ngày mai chỉ generate random mới. Ghi vào cả hai plan file: §1 bảng "Năm file kết quả" (mô tả `passcheck_unsubmitable.csv` thành lưu trữ, không phải hàng đợi), §2 (đoạn "Quyết định của người dùng về vòng lặp ngày mai" + ràng buộc "không có đoạn code nào đọc 2 file này để nạp lại"), §3.9 bảng file kết quả, §5.3 bảng "không overengineer" (thêm 2 dòng), §5.2 checklist (thêm mục "Hệ thống có tự nạp lại alpha của hôm qua không").
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_5df8e102.plan.md
+- Diary/methodology.md (entry này)
+- Diary/conversation-log.md (entry này)
+
+**Open questions:** none — câu hỏi re-check đã được trả lời và chốt. Vẫn còn 1 việc từ lượt trước: bọc try/finally quanh phần submit để `release()` khi `_submit_alpha` ném exception (đã ghi §7.1, chưa code).
+
+**Sentiment:** 7 — quyết định quan trọng về vòng lặp ngày mai nhưng chủ yếu là chốt hướng đi đã có.
+
+
+## 2026-11-07T06:58:00Z | chat-summary | score: 7
+
+**Tags:** csv schema, simulated_at, reason column, simulation_error
+
+**Request:** "lưu ý trong các csv đều phải ghi rõ ngày giờ simualte và lí do không submit được"
+
+**Outcome:** Thêm 2 cột thời gian (`simulated_at` = lúc POST /simulations, `alpha_created_at` = dateCreated của platform) và 1 cột `reason` (câu giải thích tiếng Việt, tách khỏi `outcome` là mã). Thêm `OUTCOME_REASON` dict làm câu giải thích mặc định. Thêm helper `_save_failure` cho alpha lỗi ở bước POST → dòng trong `failed_submit.csv` với `outcome=simulation_error`, `alpha_id` rỗng. Bỏ cột `timestamp` cũ (thay bằng `simulated_at`). Nới invariant "tổng dòng 5 CSV = số alpha có alpha_id" thành "= số alpha đã thử". Thêm 5 mục checklist §5.2.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_5df8e102.plan.md
+- Diary/methodology.md (entry này)
+- Diary/code-technique.md (entry này)
+- Diary/conversation-log.md (entry này)
+
+**Open questions:** none — 2 câu hỏi (nguồn mốc thời gian, xử lý alpha lỗi bước POST) đã được người dùng trả lời bằng AskQuestion.
+
+**Sentiment:** 7 — thay đổi schema CSV, ảnh hưởng mọi phân tích sau này.
+
+
+## 2026-11-07T07:05:00Z | chat-summary | score: 8
+
+**Tags:** mock server, offline smoke test, pytest, 13 scenarios
+
+**Request:** "bây giờ không kết nối đc brain platform tới tận sáng mai nên khi bạn edit xong. có lẽ nên giả định 1 hệ thông submit ảo trước để THỬ TẤT CẢ CÁC KHẢ NĂNG CÓ THỂ XẢY RA. ĐỂ SMOKE TEST" + "BẠN KHÔNG VIẾT PLAN KHÁC BẠN CẬP NHẬT VÀO PLAN /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md"
+
+**Outcome:** Bổ sung §5.4 vào plan file chính (không tạo plan mới): §5.4.1 mock server `Functions/mock_brain.py` (bảng endpoint + cấu hình `plan`), §5.4.2 bảng 13 kịch bản + 6 assert bắt buộc, §5.4.3 cấu trúc file + lý do `tmp_path`, §5.4.4 vì sao không test `main()`, §5.4.5 bảng 5 thứ mock **không** test được, §5.4.6 vấn đề default arg `BRAIN_API_URL`. Cập nhật §8 (chèn giai đoạn B′ giữa A và B, đánh số lại), §8.1 (bảng kế hoạch theo ngày), §9 (kết quả kỳ vọng 13/13), §5.3 (7 dòng "không làm"), §6 (Docs), todos (3 id mới). Đồng bộ file plan 2 (`5df8e102`) với §6 mới.
+
+**Files touched:**
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
+- /home/namduy1012/.cursor/plans/auto-submit-pipeline_5df8e102.plan.md
+- Diary/methodology.md (entry này)
+- Diary/code-technique.md (entry này)
+- Diary/conversation-log.md (entry này)
+
+**Open questions:** (1) Cần `uv add --dev pytest` — chưa chạy (plan mode). (2) Vẫn treo: bọc `try/finally` quanh phần submit để `release()` khi `_submit_alpha` ném exception (§7.1 đã ghi, chưa code).
+
+**Sentiment:** 8 — thay đổi cách kiểm chứng của toàn bộ hệ thống submit; cho phép test ngay hôm nay thay vì chờ sáng mai.
+
+
+---
+
+## 2026-11-07T07:13:51Z | chat-summary | score: 9 | tag: submit pipeline implemented
+
+**Tags:** submit pipeline, mock server, offline smoke test, session guard, quota
+
+**Request:** Thực thi Giai đoạn A (code, không cần mạng) + Giai đoạn B′ (mock server + pytest offline) theo plan `auto-submit-pipeline_2207a657.plan.md`: khôi phục working tree, thêm knobs/helper/class `SessionGuard`/`SubmitQuota`/`SimulationRegistry`/`SubmitDispatcher` vào `main.py`, tích hợp vào `main()`, verify không đổi behavior, viết `Functions/mock_brain.py` + `tests/conftest.py` + `tests/test_submit_smoke.py` (13 kịch bản), chạy pytest, ghi diary.
+
+**Outcome:** `main.py` +1240 dòng (knobs submit, `SessionGuard`, `SubmitQuota`, `SimulationRegistry`, `SubmitDispatcher`, 9 helper, tích hợp block 8/9 trong `main()`). Ba file mới: `Functions/mock_brain.py` (322 dòng), `tests/conftest.py` (154), `tests/test_submit_smoke.py` (273). `uv add --dev pytest` (pytest 9.2.0). **13/13 test pass** trong 7.2 s.
+
+**Files touched:**
+- main.py
+- Functions/mock_brain.py (mới)
+- tests/conftest.py (mới)
+- tests/test_submit_smoke.py (mới)
+- pyproject.toml, uv.lock (pytest dev dependency)
+- Diary/methodology.md, Diary/code-technique.md, Diary/conversation-log.md (entry này)
+- Docs/ace-simulation.md, Docs/all-operators.md (khôi phục từ HEAD)
+
+**Verify:** (1) `uv run pytest tests/test_submit_smoke.py -v` → 13 passed, 0 failed. (2) Verify không đổi behavior: chạy `main.py` cũ (stash) vs `main.py` mới với `SUBMIT_ALLOW=False` → header `[1] N=2 ops=… identical=True` giống hệt, **cấu trúc payload JSON giống hệt** (cùng key ở `type`/`settings`/`regular`), khác nhau chỉ ở nội dung expression vì `AlphaWorker` dùng `ChatOllama` temperature=0.3 (không tất định — plan §7.0 đã ghi). (3) `git diff --stat Functions/` rỗng ⇒ **không sửa 1 dòng nào** trong `Functions/` ngoài file mock mới. (4) `LOGIN_ALLOW=False` chạy bình thường, `identical=True`. (5) 13 kịch bản khớp cả 5 invariant: số dòng 5 CSV = số alpha; mọi dòng có `simulated_at` + `reason`; `outcome` nhất quán với file; số dòng `submit_quota.log` = số dòng `submitted`; không alpha nào POST `/submit` hai lần.
+
+**Sửa chữa sau khi test fail (tối thiểu, đúng plan §8 bước 11'):**
+1. `main.py` — khi verdict 403, `failed_checks` lấy từ **body 403** (`is.checks`) thay vì từ `/check` lúc pre-check (trước đó cột này rỗng ở cả hai nhánh `no_quota` và `policy_drift`).
+2. `Functions/mock_brain.py` — payload `reverse(...)` trả sharpe **đảo dấu**; trước đó alpha reverse vẫn ra sharpe âm ⇒ dispatcher nạp tiếp reverse ⇒ vòng lặp vô hạn, test treo 60 s.
+3. `Functions/mock_brain.py` — `POST /simulations` truyền payload vào `new_alpha()` (thiếu tham số ⇒ `NameError` trong handler ⇒ connection abort ⇒ alpha chết ở bước POST).
+
+**Open questions:** (1) Giai đoạn B (smoke test thật 10 payload) **vẫn chưa chạy** — platform chặn login tới 2026-11-08 UTC. Đây là điều kiện bắt buộc, không được coi là đã xong. (2) `main.py` giờ dài 1506 dòng — vượt ngưỡng "few hundred lines" của rule `11-main-py-style.mdc`; plan §10 nói có thể tách `SubmitDispatcher` + helper sang `Functions/submit.py` khi cần, nhưng việc đó chưa được yêu cầu. (3) Nhánh "session chết **trước** POST → simulate lại" chưa có đường đi trong code (`_post_simulation` trả 401 ⇒ `dead` ⇒ run dừng); biến `posted` đã để sẵn làm chỗ gắn, chờ smoke test thật mới quyết.
+
+**Sentiment:** 9 — toàn bộ logic phân loại đã được chứng minh bằng 13 kịch bản offline, bắt được hai lỗi phân loại thật mà không tốn một lần login nào.
+
+---
+
+## 2026-11-07T07:15:00Z | chat-summary | score: 3 | tag: background task cleanup
+
+**Request:** Thông báo kết quả các shell task nền đã chạy xong (5 lần chạy pytest cũ) và làm follow-up nếu cần.
+
+**Outcome:** Không cần follow-up: các task nền đó là các lần chạy pytest trong quá trình debug, đã được thay thế bằng lần chạy cuối `uv run pytest tests/test_submit_smoke.py -v` → **13 passed, 0 failed** trong 7.16 s. Trạng thái repo giữ nguyên: `main.py` (+1240 dòng), `Functions/mock_brain.py`, `tests/conftest.py`, `tests/test_submit_smoke.py` (mới), `pyproject.toml`/`uv.lock` (pytest dev), 3 file diary đã append.
+
+**Open questions:** Giai đoạn B (smoke test thật 10 payload) vẫn bị chặn do platform chặn login tới 2026-11-08 UTC.
+
+**Sentiment:** 3 — breadcrumb thường lệ, không có quyết định mới.
+
+## 2026-11-07T08:15:00Z | chat-summary | score: 9
+
+**Tags:** giai đoạn A + B′ hoàn tất, 13/13 pytest pass, ba lỗi offline bắt được
+
+**Request:** "BÂY GIỜ BẮT ĐẦU build với plan @auto-submit-pipeline_2207a657.plan.md"
+
+**Outcome:** Giai đoạn A + B′ hoàn tất thành công. Main.py +1240 dòng (knobs, SessionGuard, SubmitQuota, SimulationRegistry, SubmitDispatcher, 9 helpers, tích hợp block 8/9). Ba files mới: Functions/mock_brain.py (322 dòng), tests/conftest.py (154 dòng), tests/test_submit_smoke.py (273 dòng). Pytest 13/13 pass trong 7.16s. Ba lỗi thật bị offline test bắt: (1) failed_checks rỗng, (2) reverse vòng lặp, (3) POST không truyền payload. Verify behavior: SUBMIT_ALLOW=False output giống hệt cũ, Functions/ không bị sửa. Giai đoạn B vẫn bị chặn (platform login 2026-11-08 UTC).
+
+**Files touched:**
+- main.py (+1240)
+- Functions/mock_brain.py (new)
+- tests/conftest.py (new)
+- tests/test_submit_smoke.py (new)
+
+**Open questions:** Giai đoạn B chạy được khi nào?
+
+**Sentiment:** 9 — ba lỗi thật offline bắt được; offline test thay thế được phần lớn giá trị logic của giai đoạn B.
+
+
+## 2026-11-07T07:55:00Z | chat-summary | score: 9
+
+**Request:** Redteam toàn bộ edit vừa hoàn tất (main.py +1240 dòng, mock_brain.py, conftest.py, test_submit_smoke.py) theo 10 câu hỏi cụ thể; thêm test case 10 alpha với response time bất đồng bộ; chạy test; sửa tối thiểu nếu fail.
+
+**Outcome:** Redteam xong 10/10 điểm — **4 lỗi thật** tìm được và đã sửa: (1) stale session-pairing trong `SessionGuard.refresh` khiến cả run dừng oan khi 1 slot đã refresh; (2) `SimulationRegistry.complete()` không phải claim ⇒ alpha bị submit 2 lần, ăn 2 quota slot; (3) check endpoint không gọi được bị phân loại thành "alpha sai"; (4) alpha mất dòng CSV khi exception. Thêm test `test_variable_response_times` (10 alpha, delay 0.1–2.0s, mock hỗ trợ `plan["response_delay"]`) + 6 regression test. **20/20 pytest pass.** 3 fix verify là load-bearing bằng cách revert tạm → test fail → restore.
+
+**Files touched:**
+- main.py (4 fix: refresh observed_count, registry claim, check None → submit_error, except → _save_failure; + `_enqueue_poll`, `item["simulated_at"]` theo registry)
+- Functions/mock_brain.py (+ `plan["response_delay"]`, + `plan["check"] == "http_500"`)
+- tests/test_submit_smoke.py (+1 test yêu cầu, +6 regression test)
+
+**Open questions:** Giai đoạn B (smoke test thật 10 payload) vẫn bị chặn (platform chặn login tới 2026-11-08 UTC). Sau khi chạy thật cần đo: `Retry-After` thật, concurrency limit 7 thật, tỷ lệ 403 `REGULAR_SUBMISSION` thật.
+
+**Sentiment:** 9 — 4 lỗi thật đều là lỗi im lặng (mất alpha / tốn quota / phân loại sai), chắc chắn sẽ xảy ra khi chạy 3 slot thật; fix đã có regression test.
+
+## 2026-11-07T08:30:48Z | chat-summary | score: 7
+
+**Request:** Stress test hệ thống submit với 8 kịch bản negative/edge (all check fail, all policy 403, mixed outcomes, session 401 recover/dead, all reverse sharpe, poll timeout, metrics error) + mở rộng mock server + chạy pytest + report + diary.
+
+**Outcome:** 8 test mới + 6 mock feature (`by_index`/`by_alpha`, `all_check_fail`, `all_403_policy`/`policy_checks`, `session_401_at_poll`, `persona_fail`, `poll_timeout`, `metrics_error`, `alpha_delay`, `sharpe_by_index`, event log). 28/28 pytest pass (20 cũ + 8 mới). 3 lỗi thật trong `main.py` đã sửa: NaN sharpe lọt tới submit, poll không timeout (run treo vĩnh viễn), `drain()` chờ timeout vô hạn khi session chết.
+
+**Files touched:**
+- `tests/test_submit_smoke.py` — 8 test case mới + helper `_indexed_items`, `_run_items`, `_open_quota`
+- `Functions/mock_brain.py` — plan schema mới, per-alpha override, event log, `/login` endpoint
+- `main.py` — `SUBMIT_POLL_TIMEOUT_SECONDS`, `math.isfinite` guard, `broken_metrics`, `persona_failed`, `drain()` early-exit, `_session_dead_reason`
+- `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:**
+- Scenario `mixed_outcomes` không thể đạt đúng thứ tự "3 no_quota + 3 policy_drift" như spec yêu cầu, vì 403 `REGULAR_SUBMISSION` là global (`mark_platform_exhausted`) ⇒ alpha nào đứng sau đó không bao giờ tới bước submit. Đã encode quy luật thật: nhóm policy-drift submit trước, nhóm quota-403 sau, 1 slot để thứ tự xác định. Nếu muốn cả hai nhóm cùng lúc thì phải bỏ `mark_platform_exhausted` — đánh đổi spam 403.
+- Quota trong test được nâng lên 20 (`_open_quota`) cho các scenario submit > 4 alpha, vì quota thật là 4/ngày. Test quota riêng (`test_quota_blocks_fifth`) vẫn dùng quota thật.
+
+**Sentiment:** 7 — breadcrumb tốt cho session replay; giá trị lớn nằm ở 3 lỗi thật và 1 quy luật hệ thống phát hiện được.
+
+## 2026-11-07T08:41:30Z | chat-summary | score: 8
+
+**Request:** Phân tích điều kiện logic giữa `LOGIN_ALLOW` và `SUBMIT_ALLOW` trong `main.py`: trace 4 tổ hợp, kiểm tra dòng 1505-1552 / 1620-1628, kiểm tra `AlphaWorker.generate` có gọi API không, và kết luận `SUBMIT_ALLOW` có cần thiết khi `LOGIN_ALLOW=False` hay không.
+
+**Outcome:** Trace xong 4 tổ hợp, verify bằng mock platform thật (không chỉ đọc code). Phát hiện **3 điểm quan trọng**: (1) `LOGIN_ALLOW=False` **KHÔNG phải offline hoàn toàn** — nhánh `else` gọi `login.load_session()` + `login.check_login(s)`, tức **một HTTP GET `/authentication` vẫn đi ra** mỗi run; (2) `SUBMIT_ALLOW=True` + `LOGIN_ALLOW=False` **chạy được và vẫn submit thật** nếu có cached session hợp lệ — không tốn login (đã verify: không có `POST /authentication` trong log request), và nếu session chết thì `SessionGuard.refresh` gọi `login.get_session()` ⇒ **phát sinh login thật dù `LOGIN_ALLOW=False`**, tức bypass hoàn toàn ý định của `LOGIN_ALLOW`; (3) `if s is None` ở dòng 1621 **không phải guard đáng tin** — `load_session()` trả về `Session` non-None kể cả khi `.brain/session.json` là `[]` rỗng, nên guard chỉ thực sự kích hoạt khi file cache **không tồn tại** (fresh clone), chứ không khi cookie đã chết. Kết luận: `SUBMIT_ALLOW` **không redundant** về mặt chức năng, nhưng có **edge case kiến trúc** — `LOGIN_ALLOW` và `SUBMIT_ALLOW` hiện đang điều khiển hai thứ khác nhau (`LOGIN_ALLOW` = quyền refetch catalog + login chủ động; `SUBMIT_ALLOW` = có chạy pipeline submit), nên cặp `F/T` là một trạng thái hợp lệ *về mặt kỹ thuật* nhưng *vi phạm ý định* của `LOGIN_ALLOW` ("Master switch for reaching the platform").
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+- `Diary/methodology.md` (quyết định về ý nghĩa của 2 switch)
+- `Diary/code-technique.md` (mẫu `load_session()` non-None vs None)
+
+**Open questions:** Có nên thêm guard `LOGIN_ALLOW` vào block 7 (dòng 1620) để `SUBMIT_ALLOW` không bao giờ chạy khi `LOGIN_ALLOW=False` — nếu có thì cần user chốt, vì nó **thu hẹp** hành vi hiện tại (được phép: submit bằng cached session mà không login, để **không** tốn budget 25 logins/ngày) và có thể là chủ ý.
+
+**Sentiment:** 8 — kết luận khác với giả thuyết ban đầu ("`SUBMIT_ALLOW` redundant"), và phát hiện được một đường vòng login thật mà `LOGIN_ALLOW=False` không ngăn được; verify bằng mock chứ không chỉ bằng đọc code.
+
+## 2026-11-07T09:19:08Z | chat-summary | score: 7
+
+**Request:** Thêm một bài stress test tên `test_reverse_alpha_priority_queue` kiểm tra priority queue của reverse alpha: mock alpha sharpe < -1.25 → reverse phải enqueue vào `queue_reverse`, thêm alpha normal vào `queue_normal`, đảm bảo dequeue lấy reverse trước normal, verify lại quota/outcome/submission order, và chạy để các test hiện tại vẫn pass.
+
+**Outcome:** Thêm `tests/test_submit_smoke.py::test_reverse_alpha_priority_queue` (1 slot, `sharpe_by_index={1: -2.0}` để alpha 1 sai dấu). Test kiểm chứng 6 tầng: reverse vào `queue_reverse` với `source="reverse"`; normal vào `queue_normal`; `_take()` trả reverse **trước** normal; cả hai được đưa lại queue để pipeline thật chạy nốt; `assert_invariants` xác nhận `{sharpe_negative: 1, submitted: 2}`; thứ tự submit là `["reverse", "original"]` và thứ tự `POST /simulations` là `[alpha1, reverse(alpha1), alpha2]`. Quota: 2 dòng trong `submit_quota.log`, `remaining == 4 - 2`. Đã chạy: **29/29 test pass** (28 cũ + 1 mới), không test nào bị ảnh hưởng.
+
+**Files touched:**
+- `tests/test_submit_smoke.py` (thêm `test_reverse_alpha_priority_queue`)
+- `Diary/conversation-log.md` (entry này)
+- `Diary/code-technique.md` (invariant `_active` khi test gọi `_take()` trực tiếp)
+- `Diary/methodology.md` (luật ưu tiên reverse như quy tắc thứ tự toàn cục)
+
+**Open questions:** none
+
+**Sentiment:** 7 — đây là quy luật ưu tiên đã có trong code (`_take()`) nhưng trước đó chưa có test nào bảo vệ; đồng thời làm rõ một invariant nội bộ (`_active`) mà chỉ lộ khi test chạm tay vào `_take()`.
+
+
+## 2026-11-07T09:50:00Z | chat-summary | score: 7
+
+**Tags:** test tqdm display, tách helper _display_lines, 49/49 pytest pass
+
+**Request:** "tôi cần test của tqdm về readable và reverse_readable_ ?"
+
+**Outcome:** Tách display thành 2 pure function `_display_lines(done, n, profile, expression, identical, online)` và `_display_reverse_line(item)` trong main.py. Viết `tests/test_display_lines.py` — 11 test verify: original readable in lúc generate, reverse readable KHÔNG in lúc generate (vì reverse là alpha khác, chưa tồn tại), reverse in khi rời priority queue, offline không có payload summary, online có (with description / + reverse). Full suite 49/49 pass.
+
+**Files touched:**
+- main.py (+40, tách helper display)
+- tests/test_display_lines.py (new, 11 test)
+
+**Open questions:** Giai đoạn B (smoke test thật) vẫn chờ platform mở login 2026-11-08 UTC.
+
+**Sentiment:** 7 — test được display mà không cần chạy generation pipeline.
+
+
+## 2026-11-07T10:29:00Z | chat-summary | score: 8
+
+**Tags:** 3-round display test, reverse_readable trong tqdm, load-bearing verification, 73/73 pytest pass
+
+**Request:** "đây là 3 lượt simulate, tôi muốn test ở lượt 1 có 1 alpha sharpe dưới -1.25 thì lượt 2 khi reverse được ưu tiên thì tqdm có in reverse_readable_expression không"
+
+**Outcome:** Viết `tests/test_three_rounds_display.py` — 7 test mô phỏng 3 lượt thật (round 1 sinh alpha sharpe -2.0 → reverse vào priority queue → round 2 lấy reverse trước → in `[PRIORITY] reverse:` qua tqdm bar). Verify load-bearing: revert fix `_display_reverse_line` (chỉ đọc shape wrapper) → 3 test FAIL → restore → pass. Full suite 73/73 pass.
+
+**Files touched:**
+- tests/test_three_rounds_display.py (new, 7 test)
+- main.py (không đổi — chỉ revert/restore để verify)
+
+**Open questions:** Chưa chạy thật trên platform (login bị chặn tới 2026-11-08 UTC).
+
+**Sentiment:** 8 — test cover đúng chuỗi user mô tả, và đã chứng minh nó bắt được bug thật (không phải test rỗng).
+
+
+## 2026-11-07T10:35:00Z | chat-summary | score: 9
+
+**Tags:** tổng kết trạng thái, QUAN TRỌNG chưa test online, 73/73 offline, giai đoạn B bị block
+
+**Request:** "ghi vào diary cho tôi các cập nhật và test quan trọng và note importance rằng phiên bản này vẫn chưa test online trên platform Brain như trong plan"
+
+**Outcome:** Ghi entry tổng hợp vào cả 3 file diary:
+- `methodology.md` (score 9): bảng "đã chứng minh offline (73 test)" vs "chưa chứng minh (7 hành vi phụ thuộc platform)" + 5 điều kiện để coi là hoàn tất.
+- `code-technique.md` (score 8): tóm tắt 6 kỹ thuật đáng giữ.
+- `conversation-log.md` (entry này): trạng thái phiên.
+
+**Trạng thái hệ thống submit tự động ở thời điểm này:**
+
+| Mục | Trạng thái |
+|---|---|
+| Logic phân loại (10 nhánh, outcome, file đích) | ✅ đã chứng minh offline |
+| Ưu tiên reverse | ✅ đã chứng minh offline |
+| Quota 4/ngày chỉ tính khi thành công | ✅ đã chứng minh offline |
+| SessionGuard (re-login 1 lần + persona, fail-closed) | ✅ đã chứng minh offline |
+| tqdm display (readable + [PRIORITY] reverse qua bar) | ✅ đã chứng minh offline |
+| Test suite | ✅ 73/73 pass |
+| **Chạy thật trên platform BRAIN** | ❌ **0 lần** |
+| Throughput, tỷ lệ 429, tỷ lệ policy drift thật | ❌ chưa có số liệu |
+| `main()` end-to-end (sinh payload → enqueue) | ❌ chưa chạy |
+
+**2 bug thật đã được test bắt (đáng ghi nhận — chứng minh test không rỗng):**
+1. `ProgressTracker.get_status()` gọi `self.quota.consumed()` — method không tồn tại ⇒ `AttributeError` ở mọi run online.
+2. `_display_reverse_line()` chỉ đọc 1 trong 2 shape của reverse payload ⇒ dòng `[PRIORITY] reverse` không bao giờ hiện (failure im lặng). Verify bằng cách revert fix → 3 test fail.
+
+**Open questions:**
+- Giai đoạn B (smoke test 10 payload trên platform thật) bị block: platform chặn login tới 2026-11-08 UTC. Đây là **điều kiện bắt buộc**, không được coi là đã xong nếu chưa có số liệu thật.
+- `Docs/ace-simulation.md` §10 và `Docs/alpha-description.md` §9 chưa cập nhật số liệu thật — sẽ làm sau giai đoạn B.
+
+**Files touched:**
+- Diary/methodology.md (+1 entry, score 9)
+- Diary/code-technique.md (+1 entry, score 8)
+- Diary/conversation-log.md (+entry này, score 9)
+
+**Sentiment:** 9 — ghi rõ "chưa test online" lúc này là rẻ; phát hiện sai sót sau khi paper đi review thì đắt.
+

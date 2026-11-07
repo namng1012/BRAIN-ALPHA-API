@@ -1139,3 +1139,428 @@ Giờ caller có thể:
 **Reusable in:** moi khi can biet request body cua platform, va moi khi reference code co lop bien doi ten tham so.
 
 **Sentiment:** 7 — mat mot vong chay that neu khong verify shape tren platform.
+
+## 2026-11-07T04:49:21Z | code-technique | score: 7 | tag: session guard, one-shot relogin
+
+**Tags:** session guard, one-shot relogin
+
+**Where:** `main.py` — class `SessionGuard` (sẽ implement trong plan auto-submit-pipeline)
+
+**Pattern:** Cổng request duy nhất với cờ "chỉ dùng một lần" + lock, thay vì login lại ở từng nơi gọi API.
+
+**Why:** Bốn ràng buộc của platform BRAIN tạo ra một bẫy thiết kế: session sống ~4 giờ nên một run dài có thể gặp session chết giữa chừng; nhưng login **luôn** kèm persona (verify trong browser) và platform chỉ cho 25 lần/ngày. Nếu xử lý 401 ở nhiều nơi, mỗi nơi sẽ tự login → tự persona → tự retry, tức là một lỗi hệ thống nhỏ sẽ đốt hết quota đăng nhập. Mẫu:
+
+- `request(method, path)` gặp 401 → gọi `refresh()` → thử lại request đó
+- `refresh()` nằm trong `threading.Lock`, kiểm cờ `relogin_used`: nếu đã dùng thì đặt `dead = True` và trả False — đây là chốt chặn spam
+- `dead` là tín hiệu duy nhất để các worker khác biết phải dừng
+
+Điểm quan trọng: `refresh()` phải gọi `login.get_session()` chứ không gọi `login.start_session()` trực tiếp — `get_session()` mới tôn trọng `RELOGIN_THRESHOLD_SECONDS` (1000s), nên khi token còn sống thì không tốn lần login nào, chỉ dùng lại cache.
+
+**Reusable in:** Mọi script dài hạn gọi BRAIN API. Cùng mẫu này áp dụng cho bất kỳ API nào có token ngắn hạn + quota login hữu hạn + re-auth cần thao tác thủ công.
+
+**Sentiment:** 7 — mẫu tránh được việc đốt quota đăng nhập, và tránh được việc một exception hệ thống nhỏ biến thành 25 lần persona chờ browser.
+
+## 2026-11-07T04:49:21Z.1 | code-technique | score: 6 | tag: csv append concurrency
+
+**Where:** `main.py` — `_save_results` (sẽ implement trong plan auto-submit-pipeline)
+
+**Pattern:** Ghi CSV append từ nhiều thread với `threading.Lock`, header chỉ ghi khi file chưa tồn tại.
+
+**Why:** `csv.DictWriter` không thread-safe, và ba slot submit chạy song song sẽ ghi cùng một file. Hai lỗi cần tránh: (1) file hỏng do ghi chồng byte — chặn bằng lock quanh thao tác mở/ghi; (2) header bị viết nhiều lần — chặn bằng cách kiểm `METRICS_CSV_PATH.exists()` **trước** khi mở file, rồi chỉ ghi header nếu file vừa được tạo. Lưu ý thứ tự: phải `exists()` rồi mới `open("a")`, và phải quanh cả hai trong lock — nếu kiểm `exists()` ngoài lock thì ba slot vẫn có thể cùng thấy file chưa tồn tại và cùng ghi header.
+
+**Reusable in:** Mọi nơi ghi file append từ worker pool trong dự án này (log jsonl cũng vậy).
+
+**Sentiment:** 6 — lỗi race rất dễ bỏ sót khi review, nhưng pattern thì quen thuộc.
+
+## 2026-11-07T05:00:40Z | code-technique | score: 8 | tag: event vs condition, miss-notify
+
+**Where:** `main.py` — `SessionGuard.refresh()` (sẽ implement trong plan auto-submit-pipeline)
+
+**Pattern:** Khi nhiều thread cùng chờ một kết quả, dùng `threading.Event` (trạng thái bền vững) thay vì `threading.Condition` (mất tín hiệu nếu notify trước khi wait).
+
+**Why:** `Condition.notify_all()` chỉ tác động tới các thread **đang chờ tại thời điểm notify**. Nếu thread B gọi `notify_all()` rồi thread A mới vào `wait()`, A sẽ chờ tới lần notify kế tiếp — mà lần đó có thể không bao giờ tới ⇒ treo vĩnh viễn. `Event.set()` lưu trạng thái "đã set" vĩnh viễn, nên `wait()` sau đó trả về ngay ⇒ không có cửa sổ miss.
+
+Mẫu an toàn:
+
+```python
+with self._lock:
+    already = self.relogin_used
+    if not already:
+        self.relogin_used = True
+    before = self.refresh_count
+
+if already:
+    self._refresh_done.wait()
+    return self.refresh_count > before   # chỉ True nếu có session THỰC SỰ mới
+```
+
+Ba điều kiện phải có cùng nhau:
+1. `Event` thay `Condition` (không miss-notify).
+2. So sánh **counter** (`refresh_count > before`), không so sánh cờ boolean — nếu dùng cờ, thread chờ sẽ thấy "đã refresh" và thử lại với session cũ đã chết ⇒ 401 ⇒ lặp vô hạn.
+3. `login.get_session()` gọi **ngoài** lock — vì nó có thể block 600s chờ persona; giữ lock sẽ chặn các thread khác vào `refresh()`.
+
+**Reusable in:** Mọi chỗ có nhiều thread chờ một sự kiện xảy ra đúng một lần (kết nối DB dùng chung, token refresh, handoff giữa các thread). Đặc biệt khi "sự kiện" có thể xảy ra trước cả khi thread kia kịp chờ.
+
+**Sentiment:** 8 — loại deadlock/miss-notify rất dễ mắc, và test tuần tự không bao giờ bắt được.
+
+## 2026-11-07T05:34:04Z | code-technique | score: 7
+
+**Where:** plan `auto-submit-pipeline` §3.6.1, class `SubmitQuota`
+
+**Pattern:** Counter quota sống sót qua các lần chạy — file append làm nguồn sự thật, trừ dưới lock, ghi **trước** khi hành động.
+
+**Why:** Hạn mức "4 submit/ngày" là theo *ngày lịch*, không phải theo process. Bộ đếm trong RAM sẽ cho 12 submit nếu script chạy 3 lần trong ngày. Ghi file trước `POST` biến "mất 1 slot khi process bị kill" (thận trọng) thành "vượt hạn mức platform" (vi phạm) — chọn cái nào đánh đổi tốt hơn.
+
+**Reusable in:** Mọi hạn mức bền vững theo thời gian (rate limit theo ngày, số lần đăng nhập/ngày của BRAIN, số lần chạy script). Khuôn chung: `try_consume()` dưới `Lock`, kiểm tra đếm file, ghi timestamp, trả bool.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "vì sao quota lưu file chứ không giữ trong RAM"; câu trả lời nằm ở việc hạn mức theo ngày.
+
+## 2026-11-07T05:34:04Z | code-technique | score: 7
+
+**Where:** plan `auto-submit-pipeline` §3.6.2, hàm `_submit_alpha`
+
+**Pattern:** Phân loại response của `POST /alphas/{id}/submit` theo *ý nghĩa nghiệp vụ*, không theo mã lỗi HTTP: 200 = thành công; 201/202/503/303 = **đã nhận, đang xử lý** (tiếp tục poll, không phải lỗi); 403 = từ chối; 429 = hệ thống nghẽn.
+
+**Why:** `503` trên endpoint này là *acceptance* chứ không phải *failure* — coi nó là lỗi sẽ bỏ sót alpha đã được nhận. `303` trỏ về chính URL với scheme `http://` mà `requests` từ chối redirect ⇒ phải poll bằng `GET` trực tiếp trên URL đã biết, không theo redirect. `429` với body `{"detail":"THROTTLED"}` là lỗi hạ tầng, không phải lỗi candidate ⇒ xếp vào nhóm "thử lại được" chứ không phải "thất bại".
+
+**Reusable in:** Mọi endpoint long-poll của BRAIN (`/simulations`, `/alphas/{id}/check`, `/alphas/{id}/submit`) — cùng một hợp đồng `Retry-After` và cùng câu hỏi "2xx nghĩa là xong hay là đã nhận?".
+
+**Sentiment:** 7 — không đọc tài liệu thì dễ coi 503 là lỗi và mất alpha đã submit được.
+
+## 2026-11-07T05:48:27Z | code-technique | score: 7
+
+**Where:** plan `auto-submit-pipeline` §3.6.2, hàm `_failed_checks(response)`
+
+**Pattern:** Parse nguyên nhân từ body của response lỗi, thay vì suy luận từ status code.
+
+**Why:** Body 403 của BRAIN có shape `{"is": {"checks": [...]}}` — **giống hệt** body của `GET /alphas/{id}/check`. Nên cùng một parser dùng được cho cả hai, và cho biết *vì sao* bị từ chối (`REGULAR_SUBMISSION` với `value ≥ limit` = hết quota, tạm thời; `SELF_CORRELATION` = alpha thật sự bị chặn). Status code `403` một mình không phân biệt được hai trường hợp.
+
+**Reusable in:** Mọi endpoint BRAIN trả lỗi kèm `is.checks` — `/alphas/{id}/check`, `POST /alphas/{id}/submit`, `/alphas/{id}/correlations/{self,prod}`. Một helper parse, dùng lại nhiều chỗ.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "vì sao 403 không vào failed mà vào potential"; câu trả lời nằm ở body, không nằm ở status code.
+
+## 2026-11-07T05:54:33Z | code-technique | score: 6
+
+**Where:** plan `auto-submit-pipeline` §3.6, dict `OUTCOME_CSV_PATH`
+
+**Pattern:** Tách cột `outcome` (lý do) khỏi việc chọn file (mức độ) — nhiều outcome cùng map về một file.
+
+**Why:** `submitable.csv` nay nhận 4 outcome khác nhau (`no_quota`, `submit_rejected`, `submit_throttled`, `submit_error`) nhưng cùng một mức độ "lỗi hệ thống". Nếu gộp thành một nhãn thì mất thông tin khi phân tích nguyên nhân; nếu tách mỗi outcome một file thì loãng. Giải pháp: file = nhóm nguyên nhân, `outcome` = nguyên nhân cụ thể.
+
+**Reusable in:** Mọi hệ thống phân loại kết quả theo nhiều tầng (success / retryable / permanent) — dùng dict mapping outcome → path, cột `outcome` giữ chi tiết.
+
+**Sentiment:** 6 — pattern gọn nhưng reviewer sẽ hỏi vì sao 403 cùng file với hết quota.
+
+
+## 2026-11-07T06:14:58Z | code-technique | score: 7
+
+**Where:** plan `auto-submit-pipeline` §3.6.2, hàm `_is_quota_rejection(failed)`
+
+**Pattern:** Phân loại một HTTP error thành nhánh "tạm thời" vs "vĩnh viễn" bằng cách đọc **tên check** trong body, không dựa vào status code.
+
+**Why:** Status code `403` là một giá trị duy nhất nhưng che giấu hai tình huống đối lập về hành động: `REGULAR_SUBMISSION` (`value ≥ limit`) = hết quota → submit lại ngày mai được; các check khác = BRAIN đã đổi chính sách → submit lại vẫn bị chặn. Body 403 có shape `{"is": {"checks": [...]}}` giống hệt body của `GET /alphas/{id}/check`, nên cùng một parser `_failed_checks` dùng cho cả hai.
+
+**Reusable in:** Mọi endpoint BRAIN trả lỗi kèm `is.checks` — `/check`, `/submit`, `/correlations/{self,prod}`. Với bất kỳ lỗi nào có body cấu trúc, hày phân loại theo nội dung body chứ không theo status code.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "vì sao 403 tách thành hai file"; câu trả lời nằm ở body, không nằm ở status code.
+
+
+## 2026-11-07T06:23:23Z | code-technique | score: 7
+
+**Where:** plan `auto-submit-pipeline` §3.6.1, lớp `SubmitQuota`
+
+**Pattern:** Tách "kiểm tra hạn mức" thành hai pha: **reserve** (giữ chỗ tạm trong RAM) và **commit/release** (ghi log thật hoặc trả chỗ về) — thay vì một hàm `try_consume()` trừ ngay.
+
+**Why:** Khi quota chỉ được tính khi thành công, việc ghi log trước hành động sẽ tính thiếu. Nhưng vẫn cần chặn 3 slot cùng vượt hạn mức khi chạy đồng thời. `reserve()` đếm cả phần **đang bay** (chưa ghi file) nên chặn được race, còn `commit()` mới là chỗ duy nhất ghi file — tức file chỉ chứa các lần thực sự thành công.
+
+**Reusable in:** Mọi hạn mức định lượng mà "chỉ tiêu khi thành công": API quota theo request, giới hạn credit, số lần ghi file. Pattern reserve/commit/release là dạng chung của "two-phase accounting".
+
+**Sentiment:** 7 — reviewer sẽ hỏi "vì sao không ghi log trước cho an toàn"; câu trả lời nằm ở yêu cầu quota chỉ tính khi thành công.
+
+
+## 2026-11-07T06:58:00Z | code-technique | score: 7
+
+**Where:** plan `auto-submit-pipeline` §3.5.1 (helper mới `_save_failure`), §3.6 (`_save_results`)
+
+**Pattern:** Tách `_save_results` (alpha có metrics) và `_save_failure` (alpha lỗi trước khi có `alpha_id`) thành hai hàm, cùng ghi vào cùng một header CSV. Hàm lỗi tự tạo dict metrics rỗng rồi gọi lại hàm chính.
+
+**Why:** Alpha lỗi ở bước `POST /simulations` không có `alpha_id` và không có metrics. Nếu để trong `submitted_alphas.jsonl` thì đọc CSV sẽ bỏ sót, và tổng số alpha đã thử sẽ không khớp số dòng CSV. Dùng `.get()` cho metrics trong `_save_results` cho phép dòng thiếu dữ liệu mà không cần nhánh riêng trong mọi lệnh ghi.
+
+**Reusable in:** Mọi hệ thống ghi log có nhiều tầng: tầng trên có đầy đủ metadata, tầng dưới chưa có. Pattern "hàm lỗi tự tạo payload rỗng rồi tái sử dụng hàm chính" giữ một schema duy nhất cho toàn bộ log.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "vì sao có dòng alpha_id rỗng"; câu trả lời nằm ở yêu cầu "mọi alpha đều phải có dòng trong CSV".
+
+
+## 2026-11-07T07:05:00Z | code-technique | score: 7
+
+**Where:** `Functions/mock_brain.py` (mới), `tests/conftest.py` (mới), `tests/test_submit_smoke.py` (mới)
+
+**Pattern:** Mock ở tầng HTTP thật bằng `http.server.ThreadingHTTPServer` của stdlib, cấu hình bằng dict `plan` theo kịch bản, thay vì mock ở tầng `requests.Session`.
+
+**Why:** (1) Tầng HTTP kiểm tra được đúng những chi tiết dễ sai nhất — header `Location` của `POST /simulations`, header `Retry-After` của progress, status code, body 403 với `is.checks`. Patch ở tầng `requests` bỏ qua toàn bộ. (2) `ThreadingHTTPServer` bắt buộc vì dispatcher chạy 3 slot song song: `HTTPServer` đơn tuần tự sẽ deadlock — slot thứ hai chờ socket của slot thứ nhất đang `time.sleep`. (3) `plan` phải đếm được số lần gọi để mô phỏng hành vi "401 một lần rồi OK".
+
+**Reusable in:** Mọi hệ thống giao tiếp HTTP với API bên ngoài mà ta không kiểm soát: tạo một protocol-faithful fake server, định nghĩa hành vi bằng data (dict `plan`) chứ không bằng code branch — kịch bản mới thêm = thêm 1 entry dict, không sửa logic server.
+
+**Lưu ý về default argument:** `BrainLogin.__init__(self, base_url: str = BRAIN_API_URL)` — default được đánh giá **lúc import module**, nên đặt `os.environ["BRAIN_API_URL"]` sau khi import `Functions.login` là vô dụng. Test phải truyền `BrainLogin(base_url=mock.base_url)` tường minh. Đây là hạn chế thật của code production, không phải của test.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "vì sao không patch `requests`"; câu trả lời nằm ở việc mock tầng HTTP là mức kiểm chứng cao hơn, và chi tiết nằm ở `Location`/`Retry-After`.
+
+
+---
+
+## 2026-11-07T07:13:51Z | code-technique | score: 8 | tag: mock server at the HTTP layer
+
+**Where:** `Functions/mock_brain.py`, `tests/conftest.py`, `tests/test_submit_smoke.py`
+
+**Pattern:** Mock BRAIN ở tầng HTTP (ThreadingHTTPServer) + `plan` dict điều khiển hành vi theo kịch bản.
+
+**Why:** Lỗi dễ sai nhất của pipeline submit nằm ở *protocol* (header `Location`, `Retry-After`, status code 403 với `is.checks`), không nằm ở logic Python. Mock ở tầng HTTP kiểm tra đúng những thứ đó, giống production; patch ở tầng `requests.Session` thì bỏ qua được chính xác những thứ cần kiểm tra.
+
+**Reusable in:** Mọi endpoint có long-poll theo `Retry-After`; mọi hệ thống phân loại kết quả theo nhiều nhánh.
+
+**Bốn chi tiết làm mock hoạt động đúng:**
+- `ThreadingHTTPServer`, không phải `HTTPServer`: dispatcher chạy 3 slot song song, server tuần tự sẽ deadlock khi một slot đang `time.sleep` trong poll.
+- `plan` là dict, không phải code: `{"simulate": "ok", "check": "pass", "submit": "quota_403", "sharpe": 1.8}`. Một kịch bản = một dict literal.
+- Server tự sinh `alpha_id` **và** `dateCreated`: cột `alpha_created_at` của CSV lấy từ `dateCreated`; mock không trả nó thì cột đó luôn rỗng và invariant "đối chiếu `simulated_at` với `alpha_created_at`" không test được.
+- Payload `reverse(...)` phải **đảo dấu** sharpe: `reverse` là cùng signal đảo dấu, nên sharpe đảo dấu. Mock trả cùng sharpe cho cả hai ⇒ alpha reverse vẫn sai dấu ⇒ dispatcher nạp tiếp reverse ⇒ **vòng lặp vô hạn**, test treo đúng bằng timeout của `drain`.
+
+**Kỹ thuật assert chống submit trùng (quan trọng nhất):** không được so `số lần POST /submit` với `số dòng outcome=submitted` — một lần submit bị **từ chối** vẫn đã POST rồi. Cách đúng: trích `alpha_id` từ path của từng POST và assert **không có alpha_id nào lặp lại**; rồi assert mỗi dòng `outcome=submitted` có đúng một POST tương ứng.
+
+**Reusable in:** mọi bộ test có "không được làm hai lần" (idempotency, no double-charge).
+
+**Sentiment:** 8 — kỹ thuật tái dùng được, và vòng lặp vô hạn của bản reverse chỉ lộ ra được khi có mock biết đảo dấu.
+
+---
+
+## 2026-11-07T07:13:51Z.1 | code-technique | score: 7 | tag: failed_checks from the 403 body
+
+**Where:** `main.py`, `SubmitDispatcher._process_completed` (nhánh `verdict["error"] == "rejected"`)
+
+**Pattern:** Khi verdict là 403, `failed_checks` phải lấy từ **body của 403** (`is.checks`), không phải từ kết quả `/check` lúc pre-check.
+
+**Why:** `/check` và `POST /submit` là hai thời điểm khác nhau; body 403 là nơi duy nhất nêu tên nguyên nhân (`REGULAR_SUBMISSION` = hết quota, `SELF_CORRELATION` = lệch chính sách). Lấy nhầm từ `/check` ⇒ dòng `policy_drift` và `no_quota` có `failed_checks` rỗng ⇒ mất đúng thông tin cần giữ để biết alpha nào còn cơ hội ngày mai.
+
+**Reusable in:** Mọi hệ thống có pre-check và final-verdict riêng: log của final-verdict phải thắng log của pre-check.
+
+**Sentiment:** 7 — lỗi dễ bỏ sót vì test "outcome đúng và file đúng" vẫn pass, chỉ có assert vào nội dung cột mới bắt được.
+
+## 2026-11-07T08:15:00Z | code-technique | score: 8
+
+**Where:** `main.py` (+1240 dòng), `Functions/mock_brain.py` (new 322 dòng), `tests/test_submit_smoke.py` (new 273 dòng)
+
+**Pattern:** Mock server ở tầng HTTP với ThreadingHTTPServer, cấu hình bằng dict `plan` per kịch bản, log mọi request, tự sinh alpha_id. 13 kịch bản độc lập mỗi cái một run. Pytest assert: (1) tổng dòng CSV = số alpha; (2) mọi dòng có simulated_at + reason; (3) `outcome` khớp file; (4) số dòng submit_quota.log == số alpha submitted; (5) **số lần POST /alphas/{id}/submit == số alpha submitted** — bắt lỗi submit trùng.
+
+**Why:** (1) Ba lỗi thật do test offline bắt được rồi sửa tối thiểu:
+- `failed_checks` phải lấy từ **body 403** (`is.checks`), không phải `/check` lúc pre-check → trước đó cột này rỗng ở `no_quota` và `policy_drift`
+- Payload `reverse` phải trả sharpe **đảo dấu** — trước đó alpha reverse vẫn sai dấu ⇒ dispatcher nạp tiếp reverse ⇒ vòng lặp vô hạn
+- `POST /simulations` phải truyền payload vào handler mock
+
+(2) ThreadingHTTPServer bắt buộc vì dispatcher 3 slot chạy song song — HTTPServer đơn tuần tự deadlock.
+
+(3) Assertion "số lần POST == số submitted" bắt được lỗi submit trùng, mà trên platform thật không phát hiện được.
+
+**Reusable in:** Mọi hệ thống giao tiếp HTTP với API bên ngoài: mock ở tầng HTTP + log request + assert call count.
+
+**Sentiment:** 8 — offline test bắt được lỗi thật (3 cái) và cho phép sửa trước khi chạy platform.
+
+
+## 2026-11-07T07:55:00Z | code-technique | score: 8
+
+**Where:** `main.py`, `SessionGuard.refresh` / `SessionGuard.request` / `SessionGuard._poll_simulation`
+
+**Pattern:** Session phải được so sánh bằng **danh tính quan sát trước request**, không phải bằng trạng thái đọc được ở thời điểm refresh.
+
+**Why:** Race thật giữa 3 slot: slot A refresh session xong (`refresh_count = 1`), slot B gửi request bằng session **cũ** và nhận 401 **sau đó**. Nếu `refresh()` đọc `refresh_count` bên trong hàm (code cũ), B thấy `1 > 1` → `False` → `guard.dead = True` → **cả run dừng** dù session đã sống lại. Fix: caller truyền `observed_count` (giá trị đọc **trước** khi gửi request) vào `refresh(observed_count=...)`. Kèm theo: đọc `session` + `refresh_count` dưới cùng lock để không ghép cặp session/count lệch nhau.
+
+**Reusable in:** Mọi pool thread dùng chung 1 token/credential có thể bị thu hồi: so sánh "token mình đã dùng" với "token hiện tại", đừng so sánh với trạng thái hiện tại.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "sao không dùng boolean `refreshed`?"; bug này làm sập cả run, không chỉ 1 alpha.
+
+## 2026-11-07T07:55:00Z | code-technique | score: 8
+
+**Where:** `main.py`, `SimulationRegistry.complete`
+
+**Pattern:** Registry là **claim**, không phải xóa: `complete()` trả `True` cho slot nào thực sự lấy được entry, `False` cho slot tới trễ.
+
+**Why:** Slot đang poll simulation của chính nó và `_recover_inflight()` (sweep sau khi re-login) có thể thấy **cùng một** simulation đã xong cùng lúc. Code cũ: cả hai gọi `registry.complete()` (pop, trả None) rồi **cả hai** đều `_process_completed()` → alpha bị đo 2 lần, check 2 lần, **submit 2 lần** → ăn 2 quota slot cho 1 alpha. Fix: chỉ slot thắng claim mới xử lý.
+
+**Reusable in:** Mọi work-queue nơi một job có thể được nhiều consumer thấy cùng lúc (dedup, exactly-once processing).
+
+**Sentiment:** 8 — "submit 2 lần cùng 1 alpha" là lỗi tốn tiền thật trên platform, không phát hiện được sau đó.
+
+## 2026-11-07T07:55:00Z | code-technique | score: 7
+
+**Where:** `main.py`, `SubmitDispatcher._enqueue_poll`
+
+**Pattern:** Poll queue là **set có kiểm tra trùng dưới lock**, không phải `deque.append` thẳng.
+
+**Why:** Cùng một `progress_url` có thể được đẩy lại poll queue 2 lần: slot poll thấy "đang chạy" push vào, đồng thời `_recover_inflight()` sweep cũng thấy "đang chạy" push vào. Hai slot sẽ poll cùng 1 simulation → 1 slot bị chiếm vô ích. Fix: `_enqueue_poll` kiểm tra `progress_url not in self.poll_queue` dưới lock.
+
+**Reusable in:** Mọi hàng đợi re-queue (retry queue, poll queue) — trùng entry thường là "slot bị lãng phí", không phải "làm nhanh hơn".
+
+**Sentiment:** 7 — reviewer sẽ hỏi "deque append là đủ chứ?"; không tự nhiên.
+
+## 2026-11-07T07:55:00Z | code-technique | score: 7
+
+**Where:** `main.py`, `_process_completed` (nhánh `check["submittable"] is None`)
+
+**Pattern:** Phân biệt 3 trạng thái của check: `True` (pass), `False` (FAIL — alpha sai), `None` (không gọi được endpoint — lỗi hệ thống).
+
+**Why:** Code cũ dùng `if not check["submittable"]` → `None` (endpoint không trả lời) bị phân loại thành `check_failed` ⇒ alpha **tốt** bị đưa vào `potential_submit.csv` ("bản chất alpha sai, sửa expression đi"). Đây là lỗi **phân loại** làm hỏng báo cáo. Fix: `None` → `submit_error` → `submitable.csv`.
+
+**Reusable in:** Mọi chỗ gọi API có thể fail: "không biết" ≠ "sai". Trạng thái `None` phải có nhánh riêng, không được để Python truthiness quyết định.
+
+**Sentiment:** 7 — lỗi phân loại, ảnh hưởng trực tiếp báo cáo ngày mai.
+
+## 2026-11-07T08:30:48Z | code-technique | score: 7
+
+**Where:** `Functions/mock_brain.py` — `_index_of_code`, `_plan_for`
+
+**Pattern:** Định danh alpha theo số trong expression, không theo thứ tự POST
+
+**Why:** `response_delay` cũ dùng index của *thứ tự POST*, nên "alpha 3 chậm" phụ thuộc vào cách 3 slot xen kẽ — không xác định được. `_index_of_code` đọc số trong expression (`add(field_3, b)` → 3) nên scenario gọi tên đúng alpha cần nói đến, bất kể interleaving. Kèm `_plan_for` để override per-alpha (`by_index` / `by_alpha`) chồng lên mode global.
+
+**Reusable in:** mọi scenario cần "alpha này khác alpha kia" — delay, 403, metrics lỗi, session chết.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao index nằm trong expression?"; không trực giác; dùng lại được ở mọi scenario stress.
+
+## 2026-11-07T08:30:48Z | code-technique | score: 7
+
+**Where:** `main.py` — `_poll_simulation(timeout=...)`, `SubmitDispatcher.drain`
+
+**Pattern:** Timeout per-request cho poll, không phải budget cả vòng lặp
+
+**Why:** Simulation chạy vài phút là bình thường — budget cả vòng lặp sẽ giết chính các simulation hợp lệ. Timeout phải là **mỗi HTTP request** (`session.get(url, timeout=...)`), và 503 không kèm `Retry-After` phải được coi là timeout chứ không phải lỗi để retry mãi. Song song: `drain()` phải trả về ngay khi `session_dead`, nếu không nó đợi hết timeout dù các slot đã dừng.
+
+**Reusable in:** mọi vòng poll có Retry-After (submit verdict, simulation progress).
+
+**Sentiment:** 7 — phân biệt per-request vs per-loop là điểm dễ sai nhất; comment giải thích là load-bearing.
+
+## 2026-11-07T08:41:30Z | code-technique | score: 7
+
+**Where:** `Functions/login.py` — `load_session()`, `main.py:1515-1522` (nhánh offline), `main.py:1620-1623` (guard `if s is None`)
+
+**Pattern:** `load_session()` trả `Session` non-None khi cache rỗng — cần phân biệt "không có session object" với "session object không có cookie"
+
+**Why:** `load_session()` chỉ return `None` khi **file `.brain/session.json` không tồn tại**. Nếu file tồn tại (kể cả nội dung `[]` — cookie jar rỗng), nó trả về một `requests.Session` **không có cookie `t`**. Hệ quả trực tiếp: guard `if s is None` ở `main.py:1621` **không phải** guard "session có hợp lệ không" — nó chỉ là guard "cache file có tồn tại không". Một session đã chết (cookie hết hạn) vẫn lọt qua guard này và được đưa vào `SessionGuard`, chỉ chết sau khi platform trả 401. Verify bằng mock: với `session.json` = `[]`, `load_session()` trả `Session` non-None, `check_login()` trả 0, và `POST /authentication` **vẫn xảy ra** khi guard refresh.
+
+**Reusable in:** mọi chỗ dùng `load_session()` làm cờ "có session hợp lệ hay không" — phải kiểm tra `check_login(s) > 0` (hoặc `s.cookies.get("t")`) chứ không kiểm tra `s is None`. Đây là cùng class lỗi với `boolean vs null` trong config: `None` là "không có object", không phải "object không dùng được".
+
+**Sentiment:** 7 — không trực giác (tên hàm gợi ý "session"), reviewer sẽ hỏi "tại sao guard này không bắt được session chết", và nó tạo ra đường vòng login thật.
+
+## 2026-11-07T09:19:08Z | code-technique | score: 7
+
+**Where:** `tests/test_submit_smoke.py::test_reverse_alpha_priority_queue`, `main.py` — `SubmitDispatcher._take()` (vùng `queue_reverse` / `queue_normal`)
+
+**Pattern:** Test priority queue bằng cách gọi `_take()` trực tiếp thay vì chạy slot thread, và tự giảm `_active` sau mỗi lần `_take()`
+
+**Why:** `_take()` **tăng** `self._active += 1` (để `drain()` biết slot đang bận). Nếu test gọi `_take()` rồi không giảm `_active`, `drain()` sẽ không bao giờ thấy idle ⇒ treo tới hết timeout. Đây là invariant nội bộ của dispatcher mà chỉ lộ ra khi test chạm tay vào `_take()` thay vì đi qua `run()`. Kết quả: thứ tự dequeue được kiểm chứng **tức thời** (reverse phải ra trước normal), không phụ thuộc timing của thread, rồi hai item được **đưa lại vào queue** để pipeline thật chạy nốt (verify outcome + quota + thứ tự submit).
+
+**Reusable in:** mọi test có cạnh tranh ưu tiên giữa nhiều queue (poll queue vs payload queue trong `SubmitDispatcher`).
+
+**Sentiment:** 7 — invariant `_active` là load-bearing và không có tài liệu nào nói; reviewer sẽ hỏi vì sao test lại giảm `_active` bằng tay.
+
+
+## 2026-11-07T09:35:00Z | code-technique | score: 7
+
+**Where:** `main.py` — `ProgressTracker.get_status()`, `SubmitQuota.used()`, `SubmitQuota.commit()`
+
+**Pattern:** Quota display phải đọc từ file log (`used()`) chứ không từ counter in-RAM (`submitted_count`), vì quota là ngân sách theo ngày còn counter là số của run hiện tại.
+
+**Why:** Test đầu tiên fail: `get_status()` in `Quota: 1/4 (còn 3)` trong khi `remaining()` từ file trả `còn 4` — hai nguồn đếm khác nhau. Nguyên nhân gốc: `get_status()` gọi `self.quota.consumed()` — method **không tồn tại**, sẽ crash `AttributeError` lúc chạy thật. Fix: thêm `SubmitQuota.used()` đọc `_used_in_window() + _inflight`, và `get_status()` dùng nó.
+
+**Phát hiện thêm:** `commit()` giảm `_inflight` — gọi `commit()` mà không `reserve()` trước làm `_inflight` âm, `remaining()` trả > daily. Test bắt được. Đã document contract trong docstring: `commit()` phải đi sau `reserve()`.
+
+**Reusable in:** Mọi bộ đếm có scope nhỏ hơn scope hiển thị (per-run counter vs per-day budget, per-request vs per-session counter). Display phải đọc nguồn có scope rộng hơn.
+
+**Sentiment:** 7 — bug `consumed()` không tồn tại chỉ lộ ra khi có test; nếu chạy thật sẽ crash ngay lúc hiển thị progress bar đầu tiên.
+
+
+## 2026-11-07T09:50:00Z | code-technique | score: 7
+
+**Where:** `main.py` — `_display_lines()`, `_display_reverse_line()`
+
+**Pattern:** Tách logic display thành 2 pure function trả về list of strings, thay vì in trực tiếp trong main loop. Main loop chỉ gọi `pbar.write(line)` cho từng dòng.
+
+**Why:** (1) Terminal display không test được khi nằm trong main loop với ProcessPoolExecutor — phải chạy cả generation pipeline. Tách ra thành pure function ⇒ assert chính xác wording mà không cần generate thật. (2) `pbar.write()` (tqdm) khác `print()`: `print` sẽ phá progress bar, `pbar.write` in ra dòng riêng rồi vẽ lại bar. Với 2 dòng output (readable + payload status) cần cả 2 dùng `pbar.write`.
+
+**Quy tắc display (quan trọng về mặt khoa học):** `readable_expression` in cùng lúc với alpha gốc; `reverse_readable_expression` in khi reverse payload rời `queue_reverse`. Lý do: reverse là **alpha khác**, chỉ tồn tại sau khi alpha gốc ra sharpe < -1.25. In nó lúc generate sẽ hiển thị 1 alpha chưa từng được simulate.
+
+**Reusable in:** Mọi progress display có nhiều dòng output xen với progress bar: tách "quyết định in gì" (pure) khỏi "in ra sao" (tqdm write).
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao reverse không in cùng lúc với original"; câu trả lời nằm ngay trong docstring và được test bảo vệ.
+
+
+## 2026-11-07T09:55:00Z | code-technique | score: 8
+
+**Where:** `main.py` — `_display_reverse_line()`; `tests/test_reverse_display.py` (new, 6 test)
+
+**Pattern:** 1 payload có **2 shape** khác nhau trong pipeline: (a) item WRAPPER — original alpha mang reverse lồng bên trong (`item["reverse"]`), (b) item BARE — chính reverse payload (`item["expression"]` ở top level). Dispatcher đẩy shape (b) vào `queue_reverse`.
+
+**Why:** Display helper ban đầu chỉ đọc shape (a) ⇒ khi reverse thực sự rời priority queue, helper trả `None` ⇒ **không in gì, không báo lỗi**. Đây là kiểu failure im lặng: mọi thứ chạy đúng, chỉ thiếu 1 dòng terminal. Test bắt được ngay khi assert `"[PRIORITY] reverse:" in printed`.
+
+**Fix:** helper đọc cả 2 shape — ưu tiên `item["reverse"]["expression"]` nếu có, else `item["expression"]`.
+
+**Bài học:** Khi 1 giá trị đi qua nhiều stage với nhiều representation, mọi consumer phải xử lý TẤT CẢ shape, hoặc phải normalize shape tại 1 chỗ duy nhất. Ở đây chọn cách consumer chịu cả 2 vì normalize sẽ đụng vào logic queue đang chạy.
+
+**Reusable in:** Mọi pipeline có payload đi qua nhiều hình dạng (raw ↔ wrapped ↔ envelope).
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao có 2 shape"; đây là câu trả lời từ code, và giờ đã có test bảo vệ.
+
+
+## 2026-11-07T10:20:00Z | code-technique | score: 7
+
+**Where:** `main.py` — `SubmitDispatcher.pbar`, `SubmitDispatcher._write()`; `tests/test_reverse_display.py` (+3 test)
+
+**Pattern:** Thread của dispatcher viết qua progress bar của main loop: `dispatcher.pbar = pbar`, và mọi dòng dispatcher in đi qua `self._write(line)` → `pbar.write(line)` nếu có bar, `print(line)` nếu không.
+
+**Why:** `print()` thuần từ slot thread sẽ ghi đè lên progress bar mà main loop vẫn đang vẽ → bar bị vỡ nửa (đúng lỗi user gặp lúc trước với `print()` trong generation loop). `tqdm.write()` in dòng riêng rồi vẽ lại bar, nên bar không bị phá.
+
+**Ràng buộc:** `dispatcher.pbar` phải được gán SAU khi `pbar` tồn tại — tức sau `with tqdm(...) as pbar:`. Dispatcher thread đã chạy từ trước, nên gán phải thread-safe (gán 1 reference trong Python là atomic).
+
+**Reusable in:** Mọi hệ thống có progress bar ở 1 thread và log từ thread khác.
+
+**Sentiment:** 7 — pattern quen thuộc nhưng dễ quên; test dùng `RecordingBar` để assert line đi qua bar chứ không qua stdout.
+
+
+## 2026-11-07T10:30:00Z | code-technique | score: 7
+
+**Where:** `tests/test_display_integration.py` (new, 8 test)
+
+**Pattern:** Test display "như người dùng thấy" bằng cách capture **cả stdout và stderr vào CÙNG 1 stream** (`contextlib.redirect_stdout` + `redirect_stderr` cùng target). tqdm vẽ bar ra **stderr**, `pbar.write()` ghi message ra **stdout**. Capture riêng 2 stream sẽ MẤT THỨ TỰ thật của terminal.
+
+**Kỹ thuật assert:** tqdm dùng `\r` (carriage return) để vẽ lại bar, message kết thúc bằng `\n`. Nên 1 "chunk" (giữa 2 newline) chứa: bar drawing + message. Message là phần **sau `\r` cuối cùng**. Đây là cách assert "bar không bị vỡ": message phải nằm sau 1 lần vẽ bar, không phải dán đè lên bar.
+
+**Why:** Test cũ chỉ assert "đúng dòng được sinh ra" — không bắt được lỗi hiển thị (bar vỡ, 2 message dán lên nhau, thứ tự sai). Test này assert trên **render thật** của tqdm với `mininterval=0, maxinterval=0` để mọi lần update đều vẽ lại.
+
+**Reusable in:** Mọi test output của progress bar / spinner / rich console.
+
+**Sentiment:** 7 — không bắt được bug mới trong code, nhưng bảo vệ display không hỏng khi refactor sau này.
+
+
+## 2026-11-07T10:35:00Z | code-technique | score: 8
+
+**Where:** `main.py` + `tests/` (6 kỹ thuật đáng giữ trong phiên này)
+
+**Pattern:** Tóm tắt các kỹ thuật đã dùng, kèm lý do và phạm vi tái dùng.
+
+**6 kỹ thuật:**
+
+1. **Tách quyết định in ra khỏi cách in** — `_display_lines()` / `_display_reverse_line()` trả về list of strings, main loop chỉ `pbar.write(line)`. Cho phép assert wording mà không cần chạy generation pipeline (`ProcessPoolExecutor` + catalog cache).
+
+2. **Consumer phải chịu cả 2 shape của payload** — reverse đi qua pipeline ở 2 dạng: wrapper (`item["reverse"]["expression"]`) và bare (`item["expression"]`). Helper chỉ đọc 1 dạng ⇒ failure **im lặng**. Sửa: đọc cả hai, ưu tiên nested.
+
+3. **Quota display đọc nguồn có scope rộng hơn** — `SubmitQuota.used()` đọc file log (ngân sách cả ngày), không dùng counter in-RAM (chỉ run này). Run thứ hai trong ngày sẽ hiển thị sai nếu dùng counter.
+
+4. **Contract `reserve()` → `commit()`/`release()` phải được document** — `commit()` giảm `_inflight`; gọi nó mà không `reserve()` trước làm `_inflight` âm ⇒ `remaining()` trả số > `daily`. Test bắt được, docstring ghi rõ.
+
+5. **Thread khác ghi qua progress bar** — `dispatcher.pbar = pbar` + `self._write(line)`. `print()` thuần từ slot thread ghi đè lên bar ⇒ bar vỡ nửa.
+
+6. **Test display thật: capture stdout + stderr vào CÙNG 1 stream** — tqdm vẽ bar ra stderr, `write()` ghi message ra stdout. Capture riêng 2 stream mất thứ tự terminal. Bar dùng `\r`, message kết thúc `\n` ⇒ 1 chunk = bar drawing + message; message là phần sau `\r` cuối.
+
+**Reusable in:** pipeline nhiều tầng có payload đi qua nhiều representation; mọi hệ thống có progress display + quota/budget hiển thị cho người dùng.
+
+**Lưu ý quan trọng (giống `methodology.md` score 9):** toàn bộ 73 test là **offline** với mock server. Phiên bản này **chưa chạy 1 lần nào trên platform BRAIN thật**. Các kỹ thuật ở trên đã được verify, nhưng **hành vi phụ thuộc platform** (login thật, `Retry-After` thật, concurrency limit 7, tỷ lệ 403 thật, `SELF_CORRELATION` thật, throughput) **chưa có bằng chứng nào**. Xem §5.4.5 của plan.
+
+**Sentiment:** 8 — 6 kỹ thuật đều là loại dễ quên và dễ sai khi refactor; gom lại 1 chỗ để reviewer đọc được.
+
