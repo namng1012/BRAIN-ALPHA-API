@@ -4162,3 +4162,15 @@
 **Open questions:** Chưa chạy submit online sau refactor (giới hạn 25 login/ngày). Ngoài phạm vi, đã báo cáo chứ không xóa: `main_v0.py` (root, đang được git track, chứa bug cũ và sẽ hỏng import), `matrix_head100.csv`, `results copy/`, `results_backup_run*/`, `run_stress_test_*.log`.
 
 **Sentiment:** 7 — cấu trúc đã theo concept; hành vi giữ nguyên theo kiểm chứng golden snapshot + 73 test.
+
+## 2026-11-08T15:35:00Z | chat-summary | score: 6
+
+**Request:** "bây giờ hãy test offline cho tôi xem có lỗi không" — chạy thử pipeline sau refactor ở chế độ offline (không chạm platform).
+
+**Outcome:** Chạy `main()` với `LOGIN_ALLOW=False`, `ALPHA_COUNT=3`, `WORKERS=4`. Pipeline chạy trọn vẹn: load 84 operator từ `cache/operators.csv`, cache 41 scope còn 13.06 d, pool `GLB_1_MINVOL10M` = 10010 MATRIX / 1698 VECTOR / 1341 GROUP, sinh 3 alpha với `identical=True` (replicate khớp expression) và 3 readable description 3 dòng đầy đủ. `main()` trả về bình thường, stderr rỗng (chỉ có thanh tqdm), exit 0. Thêm `tests/test_submit_smoke.py` (29 kịch bản mock server) → 29 passed, xác nhận nhánh submit chạy đúng qua package mới. Kiểm tra path runtime: `results/`, `.brain/`, `cache/` đều nằm ở repo root, không có `Functions/cache` hay `Functions/results` — xác nhận fix `parents[2]` hoạt động.
+
+**Files touched:** không sửa file nào (chỉ chạy test tạm ở `/tmp`, đã xoá)
+
+**Open questions:** Chưa chạy nhánh submit online sau refactor (giới hạn 25 login/ngày). `main_v0.py` vẫn hỏng import sau refactor — chờ user quyết có `git rm` không.
+
+**Sentiment:** 6 — xác nhận hành vi giữ nguyên ở nhánh offline, nhưng nhánh online vẫn chưa kiểm chứng.
