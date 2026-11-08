@@ -263,3 +263,48 @@ Response 429 **không** có header `Retry-After` — client phải tự quyết 
 Nhưng reference **không** xử lý `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED`: nó chỉ giới hạn concurrency ở phía client (`limit_of_concurrent_simulations` 1..8, mặc định 3). Nghĩa là giới hạn concurrency của platform là **thứ mà reference không biết** — nó chỉ chọn con số 3 vì kinh nghiệm, và nếu đặt 8 thì vẫn có thể đụng 429.
 
 Code mới của dự án phải tự xử lý 429: nhận diện `detail == "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"`, chờ, rồi thử lại — thay vì coi như lỗi.
+
+## 10. Refill reactive: 3 slot, nạp payload khi có slot trống
+
+`main.py` không gửi cả batch cùng lúc. `SubmitDispatcher` chạy `SUBMIT_SLOTS = 3` thread (slot). Mỗi slot lặp: lấy job → `POST /simulations` → poll → xử lý kết quả → lấy job tiếp. Slot nào xong trước thì nhận payload mới trước, nên số simulation đang chạy không bao giờ vượt 3.
+
+### 10.1 Hai tầng giới hạn
+
+| Tầng | Giới hạn | Cơ chế |
+| --- | --- | --- |
+| Simulation đang chạy trên platform | `SUBMIT_SLOTS` (3) | mỗi slot chỉ giữ một job tại một thời điểm |
+| Payload đã sinh, đang chờ slot | `SUBMIT_SLOTS` (3) | `main()` chờ khi `dispatcher.pending_count() >= dispatcher.slots` rồi mới `enqueue` |
+
+`pending_count()` = `len(queue_reverse) + len(queue_normal)`: chỉ đếm payload **chưa** được slot nhận. Payload đang chạy không được đếm. Nó không lấy lock vì `deque.append/popleft` là atomic; `main()` chỉ cần một ước lượng, và đọc lệch một phần tử chỉ làm hàng đợi dài hơn hoặc ngắn hơn một chút.
+
+### 10.2 Luồng
+
+```
+main(): sinh alpha ─► chờ pending < 3 ─► enqueue(normal)
+                                              │
+slot (x3): _take() ─► reverse > normal > poll ─┘
+           _run_slot: POST → poll → _fetch_alpha → quyết định
+                                        │ sharpe < REVERSE_SHARPE_THRESHOLD
+                                        └─► enqueue(reverse, ưu tiên)
+```
+
+- Vòng chờ trong `main()` ngủ 0.05 s mỗi lần kiểm tra. Slot rảnh gọi `_take()` ngay (cũng ngủ 0.05 s khi không có việc), nên độ trễ nạp lại tối đa cỡ 0.1 s, nhỏ so với thời gian một simulation (phút).
+- `_take()` ưu tiên `queue_reverse`, rồi `queue_normal`, rồi `poll_queue`. Reverse của alpha sai dấu đã biết có giá trị nên đi trước alpha mới chưa biết gì.
+- `enqueue(reverse=True)` do slot gọi, không đi qua vòng chờ của `main()`. Hàng đợi có thể tạm vượt 3; `main()` chỉ chờ cho tới khi hàng đợi xuống dưới 3 rồi mới sinh tiếp.
+- Cuối `main()`, `dispatcher.drain()` chờ cả ba hàng đợi rỗng và không còn slot hoạt động.
+
+### 10.3 Vì sao không enqueue hết rồi để slot tự lấy
+
+Yêu cầu của người dùng: chỉ giữ tối đa 3 payload ở trạng thái chờ/chạy, payload mới chỉ được nạp khi có slot xong. Bản đầu của `main()` đưa cả batch vào `queue_normal` ngay khi sinh, nên số payload đang chờ bằng `ALPHA_COUNT` thay vì 3. Vòng chờ ở 10.1 sửa đúng điểm này. Reverse vẫn đi trước vì `_take()` ưu tiên `queue_reverse`.
+
+### 10.4 Bài học khi viết vòng chờ
+
+Bản đầu giữ `dispatcher._lock` trong vòng `sleep` khi chờ hàng đợi, trong khi `_take()` cần chính lock đó để lấy job. Các slot bị chặn, hàng đợi không bao giờ giảm, `main()` treo. `pending_count()` không lấy lock chính để tránh deadlock này.
+
+### 10.5 `ProgressTracker.update_simulated`
+
+Bộ đếm "đã simulate" tăng ở `_run_slot` ngay sau khi `POST /simulations` trả HTTP 2xx, không phải lúc sinh alpha, và không tăng khi POST trả 429 hay 5xx.
+
+### 10.6 Chưa kiểm chứng
+
+Hành vi trên được kiểm tra bằng `tests/test_submit_smoke.py` (mock) và các lần stress test online với `ALPHA_COUNT = 20` và `30`. Tôi chưa đo số simulation đồng thời thực sự trên platform trong lúc chạy (chỉ suy ra từ số slot), nên "không vượt 3" là bảo đảm của client, chưa phải số đo.

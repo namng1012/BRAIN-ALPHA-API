@@ -1564,3 +1564,166 @@ Ba điều kiện phải có cùng nhau:
 
 **Sentiment:** 8 — 6 kỹ thuật đều là loại dễ quên và dễ sai khi refactor; gom lại 1 chỗ để reviewer đọc được.
 
+
+## 2026-11-08T03:54:34Z | code-technique | score: 7
+
+**Where:** `main.py` — `SubmitDispatcher._run_slot`, `main()` (dòng ~1843), `Functions/operators.py` `MatrixBinary.WINDOW_DAYS` / `MatrixUnary.WINDOW_DAYS`
+
+**Pattern:** Phân biệt "alpha lỗi ở bước POST" với "alpha lỗi ở bước measure" bằng `outcome`, và để `alpha_id` rỗng cho nhánh POST.
+
+**Why:** Một payload mà platform từ chối ở `POST /simulations` (vd `lookback=1` không hợp lệ) **không tạo ra alpha**, nên không có `alpha_id`. Nếu ghi nó như một alpha bình thường thì invariant "mỗi alpha đúng một dòng, có `alpha_id`" sẽ sai và đối chiếu với `GET /users/self/alphas` sẽ lệch. `_save_failure()` xử lý riêng nhánh này: metrics rỗng, `outcome=simulation_error`, `reason` chứa **nguyên văn message của platform** (kèm `location` và link troubleshooting) để đọc là biết vì sao chết.
+
+**Reusable in:** Mọi pipeline "gửi payload → chờ id → đo → phân loại" có nhánh server-side reject.
+
+**Pattern (kèm):** `reason` phải chứa **lỗi gốc của platform**, không phải lời diễn giải chung. Lý do: người đọc CSV phải tự ra được quyết định sửa gì (sửa generator: `WINDOW_DAYS`) mà không phải mở code.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao dòng này không có `alpha_id`?", và câu trả lời nằm ngay trong `reason`.
+
+## 2026-11-08T03:54:34Z | code-technique | score: 7
+
+**Where:** `main.py` — `SubmitQuota._window_start`, `_used_in_window`, `SUBMIT_QUOTA_LOG_PATH`
+
+**Pattern:** Cửa sổ quota cố định 24 h neo 15:00 UTC+7, đọc từ **file** làm nguồn sự thật, không phải counter trong RAM.
+
+**Why:** Chạy nhiều lần trong một ngày vẫn phải cộng dồn đúng 4 submit; và một POST thất bại (403/429/lỗi mạng) **không** được ghi dòng vì alpha không lên platform. `reserve()` giữ chỗ trong RAM dưới lock (3 slot không vượt 4 giữa lúc check và lúc submit), `commit()` ghi file **sau** verdict thành công, `release()` trả chỗ khi thất bại.
+
+**Phát hiện thật khi smoke test:** `results/submit_quota.log` đã có **1 dòng từ mock server** (timestamp `2026-11-07T15:41:08+07:00`, còn nằm trong cửa sổ hôm nay `2026-11-07T15:00` → `2026-11-08T15:00`) ⇒ `used()` báo **1/4** dù platform thật chưa bị trừ gì. Đây là dữ liệu mock lẫn vào ledger thật — reviewer sẽ hỏi. **Không tự xóa** (xóa là sửa sổ sách quota để cho đẹp); đã báo user để quyết định.
+
+**Reusable in:** Mọi hệ thống có budget theo ngày mà nhiều process cùng dùng.
+
+**Sentiment:** 7 — cơ chế đúng nhưng ledger bị mock pollution là loại bẩn reviewer nhìn thấy ngay.
+
+## 2026-11-08T10:59:00Z | code-technique | score: 6
+
+**Where:** `Functions/operators.py` line 271 + line 771 (MatrixBinary.WINDOW_DAYS, MatrixUnary.WINDOW_DAYS)
+
+**Pattern:** Constraint-driven parameter range fix
+
+**Why:** Platform rejects `lookback <= 1`. Generator allowed min=1, so 1/10 smoke payloads failed at POST with `"lookback should be > 1"`. Fix: clamp min from 1 → 3, ruling out invalid values before simulation (fail-fast).
+
+**Reusable in:** Any operator parameter that has platform/math constraints (e.g. correlation min thresholds, numerator/denominator ranges).
+
+**Sentiment:** 6 — straightforward constraint fix, prevents 10% silent POST fail rate downstream.
+
+## 2026-11-08T04:46:00Z | code-technique | score: 8
+
+**Where:** `main.py` — `SubmitDispatcher._log`, `SubmitDispatcher._event`, `_trace_line`, `SUBMIT_TRACE_LOG_PATH`
+
+**Pattern:** Ghi trace ra **file riêng** thay vì chỉ print qua `pbar.write()`.
+
+**Why:** Khi stdout bị redirect (nohup/CI) thì Python chuyển sang **block buffering** (`line_buffering=False`). `tqdm.write()` ghi vào buffer đó, nhưng mỗi lần tqdm redraw lại ghi đè chuỗi `\r`-separated trong **cùng** buffer, nên dòng `pbar.write()` biến mất trước khi flush. Triệu chứng: log 45 KB mà `grep -c "N="` = 0, `grep -c "outcome="` = 0 — trông như code chết, nhưng CSV/JSONL ghi bình thường (file close ⇒ flush). Đã tốn ~20 phút debug nhầm là bug pipeline. Cách đúng: `PYTHONUNBUFFERED=1` cho biến môi trường **và** một file trace riêng có `f.flush()` từng dòng.
+
+**Reusable in:** Mọi run dài ghi log ra file (training loop, backtest, crawler). Đặc biệt khi dùng `tqdm`/`rich` + redirect.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao log rỗng"; đây là loại bug mà mất thời gian debug vô ích nếu không biết buffering.
+
+## 2026-11-08T04:47:00Z | code-technique | score: 7
+
+**Where:** `main.py` — `_post_simulation`, `SIM_429_COUNT`, `SIM_429_WAIT_TOTAL`, `SessionGuard.count_401`, `SessionGuard.refresh_listener`
+
+**Pattern:** Đếm sự kiện platform ở **tầng module** (counter + lock), listener callback cho event cần ghi log.
+
+**Why:** `_post_simulation` là hàm module-level nên không có dispatcher để ghi log; 429 concurrency-limit là property của **cả run** chứ không của một slot. `SessionGuard.refresh()` là nơi duy nhất biết re-login thành công hay persona fail, nên nó gọi `refresh_listener` (dispatcher set) để event rơi vào trace cạnh verdict.
+
+**Reusable in:** Bất kỳ client nào cần báo cáo "platform đã throttle bao nhiêu lần / session phải refresh mấy lần".
+
+**Sentiment:** 7 — instrumentation tối thiểu, không đổi hành vi pipeline.
+## 2026-11-08T05:41:00Z | code-technique | score: 7
+
+**Where:** `tests/conftest.py` — fixture `results_dir`
+
+**Pattern:** Mọi path ghi ra disk của `main.py` phải được `monkeypatch` trong fixture, **kể cả path mới thêm sau này**.
+
+**Why:** Fixture `results_dir` patch `RESULTS_DIR`, `ALPHA_DIR`, `SUBMIT_LOG_PATH`, `SUBMIT_QUOTA_LOG_PATH`, `OUTCOME_CSV_PATH`. Khi thêm `SUBMIT_TRACE_LOG_PATH` mà quên patch, **test suite ghi đè vào `results/` thật** — chạy `pytest` âm thầm làm bẩn sổ sách của run production. Phát hiện được vì trace có alpha_id `alpha0001` (mock fixture) lẫn vào giữa alpha_id thật 8 ký tự.
+
+**Reusable in:** Bất kỳ repo nào có "data thật" nằm cạnh "data test" trên cùng đường dẫn.
+
+**Sentiment:** 7 — lỗi âm thầm, không crash, chỉ lộ ra khi đối chiếu id.
+
+## 2026-11-08T05:42:00Z | code-technique | score: 8
+
+**Where:** `main.py` — `RESULTS_DIR` (biến môi trường `BRAIN_RESULTS_DIR`)
+
+**Pattern:** Đường dẫn output ra ngoài repo khi chạy thí nghiệm dài, vì `results/` bị gitignore ⇒ `git clean -fdx` của session khác xoá mất.
+
+**Why:** Trong workspace dùng chung, một session khác chạy `git clean -fdx` xoá `results/`, `logs/`, `scripts/` — mất toàn bộ số liệu của run đang chạy (52 dòng CSV, 184 dòng trace) mà không có lỗi nào được báo. `BRAIN_RESULTS_DIR` trỏ output ra `/tmp` là biện pháp tối thiểu để dữ liệu thí nghiệm sống sót qua đổi môi trường ngoài dự kiến.
+
+**Reusable in:** Mọi run dài ghi ra thư mục gitignored trong workspace dùng chung.
+
+**Sentiment:** 8 — không phải bug của code mình, nhưng nếu không có biện pháp thì toàn bộ stress test là vô nghĩa.
+
+## 2026-11-08T08:34:00Z | code-technique | score: 8
+
+**Where:** `main.py` — `_trace_line()`
+
+**Pattern:** File trace phải tự tạo parent directory (`mkdir(parents=True, exist_ok=True)`) trước khi mở, vì nó được ghi **trước** khi dòng kết quả tạo ra thư mục đó.
+
+**Why:** `_trace_line` ghi vào `results/submit_trace.log` nhưng thư mục `results/` chỉ được tạo bởi `_save_results` (qua `OUTCOME_CSV_PATH[outcome].parent.mkdir(...)`), và `_save_results` chạy **sau** trace. Ở lần chạy đầu tiên của một thư mục kết quả mới, `open("a")` ném `FileNotFoundError` — exception này nằm trên đường ghi kết quả nên **làm mất alpha đầu tiên của mọi run**, chứ không chỉ mất dòng trace. Triệu chứng rất khó đoán: 25/29 test fail với thông báo `[Errno 2] No such file or directory: .../submit_trace.log`, trông như lỗi của mock chứ không phải lỗi đường dẫn.
+
+**Reusable in:** Bất kỳ writer nào ghi vào thư mục mà một writer khác (chạy sau) mới tạo. Quy tắc: **thứ tự ghi phải không được là điều kiện tiên quyết cho việc thư mục tồn tại** — mỗi writer tự chịu trách nhiệm tạo parent của mình.
+
+**Sentiment:** 8 — lỗi âm thầm làm mất dữ liệu, không phải lỗi hiển thị; người đọc sẽ nghĩ pipeline hỏng chứ không nghĩ đến thứ tự ghi file.
+
+## 2026-11-08T08:36:00Z | code-technique | score: 7
+
+**Where:** `main.py` — `SessionGuard.refresh()` + `refresh_listener`
+
+**Pattern:** Gắn callback (`refresh_listener`) vào `SessionGuard` để **tầng ngoài** biết kết quả re-login mà không phải sửa logic của lớp.
+
+**Why:** `SessionGuard` chỉ biết "refresh thành công / thất bại"; nó không biết người chạy muốn ghi sự kiện này vào đâu. Với `refresh_listener`, trace file nhận được dòng `[401] ... persona failed` đúng lúc nó xảy ra, thay vì phải poll log. Đây là mẫu quan sát (observer) tối giản: lớp giữ trách nhiệm của mình, tầng ngoài quyết định cách ghi nhận.
+
+**Reusable in:** Bất kỳ lớp nào có nhánh lỗi cần báo cáo ra nhiều nơi (file, UI, metric) mà không nên phụ thuộc vào tầng trên.
+
+**Sentiment:** 7 — pattern gọn, nhưng không hiển nhiên là cần thiết; reviewer sẽ hỏi "tại sao không đọc log sau khi chạy?".
+
+## 2026-11-08T08:54:00Z | code-technique | score: 7
+
+**Where:** `main.py` — `ProgressTracker.update_simulated()` (gọi từ `_run_slot` sau POST 2xx) + `tests/test_progress_tracker.py`
+
+**Pattern:** Khi một counter đổi **ý nghĩa** (đếm cái khác), test cũ phải được cập nhật theo — không phải revert code về hành vi cũ.
+
+**Why:** Session khác trong workspace đã chuyển `update_simulated(1)` từ `main()` (đếm expression **đã generate**) sang `_run_slot` (đếm POST **thành công**), kèm comment tiếng Việt `KHOAN update progress.update_simulated() ở đây`. Ý nghĩa mới đúng hơn: một expression bị 429 từ chối thì **chưa từng được simulate**, nên không được tính vào nhãn `Simulated: N` của progress bar. Nhưng test cũ assert `simulated_count == 0` với comment "the tracker counts submissions, not generations" — test đang bảo vệ hành vi cũ. Cách xử lý đúng: cập nhật assert thành `== 1` kèm comment giải thích *tại sao* ngữ nghĩa mới đúng, thay vì sửa code để làm hài lòng một assert đã lỗi thời.
+
+**Reusable in:** Bất kỳ khi nào một metric hiển thị (progress bar, metric log, bảng) đổi định nghĩa, test phải được sửa **cùng lúc** và phải ghi lại lý do trong comment — nếu không, comment của test sẽ thành mô tả sai về hệ thống.
+
+**Sentiment:** 7 — dễ làm revert code để "test xanh" và kết quả là giữ một nhãn metric sai; sửa test kèm lý do là lựa chọn đúng nhưng cần nói rõ với người khác.
+
+## 2026-11-08T09:25:00Z | code-technique | score: 8
+
+**Where:** `main.py` — `_failed_checks()` (dòng ~1066) và `_check_alpha()` (dòng ~1009)
+
+**Pattern:** Khi lọc trạng thái check của platform, **phải biết đủ các giá trị `result` thực tế** — `PASS`/`FAIL`/`WARNING`/`PENDING`/**`ERROR`** — chứ không chỉ `FAIL`.
+
+**Why:** Nhánh `policy_drift` đã được trigger thật (alpha `npvlwKxM`, sharpe 3.31, HTTP 403). Body thật của 403 có shape `{"is":{"checks":[...]}}` với các `result` thực tế: `PASS`, `WARNING`, `PENDING`, **`ERROR`** — và **không có `FAIL` nào cả**. `_failed_checks` chỉ lấy `result == "FAIL"` ⇒ trả `[]` ⇒ trace ghi *"refused by check: không rõ"* và reason ghi *"Check bị FAIL: không rõ"*. Ba check thật sự chặn submit là `LOW_GLB_AMER_SHARPE`, `LOW_GLB_APAC_SHARPE`, `CLUSTER_TEST` — cả ba đều `ERROR` — **bị ẩn hoàn toàn**. Đây là "silent failure" theo nghĩa đen: outcome vẫn đúng, nhưng chẩn đoán bị bỏ trống.
+
+Điểm quan trọng: `_check_alpha` dùng **cùng cách lọc `FAIL`**, nên check-step coi alpha này là `submittable=True` (vì không có `FAIL`) — dù 3 check `ERROR` đang ở trạng thái lỗi. Đó là hành vi **đúng theo tài liệu platform** (`how_to_use.py`: chỉ `FAIL` mới chặn submit) và là hành vi **cần giữ nguyên** — sửa nó sẽ đổi hành vi khoa học. Vấn đề chỉ nằm ở **phần chẩn đoán**: khi 403 xảy ra, phải báo cả các check `ERROR`/`WARNING`, không chỉ `FAIL`.
+
+**Reusable in:** Bất kỳ tích hợp API nơi enum trạng thái có nhiều giá trị và logic phân nhánh chỉ xử lý một giá trị. Bài học chung: **đừng suy ra tập giá trị của enum từ logic đang viết** — hãy đọc body thật của API một lần và ghi lại.
+
+**Sentiment:** 8 — bug không làm sai outcome, nhưng làm mất đúng thông tin mà người đọc báo cáo cần nhất (vì sao platform từ chối). Đáng chú ý: chính stress-test phase C đã làm lộ ra nó — nếu không chạy thật thì không ai biết `ERROR` tồn tại.
+
+## 2026-11-08T09:55:00Z | code-technique | score: 7
+
+**Where:** `main.py` — `_poll_simulation()` (dòng ~773) + `_run_poll()` (dòng ~1352)
+
+**Pattern:** **Khi phân biệt "run bị treo" với "run chậm", đừng chỉ nhìn trace** — hãy nhìn **mốc thời gian ghi ra disk của pipeline** (file JSON trong `results/alphas/`) và **trạng thái thread** (`/proc/<pid>/task/*/wchan`).
+
+**Why:** Trace của run 5 đứng yên 7 phút (15:18:33 → 15:25:33) với một dòng `[POST] original -> HTTP 201` chưa có `[POLL]` tương ứng. Trông như deadlock — đặc biệt vì `main.py` vừa được thêm vòng refill backpressure (`while dispatcher.pending_count() >= dispatcher.slots: time.sleep(0.05)`), và đúng một thread nằm ở `hrtimer_nanosleep` ⇒ rất dễ nghi ngờ deadlock ở vòng đó. Kiểm tra `results/alphas/` mới cho thấy file `88RZ78Pv.json` **mới được ghi lúc 15:26** ⇒ run **không treo**, chỉ là platform xếp hàng simulation lâu. Các thread còn lại ở `futex_do_wait` là chờ việc, bình thường.
+
+Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đợi phía server**, nên có thể lên tới nhiều phút. Trace chỉ ghi `[POLL] done` **khi simulation kết thúc**, nên một simulation còn chạy sẽ để lại một "khoảng trống" dài trong trace — **đó không phải lỗi**.
+
+**Reusable in:** Mọi pipeline có bước chờ server-side (`Retry-After`, long-poll, webhook). Dấu hiệu phân biệt: **file đầu ra có mốc thời gian mới** ⇒ tiến trình vẫn chạy; **không file nào mới + tất cả thread đều `futex_do_wait`** ⇒ mới thực sự treo.
+
+**Sentiment:** 7 — suýt kết luận deadlock và báo động sai; đã tự kiểm chứng bằng mốc thời gian ghi file thay vì tin dấu hiệu "trace đứng yên".
+
+## 2026-11-08T11:03:46Z | code-technique | score: 7
+
+**Where:** main.py `_fetch_alpha`, `_run_slot` except-branch, `_save_failure(alpha_id=...)`
+
+**Pattern:** Retry GET /alphas/{id} on Retry-After or empty body; keep the known alpha_id when failing after the poll.
+
+**Why:** Reverse alpha ZYQ9mWq1 (sharpe 1.02 on the platform) was written to failed_submit.csv with alpha_id=None because `r.json()` raised JSONDecodeError right after the poll returned COMPLETE. The exception handler dropped the alpha_id and labelled a system error as `simulation_error`. Raw response of the failing GET was never captured, so the empty-body cause is inferred, not observed.
+
+**Reusable in:** any GET that follows a COMPLETE poll (_check_submission, _submit_alpha).
+
+**Sentiment:** 7 — prevented a good alpha from being filed as failed; not verified online.

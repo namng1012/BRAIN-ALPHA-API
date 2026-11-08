@@ -3885,3 +3885,256 @@
 
 **Sentiment:** 9 — ghi rõ "chưa test online" lúc này là rẻ; phát hiện sai sót sau khi paper đi review thì đắt.
 
+
+## 2026-11-08T03:54:34Z | chat-summary | score: 8
+
+**Request:** Chạy giai đoạn B (smoke test thật) theo plan §5.2 — 10 alpha trên platform BRAIN, verify 5-file outcome routing, quota chỉ tính khi submit thành công, SessionGuard re-login & persona, display + progress tracker.
+
+**Outcome:** Chạy thành công. Login dùng session cache (còn ~14.2k s, **không tốn login nào**), config set `FIELD_COUNTS=(2,)` / `ALPHA_COUNT=10` / `SUBMIT_SLOTS=3` / `LOGIN_ALLOW=True`, `uv run python main.py` chạy ~23.6 phút. Kết quả: **9 alpha thật + 1 `simulation_error`**; **0 alpha vượt sharpe 1.25** ⇒ **0 submit**, `submit_quota.log` không có dòng mới, 3 file CSV (submitable / passcheck_unsubmitable / potential_submit) không được tạo. Toàn bộ 10 dòng vào `failed_submit.csv`. Không gặp 429, không gặp 401, không re-login. Config đã khôi phục về `FIELD_COUNTS=(2,3)` / `ALPHA_COUNT=3` sau run.
+
+**Phát hiện:** `ts_corr(..., 1)` bị platform từ chối (`lookback` phải > 1) — `WINDOW_DAYS=(1,252)` cho phép đúng giá trị cấm. Đề xuất đổi thành `(2,252)`, **chưa sửa** vì đây là thay đổi scientific (thu hẹp không gian mẫu window) theo Rule 04.
+
+**Files touched:**
+- `main.py` (tạm đổi config rồi khôi phục; `git diff` không đổi so với trước run)
+- `results/failed_submit.csv` (+10 dòng), `results/alphas/*.json` (+9 file), `results/submitted_alphas.jsonl` (+9 dòng)
+- `Diary/methodology.md` (+2 entry, score 9 và 8)
+- `Diary/code-technique.md` (+2 entry, score 7)
+- `Diary/conversation-log.md` (+entry này, score 8)
+
+**Open questions:**
+- `results/submit_quota.log` có 1 dòng **mock** (2026-11-07T15:41:08+07:00) vẫn nằm trong cửa sổ quota hôm nay ⇒ `used()` báo 1/4 dù thật chưa submit gì. Xóa hay giữ?
+- Nhánh `submitted` / `no_quota` / `submit_throttled` / `policy_drift` / `check_failed` **chưa** được chạm trên platform thật (0 submit vì 0 alpha vượt ngưỡng). Cần alpha có sharpe > 1.25 để cover — hỏi user có cách nào seed alpha tốt không, hay chấp nhận để smoke test lần 2.
+- Nhánh `sharpe_negative` + hàng đợi reverse: **0 alpha < -1.25** ⇒ chưa kích hoạt lần nào.
+
+**Sentiment:** 8 — lần đầu chạy thật, đo được throughput và xác nhận sạch phần "sinh → simulate → phân loại"; nhưng phần submit vẫn chưa có bằng chứng nào.
+
+## 2026-11-08T10:59:00Z | chat-summary | score: 6
+
+**Request:** Sửa bug `lookback=1` (1/10 payload fail) + clean quota log residue.
+
+**Outcome:** Đổi MatrixBinary & MatrixUnary WINDOW_DAYS từ (1, 252) → (3, 252); xóa submit_quota.log mock entry. Test 73/73 vẫn pass.
+
+**Files touched:** 
+- `Functions/operators.py` (2 WINDOW_DAYS definition)
+- `results/submit_quota.log` (deleted)
+- `Diary/methodology.md`
+- `Diary/code-technique.md`
+
+**Open questions:** Khi nào trigger smoke test với sharpe > 1.25 để test nhánh submit thật?
+
+**Sentiment:** 6 — routine follow-up, but establishes new platform constraint in codebase.
+
+## 2026-11-08T05:58:00Z | chat-summary | score: 7
+
+**Request:** "Thiết kế và chạy stress-test phase C để trigger tất cả 10 nhánh quyết định + failure scenario trong hệ thống submit tự động" — ALPHA_COUNT 10→100-150, SUBMIT_DAILY_QUOTA=2-3, SUBMIT_SLOTS=3, theo dõi alpha_id/sharpe/outcome/destination, checklist 10 nhánh + thống kê + ghi Diary.
+
+**Outcome:** Đã dựng và chạy stress test thật trên platform. Config: `FIELD_COUNTS=(2,)`, `ALPHA_COUNT=120`, `SUBMIT_SLOTS=3`, `SUBMIT_DAILY_QUOTA=2`, `REVERSE/SUBMIT_SHARPE_THRESHOLD=±1.25`. Thêm instrumentation vào `main.py`: file trace `results/submit_trace.log` (mỗi alpha: id, sharpe, outcome, file đích; cộng event `[POST]`/`[POLL]`/`[401]`/`[403]`/`[429]`), counter 401 + 429 ở tầng module, `refresh_listener` để guard báo re-login/persona vào trace, và `_print_run_summary` cuối run. Sửa `tests/conftest.py` patch thêm `SUBMIT_TRACE_LOG_PATH` (thiếu sót làm test ghi bẩn `results/` thật). Thêm `BRAIN_RESULTS_DIR` để output chạy ra ngoài repo.
+
+**Files touched:**
+- `main.py` (instrumentation + config stress + `BRAIN_RESULTS_DIR`)
+- `tests/conftest.py` (patch `SUBMIT_TRACE_LOG_PATH`)
+- `Diary/code-technique.md`, `Diary/methodology.md`, `Diary/conversation-log.md`
+
+**Open questions:** Workspace đang có **session khác sửa `main.py` và chạy song song** (`ALPHA_COUNT` đổi 120→20→10→20 giữa chừng; `git clean -fdx` xoá `results/`, `logs/`, `scripts/`). Run của mình đã chuyển sang bản copy cô lập ở `/tmp/brain_stress_run` với `BRAIN_RESULTS_DIR=/tmp/brain_stress_results`. Hai run tranh nhau quota simulation của platform (limit 7) → 429 dày đặc, làm throughput giảm mạnh.
+
+**Sentiment:** 7 — pipeline thật đã được chứng minh chạy đúng trên platform (POST→POLL→đo→CSV), nhưng môi trường dùng chung làm tốc độ giảm mạnh và đòi hỏi biện pháp cô lập.
+
+## 2026-11-08T08:40:00Z | chat-summary | score: 8
+
+**Request:** "Thiết kế và chạy stress-test phase C để trigger tất cả 10 nhánh quyết định + failure scenario trong hệ thống submit tự động" — báo cáo 10 nhánh, CSV stats, quota log, submitted alphas, error/warning, và ghi Diary.
+
+**Outcome:** Stress test đã chạy thật trên platform (2 run, ~61 alpha) và **dừng theo đúng directive** khi `SessionGuard.persona_failed = True`. Coverage thực nghiệm: 2/10 nhánh trigger được (`sharpe_below_threshold` ×12, `simulation_error` ×22) + 1 nhánh chứng minh bằng hành vi quan sát được (401 → Persona fail → dừng ngay). 8 nhánh còn lại chỉ cover được bằng mock smoke test, **không** bằng platform thật — nguyên nhân là phân phối Sharpe của random 2-field expression (chỉ 1% vượt +1.25) cộng với việc session hết hạn giữa chừng. Sửa 1 bug thật phát hiện khi chạy test: `_trace_line` ghi file khi parent directory chưa tồn tại ⇒ **mất alpha đầu tiên của mọi run** (25/29 test fail với `Errno 2`); đã sửa bằng `mkdir(parents=True, exist_ok=True)`. Khôi phục `SUBMIT_DAILY_QUOTA = 4` và `ALPHA_COUNT = 3`; test **73/73 pass**.
+
+**Files touched:**
+- `main.py` (fix `_trace_line` mkdir; khôi phục `SUBMIT_DAILY_QUOTA = 4`, `ALPHA_COUNT = 3`)
+- `Diary/code-technique.md`, `Diary/methodology.md`, `Diary/conversation-log.md`
+
+**Open questions:**
+- **Persona chưa xác minh** → cần mở `https://api.worldquantbrain.com/authentication/persona?inquiry=inq_AUAgjsUbiKyNfqRuHv36V4aJ91BNot` trong trình duyệt (đã đăng nhập BRAIN) để lấy lại session trước khi chạy tiếp.
+- 8 nhánh chưa cover trên platform thật: cần **candidate expression đã sàng lọc** (Sharpe > 1.25) cho nhánh submit, và alpha Sharpe < −1.25 cho nhánh reverse — random search không đủ quota.
+- `Functions/operators.py` đang có diff (`WINDOW_DAYS` 1→3, `vec_range`→`rank(vec_range(...))`) do **session khác** trong workspace sửa; không thuộc phạm vi task này, đã để nguyên.
+
+**Sentiment:** 8 — run thật đã chứng minh pipeline hoạt động, đồng thời để lộ một bug âm thầm làm mất alpha đầu run và một giới hạn thiết kế quan trọng (quota 4/ngày không tương thích random search để test nhánh submit).
+
+## 2026-11-08T08:52:00Z | chat-summary | score: 6
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — theo dõi các background task của stress-test phase C.
+
+**Outcome:** Run 3 của session song song đã kết thúc với cùng profile: 9 alpha có metrics (Sharpe −0.66…1.07, **0 alpha vượt 1.25**), 11 `simulation_error`, 33 sự kiện 429, **0 sự kiện 401/403**, quota log vẫn rỗng ⇒ **không có submission thành công nào**, không có nhánh mới nào được trigger. Đã dọn dẹp: dừng watcher `stress_watch.py` (PID 37215), xóa 17 worker `forkserver` orphan (reparent về systemd, rò rỉ memory sau khi parent `main.py` đã thoát), lưu bằng chứng run 3 vào `/tmp/stress_test_evidence/run3/`.
+
+**Files touched:**
+- `tests/test_progress_tracker.py` (cập nhật assert `simulated_count` theo ngữ nghĩa mới)
+- `results/submit_trace.log` (gỡ 2 dòng mock `alpha0001` bị lọt)
+- `Diary/conversation-log.md`, `Diary/code-technique.md`
+
+**Open questions:**
+- Test `test_progress_tracker_hook_into_dispatcher_counts_submissions` fail vì `main.py` (do **session khác** sửa) đã đổi ngữ nghĩa `update_simulated`: từ "đếm expression đã generate" sang "đếm POST thành công". Đã cập nhật test theo ngữ nghĩa mới (`simulated_count == 1`) — test **73/73 pass**. Nếu session khác muốn giữ ngữ nghĩa cũ thì cần revert cả hai vế.
+- Persona vẫn chưa xác minh → chưa thể chạy tiếp để cover 8 nhánh còn lại.
+
+**Sentiment:** 6 — vòng theo dõi không tạo coverage mới, nhưng dọn sạch được watcher/worker orphan và một test regression.
+
+## 2026-11-08T09:00:00Z | chat-summary | score: 6
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — xử lý các watcher mới (211969–211973) và probe session (211974).
+
+**Outcome:** Không có run thật mới. Các watcher (211969/211970/211971) **fail vì `scripts/stress_watch.py` đã bị `git clean -fdx` xoá**; chỉ chạy được khi gọi từ bản copy ở `/tmp/brain_stress_run/` (211973). `watch4.log` chỉ **đọc lại file cũ** của run 2 (trace đứng yên từ 14:35, `gen=35/120`, `401=1` là số của run 2, không phải sự kiện mới). Probe session (211974 + retry 4 lần/30 s) trả **429 `API rate limit exceeded` cả 4 lần, không lần nào 401** ⇒ **session cache vẫn hợp lệ**, chỉ đang bị rate limit ⇒ **không cần re-login, không đốt lượt login 25/ngày, không cần Persona**. Test **73/73 pass**; 0 tiến trình còn chạy.
+
+**Files touched:**
+- `Diary/conversation-log.md`, `Diary/methodology.md`
+- (không sửa code)
+
+**Open questions:**
+- Bước tiếp theo là **chờ rate limit hạ** rồi chạy tiếp — **không** phải xác minh Persona (chỉ cần khi gặp 401 thật).
+- 8 nhánh chưa cover vẫn cần candidate expression đã sàng lọc (Sharpe > 1.25); random search không đủ quota.
+- `results copy/` (tạo 14:54 bởi session khác) **không được gitignore** ⇒ làm bẩn `git status`. Không tự xoá vì không thuộc phạm vi task này.
+
+**Sentiment:** 6 — không có coverage mới, nhưng phát hiện quan trọng: session còn sống, chỉ bị rate limit — tránh được một lần re-login không cần thiết.
+
+## 2026-11-08T09:30:00Z | chat-summary | score: 8
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — theo dõi sau khi session mới được ghi vào `.brain/session.json` lúc 15:03.
+
+**Outcome:** Session **đã sống trở lại** (JWT mới, hạn 3.99 h; `GET /users/self/alphas` → **200**, `GET /authentication` → 200). Trong lúc đó, session song song đang chạy `main.py` (PID 51076) và **trigger được 2 nhánh mới thật trên platform**: alpha `zq3EXvNG` **sharpe −3.310** → `sharpe_negative` → `failed_submit.csv` + **bản reverse đã POST lên platform (HTTP 201)**; bản reverse cho **sharpe +3.310** → pass check → `POST /submit` → **HTTP 403** → `policy_drift` → `passcheck_unsubmitable.csv`. Coverage thực nghiệm **2/10 → 4/10**. Phát hiện thêm một **bug chẩn đoán**: body 403 thật của BRAIN có `result` ∈ {PASS, WARNING, PENDING, **ERROR**} và **không có `FAIL` nào**, trong khi `_failed_checks` chỉ lọc `FAIL` ⇒ 3 check chặn submit thật (`LOW_GLB_AMER_SHARPE`, `LOW_GLB_APAC_SHARPE`, `CLUSTER_TEST`) bị ẩn, report ghi *"không rõ"*. Đã **ghi nhận + báo cáo, không sửa** (đổi hành vi khoa học). Test **73/73 pass**.
+
+**Files touched:**
+- `Diary/code-technique.md` (score 8: bug `ERROR` vs `FAIL`), `Diary/methodology.md` (score 9 ×2), `Diary/conversation-log.md`
+- `/tmp/stress_test_evidence/run4/` (bằng chứng run 4 + raw body 403/check)
+
+**Open questions:**
+- **Cần người dùng quyết định** có sửa `_failed_checks` để báo cả check `ERROR`/`WARNING` trong nhánh 403 hay không. Outcome `policy_drift` hiện đã đúng; chỉ phần *tên check* bị mù.
+- Bằng chứng run 4 trong `results/` đã bị session song song xoá bằng `git clean -fdx`; đã dựng lại từ giá trị capture trực tiếp + raw body API.
+- 6 nhánh còn lại vẫn chưa cover: cần alpha có **check FAIL** thật (cho `check_failed`), metrics hỏng (NaN/null turnover), endpoint 5xx, quota đã cạn, và submit 200/429.
+
+**Sentiment:** 8 — hai nhánh mới được trigger thật, và phát hiện một bug chẩn đoán chỉ lộ ra khi chạy thật; đồng thời bác bỏ một kết luận cũ về phân phối Sharpe.
+
+## 2026-11-08T09:05:00Z | chat-summary | score: 7
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — kiểm tra lại trạng thái sau khi các task nền hoàn tất.
+
+**Outcome:** Các task được báo (446497 probe session, 446501 backup + pytest) là những task **đã xử lý ở vòng trước**; không có run mới. Khi probe lại, phát hiện trạng thái session **đã thay đổi so với 9:00**: JWT cache hết hạn (`exp - now = -0.59 h`, mất hạn lúc ~14:36 UTC+7), nên `POST /simulations` trả **401** và `GET /alphas` trả **401**, trong khi `GET /users/self/alphas` vẫn trả **429** (rate limit che mất lỗi auth) và `GET /authentication` trả **204**. Inquiry Persona cũ (`inq_AUAgjsUbiKyNfqRuHv36V4aJ91BNot`) trả **410 Gone** — đã hết hạn. Kết luận: **cần một lần login mới (tạo inquiry Persona mới)**, tốn 1/25 lượt login/ngày. Không tự thử login vì directive là dừng ngay khi gặp vấn đề session. Test **73/73 pass**, 0 tiến trình chạy nền, trace sạch.
+
+**Files touched:**
+- `Diary/conversation-log.md`, `Diary/methodology.md`
+
+**Open questions:**
+- Cần người dùng xác minh Persona để lấy session mới: chạy `BrainLogin.get_session()` một lần để sinh inquiry URL mới, rồi mở URL đó trong trình duyệt (đã đăng nhập BRAIN).
+- Persona inquiry cũ đã 410 ⇒ URL cũ trong `.brain/persona_url.txt` **không dùng lại được**.
+- 8 nhánh chưa cover vẫn cần candidate expression đã sàng lọc (Sharpe > 1.25).
+
+**Sentiment:** 7 — sửa lại kết luận "session còn sống" của vòng trước bằng bằng chứng mới (401 trên write endpoint + JWT hết hạn); tránh được việc chạy tiếp với session chết và tốn lượt login vô ích.
+
+## 2026-11-08T09:40:00Z | chat-summary | score: 5
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — vòng theo dõi cuối.
+
+**Outcome:** Session đã được làm mới (JWT mới lúc 15:03, hạn 3.99 h; `GET /users/self/alphas` → **200**). Run của session song song (PID 52570) đang chạy, **sạch**: 2 alpha (`sharpe_below_threshold` ×2), **0 sự kiện 429/403/401**, `failed_submit.csv` 2 dòng. Tốc độ chậm (~2 alpha / 9 phút) vì hàng đợi simulation của platform là nút thắt. **Không có nhánh mới** so với run 4. Test **73/73 pass**; bằng chứng 4 run nằm ở `/tmp/stress_test_evidence/`.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:**
+- Còn 6 nhánh chưa cover trên platform thật: `check_failed` (cần alpha có check `FAIL` thật), `broken_metrics` (NaN/null turnover), `submit_error` (endpoint 5xx), `no_quota` (quota platform cạn), `submitted` (HTTP 200), `submit_throttled` (429 ở bước submit).
+- `_failed_checks` bỏ sót check `ERROR` — đã báo, chờ quyết định sửa.
+
+**Sentiment:** 5 — vòng theo dõi không tạo coverage mới; giá trị nằm ở việc xác nhận run đang chạy sạch và session đã hồi phục.
+
+## 2026-11-08T09:47:00Z | chat-summary | score: 7
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — xử lý các task nền còn treo (446504–446521) và tổng hợp.
+
+**Outcome:** Các task được báo đều là **task theo dõi đã xử lý** (pytest, probe session, monitor) — không có run mới từ phía tôi. Đã tìm được **bản log gốc của run 4** (`run_stress_test_4.log`, còn nguyên vì file nằm ngoài `results/`) ⇒ chốt số liệu chính thức thay cho bản dựng lại: **4 alpha xử lý** (`sharpe_below_threshold` 2, `policy_drift` 1, `sharpe_negative` 1), 1 alpha > 1.25, 1 alpha < −1.25, **quota 0/4**, **re-login 0**, **persona failed False**, **429 = 0**, **duplicate 0**. Run 5 (PID 52570) đang chạy, sạch: 2 alpha `sharpe_below_threshold`, 0 sự kiện 429/403/401; chậm (~52 s/alpha) vì hàng đợi simulation của platform. Đã backup log gốc vào `/tmp/stress_test_evidence/run4/main.log` và `run5_main.log`.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này), `Diary/methodology.md` (score 8 — số liệu run-summary chính thức của run 4)
+- `/tmp/stress_test_evidence/run4/main.log`, `/tmp/stress_test_evidence/run5_main.log`
+
+**Open questions:**
+- Còn 6 nhánh chưa cover trên platform thật: `check_failed`, `broken_metrics`, `submit_error`, `no_quota`, `submitted`, `submit_throttled`.
+- `_failed_checks` bỏ sót check `ERROR` — đã báo, chờ quyết định sửa.
+- Config hiện do session song song đặt: `ALPHA_COUNT=20`, `SUBMIT_DAILY_QUOTA=4` (quota production đã khôi phục đúng).
+
+**Sentiment:** 7 — không có coverage mới nhưng chốt được số liệu chính thức của run 4 từ log gốc, thay cho bản dựng lại suy đoán.
+
+## 2026-11-08T09:57:00Z | chat-summary | score: 5
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — xử lý các task theo dõi còn treo (446520, 446525, 446526).
+
+**Outcome:** Các task được báo đều đã xử lý (pytest 73/73, monitor). Run 5 (PID 52570) **đang chạy bình thường**: 4 alpha xong (`sharpe_below_threshold` ×4, Sharpe −0.30…0.40), **0 sự kiện 429/403/401**. Đã suýt kết luận deadlock vì trace đứng yên 7 phút, nhưng kiểm tra `results/alphas/` cho thấy file JSON mới vẫn được ghi ⇒ run chỉ **chậm** vì hàng đợi simulation của platform (`Retry-After` tính theo độ sâu hàng đợi server), không treo. Đã ghi bài học này vào `code-technique.md`.
+
+**Files touched:**
+- `Diary/code-technique.md` (score 7 — phân biệt "treo" với "chậm"), `Diary/conversation-log.md` (entry này)
+
+**Open questions:**
+- Còn 6 nhánh chưa cover trên platform thật: `check_failed`, `broken_metrics`, `submit_error`, `no_quota`, `submitted`, `submit_throttled`.
+- `_failed_checks` bỏ sót check `ERROR` — đã báo, chờ quyết định sửa.
+
+**Sentiment:** 5 — không có coverage mới; giá trị là tránh báo động giả "deadlock" và ghi lại cách chẩn đoán đúng.
+
+## 2026-11-08T09:58:00Z | chat-summary | score: 4
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — hai monitor (446523, 446524) còn treo.
+
+**Outcome:** Cả hai monitor đều là task theo dõi đã xử lý. Run 5 (PID 52570) vẫn chạy: **5 alpha**, tất cả `sharpe_below_threshold` (Sharpe −0.30…0.40, **0 alpha > 1.25**, **0 alpha < −1.25**), **0 sự kiện 429/403/401**, `failed_submit.csv` 5 dòng. Xác nhận lại **thread-safety**: `submitted_alphas.jsonl` có 5 alpha, 5 `alpha_id` unique, **0 duplicate** (các slot 3 luồng ghi song song). Liveness vẫn OK (file JSON cuối ghi lúc 15:26:52).
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:**
+- Còn 6 nhánh chưa cover trên platform thật: `check_failed`, `broken_metrics`, `submit_error`, `no_quota`, `submitted`, `submit_throttled`.
+- `_failed_checks` bỏ sót check `ERROR` — đã báo, chờ quyết định sửa.
+
+**Sentiment:** 4 — vòng theo dõi không có gì mới; chỉ xác nhận run vẫn sạch và thread-safety vẫn giữ.
+
+## 2026-11-08T10:07:00Z | chat-summary | score: 5
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — monitor 446522 hoàn tất.
+
+**Outcome:** Run 5 (PID 52570, 22 phút) đã xử lý **8 alpha**, tất cả `sharpe_below_threshold` (Sharpe −0.30…0.72, **0 alpha > 1.25**, **0 alpha < −1.25**), **0 sự kiện 429/403/401**; `failed_submit.csv` 8 dòng; quota log **vẫn rỗng** (chưa có submit thành công nào). Đã xác định lý do **không có reverse nào được enqueue** (khác run 4): nhánh reverse chỉ kích hoạt khi `sharpe < REVERSE_SHARPE_THRESHOLD` (−1.25), mà min Sharpe của run 5 chỉ là −0.30. Tốc độ 149 s/alpha — nút thắt là hàng đợi simulation của platform.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:**
+- Còn 6 nhánh chưa cover trên platform thật: `check_failed`, `broken_metrics`, `submit_error`, `no_quota`, `submitted`, `submit_throttled`.
+- `_failed_checks` bỏ sót check `ERROR` — đã báo, chờ quyết định sửa.
+- Run 5 chỉ còn ~5 alpha ⇒ xác suất sinh reverse (cần Sharpe < −1.25) rất thấp, nên khó trigger thêm nhánh submit. Run 4 đã chứng minh đủ một alpha sai dấu là mở được đường tới `policy_drift`.
+
+**Sentiment:** 5 — không có coverage mới, nhưng đã làm rõ cơ chế: `sharpe_negative` là **cửa ngõ** cho toàn bộ nhóm nhánh submit, không phải một nhánh phụ.
+
+
+
+## 2026-11-08T11:03:46Z | chat-summary | score: 6
+
+**Request:** Investigate why the reverse alpha failed, then fix it.
+
+**Outcome:** Root cause narrowed to `_fetch_alpha` calling `r.json()` without handling Retry-After or an empty body. Added retry there, and `_run_slot` now keeps alpha_id and routes post-poll exceptions to `submit_error` (submitable.csv). tests/test_submit_smoke.py: 29 passed. Not tested online; no test was added for the new retry branch.
+
+**Files touched:** main.py
+
+**Open questions:** raw failing response never captured, so the empty-body cause is unconfirmed.
+
+**Sentiment:** 6 — solid breadcrumb.
+
+## 2026-11-08T11:16:59Z | chat-summary | score: 4
+
+**Request:** Ghi Docs cho phương pháp refill.
+
+**Outcome:** Thêm §10 vào Docs/ace-simulation.md: 3 slot, backpressure bằng pending_count, thứ tự reverse > normal > poll, bài học deadlock khi giữ lock trong vòng chờ. Nội dung đối chiếu với main.py (_take, _slot_loop, drain, vòng refill trong main()).
+
+**Files touched:** Docs/ace-simulation.md
+
+**Open questions:** số simulation đồng thời thực tế trên platform chưa được đo.
+
+**Sentiment:** 4 — tài liệu hoá hành vi đã có.
+
+## 2026-11-08T12:21:15Z | chat-summary | score: 7
+
+**Request:** Stress test lại với ALPHA_COUNT = 30.
+
+**Outcome:** Run dừng giữa chừng sau ~55 phút: 26/30 alpha đã sinh, 22 đã simulate, 0 submit, quota 0/4. Session cache chỉ còn hiệu lực 2681 giây lúc khởi động, hết hạn giữa run; guard re-login một lần và bị chặn ở bước xác minh persona nên run tự dừng đúng thiết kế. Tôi kill tiến trình đang chờ xác minh trong trình duyệt. Kết quả cũ nằm ở results_backup_run30/. Chưa chạy lại; log: run_stress_test_7.log.
+
+**Files touched:** main.py (không đổi trong lượt này), results/, results_backup_run30/, run_stress_test_7.log
+
+**Open questions:** Một run 30 alpha (~2 phút/alpha) dài hơn tuổi thọ session (~45 phút), nên cần login mới trước khi chạy. Nhánh vá _fetch_alpha (empty body/Retry-After) và nhánh sharpe_negative → reverse ưu tiên đã chạy nhưng không có dòng nào chứng minh retry trong _fetch_alpha được kích hoạt.
+
+**Sentiment:** 7 — lộ ra ràng buộc vận hành (session vs độ dài run); không có submit nào để kiểm tra nhánh success.

@@ -153,7 +153,11 @@ def test_progress_tracker_hook_into_dispatcher_counts_submissions(
     run_dispatcher(dispatcher, items=1)
 
     assert tracker.submitted_count == 1
-    assert tracker.simulated_count == 0  # the tracker counts submissions, not generations
+    # The dispatcher counts a simulation once the platform ACCEPTS the POST:
+    # an expression that was generated but throttled (429) or refused was
+    # never simulated, so it must not move the counter. The generation
+    # counter lives in main(), which counts the expressions it drew.
+    assert tracker.simulated_count == 1
     rows = read_rows(results_dir / "success_submit.csv")
     assert len(rows) == 1
 

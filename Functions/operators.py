@@ -267,8 +267,9 @@ class MatrixBinary:
     """
 
     # The rolling window the time-series operators run over, in days. 252 is
-    # the longest lookback a year of trading days covers.
-    WINDOW_DAYS=(1, 252)
+    # the longest lookback a year of trading days covers. Minimum 3 (platform
+    # constraint: lookback > 1, and at least 2 days for any meaningful analysis).
+    WINDOW_DAYS=(3, 252)
 
     # The lag ts_regression shifts x by before the fit.
     LAG=(0, 5)
@@ -767,8 +768,8 @@ class MatrixUnary:
     """
 
     # The rolling window the time-series operators run over, in days. 252 is the
-    # longest lookback a year of trading days covers.
-    WINDOW_DAYS=(1, 252)
+    # longest lookback a year of trading days covers. Minimum 3 (platform constraint).
+    WINDOW_DAYS=(3, 252)
 
     # The entropy streams the drawn arguments sit on. Each kind of argument gets
     # its own stream, so drawing one never shifts the value another produces.
@@ -1738,7 +1739,7 @@ class Vector:
     @staticmethod
     def vec_range(x: str) -> tuple[str, OperatorProfile]:
         """Build the `vec_range` FASTEXPR over one matrix field."""
-        return Vector._profile("vec_range", {}, f"vec_range({x})")
+        return Vector._profile("vec_range", {}, f"rank(vec_range({x}))")
 
     @staticmethod
     def vec_stddev(x: str) -> tuple[str, OperatorProfile]:

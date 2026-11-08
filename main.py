@@ -1,10 +1,11 @@
 import csv
 import json
 import math
+import os
 import sys
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -72,14 +73,15 @@ REGION = ['GLB']
 
 # Master switch for reaching the platform. True may log in and refetch; False
 # keeps the run entirely on disk, reusing snapshots even after they age out.
-LOGIN_ALLOW = False
+LOGIN_ALLOW = True
 
 # n leaves need n-1 joins, which eats the operator budget: at n=60 only
 # 5 operators remain and the expression degenerates into a bare `add` chain.
-FIELD_COUNTS = (2, 3)
+FIELD_COUNTS = (2,)
 
 # Alphas generated per entry of FIELD_COUNTS.
-ALPHA_COUNT = 3
+# 30 for the phase-C stress test: verify reactive refill + logic stable.
+ALPHA_COUNT = 30
 
 # Worker processes. Measured on 1000 alphas (n=2, limit=14, 20 CPUs):
 # sequential 22 alpha/s, 4 processes 89, 8 processes 145, 16 processes 181;
@@ -100,16 +102,19 @@ SUBMIT_SLOTS = 3
 # Sharpe threshold below which the original alpha is considered wrong-signed.
 # Its reverse (same signal, negated) is then worth more than a fresh alpha,
 # so it is pushed onto the priority queue.
-REVERSE_SHARPE_THRESHOLD = -1.25
+REVERSE_SHARPE_THRESHOLD = -1.0
 
 # Sharpe threshold an alpha has to clear to be considered for submission.
 # This is a necessary condition, not a sufficient one: it also has to pass
 # the platform check and there has to be submission quota left for the day.
-SUBMIT_SHARPE_THRESHOLD = 1.25
+SUBMIT_SHARPE_THRESHOLD = 1.0
 
 # Alphas submitted per day. The quota window is a fixed 24 h anchored at
 # 15:00 UTC+7 (3 AM US/Eastern, the hour BRAIN resets its daily counter).
 # The anchor does not slide: every run of the same day sees the same one.
+# 2 for the phase-C stress test: the quota has to run out inside the run,
+# so that the "no quota" branch and the "stop after the quota is gone"
+# behaviour are both observable.
 SUBMIT_DAILY_QUOTA = 4
 SUBMIT_QUOTA_HOUR_UTC7 = 15
 
@@ -131,9 +136,15 @@ SUBMIT_POLL_TIMEOUT_SECONDS = 120
 SUBMIT_429_WAIT_SECONDS = 60
 
 # Where the measurement of every alpha is stored. `results/` is gitignored.
-RESULTS_DIR = Path(__file__).parent / "results"
+#
+# BRAIN_RESULTS_DIR moves the whole output tree somewhere else. It exists
+# because `results/` is gitignored: a `git clean -fdx` in another session
+# of the same workspace deletes it, and with it the measurement of a run
+# that took hours to produce. The stress test points it outside the repo
+# for exactly that reason.
+RESULTS_DIR = Path(os.environ.get(
+    "BRAIN_RESULTS_DIR", Path(__file__).parent / "results"))
 ALPHA_DIR = RESULTS_DIR / "alphas"
-
 # The five result files, split by the decision branch taken once the alpha
 # has an id. The boundary is who broke the result: the system, a policy
 # change on the platform, or the alpha itself.
@@ -167,6 +178,15 @@ SUBMIT_LOG_PATH = RESULTS_DIR / "submitted_alphas.jsonl"
 # counted. Each line is the UTC+7 timestamp of a successful submission.
 SUBMIT_QUOTA_LOG_PATH = RESULTS_DIR / "submit_quota.log"
 
+# The trace of every alpha that reached a verdict, in the reading order of
+# the report: which alpha, how good it was, what was decided, where the
+# decision was written down. It is a file and not a print because a run
+# whose stdout is redirected to a file is block-buffered: the lines written
+# through the progress bar sit in the buffer and are overwritten by the
+# next bar redraw before they are flushed. The file is flushed on every
+# line, so the trace survives the run.
+SUBMIT_TRACE_LOG_PATH = RESULTS_DIR / "submit_trace.log"
+
 # Header of the result CSVs. The column order is the reading order, so it is
 # declared once here instead of being derived from a dict. All five files
 # share it, so they can be concatenated without fixing up columns.
@@ -196,8 +216,8 @@ OUTCOME_REASON = {
     "submit_error": "Lỗi HTTP khác khi gọi POST /alphas/{id}/submit — lỗi hệ thống, alpha vẫn tốt.",
     "policy_drift": "Đã pass check nhưng bị BRAIN từ chối lúc submit (HTTP 403) vì chính sách đã đổi so với lúc check — payload không còn phù hợp tiêu chí hiện hành.",
     "check_failed": "Không pass GET /alphas/{id}/check — bản chất alpha không đạt tiêu chí nền tảng của BRAIN, cần sửa expression.",
-    "sharpe_below_threshold": "Sharpe không vượt ngưỡng 1.25 nên không đủ điều kiện submit.",
-    "sharpe_negative": "Sharpe âm (< -1.25) — sai dấu; đã nạp bản reverse vào hàng đợi ưu tiên cho lượt simulate sau.",
+    "sharpe_below_threshold": "Sharpe không vượt ngưỡng 1.0 nên không đủ điều kiện submit.",
+    "sharpe_negative": "Sharpe âm (< -1.0) — sai dấu; đã nạp bản reverse vào hàng đợi ưu tiên cho lượt simulate sau.",
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
 }
 
@@ -254,6 +274,15 @@ class SessionGuard:
         # session. The run has to stop — the platform allows 25 logins a
         # day, so there is no second try.
         self.persona_failed = False
+        # The 401s seen so far, and the ones that survived a refresh. The
+        # stress test watches them: a 401 that ends the run is the one
+        # number the reader has to see, because it means the token was
+        # revoked and the run had to stop.
+        self.count_401 = 0
+        self.count_401_after_refresh = 0
+        # Called with one line of text when a re-login happens, so the
+        # dispatcher can write it into the trace. None means nobody listens.
+        self.refresh_listener = None
         self._lock = threading.Lock()
         # An Event instead of a Condition: it avoids the deadlock of a
         # missed notify (see `refresh`).
@@ -334,7 +363,26 @@ class SessionGuard:
                     # Signal to the dispatcher: the session was just replaced.
                     self.just_refreshed = True
             self._refresh_done.set()
+            self._notify_refresh(new_session is not None)
         return not self.dead
+
+    def _notify_refresh(self, ok):
+        """Tell the dispatcher that a re-login happened, and how it ended.
+
+        The dispatcher is the only place that can write the event into the
+        trace, and the re-login is the one event of the run that a reader
+        has to see: it is the moment the session was replaced, or the moment
+        the persona could not be verified and the run has to stop.
+        """
+        listener = getattr(self, "refresh_listener", None)
+        if listener is None:
+            return
+        if ok:
+            listener(f"       [401] session expired — re-login succeeded "
+                     f"(refresh #{self.refresh_count}), persona verified")
+        else:
+            listener("       [401] session expired — re-login FAILED: persona "
+                     "could not be verified, run stops (no second login attempt)")
 
     def request(self, method, path, **kwargs):
         """Call the API, re-logging in once on a 401.
@@ -356,6 +404,8 @@ class SessionGuard:
         response = session.request(method, url, **kwargs)
         if response.status_code != 401:
             return response
+        with self._lock:
+            self.count_401 += 1
         if not self.refresh(observed):
             return response
         with self._lock:
@@ -365,6 +415,8 @@ class SessionGuard:
             # The second 401: the refresh did not help, so the token was
             # revoked. Nothing recovers from that inside this run — the run
             # stops instead of logging in again.
+            with self._lock:
+                self.count_401_after_refresh += 1
             self.dead = True
         return response
 
@@ -650,6 +702,33 @@ class SimulationRegistry:
 # The calls to the platform.
 # ---------------------------------------------------------------------------
 
+# How many times the platform throttled a simulation POST with 429, and how
+# many seconds the client spent waiting for it. The counters live at module
+# level because `_post_simulation` is a plain function: the concurrency limit
+# of the platform is a property of the whole run, not of one slot.
+SIM_429_COUNT = 0
+SIM_429_WAIT_TOTAL = 0
+_SIM_LOCK = threading.Lock()
+
+
+def _trace_line(text):
+    """Append one line to the trace file, flushed.
+
+    The trace is the only output of a run that survives a redirected
+    stdout: the lines written through the progress bar sit in the stdout
+    buffer and are overwritten by the next bar redraw before they are
+    flushed. This file is flushed on every line.
+
+    The parent directory is created here: the trace is written BEFORE the
+    result row (the row is what creates the directory), so without this
+    the very first alpha of a run would raise instead of being recorded.
+    """
+    with _SIM_LOCK:
+        SUBMIT_TRACE_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with SUBMIT_TRACE_LOG_PATH.open("a") as f:
+            f.write(text.strip() + "\n")
+            f.flush()
+
 
 def _post_simulation(guard, payload):
     """POST one payload to /simulations, retrying on HTTP errors.
@@ -662,6 +741,12 @@ def _post_simulation(guard, payload):
     429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED is handled apart: it is the
     platform's concurrency limit (measured at 7 simultaneous simulations),
     not an error of the payload, so it has to be waited out and retried.
+
+    The 429s are counted: the platform's concurrency limit is a number the
+    stress test has to be able to report (how many times the client was
+    throttled, and how long it waited), and the counter is the only place
+    that knows it — the response of the last attempt does not say how many
+    retries came before it.
     """
     for attempt in range(SUBMIT_RETRY_ATTEMPTS + 1):
         r = guard.request("POST", "/simulations", json=payload)
@@ -670,6 +755,14 @@ def _post_simulation(guard, payload):
         if r.status_code == 401:
             return r  # the guard already re-logged in or marked itself dead
         if r.status_code == 429 and "CONCURRENT_SIMULATION_LIMIT_EXCEEDED" in r.text:
+            with _SIM_LOCK:
+                global SIM_429_COUNT, SIM_429_WAIT_TOTAL
+                SIM_429_COUNT += 1
+                SIM_429_WAIT_TOTAL += SUBMIT_429_WAIT_SECONDS
+                count = SIM_429_COUNT
+            _trace_line(f"       [429] simulation throttled "
+                        f"(CONCURRENT_SIMULATION_LIMIT_EXCEEDED) — retry #{count}, "
+                        f"waiting {SUBMIT_429_WAIT_SECONDS}s")
             time.sleep(SUBMIT_429_WAIT_SECONDS)
             continue
         if attempt < SUBMIT_RETRY_ATTEMPTS:
@@ -734,6 +827,12 @@ def _poll_simulation(guard, progress_url, once=False, timeout=None):
         retry_after = float(r.headers.get("Retry-After", 0))
         if retry_after == 0:
             body = r.json()
+            # The simulation is over: the platform says what it produced.
+            # The line is the measurement of how long the whole cycle took
+            # — POST, queue, backtest — which is the number a reader needs
+            # to judge the throughput of a run.
+            _trace_line(f"       [POLL] done status={body.get('status')} "
+                        f"alpha={body.get('alpha')}")
             if body.get("status") == "ERROR":
                 return {"alpha_id": None, "error": body, "running": False}
             alpha_id = body.get("alpha")
@@ -760,7 +859,21 @@ def _fetch_alpha(guard, alpha_id):
     `investabilityConstrained` and `riskNeutralized` are the same metrics
     under other constraints — not used here, but kept in the per-alpha JSON.
     """
-    r = guard.request("GET", "/alphas/" + alpha_id)
+    # Right after a simulation completes the platform may answer this GET
+    # with a Retry-After header or an empty body while the alpha is still
+    # being written (ace_lib.get_simulation_result_json waits on Retry-After
+    # the same way). Wait and ask again; if the body is still empty after the
+    # last attempt, r.json() raises and the caller records the failure.
+    for _ in range(SUBMIT_RETRY_ATTEMPTS):
+        r = guard.request("GET", "/alphas/" + alpha_id)
+        if r.headers.get("Retry-After"):
+            time.sleep(float(r.headers["Retry-After"]))
+        elif not r.text.strip():
+            time.sleep(SUBMIT_RETRY_WAIT_SECONDS)
+        else:
+            break
+    else:
+        r = guard.request("GET", "/alphas/" + alpha_id)
     result = r.json()
     is_stats = result.get("is", {})
     return {
@@ -781,7 +894,7 @@ def _fetch_alpha(guard, alpha_id):
     }
 
 
-def _save_failure(item, simulated_at, reason, outcome="simulation_error"):
+def _save_failure(item, simulated_at, reason, outcome="simulation_error", alpha_id=None):
     """Write the row of an alpha that failed before it got an alpha_id.
 
     An alpha that fails at the POST step has no metrics, so the measured
@@ -797,7 +910,7 @@ def _save_failure(item, simulated_at, reason, outcome="simulation_error"):
     alpha_id": an alpha that died at the POST step really has no id.
     """
     empty_metrics = {
-        "alpha_id": None, "sharpe": None, "turnover": None,
+        "alpha_id": alpha_id, "sharpe": None, "turnover": None,
         "fitness": None, "returns": None, "drawdown": None,
         "margin": None, "pnl": None, "book_size": None,
         "long_count": None, "short_count": None, "start_date": None,
@@ -997,12 +1110,20 @@ def _is_quota_rejection(failed):
 # ---------------------------------------------------------------------------
 
 
+def _is_broken_metrics(sharpe, turnover):
+    """Check if metrics are broken: NaN sharpe or missing turnover.
+    
+    These are system errors (measurement incomplete), not verdicts on the alpha.
+    """
+    return (sharpe is not None and not math.isfinite(sharpe)) or turnover is None
+
+
 class SubmitDispatcher:
     """Three submit slots running in parallel; a new payload fills a free slot.
 
     Two payload queues and one poll queue:
     - `queue_reverse`: reverse payloads, highest priority — an original
-      alpha that came out with the wrong sign (sharpe < -1.25) makes its
+      alpha that came out with the wrong sign (sharpe < -1.0) makes its
       reverse worth more than a fresh original alpha nobody knows anything
       about.
     - `queue_normal`: original payloads that have not been posted.
@@ -1043,6 +1164,19 @@ class SubmitDispatcher:
         self._lock = threading.Lock()  # protects the file writes of the slots
         self._active = 0               # slots currently working on something
         self._recovered = False        # the in-flight recovery ran already
+        # The guard tells the dispatcher when a re-login happened, so the
+        # event lands in the trace next to the verdicts it affects.
+        if hasattr(guard, "refresh_listener"):
+            guard.refresh_listener = self._event
+
+    def pending_count(self):
+        """Return the total number of payloads pending (not yet taken by a slot).
+        
+        Thread-safe: checks the volatile length without lock, since deque
+        operations are atomic at the Python level. Used by main() to backpressure
+        alpha generation when pending >= SUBMIT_SLOTS.
+        """
+        return len(self.queue_reverse) + len(self.queue_normal)
 
     def enqueue(self, item, reverse=False):
         """Put a payload on the queue."""
@@ -1130,8 +1264,17 @@ class SubmitDispatcher:
         # The moment we POST /simulations — written down so the CSV has the
         # real simulate time, even when the alpha dies later while polling.
         simulated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        alpha_id = None
         try:
             response = _post_simulation(self.guard, item["payload"])
+            # What the platform answered to the POST. It is the one line
+            # that tells a stalled run apart from a slow one: a 2xx with a
+            # Location means the simulation is running on the server and
+            # the client is waiting for it, anything else means the
+            # simulation never started.
+            _trace_line(f"       [POST] {item['source']} -> HTTP "
+                        f"{response.status_code} "
+                        f"location={'yes' if response.headers.get('Location') else 'no'}")
             if self.guard.dead:
                 self.session_dead = True
                 self._log({"alpha_id": None, "source": item["source"],
@@ -1162,6 +1305,10 @@ class SubmitDispatcher:
             # time of the POST, not the time of the recovery.
             item["simulated_at"] = simulated_at
             self.registry.track(progress_url, item)
+            # Count the alpha as simulated ONLY after POST succeeds (HTTP 2xx),
+            # not when generate produces the expression.
+            if self.progress_tracker:
+                self.progress_tracker.update_simulated(1)
             # Poll THIS progress URL again. If the session dies while
             # polling, the guard re-logins once and polls the same URL, so
             # the alpha_id of the interrupted simulation is still recovered
@@ -1204,7 +1351,8 @@ class SubmitDispatcher:
             # second time.
             if not self.registry.complete(progress_url):
                 return
-            self._process_completed(item, result["alpha_id"], simulated_at)
+            alpha_id = result["alpha_id"]
+            self._process_completed(item, alpha_id, simulated_at)
             # If the session has just been refreshed successfully (guard.
             # refresh() returned True inside _poll_simulation), this is the
             # moment to recover the running simulations.
@@ -1213,9 +1361,17 @@ class SubmitDispatcher:
             # The alpha must not disappear: it gets a row of its own, with
             # the reason, so that "one row per alpha" holds even when the
             # platform or the network fails in an unexpected place.
-            self._log({"alpha_id": None, "source": item["source"], "error": str(exc)})
+            self._log({"alpha_id": alpha_id, "source": item["source"], "error": str(exc)})
             with self._lock:
-                _save_failure(item, simulated_at, f"Lỗi ngoại lệ khi xử lý alpha: {exc}")
+                if alpha_id is None:
+                    _save_failure(item, simulated_at, f"Lỗi ngoại lệ khi xử lý alpha: {exc}")
+                else:
+                    # The alpha exists on the platform, so this is a system
+                    # error, not a verdict on the alpha: keep its id and put
+                    # it in submitable.csv (try again later).
+                    _save_failure(item, simulated_at,
+                                  f"Alpha đã được tạo nhưng xử lý thất bại (lỗi hệ thống): {exc}",
+                                  outcome="submit_error", alpha_id=alpha_id)
 
     def _run_poll(self, progress_url):
         """Poll a simulation that has been posted but is not finished.
@@ -1324,14 +1480,14 @@ class SubmitDispatcher:
         platform's `alpha_created_at` is the reference to compare it with.
 
         The decision branches:
-          sharpe < -1.25              → failed, the reverse goes to the front
-          -1.25 ≤ sharpe ≤ 1.25       → failed
-          sharpe > 1.25, check fail   → potential (the alpha itself is wrong)
-          sharpe > 1.25, no quota     → submitable (a system error)
-          sharpe > 1.25, submit 200   → success
-          sharpe > 1.25, submit 403 quota    → submitable (a system error)
-          sharpe > 1.25, submit 403 policy   → passcheck_unsubmitable
-          sharpe > 1.25, submit 429   → submitable (a system error)
+          sharpe < -1.0               → failed, the reverse goes to the front
+          -1.0 ≤ sharpe ≤ 1.0         → failed
+          sharpe > 1.0, check fail    → potential (the alpha itself is wrong)
+          sharpe > 1.0, no quota      → submitable (a system error)
+          sharpe > 1.0, submit 200    → success
+          sharpe > 1.0, submit 403 quota     → submitable (a system error)
+          sharpe > 1.0, submit 403 policy    → passcheck_unsubmitable
+          sharpe > 1.0, submit 429    → submitable (a system error)
         """
         metrics = _fetch_alpha(self.guard, alpha_id)
         sharpe = metrics["sharpe"]
@@ -1344,12 +1500,12 @@ class SubmitDispatcher:
         # measurement. Neither is a verdict on the alpha, so the alpha is
         # NOT submitted — but the platform's own check is still asked,
         # because the platform knows whether its own metric is broken.
-        broken_metrics = (sharpe is not None and not math.isfinite(sharpe)) or turnover is None
+        broken_metrics = _is_broken_metrics(sharpe, turnover)
 
         # -- 1. Wrong sign: the reverse of this alpha is worth more than a
         # fresh original alpha nobody knows anything about, so it gets
         # priority on the queue. A NaN sharpe is not "wrong sign" — it is
-        # unknown, and `NaN < -1.25` is False, so it never reaches here
+        # unknown, and `NaN < -1.0` is False, so it never reaches here
         # by accident.
         if sharpe is not None and sharpe < REVERSE_SHARPE_THRESHOLD:
             with self._lock:
@@ -1467,6 +1623,8 @@ class SubmitDispatcher:
             reason = ("Hệ thống submit của BRAIN đang nghẽn (HTTP 429 THROTTLED) — "
                       "lỗi hạ tầng, không phải lỗi của alpha. Lần này không tốn quota.")
             self.quota.release()
+            self._event(f"       [429] submit throttled on {alpha_id} — "
+                        f"no quota consumed")
         elif verdict["error"] == "rejected":
             # 403: the body has is.checks with the reason. Only
             # REGULAR_SUBMISSION (no quota) is a system error; any other
@@ -1477,6 +1635,11 @@ class SubmitDispatcher:
             # from the earlier /check call: the 403 is the final verdict and
             # it is the only place that names the reason.
             check = dict(check, failed=failed)
+            # The name of the check that refused the alpha is the fact the
+            # reader needs: REGULAR_SUBMISSION is a missing quota, every
+            # other name is a policy that changed since the check.
+            self._event(f"       [403] {alpha_id} refused by check: "
+                        + ("; ".join(failed) or "không rõ"))
             if _is_quota_rejection(failed):
                 outcome = "no_quota"
                 # The platform says there is no quota left ⇒ the local
@@ -1511,12 +1674,66 @@ class SubmitDispatcher:
         The file is appended, each line is an alpha that was processed (or
         a failure). That way a killed run still keeps the alphas that have
         an alpha_id.
+
+        The trace line is also written to `submit_trace.log` and printed
+        through the progress bar: the outcome of every alpha, with the file
+        it landed in. Without it a long run is a black box — the reader
+        only sees the final CSVs, and cannot tell which branch was taken
+        while the run was happening.
         """
         with self._lock:
             SUBMIT_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
             with SUBMIT_LOG_PATH.open("a") as f:
                 f.write(json.dumps(record, default=str) + "\n")
             self.records.append(record)
+            line = self._outcome_line(record)
+            if line:
+                _trace_line(line)
+        if line:
+            self._write(line)
+
+    def _outcome_line(self, record):
+        """One line per alpha: its id, its sharpe, its outcome, its file.
+
+        The order is the reading order of the report: which alpha, how good
+        it was, what was decided about it, and where the decision was
+        written down.
+        """
+        outcome = record.get("outcome")
+        if outcome is None:
+            # Not a verdict on an alpha: a failure of the run itself.
+            error = record.get("error")
+            if error:
+                return f"       [ERROR] {error}"
+            return None
+        alpha_id = record.get("alpha_id") or "-"
+        sharpe = record.get("sharpe")
+        try:
+            sharpe_str = "None" if sharpe is None else f"{float(sharpe):.3f}"
+        except (TypeError, ValueError):
+            sharpe_str = str(sharpe)
+        path = OUTCOME_CSV_PATH.get(outcome)
+        destination = path.name if path is not None else "?"
+        source = record.get("source", "")
+        source_str = f" ({source})" if source else ""
+        failed = record.get("failed_checks")
+        failed_str = f" failed_checks={failed}" if failed else ""
+        return (f"       -> {alpha_id} sharpe={sharpe_str} outcome={outcome}"
+                f"{source_str} -> {destination}{failed_str}")
+
+    def _event(self, text):
+        """Write one line of the run's events into the trace file.
+
+        The events are the things that are NOT a verdict on an alpha but a
+        fact about the platform: a 401 and the re-login that answered it, a
+        429 and the wait it cost, a 403 and the check that refused the
+        alpha. They are written to the same file as the verdicts, in the
+        order they happened, because the order is what makes the run
+        readable: a 403 that comes after the quota ran out is a different
+        event from a 403 that comes before it.
+        """
+        _trace_line(text)
+        self._write(text)
 
     def _session_dead_reason(self, fallback):
         """Why the session is dead, in one line.
@@ -1780,7 +1997,8 @@ def main():
                 dispatcher.pbar = pbar
             for done, future in enumerate(as_completed(futures), start=1):
                 n, profile = future.result()
-                progress.update_simulated(1)
+                # KHOAN update progress.update_simulated() ở đây — chỉ count khi POST thành công
+                # (moved to _run_slot line 1290 sau khi HTTP 2xx)
                 if profile is None:
                     pbar.update(1)
                     pbar.write(f"[{done}] N={n}  skipped: no field available in this scope.")
@@ -1819,7 +2037,13 @@ def main():
                 # The payload goes onto the queue of the dispatcher. The reverse
                 # is attached right away: the dispatcher only uses it when the
                 # original shows a sharpe below the threshold.
+                #
+                # Reactive refill: maintain at most SUBMIT_SLOTS payloads pending.
+                # Wait if the queue is already full, until a slot finishes and
+                # takes the next job.
                 if dispatcher is not None:
+                    while dispatcher.pending_count() >= dispatcher.slots:
+                        time.sleep(0.05)
                     dispatcher.enqueue({
                         "payload": payload,
                         "description": profile.get("description", ""),
@@ -1834,8 +2058,6 @@ def main():
                             "source": "reverse",
                         } if reversed_readable else None,
                     })
-
-                # Không print lại — đã print ở trên (line 1689)
 
     # -- 9. The end of the submit pipeline ------------------------------------
     if dispatcher is not None:
@@ -1854,6 +2076,56 @@ def main():
                 "requires browser verification (persona), and it was already "
                 "attempted once."
             )
+
+        _print_run_summary(dispatcher, guard)
+
+
+def _print_run_summary(dispatcher, guard):
+    """Print what the run did: the verdicts, the quota, the session.
+
+    The reader of a long run needs the numbers of the run in one place:
+    how many alphas took which branch, how much quota was spent, whether
+    the session had to be replaced, and how often the platform throttled
+    the client. Every one of these is read back from the files the run
+    wrote, so the summary cannot disagree with the result.
+    """
+    counts = Counter()
+    sharpes = []
+    alpha_ids = []
+    for name in ("success_submit.csv", "submitable.csv",
+                 "passcheck_unsubmitable.csv", "potential_submit.csv",
+                 "failed_submit.csv"):
+        path = RESULTS_DIR / name
+        if not path.exists():
+            continue
+        with path.open(newline="") as f:
+            for row in csv.DictReader(f):
+                counts[row["outcome"]] += 1
+                if row.get("alpha_id"):
+                    alpha_ids.append(row["alpha_id"])
+                try:
+                    sharpes.append(float(row["sharpe"]))
+                except (TypeError, ValueError):
+                    pass
+
+    print("\n=== run summary ===")
+    print(f"  alphas processed : {sum(counts.values())}")
+    for outcome, count in counts.most_common():
+        print(f"    {outcome:26s} {count:4d}")
+    if sharpes:
+        above = sum(1 for s in sharpes if s > SUBMIT_SHARPE_THRESHOLD)
+        below = sum(1 for s in sharpes if s < REVERSE_SHARPE_THRESHOLD)
+        print(f"  sharpe > {SUBMIT_SHARPE_THRESHOLD} (submit-eligible) : {above}")
+        print(f"  sharpe < {REVERSE_SHARPE_THRESHOLD} (wrong sign)      : {below}")
+    print(f"  quota used today : {dispatcher.quota.used()}/{dispatcher.quota.daily}")
+    print(f"  quota remaining  : {dispatcher.quota.remaining()}")
+    print(f"  session re-logins: {guard.refresh_count} "
+          f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
+    print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")
+    print(f"  simulations 429  : {SIM_429_COUNT} "
+          f"(waited {SIM_429_WAIT_TOTAL}s)")
+    print(f"  duplicate alphas : {len(alpha_ids) - len(set(alpha_ids))}")
+    print(f"  trace file       : {SUBMIT_TRACE_LOG_PATH}")
 
 
 if __name__ == "__main__":

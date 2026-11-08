@@ -67,6 +67,7 @@ def results_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "ALPHA_DIR", root / "alphas")
     monkeypatch.setattr(main, "SUBMIT_LOG_PATH", root / "submitted_alphas.jsonl")
     monkeypatch.setattr(main, "SUBMIT_QUOTA_LOG_PATH", root / "submit_quota.log")
+    monkeypatch.setattr(main, "SUBMIT_TRACE_LOG_PATH", root / "submit_trace.log")
     monkeypatch.setattr(main, "OUTCOME_CSV_PATH", {
         "submitted": root / "success_submit.csv",
         "no_quota": root / "submitable.csv",
