@@ -315,7 +315,7 @@ Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`
 
 | Module | Class / hàm | Concept |
 |---|---|---|
-| `Functions/submit/config.py` | hằng số | knob của submit pipeline + đường dẫn 5 file kết quả |
+| `Functions/constants.py` | hằng số | toàn bộ hằng số của dự án: đường dẫn, knob, ngưỡng, schema |
 | `Functions/auth/session_guard.py` | `SessionGuard` | một session BRAIN, re-login đúng một lần |
 | `Functions/submit/quota.py` | `SubmitQuota` | quota 4 submit/ngày, cửa sổ 24h neo 15:00 UTC+7 |
 | `Functions/submit/simulation_registry.py` | `SimulationRegistry` | các simulation đang chạy, phục hồi sau session chết |
@@ -324,7 +324,7 @@ Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`
 | `Functions/display/display.py` | `display_lines`, `display_reverse_line`, `ProgressTracker` | cái hiện ra terminal |
 | `Functions/submit/dispatcher.py` | `SubmitDispatcher` | 3 slot, 3 hàng đợi, các nhánh quyết định |
 
-Quy ước: hằng số của submit pipeline đọc lúc gọi qua `cfg.NAME` (không `from ... import NAME`), nên một test chỉ cần patch một giá trị trên `Functions.submit.config` là mọi nơi thấy giá trị đó.
+Quy ước: hằng số của dự án đọc lúc gọi qua `const.NAME` (không `from ... import NAME`), nên một test chỉ cần patch một giá trị trên `Functions.constants` là mọi nơi thấy giá trị đó.
 
 ### 11.1 Cây package của `Functions/`
 
@@ -332,10 +332,11 @@ Quy ước: hằng số của submit pipeline đọc lúc gọi qua `cfg.NAME` (
 
 | Thư mục | Nội dung |
 |---|---|
+| `Functions/constants.py` | toàn bộ hằng số module-level của dự án (ngoài `main.py`) |
 | `Functions/auth/` | `login.py` (`BrainLogin`), `session_guard.py` (`SessionGuard`) |
 | `Functions/catalog/` | `cache.py` (`.npz` theo scope × field type), `data.py` (`CatalogAPI`/`BrainData`/`CatalogBuilder`), `operator_table.py` (`OperatorTable`) |
 | `Functions/generation/` | `expression_builder.py`, `operator_builders.py`, `alpha_worker.py`, `llm/` (`builder.py`, `description.py`, `readable.py`) |
-| `Functions/submit/` | `config.py`, `dispatcher.py`, `brain_api.py`, `quota.py`, `result_store.py`, `simulation_registry.py` |
+| `Functions/submit/` | `dispatcher.py`, `brain_api.py`, `quota.py`, `result_store.py`, `simulation_registry.py` |
 | `Functions/display/` | `display.py` |
 | `Functions/utils/` | `random.py` (`IntegerSampler`, `FloatSampler`) |
 | `Functions/testing/` | `mock_brain.py` (fake platform cho test offline) |

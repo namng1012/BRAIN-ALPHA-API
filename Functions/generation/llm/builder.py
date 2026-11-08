@@ -18,59 +18,10 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from Functions import constants as const
+
 from . import readable
 
-READABLE_PROMPT = """You document quantitative expressions for human readers.
-You do NOT write, edit, simplify or reorder executable FASTEXPR.
-
-Python has already chosen which subexpressions get a name. For each entry in
-requested_node_ids, propose a short name for it. You may not add a node that is
-not requested, and you may not drop one: Python keeps a name either way.
-
-Every argument below is already resolved for you. A field argument carries what
-that field measures, a call argument carries what that operator does together
-with its own resolved arguments, a number argument carries the literal value.
-Use those meanings. Never guess what a field means from its name.
-
-Return JSON matching the supplied schema, nothing else.
-
-aliases: one entry per requested_node_ids, and no other entries. If you cannot
-name one, leave it out; Python will supply a safe deterministic name.
-- The name must NOT be any word in forbidden_alias_names. That list holds every
-  operator name, every field name and every keyword used by the expression.
-- The name must NOT be the name of the operator it names, nor a near copy of it.
-  "vec_avg" cannot be called "vec_avg" or "vec_average"; call it
-  "average_vector" instead. "ts_regression" cannot be called "ts_regression";
-  call it "regression_fit" instead. "rank" cannot be called "rank" or "ranked";
-  call it "relative_score" instead.
-- Name what the call computes, in your own words. NEVER invent what a vendor
-  field means; rely only on the supplied metadata.
-- Do not name every rank(). A rank of a field is usually not worth a name.
-
-implementation: describe what the expression computes, step by step, starting at
-the outermost call and working inwards. For each step, say what it measures in
-the terms of the field descriptions you were given, and keep the exact numeric
-parameters. Do not invent units or timing that the metadata does not state.
-Write it as flowing prose, not as a list of the instruction lines above.
-Keep it under 700 characters. Describe the expression only: no code examples, no
-"the user wants to" framing, no closing summary, no usage instructions.
-
-hypothesis: always give one, in one or two sentences, built on what the fields
-measure. State the economic mechanism the signal could be capturing. For example,
-a signal built from analyst earnings revisions and a valuation field could be
-capturing the market underreacting to changes in expected profitability. Say
-inside the text that the operators were drawn at random, so this is a guess about
-the mechanism and not a finding. Never answer with null and never refuse: a
-field without a description still measures something, and you can say what the
-signal combines even when you cannot say what the vendor field means.
-Keep it under 400 characters.
-
-hint: one concrete next step to test, written as a full sentence. For example,
-"test whether the signal still works on the TOP500 universe". Never repeat the
-wording of these instructions, and never answer with null unless you truly have
-no idea; an empty field is worse than an ordinary suggestion. Keep it under 300
-characters.
-"""
 
 class ReadableAlphaBuilder:
     """Turn a FASTEXPR into the readable form that gets submitted to the platform.
@@ -153,7 +104,7 @@ class ReadableAlphaBuilder:
         if llm is not None and required:
             try:
                 plan = llm.with_structured_output(cls.Plan).invoke([
-                    ("system", READABLE_PROMPT),
+                    ("system", const.READABLE_PROMPT),
                     ("human", "Return JSON. Input:\n" + json.dumps(payload, default=str, separators=(",", ":"))),
                 ])
             except Exception as error:
@@ -238,7 +189,7 @@ class ReadableAlphaBuilder:
         if llm is not None and required:
             try:
                 plan = llm.with_structured_output(cls.Plan).invoke([
-                    ("system", READABLE_PROMPT),
+                    ("system", const.READABLE_PROMPT),
                     ("human", "Return JSON. Input:\n" + json.dumps(payload, default=str, separators=(",", ":"))),
                 ])
             except Exception as error:

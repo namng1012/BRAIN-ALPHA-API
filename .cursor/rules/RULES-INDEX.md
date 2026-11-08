@@ -8,7 +8,8 @@ Quick reference for all rules in `.cursor/rules/`. Read this first; load a speci
 2. **Safety** — `13-no-silent-control-flow`
 3. **Output style** — `15-no-yapping` > `07-output-format` > `12-do-only-what-asked`
 4. **Scope** — `12-do-only-what-asked` (default for new work)
-5. **Logging** — `14-diary-logging` (opt-in only)
+5. **Git** — `17-no-unrequested-git` (no commit/push/branch without explicit request)
+6. **Logging** — `14-diary-logging` (opt-in only)
 
 ## All rules
 
@@ -30,6 +31,7 @@ Quick reference for all rules in `.cursor/rules/`. Read this first; load a speci
 | 14 | `14-diary-logging.mdc` | always | Append to `Diary/<chat-id>.md` only on opt-in trigger |
 | 15 | `15-no-yapping.mdc` | always | No yap; short, dense, complete replies |
 | 16 | `16-reference-code-readonly.mdc` | globs `ACE_API__Gold_/**` | Reference code is read-only; never edit, never copy verbatim |
+| 17 | `17-no-unrequested-git.mdc` | always | Git writes (commit/push/branch/reset…) need an explicit user request; read-only git is fine |
 
 ## Loading discipline
 

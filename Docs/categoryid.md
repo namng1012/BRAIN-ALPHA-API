@@ -51,7 +51,8 @@ Các scope khác thiếu một số category, ví dụ `USA_0_*` thiếu `imbala
 ## 4. Cách sinh lại bảng
 
 ```python
-from Functions.catalog.cache import CatalogCache, FIELD_TYPES
+from Functions.catalog.cache import CatalogCache
+from Functions.constants import FIELD_TYPES
 
 scope = {"region": "USA", "delay": 1, "universe": "TOP3000"}
 cache = CatalogCache()
@@ -62,4 +63,4 @@ for field_type in FIELD_TYPES:
     print(field_type, frame.groupby("categoryid").size())
 ```
 
-Số liệu đổi khi snapshot được fetch lại (tối đa 15 ngày, xem `CATALOG_MAX_AGE_SECONDS` trong `Functions/catalog/cache.py`).
+Số liệu đổi khi snapshot được fetch lại (tối đa 15 ngày, xem `CATALOG_MAX_AGE_SECONDS` trong `Functions/constants.py`).

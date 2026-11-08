@@ -11,31 +11,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from Functions.catalog.cache import CACHE_DIR
+from Functions import constants as const
 from Functions.catalog.data import BrainData
-
-# The operator table sits next to the scope snapshots in the cache folder.
-OPERATORS_CSV_PATH=CACHE_DIR / "operators.csv"
-
-
-# The data-field arguments of an operator call. The numeric and keyword
-# arguments (d, k, lag, rettype, filter, std) are not matrix fields, so
-# ts_corr(x, y, d) counts as two inputs and ts_mean(x, d) as one.
-DATA_ARGS={"x", "y", "z", "input", "input1", "input2", "input3"}
-
-# The buckets, in the order a FASTEXPR walks through the data flow. The order
-# is the order the rows appear in the CSV.
-BUCKETS=(
-    "MATRIX_BINARY",
-    "MATRIX_UNARY",
-    "MATRIX_GENERATED",
-    "VARIADIC",
-    "SELECT",
-    "BOOLEAN",
-    "VECTOR",
-    "GROUP",
-    "GROUPING",
-)
 
 
 class OperatorTable:
@@ -46,12 +23,12 @@ class OperatorTable:
     every operator falls into exactly one bucket.
     """
 
-    def __init__(self, data: BrainData, path: Path=OPERATORS_CSV_PATH):
+    def __init__(self, data: BrainData, path: Path=const.OPERATORS_CSV_PATH):
         self.data=data
         self.path=path
 
     @staticmethod
-    def load(path: Path=OPERATORS_CSV_PATH) -> pd.DataFrame:
+    def load(path: Path=const.OPERATORS_CSV_PATH) -> pd.DataFrame:
         """Read the cached table from disk.
 
         `category` comes back as an ordered categorical so it sorts in the same
@@ -59,7 +36,7 @@ class OperatorTable:
         """
         table=pd.read_csv(path, encoding="utf-8")
         table["category"]=pd.Categorical(
-            table["category"], categories=BUCKETS, ordered=True
+            table["category"], categories=const.BUCKETS, ordered=True
         )
         return table
 
@@ -110,7 +87,7 @@ class OperatorTable:
         condition rather than a value, and BOOLEAN returns a 0/1 mask rather than
         a value. Every operator falls in exactly one.
         """
-        is_select=len(args) >= 3 and all(n in DATA_ARGS for n in args)
+        is_select=len(args) >= 3 and all(n in const.DATA_ARGS for n in args)
         # bucket and densify are named explicitly: their typing is stated only in
         # their prose description, and matching on that wording would silently
         # reclassify them the day WorldQuant rewords it. group_cartesian_product
@@ -146,7 +123,7 @@ class OperatorTable:
         # ranked or z-scored on its own.
         if name == "ts_step":
             return "MATRIX_GENERATED"
-        n_matrix=sum(1 for n in args if n in DATA_ARGS)
+        n_matrix=sum(1 for n in args if n in const.DATA_ARGS)
         return "MATRIX_BINARY" if n_matrix == 2 else "MATRIX_UNARY"
 
     def fetch(self) -> pd.DataFrame:
@@ -191,7 +168,7 @@ class OperatorTable:
         # alphabetically: the declaration order follows the data flow a FASTEXPR
         # walks through, so reading the CSV top to bottom walks the same path.
         table["category"]=pd.Categorical(
-            table["category"], categories=BUCKETS, ordered=True
+            table["category"], categories=const.BUCKETS, ordered=True
         )
         table=table.sort_values(["category", "name"])
         table.to_csv(self.path, index=False, encoding="utf-8")

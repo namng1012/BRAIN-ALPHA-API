@@ -1,0 +1,36 @@
+---
+description: Git writes (commit, add, push, branch, merge, reset, rebase, stash, tag) require an explicit user request; never run them on the agent's own initiative
+alwaysApply: true
+---
+
+# Rule 17 — No Unrequested Git Operations
+
+The agent may READ the repository freely. It may not WRITE to it — the git history and the working tree belong to the user.
+
+## Always
+
+- `git status`, `git diff`, `git log`, `git show`, `git blame`, `git ls-files` — safe, read-only, do them whenever useful.
+- Every git WRITE runs **only after the user explicitly asks for it in the conversation**, with a clear instruction naming the operation ("commit these changes", "push to origin", "make a branch", "undo the last commit").
+- When the user asks for a commit, report the message you used and the hash.
+
+## Never (without an explicit request)
+
+- `git commit` — the agent never decides on its own that the work is "done" and seals it.
+- `git add`, `git rm`, `git mv`, `git restore`, `git checkout -- <path>`, `git reset`, `git revert` — these change what the next commit contains; the user decides what belongs in it.
+- `git push`, `git pull`, `git fetch`, `git clone` — network-visible and can rewrite remote history.
+- `git branch`, `git merge`, `git rebase`, `git cherry-pick`, `git stash`, `git tag`, `git gc`, `git clean` — all mutate history or the working tree.
+- `git config --global/--local`, `git init`, `git remote add/set-url` — change repository or machine configuration.
+
+## Why
+
+The user's working tree is the source of truth of a research codebase that accompanies a paper. A commit is a claim about what a run produced; making that claim is the user's call, not the agent's. Silent commits also destroy the user's ability to review a diff before it is sealed, and make `git reset` the only way to undo an unwanted history entry.
+
+## Exceptions
+
+- The user asks for the operation in the current conversation → do exactly that operation, nothing more (no extra `--amend`, no extra `push`).
+- The user's own tooling (an IDE, a pre-commit hook, a CI script) performs the commit → not the agent's action, no rule broken.
+- Read-only inspection is never a violation, even when the turn ends with uncommitted changes: **leaving the working tree dirty is the correct default state.**
+
+## Note
+
+The agent DOES edit files and DOES report that files are modified. It stops there. A summary of changed files is not a commit and does not need permission.

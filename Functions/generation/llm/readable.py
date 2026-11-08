@@ -27,6 +27,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from Functions import constants as const
+
 
 class ParseError(ValueError):
     """The expression is not a subset of the syntax this parser accepts.
@@ -92,17 +94,6 @@ class Token:
     end: int
 
 
-TOKEN_RE = re.compile(
-    r'''(?P<WS>\s+)
-       |(?P<STRING>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')
-       |(?P<NUMBER>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)
-       |(?P<IDENT>[A-Za-z_][A-Za-z_0-9]*)
-       |(?P<OP>\*\*|<=|>=|==|!=|&&|\|\||[()+\-*/%<>=!~?:,.\[\]])
-       |(?P<BAD>.)''',
-    re.VERBOSE | re.DOTALL,
-)
-
-
 def tokenize(source: str) -> list[Token]:
     """Split `source` into lexemes, each keeping its exact original spelling.
 
@@ -110,7 +101,7 @@ def tokenize(source: str) -> list[Token]:
     belongs to no token class raises ParseError rather than being skipped.
     """
     result: list[Token] = []
-    for m in TOKEN_RE.finditer(source):
+    for m in const.TOKEN_RE.finditer(source):
         typ = m.lastgroup or "BAD"
         value = m.group()
         if typ == "WS":
@@ -140,20 +131,6 @@ class Node:
     children: list[Node] = field(default_factory=list)
     node_id: str = ""
     depth: int = 0
-
-
-# Binding powers used solely for parsing and equivalence validation. An
-# unrecognized syntax fails the parse rather than guessing its meaning.
-INFIX_BP: dict[str, tuple[int, int]] = {
-    "||": (10, 11), "or": (10, 11),
-    "&&": (20, 21), "and": (20, 21),
-    "==": (30, 31), "!=": (30, 31),
-    "<": (40, 41), "<=": (40, 41), ">": (40, 41), ">=": (40, 41),
-    "+": (50, 51), "-": (50, 51),
-    "*": (60, 61), "/": (60, 61), "%": (60, 61),
-    "**": (80, 80),
-}
-PREFIX_OPS = {"+", "-", "!", "~", "not"}
 
 
 class FastExprParser:
@@ -207,7 +184,7 @@ class FastExprParser:
         what stops `a + b * c` from grouping as `(a + b) * c`.
         """
         t = self.take()
-        if t.text in PREFIX_OPS and t.typ != "STRING":
+        if t.text in const.PREFIX_OPS and t.typ != "STRING":
             rhs = self.expr(70)
             lhs = Node("unary", t.start, rhs.end, t.text, [rhs])
         elif t.text == "(":
@@ -259,7 +236,7 @@ class FastExprParser:
                 no = self.expr(5)
                 lhs = Node("ternary", lhs.start, no.end, children=[lhs, yes, no])
                 continue
-            bp = INFIX_BP.get(t.text)
+            bp = const.INFIX_BP.get(t.text)
             if bp is None or bp[0] < min_bp:
                 break
             op = self.take()
@@ -336,12 +313,6 @@ def node_signature(node: Node, aliases: dict[str, Node] | None = None,
 # ---------------------------------------------------------------------------
 # Node candidates and the deterministic selection of the nodes to name
 # ---------------------------------------------------------------------------
-
-RESERVED = {
-    "true", "false", "nan", "null", "none", "and", "or", "not", "if", "else",
-    "alpha", "inf", "infinity",
-}
-ALIAS_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 def original_identifiers(source: str) -> set[str]:
@@ -462,7 +433,7 @@ def deterministic_choices(root: Node, candidates: list[dict], source: str,
     # an assignment never refers to a name that is defined below it.
 
     nodes_in_order = [n for n in postorder(root) if n.node_id in set(chosen_ids)]
-    reserved = original_identifiers(source) | RESERVED | (extra_forbidden or set())
+    reserved = original_identifiers(source) | const.RESERVED | (extra_forbidden or set())
     names: list[AliasChoice] = []
     used: dict[str, int] = {}
     op_stem = {
@@ -505,12 +476,12 @@ def merge_model_names(required: list[AliasChoice], model_aliases: list[AliasChoi
     kept in that case, and the substitution is reported in the notes.
     """
     by_id = {a.node_id: a.name for a in model_aliases}
-    occupied = original_identifiers(source) | RESERVED | set(all_operator_names)
+    occupied = original_identifiers(source) | const.RESERVED | set(all_operator_names)
     output: list[AliasChoice] = []
     notes: list[str] = []
     for chosen in required:
         proposal = by_id.get(chosen.node_id, chosen.name)
-        if not ALIAS_RE.fullmatch(proposal) or proposal in occupied:
+        if not const.ALIAS_RE.fullmatch(proposal) or proposal in occupied:
             notes.append(f"Replaced unsafe LLM alias {proposal!r} at {chosen.node_id}")
             proposal = chosen.name
         if proposal in occupied:

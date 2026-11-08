@@ -2152,3 +2152,47 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Impact on reported results:** Không có. Cả 5 mục xóa đều là dead code theo định nghĩa trên; 3 method được giữ lại là capability, không ảnh hưởng số liệu nào. Việc xác nhận "không đổi behavior" dựa vào golden snapshot 20 profile (`replicate` + `simulation_payload` khớp bit-exact) và 73/73 test.
 
 **Sentiment:** 6 — tiêu chí dead-code tự nhiên nhưng cần nêu rõ để reviewer không hỏi vì sao giữ lại 3 method.
+
+## 2026-11-08T16:05:45Z | methodology | score: 7
+
+**Decision:** `Functions/constants.py` giữ **mọi hằng số module-level** của dự án; `main.py` giữ knob của một lần chạy; hằng số class-level (`ExpressionBuilder.PLATFORM_OPERATOR_LIMIT`, `MatrixBinary.WINDOW_DAYS`, `Group.BUCKET_MIN_RANGE`…) vẫn nằm trong class.
+
+**Alternatives considered:**
+- Gom cả hằng số class-level — bị loại: 41 hằng số, đọc bằng `Class.NAME`; gom đi sẽ phá ánh xạ 1:1 giữa hằng số và operator family, và làm file hằng số ~600 dòng không có chủ đề.
+- Gom cả knob của `main.py` — bị loại (user chọn phương án chỉ module-level): knob đổi *kết quả của một run*, người dùng sửa ở đầu `main.py`; đưa vào file hằng số làm xa chỗ sửa duy nhất của một lần chạy.
+- Giữ `Functions/submit/config.py` làm alias — bị loại (user chọn xoá): hai nơi chứa cùng một hằng số là đúng cái "phân tán" cần dẹp.
+
+**Rationale:** Ranh giới là *hằng số nào mô tả tính chất của dự án* (đường dẫn, ngưỡng nền tảng, quota, schema, prompt) — những thứ đọc lúc gọi qua `const.NAME` nên test monkeypatch được một giá trị và mọi nơi thấy cùng giá trị đó. Hằng số class-level là *tham số của một họ operator* và đã có cơ chế riêng (`Class.NAME`); giữ chúng ở class giữ được tính tự chứa của class.
+
+**Impact on reported results:** Không có. Kiểm chứng bằng ba lớp: (1) 73/73 pytest pass; (2) dump giá trị 85 hằng số trước/sau — 85/85 giống hệt, chỉ thêm `REPO_ROOT` và `STATE_DIR` (path `.brain` trước đây viết inline trong `login.py`); (3) golden snapshot của các output tất định (bucket của 13 operator, arg_names, parse/render của description, tokenize + AST signature của 5 expression) — khớp bit-exact.
+
+**Sentiment:** 7 — ảnh hưởng tới cách reviewer tìm knob, nhưng không đổi một con số báo cáo nào.
+
+## 2026-11-08T16:12:42Z | methodology | score: 5
+
+**Decision:** Trong `main.py`, ranh giới display/logic là: **hàm display không trả về giá trị nghiệp vụ và chỉ gọi `print`/`pbar.write`; hàm logic không in gì và trả về kết quả**. `main()` giữ đúng 9 bước đánh số của luồng chạy cũ và là nơi duy nhất quyết định nhánh `return`.
+
+**Alternatives considered:**
+- Gom luôn các hàm `_display_*` vào `Functions/display/display.py` — bị loại: user yêu cầu "lần refactor này chỉ edit trong @main.py".
+- Tách `main()` thành nhiều step-function (`_step1_catalog()`, `_step2_session()`…) — bị loại: tăng số tầng gián tiếp mà không thu được gì; các bước đã có biến trung gian rõ ràng.
+
+**Rationale:** Luồng chạy có 9 bước với 4 nhánh `return` sớm (login fail, thiếu operator table, cache thiếu, không có session). Giữ các nhánh đó trong `main()` đảm bảo "không có gì chạy tiếp" vẫn quyết định ở một chỗ, còn hàm bên dưới chỉ là phép tính thuần.
+
+**Impact on reported results:** Không có. Kiểm chứng: 73/73 pytest pass, `main.py` import sạch, và thứ tự thao tác `pbar.update(1)` → `pbar.set_description` → `pbar.write` được giữ nguyên để output từng alpha giống hệt bản cũ.
+
+**Sentiment:** 5 — breadcrumb thủ tục, không ảnh hưởng số liệu.
+
+## 2026-11-08T16:28:51Z | methodology | score: 7
+
+**Decision:** Agent chỉ được đọc git; mọi git write (`commit`, `add`, `reset`, `push`, `branch`, `merge`, `stash`, `config`…) cần user yêu cầu tường minh trong hội thoại. Đóng gói thành Rule 17 (`alwaysApply: true`), đặt trong thang precedence ở vị trí 5 (trên Logging).
+
+**Alternatives considered:**
+- Chỉ cấm `git commit` — bị loại: `reset`, `push`, `branch`, `stash` cũng thay đổi lịch sử hoặc working tree; cấm hẹp sẽ bị lách.
+- Nhúng vào Rule 12 (do-only-what-asked) — bị loại: Rule 12 nói về phạm vi *code*; git write là hành động *lên repo*, cần quy tắc riêng để nổi bật và để kiểm tra được.
+- Cho phép commit tự động khi test pass — bị loại: commit là một tuyên bố về trạng thái repo; trong repo đi kèm paper, việc đóng gói thuộc quyền quyết định của người nghiên cứu.
+
+**Rationale:** Working tree là nguồn sự thật của một codebase nghiên cứu; commit tạo ra một claim về những gì đã chạy và cho ra, claim đó thuộc về người dùng. Agent có nghĩa vụ báo cáo file đã sửa (dirty tree) và dừng lại ở đó.
+
+**Impact on reported results:** Không ảnh hưởng số liệu nào; ảnh hưởng quy trình — 2 commit gần nhất trong lịch sử do agent tạo cần user quyết định có gỡ hay giữ.
+
+**Sentiment:** 7 — thay đổi quy trình làm việc, reviewer/người dùng sẽ hỏi vì sao agent không được commit.

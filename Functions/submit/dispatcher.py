@@ -12,7 +12,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 
-from Functions.submit import config as cfg
+from Functions import constants as const
 from Functions.submit.brain_api import BrainAPI, is_broken_metrics, is_quota_rejection
 from Functions.display.display import display_reverse_line
 from Functions.submit.result_store import ResultStore
@@ -45,7 +45,7 @@ class SubmitDispatcher:
     def __init__(self, guard, slots=None, progress_tracker=None, api=None,
                  store=None, quota=None, trace_path=None, submit_log_path=None):
         self.guard = guard
-        self.slots = cfg.SUBMIT_SLOTS if slots is None else slots
+        self.slots = const.SUBMIT_SLOTS if slots is None else slots
         self.queue_reverse = deque()   # priority
         self.queue_normal = deque()
         self.poll_queue = deque()      # already posted, only poll again
@@ -62,9 +62,9 @@ class SubmitDispatcher:
         # Where the results are written, and the calls to the platform.
         self.store = ResultStore() if store is None else store
         self.api = BrainAPI(guard, trace=self._trace_line) if api is None else api
-        self.trace_path = trace_path if trace_path is not None else cfg.SUBMIT_TRACE_LOG_PATH
+        self.trace_path = trace_path if trace_path is not None else const.SUBMIT_TRACE_LOG_PATH
         self.submit_log_path = (submit_log_path if submit_log_path is not None
-                                else cfg.SUBMIT_LOG_PATH)
+                                else const.SUBMIT_LOG_PATH)
         # Set when the guard can no longer get a session: the re-login was
         # already used, or the persona could not be verified. The slots stop
         # and the run ends.
@@ -227,7 +227,7 @@ class SubmitDispatcher:
             # the alpha_id of the interrupted simulation is still recovered
             # instead of simulating it again.
             result = self.api.poll_simulation(progress_url,
-                                              timeout=cfg.SUBMIT_POLL_TIMEOUT_SECONDS)
+                                              timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
             if self.guard.dead:
                 self.session_dead = True
                 self._log({"alpha_id": None, "source": item["source"],
@@ -309,7 +309,7 @@ class SubmitDispatcher:
             # Wait exactly the Retry-After the platform gave so the poll is
             # not too dense.
             self._enqueue_poll(progress_url)
-            time.sleep(result.get("retry_after", cfg.SUBMIT_RETRY_WAIT_SECONDS))
+            time.sleep(result.get("retry_after", const.SUBMIT_RETRY_WAIT_SECONDS))
             return
         # The claim: whoever removes the entry from the registry owns the
         # alpha. The recovery sweep and this poll can see the same finished
@@ -425,7 +425,7 @@ class SubmitDispatcher:
         # priority on the queue. A NaN sharpe is not "wrong sign" — it is
         # unknown, and `NaN < -1.0` is False, so it never reaches here
         # by accident.
-        if sharpe is not None and sharpe < cfg.REVERSE_SHARPE_THRESHOLD:
+        if sharpe is not None and sharpe < const.REVERSE_SHARPE_THRESHOLD:
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
                                               item["expression"], None, "sharpe_negative",
@@ -440,7 +440,7 @@ class SubmitDispatcher:
         # A broken sharpe is NOT "below the threshold": it is unknown, so it
         # falls through to the check instead of being written off as a
         # bad alpha.
-        if sharpe is not None and sharpe <= cfg.SUBMIT_SHARPE_THRESHOLD:
+        if sharpe is not None and sharpe <= const.SUBMIT_SHARPE_THRESHOLD:
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
                                               item["expression"], None, "sharpe_below_threshold",
@@ -631,7 +631,7 @@ class SubmitDispatcher:
             sharpe_str = "None" if sharpe is None else f"{float(sharpe):.3f}"
         except (TypeError, ValueError):
             sharpe_str = str(sharpe)
-        path = cfg.OUTCOME_CSV_PATH.get(outcome)
+        path = const.OUTCOME_CSV_PATH.get(outcome)
         destination = path.name if path is not None else "?"
         source = record.get("source", "")
         source_str = f" ({source})" if source else ""

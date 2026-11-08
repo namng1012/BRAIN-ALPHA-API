@@ -2,7 +2,7 @@ from Functions.auth.session_guard import SessionGuard
 from Functions.submit.simulation_registry import SimulationRegistry
 from Functions.submit.dispatcher import SubmitDispatcher
 from Functions.submit.quota import SubmitQuota
-from Functions.submit import config as cfg
+from Functions import constants as const
 """The thirteen scenarios of the submit pipeline, each one an independent run.
 
 Every test asserts the same five things, whatever the scenario:
@@ -346,7 +346,7 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
         with path.open(newline="") as f:
             parsed = list(csv.reader(f))
         n_columns = len(parsed[0])
-        assert n_columns == len(cfg.METRICS_CSV_COLUMNS), f"{name}: the header is torn"
+        assert n_columns == len(const.METRICS_CSV_COLUMNS), f"{name}: the header is torn"
         for row in parsed[1:]:
             assert len(row) == n_columns, (
                 f"{name}: a row is interleaved or truncated: {row!r}"
@@ -912,7 +912,7 @@ def test_reverse_alpha_priority_queue(mock_brain, results_dir):
     assert len(failed) == 1
     assert failed[0]["outcome"] == "sharpe_negative"
     assert failed[0]["source"] == "original"
-    assert float(failed[0]["sharpe"]) < cfg.REVERSE_SHARPE_THRESHOLD
+    assert float(failed[0]["sharpe"]) < const.REVERSE_SHARPE_THRESHOLD
 
     # -- 5. The submission order: the reverse was submitted BEFORE alpha 2.
     submitted = read_rows(results_dir / "success_submit.csv")
@@ -937,7 +937,7 @@ def test_reverse_alpha_priority_queue(mock_brain, results_dir):
 
     # -- 6. The quota: two real submissions, two lines in the quota log.
     assert quota_log_lines(results_dir) == 2
-    assert dispatcher.quota.remaining() == cfg.SUBMIT_DAILY_QUOTA - 2
+    assert dispatcher.quota.remaining() == const.SUBMIT_DAILY_QUOTA - 2
 
 
 def test_poll_timeout(mock_brain, dispatcher, results_dir):
@@ -959,12 +959,12 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
     }
     # The poll gives up after half a second instead of two minutes.
     monkey_timeout = 0.5
-    original = cfg.SUBMIT_POLL_TIMEOUT_SECONDS
-    cfg.SUBMIT_POLL_TIMEOUT_SECONDS = monkey_timeout
+    original = const.SUBMIT_POLL_TIMEOUT_SECONDS
+    const.SUBMIT_POLL_TIMEOUT_SECONDS = monkey_timeout
     try:
         _run_items(dispatcher, _indexed_items(5), timeout=30)
     finally:
-        cfg.SUBMIT_POLL_TIMEOUT_SECONDS = original
+        const.SUBMIT_POLL_TIMEOUT_SECONDS = original
 
     assert_invariants(results_dir, mock_brain,
                       {"submitted": 3, "submit_error": 2})

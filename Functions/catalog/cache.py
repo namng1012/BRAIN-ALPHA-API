@@ -7,7 +7,7 @@ the scope changes, and a flat cache directory would mix snapshots of different
 scopes together.
 
 np.load is lazy per archive member: a member is decompressed only when it is
-first touched. Rows are therefore stored in blocks of CHUNK_ROWS and each
+first touched. Rows are therefore stored in blocks of `CHUNK_ROWS` and each
 column is a separate member, so fetching a handful of rows touches only the
 blocks and columns it needs instead of the whole catalog.
 
@@ -37,24 +37,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# Rows per stored block. Large enough that a full scan pays little per-member
-# overhead, small enough that one sampled row does not drag in megabytes of
-# unrelated text.
-CHUNK_ROWS = 8192
-
-# Field types cached separately. MATRIX and VECTOR feed different expression
-# semantics; GROUP is not an alpha input at all, so the three are never mixed.
-FIELD_TYPES = ("MATRIX", "VECTOR", "GROUP")
-
-CACHE_DIR = Path(__file__).resolve().parents[2] / "cache"
-
-# The BRAIN catalog is a moving target: fields are added, deprecated and have
-# their coverage revised continuously. A cached .npz is a fixed snapshot, so once
-# it is older than this it is re-fetched rather than sampled. Same shape as
-# RELOGIN_THRESHOLD_SECONDS in login.py — a deadline measured from when the
-# resource was obtained, checked before it is used rather than after it turns
-# out to be wrong. 15 days is the platform's catalog update cadence.
-CATALOG_MAX_AGE_SECONDS = 15 * 24 * 3600
+from Functions import constants as const
 
 
 def frame_id(field_ids) -> str:
@@ -71,7 +54,7 @@ class CatalogCache:
     archives, deciding whether a scope is usable, and writing new ones.
     """
 
-    def __init__(self, root: Path = CACHE_DIR):
+    def __init__(self, root: Path = const.CACHE_DIR):
         self.root = root
 
     @staticmethod
@@ -90,7 +73,7 @@ class CatalogCache:
     def paths(self, scope: dict) -> dict[str, Path]:
         """Archive path of every field type of one scope, whether or not it exists."""
         folder = self.dir(scope)
-        return {ft: folder / f"{ft.lower()}.npz" for ft in FIELD_TYPES}
+        return {ft: folder / f"{ft.lower()}.npz" for ft in const.FIELD_TYPES}
 
     def cached(self, scope: dict) -> dict[str, Path] | None:
         """Return the cached archive of every field type, or None if any is missing.
@@ -128,7 +111,7 @@ class CatalogCache:
         reporting cache health cannot disagree with the run decision about
         whether to refetch.
         """
-        return CATALOG_MAX_AGE_SECONDS - self.age_seconds(paths)
+        return const.CATALOG_MAX_AGE_SECONDS - self.age_seconds(paths)
 
     def open(self, scope: dict, field_type: str) -> "ScopeCache":
         """Open the cached archive of one (scope, field type) for reading."""
@@ -144,7 +127,7 @@ class CatalogCache:
     ) -> Path:
         """Write one (scope, field type) catalog snapshot to disk as a chunked .npz."""
         columns = list(frame.columns)
-        n_chunks = max(1, (len(frame) + CHUNK_ROWS - 1) // CHUNK_ROWS)
+        n_chunks = max(1, (len(frame) + const.CHUNK_ROWS - 1) // const.CHUNK_ROWS)
 
         # Two dtype maps on purpose: `numpy` is what goes into the archive (pickle-free,
         # so allow_pickle=False stays valid), `pandas` is what `ScopeCache.take()`
@@ -165,7 +148,7 @@ class CatalogCache:
                 numpy_dtypes[col] = "str"
                 encoded = series.fillna("").astype(str).to_numpy(dtype="U")
             for k in range(n_chunks):
-                arrays[f"c::{col}::{k}"] = encoded[k * CHUNK_ROWS : (k + 1) * CHUNK_ROWS]
+                arrays[f"c::{col}::{k}"] = encoded[k * const.CHUNK_ROWS : (k + 1) * const.CHUNK_ROWS]
 
         arrays["meta"] = np.array(
             json.dumps(
@@ -174,7 +157,7 @@ class CatalogCache:
                     "field_type": field_type,
                     "fetched_at": datetime.now(timezone.utc).isoformat(),
                     "n_rows": len(frame),
-                    "chunk_rows": CHUNK_ROWS,
+                    "chunk_rows": const.CHUNK_ROWS,
                     "n_chunks": n_chunks,
                     "columns": columns,
                     "numpy_dtypes": numpy_dtypes,

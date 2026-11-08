@@ -188,7 +188,7 @@ In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operato
 
 Để đổi tập scope: sửa key `scopes` trong `config/scopes.yaml`. File này là **snapshot** của `OPTIONS /simulations` — một scope mà platform đã bỏ sẽ làm request catalog fail chứ không bị bỏ qua âm thầm.
 
-`instrumentType` không nằm trong scope vì `OPTIONS /simulations` chỉ publish **một** giá trị (`EQUITY`) — nó là hằng số nền tảng, đặt tại `Functions/catalog/data.py` (`INSTRUMENT_TYPE`) và được chèn tự động khi dựng query.
+`instrumentType` không nằm trong scope vì `OPTIONS /simulations` chỉ publish **một** giá trị (`EQUITY`) — nó là hằng số nền tảng, đặt tại `Functions/constants.py` (`INSTRUMENT_TYPE`) và được chèn tự động khi dựng query.
 
 Liệt kê toàn bộ scope hợp lệ:
 

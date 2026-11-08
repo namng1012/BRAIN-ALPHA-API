@@ -20,32 +20,12 @@ import pandas as pd
 import requests
 import yaml
 
+from Functions import constants as const
 from Functions.catalog.cache import (
-    CATALOG_MAX_AGE_SECONDS,
-    FIELD_TYPES,
     CatalogCache,
     ScopeCache,
     frame_id,
 )
-
-BRAIN_API_URL = "https://api.worldquantbrain.com"
-
-# The BRAIN catalog and simulation endpoints are scoped by
-# (instrumentType, region, delay, universe), but `OPTIONS /simulations` publishes
-# exactly one instrumentType ("EQUITY"), so it is a platform constant rather
-# than a free parameter of the experiment.
-INSTRUMENT_TYPE = "EQUITY"
-
-# The per-second rate limit is shared across the whole session, so a catalog GET
-# can return an HTML error body instead of JSON. Retry a non-JSON body a few
-# times before giving up.
-GET_MAX_ATTEMPTS = 5
-GET_RETRY_INTERVAL_SECONDS = 2
-
-# Every valid scope tuple, as enumerated in config/scopes.yaml. The list is a
-# snapshot of OPTIONS /simulations, so a scope the platform has since dropped
-# would fail the catalog request instead of being silently skipped.
-SCOPES_PATH = Path(__file__).resolve().parents[2] / "config" / "scopes.yaml"
 
 
 class CatalogAPI:
@@ -57,7 +37,7 @@ class CatalogAPI:
     meaningful per scope.
     """
 
-    def __init__(self, session: requests.Session, base_url: str = BRAIN_API_URL):
+    def __init__(self, session: requests.Session, base_url: str = const.BRAIN_API_URL):
         self.session = session
         self.base_url = base_url
 
@@ -68,16 +48,16 @@ class CatalogAPI:
         request can come back with an HTML error body instead of JSON. Retry
         on a non-JSON body until the attempt budget is exhausted.
         """
-        for attempt in range(1, GET_MAX_ATTEMPTS + 1):
+        for attempt in range(1, const.GET_MAX_ATTEMPTS + 1):
             r = self.session.get(url)
             if int(r.headers.get("X-RateLimit-Remaining-Second", 1)) <= 1:
                 time.sleep(1)
             try:
                 return r.json()
             except requests.exceptions.JSONDecodeError:
-                if attempt == GET_MAX_ATTEMPTS:
+                if attempt == const.GET_MAX_ATTEMPTS:
                     raise
-                time.sleep(GET_RETRY_INTERVAL_SECONDS)
+                time.sleep(const.GET_RETRY_INTERVAL_SECONDS)
 
     def settings(self) -> dict:
         """Return the valid simulation settings: instrumentType, region, delay, universe.
@@ -99,9 +79,9 @@ class CatalogAPI:
     def combinations(self) -> Iterator[dict]:
         """Yield every valid (region, delay, universe) scope."""
         s = self.settings()
-        for region in s["region"][INSTRUMENT_TYPE]:
-            for delay in s["delay"][INSTRUMENT_TYPE]["region"][region["value"]]:
-                for universe in s["universe"][INSTRUMENT_TYPE]["region"][region["value"]]:
+        for region in s["region"][const.INSTRUMENT_TYPE]:
+            for delay in s["delay"][const.INSTRUMENT_TYPE]["region"][region["value"]]:
+                for universe in s["universe"][const.INSTRUMENT_TYPE]["region"][region["value"]]:
                     yield {
                         "region": region["value"],
                         "delay": delay["value"],
@@ -110,7 +90,7 @@ class CatalogAPI:
 
     def _scope_query(self, scope: dict) -> str:
         return (
-            f"instrumentType={INSTRUMENT_TYPE}&region={scope['region']}"
+            f"instrumentType={const.INSTRUMENT_TYPE}&region={scope['region']}"
             f"&delay={scope['delay']}&universe={scope['universe']}"
         )
 
@@ -202,7 +182,7 @@ class CatalogBuilder:
         self,
         min_coverage: float,
         refetch_stale: bool = True,
-        scopes_path: Path = SCOPES_PATH,
+        scopes_path: Path = const.SCOPES_PATH,
         max_value_score: float | None = None,
         min_value_score: float | None = None,
     ):
@@ -245,7 +225,7 @@ class CatalogBuilder:
             paths = self.cache.cached(scope)
             if paths is None:
                 continue
-            if self.cache.age_seconds(paths) > CATALOG_MAX_AGE_SECONDS:
+            if self.cache.age_seconds(paths) > const.CATALOG_MAX_AGE_SECONDS:
                 stale.append(scope)
         return stale
 
@@ -329,7 +309,7 @@ class CatalogBuilder:
         # offered before the coverage filter rejected any.
         catalog_frame_id = frame_id(fields["fieldid"])
         paths = {}
-        for field_type in FIELD_TYPES:
+        for field_type in const.FIELD_TYPES:
             subset = fields[fields["type"] == field_type].reset_index(drop=True)
             paths[field_type] = self.cache.save(
                 scope,
@@ -432,7 +412,7 @@ class CatalogBuilder:
             n_eligible = 0
             catalog_total = 0
 
-            for field_type in FIELD_TYPES:
+            for field_type in const.FIELD_TYPES:
                 cache = ScopeCache(paths[field_type])
                 n_eligible += cache.n_rows
                 catalog_total = cache.catalog_total

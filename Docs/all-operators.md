@@ -127,7 +127,7 @@ Hai chỗ thứ tự **có ý nghĩa**, đảo là sai:
 
 ### 4.5 Đếm matrix field — chỉ đếm argument data field
 
-`DATA_ARGS = {x, y, z, input, input1, input2, input3}`
+`DATA_ARGS = {x, y, z, input, input1, input2, input3}` (trong `Functions/constants.py`)
 
 Các argument số và keyword (`d`, `k`, `lag`, `rettype`, `filter`, `std`) **không phải** matrix field:
 
@@ -338,6 +338,8 @@ Toàn bộ logic nằm trong class `OperatorTable` (`Functions/catalog/operator_
 | `.load(path=OPERATORS_CSV_PATH)` | staticmethod | Đọc CSV từ đĩa → trả về `DataFrame`, `category` là ordered categorical |
 | `.arg_names(definition)` | staticmethod | Tên đối số top-level của call đầu tiên |
 | `.bucket_of(name, definition, category, args)` | staticmethod | Bucket của một operator |
+
+`OPERATORS_CSV_PATH`, `DATA_ARGS` và `BUCKETS` nằm trong `Functions/constants.py` (hằng số dự án ở một chỗ), đọc lúc gọi qua `const.NAME`.
 
 `arg_names` và `bucket_of` là `staticmethod` vì chúng là quy tắc thuần tuý — không phụ thuộc session hay đường dẫn. `load` cũng vậy: đọc từ đĩa không cần session.
 

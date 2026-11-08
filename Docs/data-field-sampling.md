@@ -407,7 +407,7 @@ Cache format là **chunked** `.npz`, không phải parquet: `pyproject.toml` kh�
 | 4   | Field `userCount = alphaCount = 0`?                                | Giữ (§6). Chưa quyết.                                                                                                                                                                          |
 | 5   | `MIN_COVERAGE` là 1 số hay tách riêng `coverage` / `dateCoverage`? | Đang dùng chung 1 số. Tác giả có thể muốn `dateCoverage` nghiêm hơn vì nó đo độ sâu lịch sử chứ không phải độ phủ.                                                                             |
 | 6   | Bao nhiêu draw để ước lượng phân phối?                             | `main.py` hiện `FIELD_COUNTS = (2,)`, 1 scope. Chỉ là smoke test, chưa phải nghiên cứu phân phối.                                                                                                |
-| 7   | Cache cũ hơn `CATALOG_MAX_AGE_SECONDS` thì sao?                    | `refetch_stale` quyết định tải lại hay pin. Mặc định `True`. Xem `Functions/catalog/cache.py`.                                                                                                         |
+| 7   | Cache cũ hơn `CATALOG_MAX_AGE_SECONDS` thì sao?                    | `refetch_stale` quyết định tải lại hay pin. Mặc định `True`. Xem `Functions/constants.py`.                                                                                                         |
 
 
 ---

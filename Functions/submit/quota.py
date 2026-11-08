@@ -4,7 +4,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from Functions.submit import config as cfg
+from Functions import constants as const
 
 
 class SubmitQuota:
@@ -27,8 +27,8 @@ class SubmitQuota:
     """
 
     def __init__(self, path=None, daily=None):
-        self.path = Path(path) if path is not None else cfg.SUBMIT_QUOTA_LOG_PATH
-        self.daily = daily if daily is not None else cfg.SUBMIT_DAILY_QUOTA
+        self.path = Path(path) if path is not None else const.SUBMIT_QUOTA_LOG_PATH
+        self.daily = daily if daily is not None else const.SUBMIT_DAILY_QUOTA
         self._lock = threading.Lock()
         # Submissions in flight (reserved, no verdict yet). This lives only
         # in RAM: it is not written to the file, because it is not known
@@ -46,7 +46,7 @@ class SubmitQuota:
         after 15:00 the anchor is today, otherwise it is yesterday.
         """
         anchor = now_utc7.replace(
-            hour=cfg.SUBMIT_QUOTA_HOUR_UTC7, minute=0, second=0, microsecond=0
+            hour=const.SUBMIT_QUOTA_HOUR_UTC7, minute=0, second=0, microsecond=0
         )
         if now_utc7 < anchor:
             anchor -= timedelta(days=1)

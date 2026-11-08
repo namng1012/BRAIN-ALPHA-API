@@ -9,14 +9,14 @@ import csv
 import json
 from datetime import datetime, timezone
 
-from Functions.submit import config as cfg
+from Functions import constants as const
 
 
 class ResultStore:
     """Writes the rows of the outcomes and the per-alpha JSON.
 
     The rows go into the file that belongs to `outcome` (see
-    cfg.OUTCOME_CSV_PATH): success / submitable / passcheck_unsubmitable /
+    const.OUTCOME_CSV_PATH): success / submitable / passcheck_unsubmitable /
     potential / failed. All five files share one header, so they can be
     read together without fixing up columns.
 
@@ -25,10 +25,10 @@ class ResultStore:
     """
 
     def __init__(self, results_dir=None, alpha_dir=None, outcome_csv_path=None):
-        self.results_dir = results_dir if results_dir is not None else cfg.RESULTS_DIR
-        self.alpha_dir = alpha_dir if alpha_dir is not None else cfg.ALPHA_DIR
+        self.results_dir = results_dir if results_dir is not None else const.RESULTS_DIR
+        self.alpha_dir = alpha_dir if alpha_dir is not None else const.ALPHA_DIR
         self.outcome_csv_path = (outcome_csv_path if outcome_csv_path is not None
-                                 else cfg.OUTCOME_CSV_PATH)
+                                 else const.OUTCOME_CSV_PATH)
 
     def save_failure(self, item, simulated_at, reason, outcome="simulation_error",
                      alpha_id=None):
@@ -71,7 +71,7 @@ class ResultStore:
         because that moment happens in the slot, not here.
 
         `reason` is why the alpha could not be submitted, in words a reader
-        understands. By default it comes from cfg.OUTCOME_REASON[outcome]; the
+        understands. By default it comes from const.OUTCOME_REASON[outcome]; the
         caller can pass a more specific reason (with the name of the failed
         check, for instance).
         """
@@ -97,7 +97,7 @@ class ResultStore:
             "start_date": metrics.get("start_date"),
             "submittable": check.get("submittable"),
             "outcome": outcome,
-            "reason": reason or cfg.OUTCOME_REASON[outcome],
+            "reason": reason or const.OUTCOME_REASON[outcome],
             "failed_checks": ";".join(check.get("failed", [])),
             "expression": expression,
         }
@@ -109,7 +109,7 @@ class ResultStore:
         # around this call, so only one slot can be here at a time.
         write_header = not path.exists()
         with path.open("a", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=cfg.METRICS_CSV_COLUMNS)
+            writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
             if write_header:
                 writer.writeheader()
             writer.writerow(row)

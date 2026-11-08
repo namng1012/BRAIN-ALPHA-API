@@ -7,20 +7,7 @@ from urllib.parse import urljoin
 import requests
 from dotenv import load_dotenv
 
-BRAIN_API_URL = os.environ.get("BRAIN_API_URL", "https://api.worldquantbrain.com")
-
-# Re-auth before the session dies rather than after, so a dead session is never
-# observed mid-run. The pattern is the one in ace_lib.check_session_and_relogin,
-# but the constant is lower than its 2000s: 1000s (~17 min) is the margin a
-# single run gets guaranteed before the token can expire, which trades a
-# guaranteed 17-minute window for fewer logins against the 5-logins/minute and
-# 25-logins/day limits.
-RELOGIN_THRESHOLD_SECONDS = 1000
-
-# Persona verification is completed in the browser; the script polls the
-# inquiry endpoint instead of waiting for a keypress.
-PERSONA_POLL_INTERVAL_SECONDS = 5
-PERSONA_TIMEOUT_SECONDS = 600
+from Functions import constants as const
 
 
 class BrainLogin:
@@ -31,13 +18,13 @@ class BrainLogin:
 
     def __init__(
         self,
-        base_url: str = BRAIN_API_URL,
+        base_url: str = const.BRAIN_API_URL,
         state_dir: Path | None = None,
     ):
         self.base_url = base_url
         # Runtime state (session cache, persona URL) lives in one folder so
         # nothing is scattered across the project root.
-        self.state_dir = state_dir or Path(__file__).resolve().parents[2] / ".brain"
+        self.state_dir = state_dir or const.STATE_DIR
         self.session_cache_path = self.state_dir / "session.json"
         # The persona inquiry URL is written here as well as printed, so a run
         # that is detached from any terminal (nohup, systemd, cron) still
@@ -102,17 +89,17 @@ class BrainLogin:
                     f"(also saved to {self.persona_url_path})\n",
                     flush=True,
                 )
-                deadline = time.monotonic() + PERSONA_TIMEOUT_SECONDS
+                deadline = time.monotonic() + const.PERSONA_TIMEOUT_SECONDS
                 while True:
                     if s.post(inquiry_url).status_code == 201:
                         break
                     if time.monotonic() > deadline:
                         print(
                             "\nBiometrics authentication timed out after "
-                            f"{PERSONA_TIMEOUT_SECONDS}s\n"
+                            f"{const.PERSONA_TIMEOUT_SECONDS}s\n"
                         )
                         return None
-                    time.sleep(PERSONA_POLL_INTERVAL_SECONDS)
+                    time.sleep(const.PERSONA_POLL_INTERVAL_SECONDS)
             else:
                 print("\nIncorrect email or password\n")
                 return None
@@ -128,7 +115,7 @@ class BrainLogin:
         s = self.load_session()
         if s is not None:
             expiry = self.check_login(s)
-            if expiry > RELOGIN_THRESHOLD_SECONDS:
+            if expiry > const.RELOGIN_THRESHOLD_SECONDS:
                 print(f"Reusing cached session, valid for {expiry}s")
                 self.persona_url_path.unlink(missing_ok=True)
                 return s

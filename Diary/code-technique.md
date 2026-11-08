@@ -1751,3 +1751,63 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 **Reusable in:** mọi lần đổi độ sâu thư mục của một module; đặc biệt các module có path tới repo root (`cache/`, `results/`, `config/`, `.brain/`).
 
 **Sentiment:** 7 — reviewer sẽ hỏi "sao không giữ `parent.parent`"; lỗi âm thầm này đã làm hỏng 4 đường dẫn runtime.
+
+## 2026-11-08T16:05:30Z | code-technique | score: 8
+
+**Where:** `Functions/constants.py`, `Functions/{auth,catalog,generation,submit}/*.py`
+
+**Pattern:** Gom hằng số bằng AST, không bằng regex — `ast.Name` trong `Load` context mới là "tham chiếu code", nên tên nằm trong string/docstring không bị đụng.
+
+**Why:** Lần đầu dùng `re.sub(r"(?<![\w.\"'])NAME\b", "const.NAME", text)` đã phá 3 thứ: (1) dòng định nghĩa `NAME = ...` bị đổi thành `const.NAME = ...` (SyntaxError); (2) comment/docstring trong code bị đổi; (3) tên trong chuỗi (prompt LLM, regex) bị đổi. Cách đúng: `ast.parse` → duyệt `tree.body` tìm `Assign`/`AnnAssign` module-level với `target.id.isupper()` → cắt khối (kèm comment ngay phía trên) → `ast.walk` tìm `ast.Name` với `ctx=ast.Load` để biết chính xác vị trí byte-offset cần thay. Một lỗi khác: giới hạn khối bắt đầu bằng `i = start - 1` rồi lùi thêm 1 dòng → nuốt dòng `}` của khối trước, sinh `}` thừa. Phải là `i = start` rồi lùi khi dòng trước là comment.
+
+**Reusable in:** mọi lần "gom hằng số về một file" hoặc "đổi tên một symbol ở quy mô repo" — đặc biệt khi tên xuất hiện trong cả code lẫn chuỗi.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "sao không dùng find-and-replace thường"; câu trả lời nằm ở ba lỗi regex đã gây ra.
+
+## 2026-11-08T16:12:42Z | code-technique | score: 6
+
+**Where:** `main.py` — khối `_display_*` (dòng ~93–200) và khối logic (dòng ~205–360)
+
+**Pattern:** Tách "in ra terminal" khỏi "tính toán" bằng cách trả về giá trị thay vì in, và để `main()` chỉ gọi lại.
+
+**Why:** `main()` cũ dài 270 dòng, xen kẽ `print` với fetch/draw/dispatch, nên đọc một luồng thì phải lọc qua ~15 lệnh `print`. Mẫu: hàm logic (`_load_operators`, `_draw_scope`, `_soonest_cache_expiry`) **trả về dữ liệu** (`("loaded"/"written"/"missing")`, dict scope, tuple `(left, key)`), còn hàm display (`_display_operators_loaded`, `_display_cache_expiry`) chỉ nhận dữ liệu đó và in. Nhờ vậy hàm logic test được độc lập, không cần capture stdout.
+
+**Reusable in:** mọi entrypoint script dài (>200 dòng) trong dự án; đặc biệt `main.py` nếu sau này có thêm chế độ chạy song song.
+
+**Sentiment:** 6 — mẫu quen thuộc nhưng tách "logic trả về / display in" là bước đi đáng ghi.
+
+## 2026-11-08T16:18:18Z | code-technique | score: 5
+
+**Where:** `main.py` — `class RunDisplay` (dòng ~92–215)
+
+**Pattern:** Gom nhóm hàm "chỉ in" thành class với `@staticmethod`, gọi `RunDisplay.xxx(...)` — namespace thay vì tiền tố `_display_` trong tên hàm.
+
+**Why:** 14 hàm `_display_*` rải rác ở module level làm file rốt; tiền tố `_display_` đã đóng vai trò namespace nhưng vẫn phải gõ dài ở mọi call site. Class với staticmethod gom đúng nhóm và rút tên call site xuống `RunDisplay.mode()`. Dùng `@staticmethod` vì các hàm không giữ state — biến thành method thường sẽ thêm `self` không dùng.
+
+**Reusable in:** mọi script có nhóm hàm output; đặc biệt khi nhóm đó lớn (>5 hàm) và cần gọi từ nhiều nơi.
+
+**Sentiment:** 5 — breadcrumb thủ tục.
+
+## 2026-11-08T16:20:59Z | code-technique | score: 5
+
+**Where:** `main.py` — `class RunLogic` (dòng ~236–455)
+
+**Pattern:** Đối xứng với `RunDisplay`: `RunLogic` = các hàm tính toán (không in), `RunDisplay` = các hàm in (không tính), `main()` = điều phối.
+
+**Why:** Sau khi gom display vào class, phần còn lại của `main.py` vẫn là 10 hàm module-level trải dọc file, xen với class. Gom vào `RunLogic` cho file có cấu trúc: knobs → `RunDisplay` → `RunLogic` → `main()`. `RunLogic.generate_alphas` gọi `RunDisplay.*` — phụ thuộc một chiều, không vòng.
+
+**Reusable in:** mọi entrypoint script có nhiều bước; mẫu "class hàm tĩnh + một hàm điều phối" đọc theo thứ tự trên xuống.
+
+**Sentiment:** 5 — breadcrumb thủ tục.
+
+## 2026-11-08T16:26:10Z | code-technique | score: 5
+
+**Where:** `main.py` — dict `config` ở đầu `main()` (dòng ~400–455)
+
+**Pattern: chuyển knob module-level thành dict cục bộ, truyền tường minh xuống hàm cần dùng.
+
+**Why:** Knob của một lần chạy không còn là hằng số của module nữa — nó là *đầu vào* của một lần chạy. Đặt vào dict cục bộ giữ đúng tính chất "cấu hình runtime": không ai ngoài `main()` thấy được, không thể bị đổi bởi module khác. Hệ quả bắt buộc: hàm nào cần knob thì phải nhận nó qua tham số (`mode(login_allow)`, `draw_scope(builder, region_codes)`, `generate_alphas(..., field_counts, alpha_count, workers)`), thay vì đọc global — đây là điểm làm API của các hàm này trở nên rõ ràng hơn trước đây.
+
+**Reusable in:** mọi script có tập tham số chạy (knob) và entrypoint duy nhất; đặc biệt khi muốn chạy nhiều cấu hình trong cùng một process.
+
+**Sentiment:** 5 — breadcrumb thủ tục.

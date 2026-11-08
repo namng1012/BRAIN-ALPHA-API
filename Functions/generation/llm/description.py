@@ -26,24 +26,15 @@ alpha, set on the platform through PATCH /alphas/{id}.
 import json
 import re
 
-# The three labels of the required template, in order. The model must answer
-# with exactly these labels, and the answer is parsed by them.
-IDEA = "Idea"
-DATA = "Rationale for data used"
-OPERATORS = "Rationale for operators used"
+from Functions import constants as const
 
-LABELS = (IDEA, DATA, OPERATORS)
-
-# How long one part of the description may get. The platform form is small,
-# and a long rationale crowds out the expression next to it.
-PART_LIMIT = 400
 
 # The order the labels appear in, so the output always reads in the same way.
 # A label is recognised anywhere in the text, not only at the start of a line:
 # the model sometimes writes the next label inline, and a label left inside a
 # body would be rendered twice.
 _HEAD = re.compile(
-    r"\b(?:" + "|".join(re.escape(label) for label in LABELS) + r")\s*:\s*",
+    r"\b(?:" + "|".join(re.escape(label) for label in const.LABELS) + r")\s*:\s*",
     re.IGNORECASE,
 )
 
@@ -55,7 +46,7 @@ def parse(text):
     not carry is an empty string, so a missing part is visible to the caller
     instead of raising.
     """
-    parts = dict.fromkeys(LABELS, "")
+    parts = dict.fromkeys(const.LABELS, "")
     text = text or ""
     matches = list(_HEAD.finditer(text))
     for index, match in enumerate(matches):
@@ -69,7 +60,7 @@ def parse(text):
     # at the next label it recognises; this catches a label the model wrote
     # in a spelling the regex does not know, which would otherwise be
     # rendered a second time inside another part.
-    for label in LABELS:
+    for label in const.LABELS:
         parts[label] = _cut_at_label(parts[label], exclude=label)
     return parts
 
@@ -87,7 +78,7 @@ def _cut_at_label(text, exclude):
 def _canonical_label(label):
     """The template's spelling of a label, whatever case the model used."""
     label = label.strip().lower()
-    for known in LABELS:
+    for known in const.LABELS:
         if known.lower() == label:
             return known
     return label
@@ -95,7 +86,7 @@ def _canonical_label(label):
 
 def render(parts):
     """The three parts back into the template, in the template's order."""
-    lines = [f"{label}: {parts.get(label, '')}".rstrip() for label in LABELS]
+    lines = [f"{label}: {parts.get(label, '')}".rstrip() for label in const.LABELS]
     return "\n".join(lines)
 
 
@@ -119,15 +110,6 @@ def operator_facts(profile, operators):
                     "config": call.get("config", {}),
                 })
     return facts
-
-
-# What `reverse` does, stated plainly. The operator table's own description of
-# it is "- x", which is exact but says nothing about the effect on the alpha:
-# the negation flips the ranking, so the same alpha ranks the opposite stocks.
-REVERSE_DESCRIPTION = (
-    "reverse(x) is -x: it negates the signal, so the alpha ranks the same "
-    "stocks in the opposite order"
-)
 
 
 def data_facts(profile):
@@ -159,7 +141,7 @@ def build_payload(expression, profile, operators):
         "expression": expression,
         "fields": data_facts(profile),
         "operators": operator_facts(profile, operators),
-        "required_labels": list(LABELS),
+        "required_labels": list(const.LABELS),
     }
 
 
@@ -176,48 +158,15 @@ def build_reversed_payload(expression, profile, operators):
     facts.append({
         "operator": "reverse",
         "level": "outer",
-        "description": REVERSE_DESCRIPTION,
+        "description": const.REVERSE_DESCRIPTION,
         "config": {},
     })
     return {
         "expression": f"reverse({expression})",
         "fields": data_facts(profile),
         "operators": facts,
-        "required_labels": list(LABELS),
+        "required_labels": list(const.LABELS),
     }
-
-
-DESCRIPTION_PROMPT = """You write the description of a quantitative alpha for the platform.
-
-You do NOT write, edit, simplify or reorder executable FASTEXPR.
-
-Answer with exactly three lines, each starting with one of these labels:
-Idea:
-Rationale for data used:
-Rationale for operators used:
-
-Idea: the economic mechanism the signal could be capturing, in one or two
-sentences. Build it on what the fields measure. You MUST end it with the
-sentence "The operators were drawn at random, so this is a guess about the
-mechanism and not a finding." Never answer with null and never refuse.
-
-Rationale for data used: why these fields, in the terms of the descriptions you
-were given. Quote what each field measures and say why that quantity belongs
-in this signal. Never invent what a vendor field means; rely only on the
-supplied descriptions.
-
-Rationale for operators used: why these operators, in the terms of the
-descriptions you were given. Say what each one does to the signal, and where
-it sits in the expression. The operators were drawn at random, so write the
-reasoning as what the operator does here, not as a claim that the operator was
-chosen to achieve an effect.
-
-Use the supplied field and operator descriptions. If a field has no
-description, say that the field's meaning is not established rather than
-guessing.
-
-Keep each part under 400 characters. Write plain prose, no markdown, no code.
-"""
 
 
 def explain(llm, expression, profile, operators):
@@ -259,7 +208,7 @@ def _render_from_model(llm, payload, profile, operators, negated=False):
     if llm is not None:
         try:
             answer = llm.invoke([
-                ("system", DESCRIPTION_PROMPT),
+                ("system", const.DESCRIPTION_PROMPT),
                 ("human", "Return the three labelled lines. Input:\n"
                     + json.dumps(payload, default=str, separators=(",", ":"))),
             ]).content
@@ -267,21 +216,21 @@ def _render_from_model(llm, payload, profile, operators, negated=False):
             answer = ""
 
     parts = parse(answer)
-    for label in LABELS:
+    for label in const.LABELS:
         parts[label] = _clean(parts[label])
-    if not parts[IDEA]:
-        parts[IDEA] = deterministic_idea(profile, negated=negated)
-    if not parts[DATA]:
-        parts[DATA] = deterministic_data(profile)
-    if not parts[OPERATORS]:
-        parts[OPERATORS] = deterministic_operators(profile, operators, negated=negated)
+    if not parts[const.IDEA]:
+        parts[const.IDEA] = deterministic_idea(profile, negated=negated)
+    if not parts[const.DATA]:
+        parts[const.DATA] = deterministic_data(profile)
+    if not parts[const.OPERATORS]:
+        parts[const.OPERATORS] = deterministic_operators(profile, operators, negated=negated)
     # The caveat is added here and not left to the model: a 0.8b model does
     # not reliably state it, and the operators really were drawn at random,
     # so the idea must not read as a validated finding.
-    parts[IDEA] = _trim(parts[IDEA], PART_LIMIT)
-    parts[IDEA] = _with_random_caveat(parts[IDEA])
-    parts[DATA] = _trim(parts[DATA], PART_LIMIT)
-    parts[OPERATORS] = _trim(parts[OPERATORS], PART_LIMIT)
+    parts[const.IDEA] = _trim(parts[const.IDEA], const.PART_LIMIT)
+    parts[const.IDEA] = _with_random_caveat(parts[const.IDEA])
+    parts[const.DATA] = _trim(parts[const.DATA], const.PART_LIMIT)
+    parts[const.OPERATORS] = _trim(parts[const.OPERATORS], const.PART_LIMIT)
     return render(parts)
 
 

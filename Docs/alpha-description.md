@@ -39,7 +39,7 @@ Payload cho model (`build_payload`) đã chứa sẵn mô tả field và mô t�
 Model được yêu cầu trả về đúng ba dòng `Idea: ...`, `Rationale for data used: ...`, `Rationale for operators used: ...`, rồi `parse` cắt lại bằng **chính các marker đó**. Hệ quả:
 
 - Không cần schema pydantic → `main.py` không phải import lại pydantic.
-- Đổi template là đổi một hằng số (`LABELS`).
+- Đổi template là đổi một hằng số (`LABELS`, trong `Functions/constants.py`).
 
 **Ba lỗi parser đã gặp và đã sửa:**
 

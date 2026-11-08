@@ -9,6 +9,7 @@ turns a name and two field ids into text the platform accepts.
 import os
 from typing import Literal, TypedDict
 
+from Functions import constants as const
 from Functions.utils.random import FloatSampler, IntegerSampler
 
 # The profile of one built operator call: category, name, and the config
@@ -36,31 +37,10 @@ group operator contains. They are part of the rendered expression but the
 caller did not choose them, so they carry no configuration.
 """
 
-# The operator calls a platform operator brings along on its own. They are
-# part of the rendered expression, but the caller never chose them and their
-# parameters are fixed by the operator's own definition, so they carry no
-# configuration. `bucket` is listed under the GROUPING bucket because that is
-# where the platform puts it; the rest are MATRIX_UNARY transforms.
-IMPLICIT_CATEGORY={
-    "densify": "GROUPING",
-    "bucket": "GROUPING",
-    "group_cartesian_product": "GROUPING",
-    "ts_rank": "MATRIX_UNARY",
-    "ts_sum": "MATRIX_UNARY",
-    "ts_zscore": "MATRIX_UNARY",
-    "abs": "MATRIX_UNARY",
-    "rank": "MATRIX_UNARY",
-    "sign": "MATRIX_UNARY",
-    "sqrt": "MATRIX_UNARY",
-    "if_else": "SELECT",
-    "ts_step": "MATRIX_GENERATED",
-}
-
-
 def implicit_profile(names) -> list[dict[str, str]]:
     """Profile entries for the operator calls a platform operator brings along."""
     return [
-        {"category": IMPLICIT_CATEGORY[name], "name": name, "config": {}}
+        {"category": const.IMPLICIT_CATEGORY[name], "name": name, "config": {}}
         for name in names
     ]
 

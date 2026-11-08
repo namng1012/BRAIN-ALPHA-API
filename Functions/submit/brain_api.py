@@ -13,7 +13,7 @@ import time
 
 import requests
 
-from Functions.submit import config as cfg
+from Functions import constants as const
 
 
 class BrainAPI:
@@ -57,7 +57,7 @@ class BrainAPI:
         that knows it — the response of the last attempt does not say how many
         retries came before it.
         """
-        for attempt in range(cfg.SUBMIT_RETRY_ATTEMPTS + 1):
+        for attempt in range(const.SUBMIT_RETRY_ATTEMPTS + 1):
             r = self.guard.request("POST", "/simulations", json=payload)
             if r.status_code // 100 == 2:
                 return r
@@ -66,15 +66,15 @@ class BrainAPI:
             if r.status_code == 429 and "CONCURRENT_SIMULATION_LIMIT_EXCEEDED" in r.text:
                 with self._lock:
                     self.sim_429_count += 1
-                    self.sim_429_wait_total += cfg.SUBMIT_429_WAIT_SECONDS
+                    self.sim_429_wait_total += const.SUBMIT_429_WAIT_SECONDS
                     count = self.sim_429_count
                 self._trace(f"       [429] simulation throttled "
                             f"(CONCURRENT_SIMULATION_LIMIT_EXCEEDED) — retry #{count}, "
-                            f"waiting {cfg.SUBMIT_429_WAIT_SECONDS}s")
-                time.sleep(cfg.SUBMIT_429_WAIT_SECONDS)
+                            f"waiting {const.SUBMIT_429_WAIT_SECONDS}s")
+                time.sleep(const.SUBMIT_429_WAIT_SECONDS)
                 continue
-            if attempt < cfg.SUBMIT_RETRY_ATTEMPTS:
-                time.sleep(cfg.SUBMIT_RETRY_WAIT_SECONDS)
+            if attempt < const.SUBMIT_RETRY_ATTEMPTS:
+                time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
         return r
 
     def poll_simulation(self, progress_url, once=False, timeout=None):
@@ -129,7 +129,7 @@ class BrainAPI:
                 if once:
                     return {"alpha_id": None, "error": f"HTTP {r.status_code}",
                             "running": False}
-                time.sleep(cfg.SUBMIT_RETRY_WAIT_SECONDS)
+                time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
                 continue
             retry_after = float(r.headers.get("Retry-After", 0))
             if retry_after == 0:
@@ -172,12 +172,12 @@ class BrainAPI:
         # being written (ace_lib.get_simulation_result_json waits on Retry-After
         # the same way). Wait and ask again; if the body is still empty after the
         # last attempt, r.json() raises and the caller records the failure.
-        for _ in range(cfg.SUBMIT_RETRY_ATTEMPTS):
+        for _ in range(const.SUBMIT_RETRY_ATTEMPTS):
             r = self.guard.request("GET", "/alphas/" + alpha_id)
             if r.headers.get("Retry-After"):
                 time.sleep(float(r.headers["Retry-After"]))
             elif not r.text.strip():
-                time.sleep(cfg.SUBMIT_RETRY_WAIT_SECONDS)
+                time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
             else:
                 break
         else:
@@ -311,7 +311,7 @@ def is_quota_rejection(failed):
     default "system error" would make us spend tomorrow's quota on
     alphas that cannot be submitted. This function protects the alphas.
     """
-    return cfg.SUBMIT_QUOTA_CHECK_NAME in failed
+    return const.SUBMIT_QUOTA_CHECK_NAME in failed
 
 
 def is_broken_metrics(sharpe, turnover):
