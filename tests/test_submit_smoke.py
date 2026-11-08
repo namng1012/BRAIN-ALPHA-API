@@ -1,3 +1,8 @@
+from Functions.auth.session_guard import SessionGuard
+from Functions.submit.simulation_registry import SimulationRegistry
+from Functions.submit.dispatcher import SubmitDispatcher
+from Functions.submit.quota import SubmitQuota
+from Functions.submit import config as cfg
 """The thirteen scenarios of the submit pipeline, each one an independent run.
 
 Every test asserts the same five things, whatever the scenario:
@@ -20,7 +25,6 @@ from datetime import datetime
 import pytest
 import requests
 
-import main
 from conftest import (
     FakeLogin,
     all_rows,
@@ -230,8 +234,8 @@ def test_session_401_triggers_single_relogin(mock_brain, results_dir):
     mock_brain.plan = {"simulate": "session_401_once", "check": "pass", "submit": "ok",
                         "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     run_dispatcher(dispatcher, items=1)
 
@@ -246,8 +250,8 @@ def test_second_401_stops_run(mock_brain, results_dir):
     mock_brain.plan = {"simulate": "session_401_always", "check": "pass", "submit": "ok",
                         "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     run_dispatcher(dispatcher, items=1)
 
@@ -263,8 +267,8 @@ def test_persona_timeout_stops_run(mock_brain, results_dir):
     mock_brain.plan = {"simulate": "session_401_always", "check": "pass", "submit": "ok",
                         "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url, session_available=False)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     run_dispatcher(dispatcher, items=1)
 
@@ -342,7 +346,7 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
         with path.open(newline="") as f:
             parsed = list(csv.reader(f))
         n_columns = len(parsed[0])
-        assert n_columns == len(main.METRICS_CSV_COLUMNS), f"{name}: the header is torn"
+        assert n_columns == len(cfg.METRICS_CSV_COLUMNS), f"{name}: the header is torn"
         for row in parsed[1:]:
             assert len(row) == n_columns, (
                 f"{name}: a row is interleaved or truncated: {row!r}"
@@ -418,7 +422,7 @@ def test_registry_claim_gives_the_alpha_to_one_slot_only():
     alpha would be measured, checked and submitted twice — two submissions
     of the same alpha, and one more quota slot spent.
     """
-    registry = main.SimulationRegistry()
+    registry = SimulationRegistry()
     item = {"progress_url": "http://x/simulations/1"}
     registry.track("http://x/simulations/1", item)
 
@@ -431,7 +435,7 @@ def test_registry_claim_gives_the_alpha_to_one_slot_only():
 
 def test_quota_reserve_is_exclusive():
     """`reserve()` counts the in-flight submissions, so three slots cannot overshoot."""
-    quota = main.SubmitQuota(path="/tmp/quota-test.log", daily=4)
+    quota = SubmitQuota(path="/tmp/quota-test.log", daily=4)
     quota.path.unlink(missing_ok=True)
 
     reserved = [quota.reserve() for _ in range(6)]
@@ -455,7 +459,7 @@ def test_refresh_does_not_stop_the_run_when_the_session_was_already_replaced():
     refresh that is already done.
     """
     login = FakeLogin("http://example.invalid")
-    guard = main.SessionGuard(login, requests.Session())
+    guard = SessionGuard(login, requests.Session())
 
     # Another slot refreshed the session in the meantime.
     guard.relogin_used = True
@@ -472,7 +476,7 @@ def test_refresh_does_not_stop_the_run_when_the_session_was_already_replaced():
 def test_refresh_stops_the_run_when_the_token_was_revoked():
     """The opposite case: no refresh happened, so the 401 is fatal."""
     login = FakeLogin("http://example.invalid")
-    guard = main.SessionGuard(login, requests.Session())
+    guard = SessionGuard(login, requests.Session())
 
     # The refresh was already used by another slot, and it did not produce
     # a new session.
@@ -648,8 +652,8 @@ def test_mixed_outcomes(mock_brain, results_dir):
         "sharpe_by_index": {9: -1.0},
     }
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
     # The quota is raised so that the `no_quota` rows come from the
     # platform's 403 and not from the local daily limit of 4.
     _open_quota(dispatcher)
@@ -682,8 +686,8 @@ def test_session_401_then_recover(mock_brain, results_dir):
         "session_401_at_poll": 2,
     }
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
     # The quota is raised: this scenario is about the session, not about
     # the daily limit of 4 submissions.
     _open_quota(dispatcher)
@@ -717,8 +721,8 @@ def test_session_401_then_dead(mock_brain, results_dir):
         "persona_fail": True,
     }
     login = FakeLogin(mock_brain.base_url, session_available=False)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     items = _indexed_items(5)
     for item in items:
@@ -822,10 +826,10 @@ def test_reverse_alpha_priority_queue(mock_brain, results_dir):
         "sharpe_by_index": {1: -2.0},
     }
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
+    guard = SessionGuard(login, requests.Session())
     # One slot: the order of the queue has to be the order of the verdicts,
     # so nothing can interleave and blur what is being measured.
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     scope = {"region": "GLB", "delay": 1, "universe": "MINVOL1M"}
     wrong_signed = {
@@ -908,7 +912,7 @@ def test_reverse_alpha_priority_queue(mock_brain, results_dir):
     assert len(failed) == 1
     assert failed[0]["outcome"] == "sharpe_negative"
     assert failed[0]["source"] == "original"
-    assert float(failed[0]["sharpe"]) < main.REVERSE_SHARPE_THRESHOLD
+    assert float(failed[0]["sharpe"]) < cfg.REVERSE_SHARPE_THRESHOLD
 
     # -- 5. The submission order: the reverse was submitted BEFORE alpha 2.
     submitted = read_rows(results_dir / "success_submit.csv")
@@ -933,7 +937,7 @@ def test_reverse_alpha_priority_queue(mock_brain, results_dir):
 
     # -- 6. The quota: two real submissions, two lines in the quota log.
     assert quota_log_lines(results_dir) == 2
-    assert dispatcher.quota.remaining() == main.SUBMIT_DAILY_QUOTA - 2
+    assert dispatcher.quota.remaining() == cfg.SUBMIT_DAILY_QUOTA - 2
 
 
 def test_poll_timeout(mock_brain, dispatcher, results_dir):
@@ -955,12 +959,12 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
     }
     # The poll gives up after half a second instead of two minutes.
     monkey_timeout = 0.5
-    original = main.SUBMIT_POLL_TIMEOUT_SECONDS
-    main.SUBMIT_POLL_TIMEOUT_SECONDS = monkey_timeout
+    original = cfg.SUBMIT_POLL_TIMEOUT_SECONDS
+    cfg.SUBMIT_POLL_TIMEOUT_SECONDS = monkey_timeout
     try:
         _run_items(dispatcher, _indexed_items(5), timeout=30)
     finally:
-        main.SUBMIT_POLL_TIMEOUT_SECONDS = original
+        cfg.SUBMIT_POLL_TIMEOUT_SECONDS = original
 
     assert_invariants(results_dir, mock_brain,
                       {"submitted": 3, "submit_error": 2})

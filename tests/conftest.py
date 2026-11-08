@@ -23,8 +23,14 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import main  # noqa: E402
-from Functions.mock_brain import MockBrain  # noqa: E402
+from Functions.submit import config as cfg  # noqa: E402
+from Functions.display.display import ProgressTracker, display_lines, display_reverse_line  # noqa: E402
+from Functions.submit.result_store import ResultStore  # noqa: E402
+from Functions.auth.session_guard import SessionGuard  # noqa: E402
+from Functions.submit.simulation_registry import SimulationRegistry  # noqa: E402
+from Functions.submit.dispatcher import SubmitDispatcher  # noqa: E402
+from Functions.submit.quota import SubmitQuota  # noqa: E402
+from Functions.testing.mock_brain import MockBrain  # noqa: E402
 
 
 class FakeLogin:
@@ -61,14 +67,14 @@ def mock_brain():
 
 @pytest.fixture
 def results_dir(tmp_path, monkeypatch):
-    """Point every result path of main.py at a temporary directory."""
+    """Point every result path of the submit pipeline at a temporary directory."""
     root = tmp_path / "results"
-    monkeypatch.setattr(main, "RESULTS_DIR", root)
-    monkeypatch.setattr(main, "ALPHA_DIR", root / "alphas")
-    monkeypatch.setattr(main, "SUBMIT_LOG_PATH", root / "submitted_alphas.jsonl")
-    monkeypatch.setattr(main, "SUBMIT_QUOTA_LOG_PATH", root / "submit_quota.log")
-    monkeypatch.setattr(main, "SUBMIT_TRACE_LOG_PATH", root / "submit_trace.log")
-    monkeypatch.setattr(main, "OUTCOME_CSV_PATH", {
+    monkeypatch.setattr(cfg, "RESULTS_DIR", root)
+    monkeypatch.setattr(cfg, "ALPHA_DIR", root / "alphas")
+    monkeypatch.setattr(cfg, "SUBMIT_LOG_PATH", root / "submitted_alphas.jsonl")
+    monkeypatch.setattr(cfg, "SUBMIT_QUOTA_LOG_PATH", root / "submit_quota.log")
+    monkeypatch.setattr(cfg, "SUBMIT_TRACE_LOG_PATH", root / "submit_trace.log")
+    monkeypatch.setattr(cfg, "OUTCOME_CSV_PATH", {
         "submitted": root / "success_submit.csv",
         "no_quota": root / "submitable.csv",
         "submit_throttled": root / "submitable.csv",
@@ -81,8 +87,8 @@ def results_dir(tmp_path, monkeypatch):
     })
     # The retry waits are 30 s and 60 s in production; a test must not
     # spend a minute waiting for a 500.
-    monkeypatch.setattr(main, "SUBMIT_RETRY_WAIT_SECONDS", 0)
-    monkeypatch.setattr(main, "SUBMIT_429_WAIT_SECONDS", 0)
+    monkeypatch.setattr(cfg, "SUBMIT_RETRY_WAIT_SECONDS", 0)
+    monkeypatch.setattr(cfg, "SUBMIT_429_WAIT_SECONDS", 0)
     return root
 
 
@@ -90,8 +96,15 @@ def results_dir(tmp_path, monkeypatch):
 def dispatcher(mock_brain, results_dir):
     """A dispatcher wired to the mock platform, with the quota in tmp_path."""
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    return main.SubmitDispatcher(guard, slots=3)
+    guard = SessionGuard(login, requests.Session())
+    return SubmitDispatcher(
+        guard,
+        slots=3,
+        store=ResultStore(results_dir, results_dir / "alphas", cfg.OUTCOME_CSV_PATH),
+        quota=SubmitQuota(path=results_dir / "submit_quota.log"),
+        trace_path=results_dir / "submit_trace.log",
+        submit_log_path=results_dir / "submitted_alphas.jsonl",
+    )
 
 
 def run_dispatcher(dispatcher, items=1, timeout=60, reverse=None):

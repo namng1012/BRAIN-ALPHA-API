@@ -12,6 +12,9 @@ A plain `print()` from another thread breaks the second rule: it writes
 over the bar and the bar is never redrawn after it. That is invisible in a
 unit test that only captures the lines, and very visible in a terminal.
 """
+from Functions.display.display import display_lines
+from Functions.auth.session_guard import SessionGuard
+from Functions.submit.dispatcher import SubmitDispatcher
 
 import contextlib
 import io
@@ -21,7 +24,6 @@ import pytest
 import requests
 from tqdm import tqdm
 
-import main
 from conftest import FakeLogin
 
 
@@ -68,14 +70,14 @@ def render(total=3, online=True):
                 profile = make_profile(index=done)
                 pbar.update(1)
                 pbar.set_description("Generating [Simulated: 1 | Submitted: 0]")
-                for line in main._display_lines(
+                for line in display_lines(
                     done, 2, profile, profile["expression"], True, online
                 ):
                     pbar.write(line)
 
             # The dispatcher writes through the same bar.
-            dispatcher = main.SubmitDispatcher(
-                main.SessionGuard(FakeLogin.__new__(FakeLogin), requests.Session()),
+            dispatcher = SubmitDispatcher(
+                SessionGuard(FakeLogin.__new__(FakeLogin), requests.Session()),
                 slots=1,
             )
             dispatcher.pbar = pbar
@@ -235,8 +237,8 @@ def test_the_display_does_not_raise_when_two_threads_write():
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         with tqdm(total=20, desc="Generating", unit="alpha",
                   mininterval=0, maxinterval=0) as pbar:
-            dispatcher = main.SubmitDispatcher(
-                main.SessionGuard(FakeLogin.__new__(FakeLogin), requests.Session()),
+            dispatcher = SubmitDispatcher(
+                SessionGuard(FakeLogin.__new__(FakeLogin), requests.Session()),
                 slots=1,
             )
             dispatcher.pbar = pbar

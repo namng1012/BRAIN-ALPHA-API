@@ -1,6 +1,6 @@
 """BRAIN catalog access, in three tiers.
 
-`BrainAPI` owns the transport: the session, the per-second rate limit and the
+`CatalogAPI` owns the transport: the session, the per-second rate limit and the
 OPTIONS negotiation that enumerates valid scopes. `BrainData` adds the catalog
 endpoints themselves, turning their nested JSON into flat frames.
 `CatalogBuilder` is the pipeline on top — fetch a scope, keep only the fields
@@ -20,7 +20,7 @@ import pandas as pd
 import requests
 import yaml
 
-from Functions.cache import (
+from Functions.catalog.cache import (
     CATALOG_MAX_AGE_SECONDS,
     FIELD_TYPES,
     CatalogCache,
@@ -45,10 +45,10 @@ GET_RETRY_INTERVAL_SECONDS = 2
 # Every valid scope tuple, as enumerated in config/scopes.yaml. The list is a
 # snapshot of OPTIONS /simulations, so a scope the platform has since dropped
 # would fail the catalog request instead of being silently skipped.
-SCOPES_PATH = Path(__file__).parent.parent / "config" / "scopes.yaml"
+SCOPES_PATH = Path(__file__).resolve().parents[2] / "config" / "scopes.yaml"
 
 
-class BrainAPI:
+class CatalogAPI:
     """Transport-level access to BRAIN: session, rate limit, OPTIONS negotiation.
 
     Every catalog endpoint is scoped by (instrumentType, region, delay, universe).
@@ -115,7 +115,7 @@ class BrainAPI:
         )
 
 
-class BrainData(BrainAPI):
+class BrainData(CatalogAPI):
     """The catalog itself: which datasets and data fields a scope offers.
 
     The endpoint responses nest, so every record is flattened into its own
@@ -193,9 +193,9 @@ class CatalogBuilder:
     inherited from — this class has to be constructible with no session at all.
 
     `refetch_stale` is the one decision that does belong here rather than in the
-    caller, because both `stale_scopes` and `needs_auth` must agree on it: with it
-    off, an aged-out snapshot is reused as it is instead of being replaced, and
-    the session is then needed only for scopes absent from disk.
+    caller, because `stale_scopes` must agree on it: with it off, an aged-out
+    snapshot is reused as it is instead of being replaced, and the session is
+    then needed only for scopes absent from disk.
     """
 
     def __init__(
@@ -248,16 +248,6 @@ class CatalogBuilder:
             if self.cache.age_seconds(paths) > CATALOG_MAX_AGE_SECONDS:
                 stale.append(scope)
         return stale
-
-    def needs_auth(self) -> bool:
-        """True when this run will have to talk to the platform.
-
-        A scope is missing from disk entirely, or present but older than the
-        catalog cadence. Both mean the snapshot has to be fetched again, and
-        fetching needs a session. With `refetch_stale` off the second case cannot
-        occur, so this reduces to `needs_download`.
-        """
-        return self.needs_download() or bool(self.stale_scopes())
 
     def fetch_scope(self, data: BrainData, scope: dict) -> dict[str, Path]:
         """Download the whole catalog of one scope and cache it per field type.

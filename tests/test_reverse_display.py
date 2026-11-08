@@ -12,12 +12,14 @@ through the pipeline in a different shape than the original item, and a
 display helper that only understands one of the two shapes prints nothing
 at all — no error, just a missing line.
 """
+from Functions.display.display import display_reverse_line
+from Functions.auth.session_guard import SessionGuard
+from Functions.submit.dispatcher import SubmitDispatcher
 
 import threading
 
 import requests
 
-import main
 from conftest import FakeLogin, read_rows
 
 
@@ -48,7 +50,7 @@ def test_display_reverse_line_reads_the_wrapper_shape():
     """An item that CARRIES a reverse payload: the expression is nested."""
     item = make_item()
 
-    line = main._display_reverse_line(item)
+    line = display_reverse_line(item)
 
     assert line is not None
     assert "/* reverse */" in line
@@ -70,7 +72,7 @@ def test_display_reverse_line_reads_the_bare_shape():
         "source": "reverse",
     }
 
-    line = main._display_reverse_line(item)
+    line = display_reverse_line(item)
 
     assert line is not None
     assert "/* reverse */" in line
@@ -81,7 +83,7 @@ def test_display_reverse_line_prefers_the_nested_reverse():
     item = make_item()
     item["expression"] = "the original expression"
 
-    line = main._display_reverse_line(item)
+    line = display_reverse_line(item)
 
     assert "the original expression" not in line
 
@@ -97,8 +99,8 @@ def test_reverse_is_printed_when_it_leaves_the_priority_queue(
                         "sharpe": -2.0}
 
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     dispatcher.enqueue(make_item())
 
@@ -130,8 +132,8 @@ def test_reverse_printed_before_the_next_simulation(
                         "sharpe": -2.0}
 
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     # The reverse payload of the original, unwrapped — this is what the
     # dispatcher puts on the priority queue.
@@ -156,8 +158,8 @@ def test_normal_payload_prints_nothing_for_reverse(
     that has not come out with the wrong sign has no reverse to show.
     """
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     item = make_item()
     item["reverse"] = None
@@ -189,8 +191,8 @@ def test_reverse_line_goes_through_the_progress_bar(capsys):
             self.lines.append(line)
 
     login = FakeLogin.__new__(FakeLogin)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     bar = RecordingBar()
     dispatcher.pbar = bar
@@ -206,8 +208,8 @@ def test_reverse_line_goes_through_the_progress_bar(capsys):
 def test_reverse_line_falls_back_to_print_without_a_bar(capsys):
     """Without a bar (offline run, or a test) the line is printed."""
     login = FakeLogin.__new__(FakeLogin)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     assert dispatcher.pbar is None
     dispatcher.enqueue(make_item()["reverse"], reverse=True)
@@ -220,7 +222,7 @@ def test_reverse_line_falls_back_to_print_without_a_bar(capsys):
 def test_dispatcher_pbar_is_none_by_default():
     """A dispatcher without a bar is not broken — it just prints."""
     login = FakeLogin.__new__(FakeLogin)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     assert dispatcher.pbar is None

@@ -4138,3 +4138,27 @@
 **Open questions:** Một run 30 alpha (~2 phút/alpha) dài hơn tuổi thọ session (~45 phút), nên cần login mới trước khi chạy. Nhánh vá _fetch_alpha (empty body/Retry-After) và nhánh sharpe_negative → reverse ưu tiên đã chạy nhưng không có dòng nào chứng minh retry trong _fetch_alpha được kích hoạt.
 
 **Sentiment:** 7 — lộ ra ràng buộc vận hành (session vs độ dài run); không có submit nào để kiểm tra nhánh success.
+
+## 2026-11-08T14:46:24Z | chat-summary | score: 7
+
+**Request:** Phân tích chia khối chức năng theo concept, chuyển hết vào Functions/, không đổi hành vi.
+
+**Outcome:** main.py còn 409 dòng (knob + main + _print_run_summary). 8 module mới trong Functions/: submit_config (hằng số + 5 đường dẫn CSV), session_guard (SessionGuard), submit_quota (SubmitQuota), simulation_registry (SimulationRegistry), brain_api (BrainAPI — gom 7 hàm gọi platform), result_store (ResultStore — gom _save_results/_save_failure), display (display_lines/display_reverse_line/ProgressTracker), submit_dispatcher (SubmitDispatcher). Hằng số đọc lúc gọi qua cfg.NAME. 73/73 test pass sau khi đổi import của 6 file test. Đối chiếu thân hàm cũ/mới bằng AST diff: chỉ khác ở tên gọi (self.api.*, self.store.*, cfg.*) — thân logic giữ nguyên.
+
+**Files touched:** main.py, Functions/{submit_config,session_guard,submit_quota,simulation_registry,brain_api,result_store,display,submit_dispatcher}.py, tests/*.py, Docs/ace-simulation.md
+
+**Open questions:** Chưa chạy online sau refactor (cần login mới, giới hạn 25 login/ngày). Run offline end-to-end bằng ProcessPoolExecutor không chạy được trên máy này (ConnectionResetError của forkserver) — lỗi có sẵn ở main.py cũ, không phải do refactor.
+
+**Sentiment:** 7 — cấu trúc đã đúng concept, hành vi giữ nguyên theo kiểm chứng AST + test.
+
+## 2026-11-08T15:20:42Z | chat-summary | score: 7
+
+**Request:** "Tái tổ chức `Functions/` (19 file, 8424 dòng) thành 7 sub-package theo concept/pipeline, tách `operators.py` (2330 dòng) làm đôi, và xóa 5 điểm dead code — với điều kiện bất di bất dịch: không đổi một dòng logic nào, chỉ đổi vị trí file + đường dẫn import."
+
+**Outcome:** `Functions/` chia thành 7 sub-package (`auth/`, `catalog/`, `generation/` + `generation/llm/`, `submit/`, `display/`, `utils/`, `testing/`). `operators.py` tách thành `catalog/operator_table.py` (bảng operator: `OPERATORS_CSV_PATH`, `DATA_ARGS`, `BUCKETS`, `OperatorTable`) và `generation/operator_builders.py` (`OperatorProfile`, `IMPLICIT_CATEGORY`, `implicit_profile`, `MatrixBinary`/`Variadic`/`MatrixUnary`/`Vector`/`Group`). Đổi tên class `BrainAPI` ở `catalog/data.py` → `CatalogAPI` để không trùng với `submit/brain_api.py:BrainAPI`. Xóa 5 dead code: `CatalogBuilder.needs_auth`, `ScopeCache.eligible_positions`, `BrainLogin.get_token`, `SubmitQuota.has_quota`, `SubmitDispatcher.records`. 4 path `Path(__file__).parent.parent` đổi thành `.resolve().parents[2]`. Cập nhật 11 file `Docs/`.
+
+**Files touched:** `main.py`, `Functions/**` (20 file), `tests/conftest.py` + 6 file test, `Docs/*.md` (11 file)
+
+**Open questions:** Chưa chạy submit online sau refactor (giới hạn 25 login/ngày). Ngoài phạm vi, đã báo cáo chứ không xóa: `main_v0.py` (root, đang được git track, chứa bug cũ và sẽ hỏng import), `matrix_head100.csv`, `results copy/`, `results_backup_run*/`, `run_stress_test_*.log`.
+
+**Sentiment:** 7 — cấu trúc đã theo concept; hành vi giữ nguyên theo kiểm chứng golden snapshot + 73 test.

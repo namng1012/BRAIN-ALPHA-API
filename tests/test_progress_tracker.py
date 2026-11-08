@@ -12,18 +12,21 @@ and both are easy to break:
 The status line is a pure function of the counters, so it is asserted
 exactly rather than by eyeballing the output.
 """
+from Functions.display.display import ProgressTracker
+from Functions.auth.session_guard import SessionGuard
+from Functions.submit.dispatcher import SubmitDispatcher
+from Functions.submit.quota import SubmitQuota
 
 import threading
 
 import pytest
 
-import main
 from conftest import read_rows
 
 
 def test_progress_tracker_starts_at_zero():
     """A fresh tracker shows nothing done yet."""
-    tracker = main.ProgressTracker()
+    tracker = ProgressTracker()
 
     assert tracker.simulated_count == 0
     assert tracker.submitted_count == 0
@@ -32,7 +35,7 @@ def test_progress_tracker_starts_at_zero():
 
 def test_progress_tracker_counts_simulated_and_submitted():
     """Every update is counted, and the two counters are independent."""
-    tracker = main.ProgressTracker()
+    tracker = ProgressTracker()
 
     tracker.update_simulated(3)
     tracker.update_submitted(1)
@@ -44,7 +47,7 @@ def test_progress_tracker_counts_simulated_and_submitted():
 
 def test_progress_tracker_update_accepts_step():
     """`update_x(n)` adds n, not 1 — a batch of alphas arrives at once."""
-    tracker = main.ProgressTracker()
+    tracker = ProgressTracker()
 
     tracker.update_simulated(10)
     tracker.update_submitted(4)
@@ -59,7 +62,7 @@ def test_progress_tracker_is_thread_safe():
     Without the lock this test fails intermittently: the read-modify-write
     of a counter is not atomic, so two slots can overwrite each other.
     """
-    tracker = main.ProgressTracker()
+    tracker = ProgressTracker()
     per_thread = 200
     threads_count = 3
 
@@ -80,8 +83,8 @@ def test_progress_tracker_is_thread_safe():
 
 def test_progress_tracker_status_includes_quota_when_quota_is_set(tmp_path):
     """With a quota attached the status line names the daily limit."""
-    quota = main.SubmitQuota(path=tmp_path / "submit_quota.log", daily=4)
-    tracker = main.ProgressTracker(quota=quota)
+    quota = SubmitQuota(path=tmp_path / "submit_quota.log", daily=4)
+    tracker = ProgressTracker(quota=quota)
 
     tracker.update_simulated(2)
     tracker.update_submitted(1)
@@ -101,13 +104,13 @@ def test_progress_tracker_quota_remaining_counts_earlier_runs(tmp_path):
     A run that already submitted twice (written by an earlier run of the
     same day) leaves two slots, and the tracker must show that — not four.
     """
-    quota = main.SubmitQuota(path=tmp_path / "submit_quota.log", daily=4)
+    quota = SubmitQuota(path=tmp_path / "submit_quota.log", daily=4)
     # Two successful submissions of an earlier run, same day.
     for _ in range(2):
         assert quota.reserve()
         quota.commit()
 
-    tracker = main.ProgressTracker(quota=quota)
+    tracker = ProgressTracker(quota=quota)
     tracker.update_submitted(1)
 
     status = tracker.get_status()
@@ -117,12 +120,12 @@ def test_progress_tracker_quota_remaining_counts_earlier_runs(tmp_path):
 
 def test_progress_tracker_quota_exhausted_shows_zero_remaining(tmp_path):
     """When the four slots are used up the line says so."""
-    quota = main.SubmitQuota(path=tmp_path / "submit_quota.log", daily=4)
+    quota = SubmitQuota(path=tmp_path / "submit_quota.log", daily=4)
     for _ in range(4):
         assert quota.reserve()
         quota.commit()
 
-    tracker = main.ProgressTracker(quota=quota)
+    tracker = ProgressTracker(quota=quota)
     tracker.update_submitted(4)
 
     status = tracker.get_status()
@@ -142,9 +145,9 @@ def test_progress_tracker_hook_into_dispatcher_counts_submissions(
     login = type("L", (), {"base_url": mock_brain.base_url,
                             "get_session": lambda self: None})()
     import requests
-    guard = main.SessionGuard(login, requests.Session())
-    tracker = main.ProgressTracker()
-    dispatcher = main.SubmitDispatcher(guard, slots=1, progress_tracker=tracker)
+    guard = SessionGuard(login, requests.Session())
+    tracker = ProgressTracker()
+    dispatcher = SubmitDispatcher(guard, slots=1, progress_tracker=tracker)
 
     mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
                         "sharpe": 1.8}
@@ -164,8 +167,8 @@ def test_progress_tracker_hook_into_dispatcher_counts_submissions(
 
 def test_progress_tracker_survives_missing_quota_log(tmp_path):
     """A quota whose log does not exist yet reads as zero used."""
-    quota = main.SubmitQuota(path=tmp_path / "does_not_exist.log", daily=4)
-    tracker = main.ProgressTracker(quota=quota)
+    quota = SubmitQuota(path=tmp_path / "does_not_exist.log", daily=4)
+    tracker = ProgressTracker(quota=quota)
 
     status = tracker.get_status()
     assert "Quota: 0/4" in status

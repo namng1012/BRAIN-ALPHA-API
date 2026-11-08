@@ -1,6 +1,6 @@
 # Description của alpha: template BRAIN yêu cầu
 
-**Trạng thái: đã triển khai trong `Functions/LLM_Explain/description.py`.**
+**Trạng thái: đã triển khai trong `Functions/generation/llm/description.py`.**
 
 ## 1. Template
 

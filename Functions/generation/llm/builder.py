@@ -82,7 +82,7 @@ class ReadableAlphaBuilder:
     rewrite that is not the original expression raises rather than being
     emitted.
 
-    The machinery is in Functions/LLM_Explain/readable.py, which follows
+    The machinery is in generation/llm/readable.py, which follows
     LLM_example/readable_alpha_agent_v2.py. The model still writes the prose of
     the comment, because that part needs the field metadata and a reader; the
     deterministic description is the fallback when the model's answer is empty

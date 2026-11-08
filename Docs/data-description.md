@@ -2,7 +2,7 @@
 
 Ghi lại cấu trúc catalog dữ liệu của BRAIN platform: tập scope hợp lệ, và snapshot số lượng dataset / data field theo từng category.
 
-Nguồn: `Functions/data.py` (`BrainData.settings`, `BrainData.datasets`, `BrainData.datafields`), snapshot runtime ngày 2026-10-21.
+Nguồn: `Functions/catalog/data.py` (`BrainData.settings`, `BrainData.datasets`, `BrainData.datafields`), snapshot runtime ngày 2026-10-21.
 
 ## 1. Scope space
 
@@ -80,7 +80,7 @@ subcategoryname, region, delay, universe, type, dateCoverage, coverage, userCoun
 alphaCount, pyramidMultiplier, themes, dateCreated
 ```
 
-Ghi chú: response gốc của BRAIN là JSON **lồng nhau** (`category: {id, name}`, `dataset: {id, name}`, `themes: [...]`). `Functions/data.py` dùng `_flatten` đệ quy với tiền tố để tách mỗi leaf thành cột `parent_child` (`categoryid`, `categoryname`, `datasetid`, `datasetname`), tránh va chạm tên key giữa các record.
+Ghi chú: response gốc của BRAIN là JSON **lồng nhau** (`category: {id, name}`, `dataset: {id, name}`, `themes: [...]`). `Functions/catalog/data.py` dùng `_flatten` đệ quy với tiền tố để tách mỗi leaf thành cột `parent_child` (`categoryid`, `categoryname`, `datasetid`, `datasetname`), tránh va chạm tên key giữa các record.
 
 ### 2.2 Data field theo `type`
 
@@ -188,14 +188,14 @@ In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operato
 
 Để đổi tập scope: sửa key `scopes` trong `config/scopes.yaml`. File này là **snapshot** của `OPTIONS /simulations` — một scope mà platform đã bỏ sẽ làm request catalog fail chứ không bị bỏ qua âm thầm.
 
-`instrumentType` không nằm trong scope vì `OPTIONS /simulations` chỉ publish **một** giá trị (`EQUITY`) — nó là hằng số nền tảng, đặt tại `Functions/data.py` (`INSTRUMENT_TYPE`) và được chèn tự động khi dựng query.
+`instrumentType` không nằm trong scope vì `OPTIONS /simulations` chỉ publish **một** giá trị (`EQUITY`) — nó là hằng số nền tảng, đặt tại `Functions/catalog/data.py` (`INSTRUMENT_TYPE`) và được chèn tự động khi dựng query.
 
 Liệt kê toàn bộ scope hợp lệ:
 
 ```bash
 uv run python -c "
-from Functions.login import BrainLogin
-from Functions.data import BrainData
+from Functions.auth.login import BrainLogin
+from Functions.catalog.data import BrainData
 l = BrainLogin(); s = l.get_session(); d = BrainData(s, l.base_url)
 for sc in d.combinations():
     print(sc)

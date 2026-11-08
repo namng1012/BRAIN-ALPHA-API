@@ -2137,3 +2137,18 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Impact on reported results:** Chốt coverage thực nghiệm = **4/10 nhánh**. Số liệu quota/re-login/duplicate của run 4 được xác nhận bằng summary chính thức thay vì suy đoán. Bằng chứng đầy đủ lưu ở `/tmp/stress_test_evidence/run4/` (`main.log` = bản gốc, `submitprobe.log` = raw body 403, `checkprobe.log` = raw check).
 
 **Sentiment:** 8 — số liệu chính thức thay cho bản dựng lại; và tỉ lệ hit 25% là một con số có thể cite, cho thấy cơ chế reverse làm thay đổi hiệu quả tìm kiếm.
+
+## 2026-11-08T15:20:42Z | methodology | score: 6
+
+**Decision:** Tiêu chí "dead code = không có call site nào" (theo cả source lẫn `getattr` dispatch), và giữ lại 3 method có call site bằng 0 nhưng là API sống.
+
+**Alternatives considered:**
+- Xóa mọi thứ không có call site trực tiếp — bỏ, vì 84 operator builder method được tra cứu động qua `builders={...}` trong chính file đó; AST scanner báo "unused" là false positive.
+- Xóa luôn `BrainAPI.settings()`, `BrainAPI.combinations()`, `BrainData.summary()` — bỏ, vì chúng đọc `OPTIONS /simulations` còn sống và đã được `Docs/data-description.md` tài liệu hoá; xóa sẽ mất capability, không phải dead code.
+- Xóa `SubmitQuota.has_quota()` vì `reserve()` là gate duy nhất — chấp nhận, vì nó chỉ là read-only convenience trùng logic, còn `settings`/`combinations`/`summary` là capability.
+
+**Rationale:** Một lượt refactor "tổ chức lại" không nên lấy đi khả năng. Tiêu chí phân biệt: *dead* = không ai gọi **và** không mang capability mới; *live API* = không ai gọi **nhưng** là đường truy cập platform còn sống. Phần tử "không ai gọi" cho `get_token` (đọc cookie `t` — `requests` tự gửi cookie) và `eligible_positions` (lọc trùng lúc fetch, xem `Diary/methodology.md` về `fetch_scope` lọc trước).
+
+**Impact on reported results:** Không có. Cả 5 mục xóa đều là dead code theo định nghĩa trên; 3 method được giữ lại là capability, không ảnh hưởng số liệu nào. Việc xác nhận "không đổi behavior" dựa vào golden snapshot 20 profile (`replicate` + `simulation_payload` khớp bit-exact) và 73/73 test.
+
+**Sentiment:** 6 — tiêu chí dead-code tự nhiên nhưng cần nêu rõ để reviewer không hỏi vì sao giữ lại 3 method.

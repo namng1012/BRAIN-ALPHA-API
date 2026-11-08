@@ -1727,3 +1727,27 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 **Reusable in:** any GET that follows a COMPLETE poll (_check_submission, _submit_alpha).
 
 **Sentiment:** 7 — prevented a good alpha from being filed as failed; not verified online.
+
+## 2026-11-08T14:46:24Z | code-technique | score: 7
+
+**Where:** main.py → Functions/{submit_config, session_guard, submit_quota, simulation_registry, brain_api, result_store, display, submit_dispatcher}.py
+
+**Pattern:** Tách main.py theo concept, mỗi concept một class; hằng số đọc lúc gọi qua `cfg.NAME`.
+
+**Why:** main.py đã 2132 dòng, vượt ngưỡng "few hundred lines" của rule 11-main-py-style. `cfg.NAME` thay vì `from ... import NAME` là điều kiện để test monkeypatch được một giá trị và mọi nơi thấy cùng giá trị đó (trước đây test patch `main.SUBMIT_RETRY_WAIT_SECONDS`, sau refactor phải patch `Functions.submit_config`).
+
+**Reusable in:** mọi lần tách một file lớn của dự án này.
+
+**Sentiment:** 7 — cấu trúc mới là reviewable, nhưng chưa chạy online.
+
+## 2026-11-08T15:20:42Z | code-technique | score: 7
+
+**Where:** `Functions/catalog/cache.py:49`, `Functions/catalog/data.py:48`, `Functions/auth/login.py:40`, `Functions/submit/config.py:68`
+
+**Pattern:** Bẫy độ sâu `Path(__file__)` khi chuyển module thành sub-package.
+
+**Why:** Các file nằm ở `Functions/*.py` (depth 2) dùng `Path(__file__).parent.parent` để trỏ về repo root. Sau khi xuống một tầng thành `Functions/<subpkg>/*.py` (depth 3), `parent.parent` trỏ vào `Functions/` — tức là `CACHE_DIR` thành `Functions/cache`, `SCOPES_PATH` thành `Functions/config/scopes.yaml`, `RESULTS_DIR` thành `Functions/results`. Lỗi này **âm thầm**: file đọc/ghi sai chỗ nhưng không raise, nên chỉ lộ ra khi cache rỗng hoặc kết quả không xuất hiện. Sửa bằng `Path(__file__).resolve().parents[2]` — `resolve()` cần thiết vì `parents` đếm theo chuỗi symlink chưa resolve.
+
+**Reusable in:** mọi lần đổi độ sâu thư mục của một module; đặc biệt các module có path tới repo root (`cache/`, `results/`, `config/`, `.brain/`).
+
+**Sentiment:** 7 — reviewer sẽ hỏi "sao không giữ `parent.parent`"; lỗi âm thầm này đã làm hỏng 4 đường dẫn runtime.

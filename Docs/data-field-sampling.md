@@ -135,12 +135,12 @@ Với `delay = 0` (non-delayed), danh sách field là *tập con* của `delay =
 
 Chỉ stage 5 là random; stage 1–4 deterministic. Toàn bộ chi phí nằm ở stage 1.
 
-### 3.1 Ba tầng class (`Functions/data.py`)
+### 3.1 Ba tầng class (`Functions/catalog/data.py`)
 
 
 | Tầng      | Class            | Trách nhiệm                                                                  |
 | --------- | ---------------- | ---------------------------------------------------------------------------- |
-| Transport | `BrainAPI`       | session, rate limit 1 req/s, `OPTIONS /simulations` để enumerate scope       |
+| Transport | `CatalogAPI`     | session, rate limit 1 req/s, `OPTIONS /simulations` để enumerate scope       |
 | Catalog   | `BrainData`      | flatten nested JSON thành frame phẳng; endpoint `/data-sets`, `/data-fields` |
 | Pipeline  | `CatalogBuilder` | fetch → lọc → cache → sample. **Không sở hữu session.**                      |
 
@@ -157,7 +157,7 @@ Chỉ stage 5 là random; stage 1–4 deterministic. Toàn bộ chi phí nằm �
 
 `fetch_scope` lọc coverage **trước** khi tách theo `type`, nên **mỗi archive chỉ chứa row đã eligible**. Đổi thứ tự sẽ khiến archive chứa field không đủ dùng, và `sample_field_ids` sẽ phải lọc lại lúc sample.
 
-Hệ quả cần nói rõ: `sample_field_ids` **không kiểm tra ngưỡng lần nữa**. Archive ghi bởi `fetch_scope` thì mọi row đều hợp lệ. `ScopeCache.eligible_positions` vẫn tồn tại và vẫn đúng về mặt toán học, nhưng pipeline hiện tại không gọi nó.
+Hệ quả cần nói rõ: `sample_field_ids` **không kiểm tra ngưỡng lần nữa**. Archive ghi bởi `fetch_scope` thì mọi row đều hợp lệ, nên không còn một bước lọc ngưỡng thứ hai trong pipeline.
 
 ---
 
@@ -407,7 +407,7 @@ Cache format là **chunked** `.npz`, không phải parquet: `pyproject.toml` kh�
 | 4   | Field `userCount = alphaCount = 0`?                                | Giữ (§6). Chưa quyết.                                                                                                                                                                          |
 | 5   | `MIN_COVERAGE` là 1 số hay tách riêng `coverage` / `dateCoverage`? | Đang dùng chung 1 số. Tác giả có thể muốn `dateCoverage` nghiêm hơn vì nó đo độ sâu lịch sử chứ không phải độ phủ.                                                                             |
 | 6   | Bao nhiêu draw để ước lượng phân phối?                             | `main.py` hiện `FIELD_COUNTS = (2,)`, 1 scope. Chỉ là smoke test, chưa phải nghiên cứu phân phối.                                                                                                |
-| 7   | Cache cũ hơn `CATALOG_MAX_AGE_SECONDS` thì sao?                    | `refetch_stale` quyết định tải lại hay pin. Mặc định `True`. Xem `Functions/cache.py`.                                                                                                         |
+| 7   | Cache cũ hơn `CATALOG_MAX_AGE_SECONDS` thì sao?                    | `refetch_stale` quyết định tải lại hay pin. Mặc định `True`. Xem `Functions/catalog/cache.py`.                                                                                                         |
 
 
 ---

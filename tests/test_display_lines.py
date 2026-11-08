@@ -14,8 +14,8 @@ split into two helpers:
 The helpers are pure functions over a profile dict, so the wording can be
 asserted without running a whole generation.
 """
+from Functions.display.display import display_lines, display_reverse_line
 
-import main
 
 
 def profile(**extra):
@@ -37,7 +37,7 @@ def profile(**extra):
 
 def test_display_lines_prints_original_readable():
     """The readable form of the alpha just generated is shown."""
-    lines = main._display_lines(
+    lines = display_lines(
         1, 2, profile(), "add(a, b)", True, online=True
     )
 
@@ -51,7 +51,7 @@ def test_display_lines_does_not_print_reverse_readable():
     The reverse is a different alpha that has not been simulated yet, so
     showing it here would show something that does not exist.
     """
-    lines = main._display_lines(
+    lines = display_lines(
         1, 2, profile(), "add(a, b)", True, online=True
     )
 
@@ -64,14 +64,14 @@ def test_display_lines_without_readable_skips_that_line():
     p = profile()
     del p["readable_expression"]
 
-    lines = main._display_lines(1, 2, p, "add(a, b)", True, online=True)
+    lines = display_lines(1, 2, p, "add(a, b)", True, online=True)
 
     assert not any("readable:" in line for line in lines)
 
 
 def test_display_lines_offline_has_no_payload_summary():
     """Offline mode shows the alpha, not the payload status."""
-    lines = main._display_lines(
+    lines = display_lines(
         1, 2, profile(), "add(a, b)", True, online=False
     )
 
@@ -80,7 +80,7 @@ def test_display_lines_offline_has_no_payload_summary():
 
 def test_display_lines_online_has_payload_summary():
     """Online mode says the payload is ready, with description and reverse."""
-    lines = main._display_lines(
+    lines = display_lines(
         1, 2, profile(), "add(a, b)", True, online=True
     )
 
@@ -95,7 +95,7 @@ def test_display_lines_online_without_description():
     p = profile()
     del p["description"]
 
-    lines = main._display_lines(1, 2, p, "add(a, b)", True, online=True)
+    lines = display_lines(1, 2, p, "add(a, b)", True, online=True)
 
     summary = [line for line in lines if "Payload ready" in line][0]
     assert "with description" not in summary
@@ -106,7 +106,7 @@ def test_display_lines_online_without_reverse():
     p = profile()
     del p["reverse_readable_expression"]
 
-    lines = main._display_lines(1, 2, p, "add(a, b)", True, online=True)
+    lines = display_lines(1, 2, p, "add(a, b)", True, online=True)
 
     summary = [line for line in lines if "Payload ready" in line][0]
     assert "+ reverse" not in summary
@@ -124,7 +124,7 @@ def test_display_reverse_line_prints_reverse_expression():
         },
     }
 
-    line = main._display_reverse_line(item)
+    line = display_reverse_line(item)
 
     assert line is not None
     assert "[PRIORITY] reverse:" in line
@@ -133,15 +133,15 @@ def test_display_reverse_line_prints_reverse_expression():
 
 def test_display_reverse_line_none_when_no_reverse():
     """An item without a reverse produces no line at all."""
-    assert main._display_reverse_line({"source": "original", "reverse": None}) is None
-    assert main._display_reverse_line({"source": "original"}) is None
-    assert main._display_reverse_line({"source": "original", "reverse": {}}) is None
+    assert display_reverse_line({"source": "original", "reverse": None}) is None
+    assert display_reverse_line({"source": "original"}) is None
+    assert display_reverse_line({"source": "original", "reverse": {}}) is None
 
 
 def test_display_reverse_line_none_when_reverse_has_no_expression():
     """A reverse without an expression prints nothing."""
     item = {"source": "original", "reverse": {"payload": {"code": "x"}}}
-    assert main._display_reverse_line(item) is None
+    assert display_reverse_line(item) is None
 
 
 # -- the two are complementary ---------------------------------------------
@@ -155,10 +155,10 @@ def test_the_two_helpers_never_print_the_same_thing():
     """
     p = profile()
 
-    generation = main._display_lines(1, 2, p, "add(a, b)", True, online=True)
+    generation = display_lines(1, 2, p, "add(a, b)", True, online=True)
     generation_text = "\n".join(generation)
 
-    dequeue = main._display_reverse_line(
+    dequeue = display_reverse_line(
         {"source": "original", "reverse": {"expression": p["reverse_readable_expression"]}}
     )
     dequeue_text = dequeue or ""

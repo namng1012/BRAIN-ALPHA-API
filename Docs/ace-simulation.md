@@ -136,7 +136,7 @@ Cuối cùng cả hai đều gọi `_delete_duplicates_from_result`, bỏ các a
 
 ## 8. Dùng cho dự án này
 
-Project đã có `Functions/data.py` lấy scope hợp lệ từ `OPTIONS /simulations` (`config/scopes.yaml` là snapshot của nó). Khi nối phần simulation:
+Project đã có `Functions/catalog/data.py` lấy scope hợp lệ từ `OPTIONS /simulations` (`config/scopes.yaml` là snapshot của nó). Khi nối phần simulation:
 
 - Payload `REGULAR` từ `generate_alpha` khớp đúng shape `simulate_data` mà `simulate_single_alpha` nhận.
 - Expression của dự án là FASTEXPR thuần, khớp `settings["language"] = "FASTEXPR"` và field `regular`.
@@ -144,7 +144,7 @@ Project đã có `Functions/data.py` lấy scope hợp lệ từ `OPTIONS /simul
 
 ## 9. Payload builder của dự án
 
-`Functions/simulation.py` dựng payload. Schema sống từ `OPTIONS /simulations` publish **21** setting, trong đó **16** đánh dấu `required: true` — thiếu một setting required thì platform **từ chối**, không tự default.
+`ExpressionBuilder.simulation_payload` dựng payload. Schema sống từ `OPTIONS /simulations` publish **21** setting, trong đó **16** đánh dấu `required: true` — thiếu một setting required thì platform **từ chối**, không tự default.
 
 ### 9.1 Setting cố định cho cả dự án
 
@@ -191,7 +191,7 @@ Ba giá trị mặc định lấy đúng của platform. `neutralization` hợp 
 payload = ExpressionBuilder.simulation_payload(profile, expression)
 ```
 
-Payload builder là **static method** của `ExpressionBuilder` (`Functions/expression_builder.py`): nó đọc scope và settings từ profile, nên không thể lệch với alpha mà nó dựng. Tham số `expression` là tuỳ chọn — bỏ trống thì payload dùng `profile["expression"]`; truyền vào thì chỉ thay **expression**, giữ nguyên settings, đó là cách submit bản readable và bản `reverse` của cùng một alpha.
+Payload builder là **static method** của `ExpressionBuilder` (`Functions/generation/expression_builder.py`): nó đọc scope và settings từ profile, nên không thể lệch với alpha mà nó dựng. Tham số `expression` là tuỳ chọn — bỏ trống thì payload dùng `profile["expression"]`; truyền vào thì chỉ thay **expression**, giữ nguyên settings, đó là cách submit bản readable và bản `reverse` của cùng một alpha.
 
 Đã verify end-to-end: platform echo lại `decay`, `neutralization`, `truncation` **giống hệt** profile.
 
@@ -283,7 +283,7 @@ Code mới của dự án phải tự xử lý 429: nhận diện `detail == "CO
 main(): sinh alpha ─► chờ pending < 3 ─► enqueue(normal)
                                               │
 slot (x3): _take() ─► reverse > normal > poll ─┘
-           _run_slot: POST → poll → _fetch_alpha → quyết định
+           _run_slot: POST → poll → fetch_alpha → quyết định
                                         │ sharpe < REVERSE_SHARPE_THRESHOLD
                                         └─► enqueue(reverse, ưu tiên)
 ```
@@ -308,3 +308,34 @@ Bộ đếm "đã simulate" tăng ở `_run_slot` ngay sau khi `POST /simulation
 ### 10.6 Chưa kiểm chứng
 
 Hành vi trên được kiểm tra bằng `tests/test_submit_smoke.py` (mock) và các lần stress test online với `ALPHA_COUNT = 20` và `30`. Tôi chưa đo số simulation đồng thời thực sự trên platform trong lúc chạy (chỉ suy ra từ số slot), nên "không vượt 3" là bảo đảm của client, chưa phải số đo.
+
+## 11. Bản đồ module của submit pipeline
+
+Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`. Toàn bộ submit pipeline nằm trong `Functions/submit/`, mỗi module một concept:
+
+| Module | Class / hàm | Concept |
+|---|---|---|
+| `Functions/submit/config.py` | hằng số | knob của submit pipeline + đường dẫn 5 file kết quả |
+| `Functions/auth/session_guard.py` | `SessionGuard` | một session BRAIN, re-login đúng một lần |
+| `Functions/submit/quota.py` | `SubmitQuota` | quota 4 submit/ngày, cửa sổ 24h neo 15:00 UTC+7 |
+| `Functions/submit/simulation_registry.py` | `SimulationRegistry` | các simulation đang chạy, phục hồi sau session chết |
+| `Functions/submit/brain_api.py` | `BrainAPI` | mọi lệnh gọi platform: simulate, poll, measure, check, submit |
+| `Functions/submit/result_store.py` | `ResultStore` | ghi dòng CSV + JSON của từng alpha |
+| `Functions/display/display.py` | `display_lines`, `display_reverse_line`, `ProgressTracker` | cái hiện ra terminal |
+| `Functions/submit/dispatcher.py` | `SubmitDispatcher` | 3 slot, 3 hàng đợi, các nhánh quyết định |
+
+Quy ước: hằng số của submit pipeline đọc lúc gọi qua `cfg.NAME` (không `from ... import NAME`), nên một test chỉ cần patch một giá trị trên `Functions.submit.config` là mọi nơi thấy giá trị đó.
+
+### 11.1 Cây package của `Functions/`
+
+`Functions/` được chia theo concept, mỗi thư mục một pipeline:
+
+| Thư mục | Nội dung |
+|---|---|
+| `Functions/auth/` | `login.py` (`BrainLogin`), `session_guard.py` (`SessionGuard`) |
+| `Functions/catalog/` | `cache.py` (`.npz` theo scope × field type), `data.py` (`CatalogAPI`/`BrainData`/`CatalogBuilder`), `operator_table.py` (`OperatorTable`) |
+| `Functions/generation/` | `expression_builder.py`, `operator_builders.py`, `alpha_worker.py`, `llm/` (`builder.py`, `description.py`, `readable.py`) |
+| `Functions/submit/` | `config.py`, `dispatcher.py`, `brain_api.py`, `quota.py`, `result_store.py`, `simulation_registry.py` |
+| `Functions/display/` | `display.py` |
+| `Functions/utils/` | `random.py` (`IntegerSampler`, `FloatSampler`) |
+| `Functions/testing/` | `mock_brain.py` (fake platform cho test offline) |

@@ -46,7 +46,7 @@ CHUNK_ROWS = 8192
 # semantics; GROUP is not an alpha input at all, so the three are never mixed.
 FIELD_TYPES = ("MATRIX", "VECTOR", "GROUP")
 
-CACHE_DIR = Path(__file__).parent.parent / "cache"
+CACHE_DIR = Path(__file__).resolve().parents[2] / "cache"
 
 # The BRAIN catalog is a moving target: fields are added, deprecated and have
 # their coverage revised continuously. A cached .npz is a fixed snapshot, so once
@@ -78,7 +78,7 @@ class CatalogCache:
     def key(scope: dict) -> str:
         """Folder name identifying one scope tuple.
 
-        `instrumentType` is a platform constant (see `Functions/data.py`), so only
+        `instrumentType` is a platform constant (see `catalog/data.py`), so only
         the three varying parts identify a scope.
         """
         return "_".join(str(scope[k]) for k in ("region", "delay", "universe"))
@@ -226,20 +226,6 @@ class ScopeCache:
             for k in range(int(self.meta["n_chunks"]))
         ]
         return np.concatenate(blocks) if blocks else np.array([])
-
-    def eligible_positions(self, min_coverage: float) -> np.ndarray:
-        """Row positions whose own coverage and dateCoverage both clear the threshold.
-
-        Rows are stored already filtered, so on a snapshot written by
-        `CatalogBuilder.fetch_scope` this returns every position. It stays a live
-        derivation from the stored columns rather than a member saved at write
-        time, so a threshold looser than the one used at fetch still selects the
-        right subset. A missing dateCoverage is NaN and fails the comparison.
-        """
-        coverage = self.column("coverage")
-        date_coverage = self.column("dateCoverage")
-        mask = (coverage > min_coverage) & (date_coverage > min_coverage)
-        return np.flatnonzero(mask).astype(np.int64)
 
     def take(self, indices, columns=None) -> pd.DataFrame:
         """Return the rows at the given positions, touching only the blocks they fall in.

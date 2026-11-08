@@ -22,11 +22,11 @@ from collections import Counter
 
 import pandas as pd
 
-from Functions.LLM_Explain.builder import ReadableAlphaBuilder
-from Functions.LLM_Explain.description import explain as explain_description
-from Functions.LLM_Explain.description import explain_reversed as explain_reversed_description
-from Functions.operators import Group, MatrixBinary, MatrixUnary, Variadic, Vector
-from Functions.random import FloatSampler, IntegerSampler
+from Functions.generation.llm.builder import ReadableAlphaBuilder
+from Functions.generation.llm.description import explain as explain_description
+from Functions.generation.llm.description import explain_reversed as explain_reversed_description
+from Functions.generation.operator_builders import Group, MatrixBinary, MatrixUnary, Variadic, Vector
+from Functions.utils.random import FloatSampler, IntegerSampler
 
 
 class ExpressionBuilder:
@@ -133,7 +133,7 @@ class ExpressionBuilder:
     )
 
     # The entropy streams of the three draws. They are separate from the
-    # operator streams (Functions/operators.py) and from each other, so a
+    # operator streams (generation/operator_builders.py) and from each other, so a
     # change in one draw does not shift the value another one produces.
     DECAY_STREAM = 1
     NEUTRALIZATION_STREAM = 2

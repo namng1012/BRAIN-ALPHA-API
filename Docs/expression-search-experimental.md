@@ -42,7 +42,7 @@ Cả hai nằm ngoài primitive operator — không đổi quy tắc của bất
 
 **Lever 1 — post-join wrapper** (`ExpressionBuilder._post_wrap`): 0..2 transform phủ lên cây đã join. Mở đúng vị trí mà tầng lá không với tới.
 
-**Lever 2 — VARIADIC join** (`ExpressionBuilder._variadic_join`): `max`/`min` n-ary thay một chuỗi join nhị phân. Platform có sẵn hai operator này (bucket VARIADIC), dự án chưa có builder → thêm class `Variadic` trong `Functions/operators.py`.
+**Lever 2 — VARIADIC join** (`ExpressionBuilder._variadic_join`): `max`/`min` n-ary thay một chuỗi join nhị phân. Platform có sẵn hai operator này (bucket VARIADIC), dự án chưa có builder → thêm class `Variadic` trong `Functions/generation/operator_builders.py`.
 
 Hiệu quả đo được (3000 mẫu, mean operator count):
 

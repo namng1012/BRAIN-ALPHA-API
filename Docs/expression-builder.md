@@ -1,14 +1,14 @@
 # `ExpressionBuilder`: sinh FASTEXPR nhiều tầng, profile và replicate
 
-**Trạng thái: đã triển khai trong `Functions/expression_builder.py`.** Tài liệu này mô tả **bộ sinh** (cú pháp, ngân sách operator, cấu trúc, profile, replicate) và các phép đo tính đúng của nó. Nó **không** nói expression nào có alpha tốt: dự án chưa có local oracle để đo điều đó (xem `Docs/expression-search-experimental.md` §1).
+**Trạng thái: đã triển khai trong `Functions/generation/expression_builder.py`.** Tài liệu này mô tả **bộ sinh** (cú pháp, ngân sách operator, cấu trúc, profile, replicate) và các phép đo tính đúng của nó. Nó **không** nói expression nào có alpha tốt: dự án chưa có local oracle để đo điều đó (xem `Docs/expression-search-experimental.md` §1).
 
-Quy tắc xuyên suốt: **không đổi quy tắc của bất kỳ primitive operator nào** (`Functions/operators.py`). Mọi thứ ở đây nằm ở lớp ghép (composition layer) phía trên chúng.
+Quy tắc xuyên suốt: **không đổi quy tắc của bất kỳ primitive operator nào** (`Functions/generation/operator_builders.py`). Mọi thứ ở đây nằm ở lớp ghép (composition layer) phía trên chúng.
 
-Expression sinh ra ở đây được đưa sang dạng dễ đọc (tên biến + comment) bởi `Functions/LLM_Explain/`; xem `Docs/readable-alpha.md`.
+Expression sinh ra ở đây được đưa sang dạng dễ đọc (tên biến + comment) bởi `Functions/generation/llm/`; xem `Docs/readable-alpha.md`.
 
 ## 1. Vai trò và API
 
-Class nằm ở `Functions/expression_builder.py`. `ExpressionBuilder(catalog, scope, theme, operator_limit, join_cost, post_wrappers)` gồm ba việc:
+Class nằm ở `Functions/generation/expression_builder.py`. `ExpressionBuilder(catalog, scope, theme, operator_limit, join_cost, post_wrappers)` gồm ba việc:
 
 | Method | Việc |
 | --- | --- |
@@ -36,7 +36,7 @@ submit, dùng `replicate` để dựng lại, dùng `profile["scope"]` và
 
 `n = 1` hợp lệ: khi đó expression chỉ có tầng lá (không có join). `n = 0` raise `ValueError`.
 
-### 1.1 Sinh song song: `Functions/alpha_worker.py`
+### 1.1 Sinh song song: `Functions/generation/alpha_worker.py`
 
 `main()` chạy `ProcessPoolExecutor` với `WORKERS` tiến trình. Mỗi worker giữ **một** `ExpressionBuilder`, **một** bảng operator và **một** model, trong class `AlphaWorker`:
 
@@ -107,7 +107,7 @@ Nhiều join phụ thuộc độ lớn của operand: một field cỡ 1e9 sẽ 
 
 ### 3.4 Variadic join (`_variadic_join`)
 
-`max(a, b, c)` thay một chuỗi hai join nhị phân và chỉ tốn 1 operator cho lời gọi. Builder là `Variadic.get(name, operands)` trong `Functions/operators.py`. `VARIADIC_POOL` có 4 operator: `max`, `min`, và `add`, `multiply` (mô tả của platform trong `cache/operators.csv` ghi cả hai nhận "two or more inputs"). `subtract` và `divide` không vào: chúng là join nhị phân. Cả bốn operator variadic đều giao hoán. Dạng hai operand của `add`, `multiply` vẫn ở `MatrixBinary`. Chưa xác nhận trên simulation thật rằng platform chấp nhận lời gọi từ ba operand trở lên của `add` và `multiply`; căn cứ hiện tại chỉ là mô tả của platform. `VARIADIC_MAX_OPERANDS = 3` là lựa chọn ngân sách, không phải giới hạn platform (platform chỉ đòi ít nhất 2 operand).
+`max(a, b, c)` thay một chuỗi hai join nhị phân và chỉ tốn 1 operator cho lời gọi. Builder là `Variadic.get(name, operands)` trong `Functions/generation/operator_builders.py`. `VARIADIC_POOL` có 4 operator: `max`, `min`, và `add`, `multiply` (mô tả của platform trong `cache/operators.csv` ghi cả hai nhận "two or more inputs"). `subtract` và `divide` không vào: chúng là join nhị phân. Cả bốn operator variadic đều giao hoán. Dạng hai operand của `add`, `multiply` vẫn ở `MatrixBinary`. Chưa xác nhận trên simulation thật rằng platform chấp nhận lời gọi từ ba operand trở lên của `add` và `multiply`; căn cứ hiện tại chỉ là mô tả của platform. `VARIADIC_MAX_OPERANDS = 3` là lựa chọn ngân sách, không phải giới hạn platform (platform chỉ đòi ít nhất 2 operand).
 
 ### 3.5 Post-join wrapper (`_post_wrap`)
 

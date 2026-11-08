@@ -1,6 +1,6 @@
 # Toàn bộ FASTEXPR operators của WorldQuant BRAIN
 
-Bản phân loại đầy đủ **84 REGULAR operator** mà platform publish, theo **kiểu data field** mà mỗi operator tiêu thụ. Đây là tài liệu đọc kèm bảng `cache/operators.csv` (sinh ra bởi `Functions/operators.py`).
+Bản phân loại đầy đủ **84 REGULAR operator** mà platform publish, theo **kiểu data field** mà mỗi operator tiêu thụ. Đây là tài liệu đọc kèm bảng `cache/operators.csv` (sinh ra bởi `Functions/catalog/operator_table.py`).
 
 Nguồn: `GET /operators`, đo trực tiếp ngày **2026-10-23**.
 
@@ -329,7 +329,7 @@ Cấu trúc CSV:
 
 ### 7.1 API
 
-Toàn bộ logic nằm trong class `OperatorTable` (`Functions/operators.py`):
+Toàn bộ logic nằm trong class `OperatorTable` (`Functions/catalog/operator_table.py`):
 
 | Thành phần | Kiểu | Việc |
 | --- | --- | --- |
@@ -357,7 +357,7 @@ Sau khi login, `main.py` xử lý `/operators` **trước** catalog:
 
 ## 8. Sinh expression từ operator: `MatrixBinary`, `MatrixUnary`, `Vector`, `Group`
 
-Bảng ở §5 cho biết **operator nào** tồn tại. Các class trong `Functions/operators.py` là phần **dựng expression** từ operator đó: với mỗi operator trong bucket tương ứng, chúng dựng một lời gọi FASTEXPR hoàn chỉnh với field thật và các tham số được rút ra ngẫu nhiên (hoặc nhận trực tiếp để reproduce).
+Bảng ở §5 cho biết **operator nào** tồn tại. Các class trong `Functions/generation/operator_builders.py` là phần **dựng expression** từ operator đó: với mỗi operator trong bucket tương ứng, chúng dựng một lời gọi FASTEXPR hoàn chỉnh với field thật và các tham số được rút ra ngẫu nhiên (hoặc nhận trực tiếp để reproduce).
 
 File này có **bốn** class dựng expression, cộng hai sampler:
 
@@ -655,7 +655,7 @@ Giai đoạn 1 là dựng **expression cơ bản**: mỗi operator có builder t
 | `Variadic` | `VARIADIC` | 2 |
 | | **Tổng** | **70** |
 
-Cách kiểm: chạy từng tên operator của CSV qua `get()` của class tương ứng; tên nào `get()` từ chối (`KeyError`/`ValueError`) thì tính là chưa có builder. Bộ sinh expression trong `Functions/expression_builder.py` bốc ngẫu nhiên trong các pool của nó, nên một lần chạy không in hết ví dụ cho mọi builder.
+Cách kiểm: chạy từng tên operator của CSV qua `get()` của class tương ứng; tên nào `get()` từ chối (`KeyError`/`ValueError`) thì tính là chưa có builder. Bộ sinh expression trong `Functions/generation/expression_builder.py` bốc ngẫu nhiên trong các pool của nó, nên một lần chạy không in hết ví dụ cho mọi builder.
 
 ### 10.2 Chưa có builder: 14 operator
 
@@ -665,7 +665,7 @@ Cách kiểm: chạy từng tên operator của CSV qua `get()` của class tư�
 | `BOOLEAN` | 10 | `and`, `equal`, `greater`, `greater_equal`, `is_nan`, `less`, `less_equal`, `not`, `not_equal`, `or` |
 | `GROUPING` | 3 | `bucket`, `densify`, `group_cartesian_product` |
 
-Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **so sánh infix** (`input1 > input2`), không phải function call: `OPERATOR_CALL` trong `Functions/expression_builder.py` chỉ match `name(`, nên một expression có điều kiện boolean sẽ bị đếm thiếu trong ngân sách operator. Cần sửa bộ đếm trước khi viết builder cho nhóm này.
+Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **so sánh infix** (`input1 > input2`), không phải function call: `OPERATOR_CALL` trong `Functions/generation/expression_builder.py` chỉ match `name(`, nên một expression có điều kiện boolean sẽ bị đếm thiếu trong ngân sách operator. Cần sửa bộ đếm trước khi viết builder cho nhóm này.
 
 `bucket`, `densify`, `group_cartesian_product` đã xuất hiện **bên trong** expression do `Group` dựng (mode 2 đến 5), nhưng chưa có builder độc lập.
 

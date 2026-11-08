@@ -1,4 +1,4 @@
-# `Functions/LLM_Explain/`: biến FASTEXPR thô thành dạng dễ đọc
+# `Functions/generation/llm/`: biến FASTEXPR thô thành dạng dễ đọc
 
 **Trạng thái: đã triển khai.** Tài liệu này mô tả máy biến một expression thô thành bản có tên biến và comment, thứ sẽ nộp lên platform. Nó **không** nói expression nào có alpha tốt — vấn đề đó nằm ở `Docs/expression-search-experimental.md` §1.
 
@@ -14,7 +14,7 @@ Hai file trong package này là bản chạy thật của `LLM_example/readable_
 
 ## 1. Ranh giới với `main.py`
 
-| | `Functions/LLM_Explain/` | `main.py` |
+| | `Functions/generation/llm/` | `main.py` |
 | --- | --- | --- |
 | Biết LLM là gì | `builder.py` biết (`ChatOllama`), `readable.py` không | Có (`ChatOllama`) |
 | Biết comment trông thế nào | `builder.py` biết | Không, chỉ gọi `ReadableAlphaBuilder.explain` |
@@ -23,7 +23,7 @@ Hai file trong package này là bản chạy thật của `LLM_example/readable_
 
 `readable.py` là cơ học thuần túy: không gọi network, không biết model, chỉ nhận AST và trả về text.
 
-`main.py` chỉ còn một điểm chạm: `ExpressionBuilder.build` trong `Functions/expression_builder.py` gọi `ReadableAlphaBuilder.explain(llm, expression, profile, operators)` và gắn kết quả vào `profile["readable_expression"]`, rồi gọi `ReadableAlphaBuilder.explain_reversed(llm, expression, profile, operators)` và gắn vào `profile["reverse_readable_expression"]`.
+`main.py` chỉ còn một điểm chạm: `ExpressionBuilder.build` trong `Functions/generation/expression_builder.py` gọi `ReadableAlphaBuilder.explain(llm, expression, profile, operators)` và gắn kết quả vào `profile["readable_expression"]`, rồi gọi `ReadableAlphaBuilder.explain_reversed(llm, expression, profile, operators)` và gắn vào `profile["reverse_readable_expression"]`.
 
 ## 1.1 Bản đảo: `explain_reversed`
 
@@ -147,6 +147,6 @@ Comment là block kiểu C nên platform đọc nó là comment. Mỗi phần wr
 
 ## 8. Những gì module này **không** làm
 
-- Không kiểm tra expression có hợp lệ với platform không. `Functions/operators.py` mới là nơi biết operator nào tồn tại và render thế nào.
+- Không kiểm tra expression có hợp lệ với platform không. `Functions/catalog/operator_table.py` là nơi biết operator nào tồn tại, `Functions/generation/operator_builders.py` là nơi biết render thế nào.
 - Không đánh giá alpha có tốt không.
 - Không biết model có sẵn sàng không — `main.py` quyết định điều đó và ghi vào `notes`.

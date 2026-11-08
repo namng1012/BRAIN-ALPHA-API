@@ -1,6 +1,6 @@
 # Đăng nhập WorldQuant BRAIN API
 
-Ghi lại toàn bộ kỹ thuật đăng nhập vào BRAIN platform, dựa trên `Functions/login.py` hiện tại.
+Ghi lại toàn bộ kỹ thuật đăng nhập vào BRAIN platform, dựa trên `Functions/auth/login.py` hiện tại.
 
 ## 0. Cấu trúc code
 
@@ -9,7 +9,9 @@ Brain-Alpha-API/
 ├── main.py                    # entry point, gọi BrainLogin
 ├── Functions/
 │   ├── __init__.py
-│   └── login.py               # class BrainLogin — toàn bộ logic đăng nhập
+│   └── auth/
+│       ├── __init__.py
+│       └── login.py           # class BrainLogin — toàn bộ logic đăng nhập
 └── .brain/                    # runtime state
     ├── session.json           # cache cookie (JWT)
     └── persona_url.txt        # link xác minh persona (tạm, xoá khi login OK)
@@ -24,7 +26,6 @@ Brain-Alpha-API/
 | `save_session(s)` / `load_session()` | ghi/đọc cookie cache |
 | `start_session(email, password)` | POST `/authentication` + xử lý persona |
 | `get_session()` | entry point: cache còn sống → tái dùng, không thì login mới |
-| `get_token(s)` | trả JWT (cookie `t`) |
 
 ## 1. Tổng quan
 
@@ -180,7 +181,7 @@ Cả 3 cách đều chỉ cần **mở link trên máy B**; script tự hoàn t�
 
 ```bash
 uv run python -c "
-from Functions.login import BrainLogin
+from Functions.auth.login import BrainLogin
 login = BrainLogin()
 s = login.load_session()
 print(login.check_login(s), 'seconds left')
@@ -198,5 +199,5 @@ print(login.check_login(s), 'seconds left')
 
 ## 9. Ghi chú lịch sử
 
-- `Functions/login.py` là bản rút gọn từ `ACE_API__Gold_/ace_lib.py`: thay logic `input()` bằng poll + timeout, bổ sung cơ chế lưu link persona ra file cho môi trường SSH, và gom toàn bộ vào class `BrainLogin`.
+- `Functions/auth/login.py` là bản rút gọn từ `ACE_API__Gold_/ace_lib.py`: thay logic `input()` bằng poll + timeout, bổ sung cơ chế lưu link persona ra file cho môi trường SSH, và gom toàn bộ vào class `BrainLogin`.
 - `main.py` chỉ còn là entry point mỏng.

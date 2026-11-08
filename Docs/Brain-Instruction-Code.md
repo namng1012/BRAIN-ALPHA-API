@@ -616,9 +616,9 @@ Folder `ACE_API__Gold_/` là **mẫu tham khảo** từ WorldQuant BRAIN Alpha C
 
 | Khía cạnh | `ace_lib.py` (reference) | Dự án hiện tại |
 | --- | --- | --- |
-| Số lần đăng nhập | `start_session()` gọi trực tiếp, không đếm | `Functions/login.py` theo dõi quota 5/phút, 25/ngày |
-| Cache catalog | Không có; mọi lần gọi đều là request | `Functions/cache.py` lưu `.npz` theo (scope, field type) |
-| Rate limit | Chỉ 2 endpoint dùng `_check_rate_limit` | `Functions/data.py` ngủ theo `X-RateLimit-Remaining-Second` ở mọi GET |
+| Số lần đăng nhập | `start_session()` gọi trực tiếp, không đếm | `Functions/auth/login.py` theo dõi quota 5/phút, 25/ngày |
+| Cache catalog | Không có; mọi lần gọi đều là request | `Functions/catalog/cache.py` lưu `.npz` theo (scope, field type) |
+| Rate limit | Chỉ 2 endpoint dùng `_check_rate_limit` | `Functions/catalog/data.py` ngủ theo `X-RateLimit-Remaining-Second` ở mọi GET |
 | Operator table | `get_operators` gọi API mỗi lần | `OperatorTable` cache thành một CSV |
 | Scope | `get_instrument_type_region_delay` trả (region, delay) + list universe | `config/scopes.yaml` chứa 16 cặp (region, delay), mỗi cặp một list universe; `CatalogBuilder` bung ra 41 scope |
 | Theme | `get_datasets` có tham số `theme` (bool) | `THEME` là list `categoryid`, áp cho MATRIX/VECTOR/GROUP |

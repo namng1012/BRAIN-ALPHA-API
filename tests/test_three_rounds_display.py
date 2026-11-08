@@ -11,6 +11,9 @@ The bar is the real one, so the assertion is on what a terminal would
 show: the reverse form has to appear, after the original one, and inside
 the bar's own stream.
 """
+from Functions.display.display import display_lines
+from Functions.auth.session_guard import SessionGuard
+from Functions.submit.dispatcher import SubmitDispatcher
 
 import contextlib
 import io
@@ -19,7 +22,6 @@ import threading
 import requests
 from tqdm import tqdm
 
-import main
 from conftest import FakeLogin, read_rows
 
 
@@ -62,8 +64,8 @@ def run_three_rounds(mock_brain, results_dir, rounds=3):
     }
 
     login = FakeLogin(mock_brain.base_url)
-    guard = main.SessionGuard(login, requests.Session())
-    dispatcher = main.SubmitDispatcher(guard, slots=1)
+    guard = SessionGuard(login, requests.Session())
+    dispatcher = SubmitDispatcher(guard, slots=1)
 
     out = _SharedStream()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -85,7 +87,7 @@ def run_three_rounds(mock_brain, results_dir, rounds=3):
                     f"/* ORIGINAL round {round_no} */\nadd(a, b)",
                     f"/* REVERSE of round {round_no} */\nreverse(add(a, b))",
                 )
-                for line in main._display_lines(
+                for line in display_lines(
                     round_no, 2, p, p["expression"], True, online=True
                 ):
                     pbar.write(line)

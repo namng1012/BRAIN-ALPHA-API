@@ -37,7 +37,7 @@ class BrainLogin:
         self.base_url = base_url
         # Runtime state (session cache, persona URL) lives in one folder so
         # nothing is scattered across the project root.
-        self.state_dir = state_dir or Path(__file__).parent.parent / ".brain"
+        self.state_dir = state_dir or Path(__file__).resolve().parents[2] / ".brain"
         self.session_cache_path = self.state_dir / "session.json"
         # The persona inquiry URL is written here as well as printed, so a run
         # that is detached from any terminal (nohup, systemd, cron) still
@@ -140,7 +140,3 @@ class BrainLogin:
         self.save_session(s)
         self.persona_url_path.unlink(missing_ok=True)
         return s
-
-    def get_token(self, s: requests.Session) -> str:
-        """Return the JWT of the authenticated session (session cookie "t")."""
-        return s.cookies["t"]
