@@ -59,6 +59,15 @@ the single global modes above, so the plan also accepts:
     "metrics_error": {0: "NaN", 1: "null"}
         A broken metric of that alpha: "NaN" makes its sharpe a NaN,
         "null" makes its turnover None.
+    "check": "empty_body"    GET /alphas/{id}/check answers with an EMPTY
+        body and a Retry-After before it answers with the real body
+        (measured on the real platform). "no_checks" answers with a body
+        that carries no check at all.
+    "empty_check_calls": 1
+        How many empty bodies the check endpoint gives before the real one.
+    "check_pending": ["PROD_CORRELATION"]
+        The checks the platform has not computed yet: they come out
+        PENDING.
 
 Every request is recorded, so a test can assert on it ("PATCH description
 was called exactly once", "no alpha was submitted twice").
@@ -96,6 +105,7 @@ class MockBrain:
         self._alpha_error = {}   # alpha id -> the broken metric ("NaN" / "null")
         self._submit_polls = {}  # alpha id -> how many times it was polled
         self._poll_401_done = set()  # the simulations that already answered 401
+        self._empty_check_calls = {}  # alpha id -> how many empty check bodies it got
         self._server = None
         self._thread = None
 
@@ -525,6 +535,33 @@ def _make_handler(mock):
                 # verdict on the alpha.
                 self._send(500, {"detail": "internal error"})
                 return
+            if mode == "empty_body":
+                # The platform answers with an EMPTY body and a Retry-After
+                # while the checks are still being computed (measured on the
+                # real platform: HTTP 200, body empty, "Retry-After: 1").
+                # The client has to wait and ask again.
+                #
+                # `plan["empty_check_calls"]` is how many times the empty
+                # body is given before the real one; the default is 1, so
+                # the scenario "the platform needs a second look" is the
+                # one that is exercised by default.
+                empty_calls = mock.plan.get("empty_check_calls", 1)
+                with mock._lock:
+                    seen = mock._empty_check_calls.get(alpha_id, 0)
+                    mock._empty_check_calls[alpha_id] = seen + 1
+                if seen < empty_calls:
+                    mock.log_event("EmptyCheckBody", alpha_id=alpha_id)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Retry-After", "1")
+                    self.end_headers()
+                    return
+            if mode == "no_checks":
+                # The body comes, but it carries no check at all: the
+                # platform did not judge this alpha. Unknown, not a pass.
+                self._send(200, {"is": {}})
+                return
             if mock.plan.get("all_check_fail"):
                 # Every alpha fails the check: the expression itself is
                 # wrong, so nothing can be submitted.
@@ -547,6 +584,13 @@ def _make_handler(mock):
                     {"name": "LOW_SHARPE", "result": "PASS", "value": 1.8, "limit": 1.25},
                     {"name": "SELF_CORRELATION", "result": "PASS", "value": 0.3, "limit": 0.7},
                 ]
+            # `plan["check_pending"]` names the checks the platform has not
+            # computed yet: they come out PENDING. Measured on the real
+            # platform, PROD_CORRELATION and SELF_CORRELATION stay PENDING
+            # for a while after the alpha is created.
+            for name in mock.plan.get("check_pending") or []:
+                checks = checks + [{"name": name, "result": "PENDING",
+                                    "value": None, "limit": 0.7}]
             self._send(200, {"is": {"checks": checks}})
 
         def _post_submit(self, alpha_id):

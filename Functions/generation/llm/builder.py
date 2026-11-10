@@ -95,7 +95,7 @@ class ReadableAlphaBuilder:
         payload = readable.model_payload(source, profile, operators, root, available, field_meta)
         payload["requested_node_ids"] = [alias.node_id for alias in required]
         payload["forbidden_alias_names"] = sorted(
-            readable.original_identifiers(source) | readable.RESERVED | operator_names
+            readable.original_identifiers(source) | const.RESERVED | operator_names
         )
         payload["requirement"] = "Suggest only names for requested_node_ids. Do not write code."
 
@@ -180,7 +180,7 @@ class ReadableAlphaBuilder:
         )
         payload["requested_node_ids"] = [alias.node_id for alias in required]
         payload["forbidden_alias_names"] = sorted(
-            readable.original_identifiers(reversed_source) | readable.RESERVED | operator_names
+            readable.original_identifiers(reversed_source) | const.RESERVED | operator_names
         )
         payload["requirement"] = "Suggest only names for requested_node_ids. Do not write code."
 

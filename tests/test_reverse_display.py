@@ -88,6 +88,28 @@ def test_display_reverse_line_prefers_the_nested_reverse():
     assert "the original expression" not in line
 
 
+def test_display_reverse_line_shows_the_readable_form():
+    """The readable form is shown; the FASTEXPR is what the CSV records.
+
+    The reverse travels with both: the FASTEXPR of the negated alpha (one
+    line, the thing the result CSV needs) and the readable form (the thing
+    a reader can act on). The line shows the readable one.
+    """
+    item = {
+        "payload": {"type": "REGULAR", "settings": {},
+                    "regular": {"code": "reverse(add(a, b))"}},
+        "description": "reverse description",
+        "expression": "reverse(add(a, b))",
+        "readable": "/* reverse */\nreverse(add(a, b))",
+        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
+        "source": "reverse",
+    }
+
+    line = display_reverse_line(item)
+
+    assert "/* reverse */" in line
+
+
 # -- the whole chain --------------------------------------------------------
 
 

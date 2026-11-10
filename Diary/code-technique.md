@@ -1811,3 +1811,110 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 **Reusable in:** mọi script có tập tham số chạy (knob) và entrypoint duy nhất; đặc biệt khi muốn chạy nhiều cấu hình trong cùng một process.
 
 **Sentiment:** 5 — breadcrumb thủ tục.
+
+## 2026-11-08T17:18:31Z | code-technique | score: 7
+
+**Where:** `test_email.py`
+
+**Pattern: `use_tls` vs `start_tls` phải chọn theo port, không phải theo thói quen.
+
+**Why:** `aiosmtplib` có 2 chế độ mã hoá **loại trừ lẫn nhau**: `use_tls=True` = implicit TLS (SSL ngay từ byte đầu, port 465), `start_tls=True` = nâng cấp sau EHLO (port 587). Set sai sẽ ra `ConnectionError` hoặc handshake lỗi. Port 465 + `start_tls=True` → server chờ STARTTLS trên kênh đã bọc TLS → treo. Port 587 + `use_tls=True` → tài liệu nói rõ "typically result in a connection error". Quy tắc dùng trong script: `use_tls = (port == 465)`, `start_tls = None if use_tls else True` — `None` nghĩa là "tự nâng cấp nếu server quảng bá", an toàn cho cả hai loại server.
+
+**Reusable in:** mọi chỗ gửi mail trong dự án (`Functions/notify/mailer.py` sẽ dùng lại đúng quy tắc này); đặc biệt khi cấu hình SMTP đổi theo provider.
+
+**Sentiment:** 7 — lỗi dễ gặp, reviewer sẽ hỏi "tại sao phải rẽ nhánh theo port".
+
+## 2026-11-08T18:10:26Z | code-technique | score: 8
+
+**Where:** `Functions/generation/llm/builder.py:98,183` (và bản cũ `Functions/LLM_Explain/builder.py:147,232` đã bị xoá)
+
+**Pattern:** Đổi tên/thu dọn hằng module trong refactor phải cập nhật **mọi** nơi tham chiếu, kể cả nơi chỉ dùng qua `module.NAME` gián tiếp.
+
+**Why:** `RESERVED` sống trong `readable.py` ở commit `6331e89`. Commit `10a9392` ("big refactor") chuyển nó sang `Functions/constants.py` và sửa `readable.py` thành `const.RESERVED`, nhưng `builder.py` vẫn gọi `readable.RESERVED` — chạy đến lúc sinh alpha đầu tiên mới lộ (`ReadableAlphaBuilder.explain` → dòng 98). `readable.py` bản thân đã tự tham chiếu `const.RESERVED` nên không ai thấy. 73 test hiện có không test `ReadableAlphaBuilder.explain()` nên suite vẫn xanh. Bài học: sau khi di dời một hằng sang module khác, grep toàn repo theo tên cũ (`readable.RESERVED`), không chỉ file vừa sửa.
+
+**Reusable in:** mọi lần tách package / đổi tên module trong `Functions/`; đặc biệt các hằng dùng chéo nhiều sub-package (`RESERVED`, `PREFIX_OPS`, `INFIX_BP` từng nằm trong `readable.py`).
+
+**Sentiment:** 8 — chặn cả pipeline online; reviewer sẽ hỏi "làm sao 73 test xanh mà code chết".
+
+## 2026-11-08T18:16:22Z | code-technique | score: 9
+
+**Where:** `Functions/generation/llm/builder.py:98,183`
+
+**Pattern:** Chuyển hằng số sang module khác bằng AST rewrite có một lỗ hổng cụ thể: **tham chiếu dạng attribute qua module** (`readable.RESERVED`) không phải `ast.Name` nên rewriter không đụng tới; nó chỉ thay `ast.Name` ở `Load` context.
+
+**Why:** `RESERVED` sống trong `readable.py`, được `builder.py` dùng bằng `readable.RESERVED` (import `from . import readable`, không `from .readable import RESERVED`). Khi `RESERVED` chuyển vào `constants.py`, `readable.py` đổi sang `const.RESERVED` nhưng **hai chỗ trong `builder.py` bị bỏ sót** ⇒ `AttributeError` lúc runtime, không phải lúc import ⇒ **73/73 pytest vẫn pass** (không test nào chạy tới nhánh đó) và chỉ lộ ra khi chạy offline thật.
+
+**Bài học (2 tầng):**
+1. Khi gom hằng số, phải soát **cả** `mod.NAME` với `NAME` nằm ở module khác — regex/ast trên `Name` bỏ sót nhánh này. Trước khi chuyển, grep `NAME` trong file đích để biết hằng số đó còn được dùng qua attribute ở đâu.
+2. `AttributeError` kiểu "module X has no attribute Y" là **thuộc loại chỉ lộ ra lúc chạy**. Test import không đủ; phải có một lượt chạy end-to-end offline.
+
+**Reusable in:** mọi lần refactor "gom hằng số vào một file" hoặc "đổi tên symbol ở quy mô repo", đặc biệt khi hằng số được dùng chéo module bằng `module.NAME`.
+
+**Sentiment:** 9 — lỗi chặn toàn bộ pipeline sinh alpha mà test suite không bắt được; mẫu lỗi tái sử dụng được.
+
+## 2026-11-08T18:34:58Z | code-technique | score: 9
+
+**Where:** harness `/tmp/diff_harness.py` (offline), `/tmp/diff_harness_online.py` (online), `/tmp/diff_branches.py` (branch matrix), `/tmp/const_equiv.py` (hằng số)
+
+**Pattern:** **Differential test bằng 2 cây git** để chứng minh refactor không đổi behavior — dựng cây cũ (`git archive <commit>`) và cây mới, chạy cùng một `main()` với 3 nguồn phi tính định đã thay, rồi diff stdout + payload byte-for-byte.
+
+**Why:** Đọc code không chứng minh "không đổi behavior" — chỉ đối chiếu *thứ tự statement* mới chứng minh được. Ba thay thế phi tính định đủ để so sánh:
+1. **LLM** → stub `ChatOllama` luôn raise ⇒ cả 2 cây rơi vào nhánh fallback tất định, không có text model nào lọt vào diff.
+2. **`os.urandom`** → counter tăng dần ⇒ mọi seed mà pipeline rút ra (`IntegerSampler.sample`, `sample_field_ids`) giống nhau giữa 2 cây.
+3. **`ProcessPoolExecutor`** → pool inline + `as_completed` trả về list ⇒ worker chạy trong process chính nên pin (1) và (2) có hiệu lực, và thứ tự in ổn định.
+
+**Bẫy phát hiện được:** `as_completed` duyệt futures theo thứ tự **set** ⇒ thứ tự in alpha là ngẫu nhiên giữa 2 lần chạy *cùng một cây*. Không phải hồi quy refactor, nhưng nếu so trực tiếp sẽ báo "khác" giả. Phải sort tập alpha trước khi kết luận.
+
+**Reusable in:** mọi refactor hình thức trong dự án này (gom hàm, tách class, gom hằng số, đổi tên module) — đặc biệt khi có randomness, LLM, process pool hay thread; cùng kỹ thuật này dùng để so 2 phiên bản của một hằng số (`/tmp/const_equiv.py` đọc AST cả 2 bên, so giá trị literal).
+
+**Sentiment:** 9 — mẫu kiểm chứng tái sử dụng được cho mọi refactor sau này; reviewer sẽ hỏi "bằng chứng nào cho claim không đổi behavior".
+
+## 2026-11-08T18:44:24Z | code-technique | score: 9
+
+**Where:** `tests/` (73 test), `Functions/generation/llm/builder.py:98,183`
+
+**Pattern:** **Mutation test bằng tay để đo độ nhạy của test suite** — cố tình đưa lại bug đã biết vào code rồi xem test có đỏ không.
+
+**Why:** 73/73 PASSED là thông tin không có nghĩa nếu không biết suite có bắt được lỗi thật hay không. Lần này đã đo: revert `const.RESERVED` → `readable.RESERVED` (bug `AttributeError` chặn **mọi** lần sinh alpha, từng lọt qua 73 test) → suite **vẫn xanh hoàn toàn**. Kết luận: suite hiện tại bảo vệ `Functions/display`, `Functions/submit`, `Functions/constants` (77–100%) nhưng **không bảo vệ** `main.py` (0%), `Functions/generation/**` (0%) và `Functions/catalog/**` (0%).
+
+**Reusable in:** mỗi lần thêm test mới, chạy mutation check trên nhánh vừa thêm; và mỗi lần refactor, hỏi "test nào đỏ nếu hành vi này đổi?" — test chỉ chứng minh điều gì đó **khi nó đỏ được**.
+
+**Sentiment:** 9 — biến "73/73 pass" từ tín hiệu an toàn giả thành số đo có nghĩa; đồng thời chỉ ra gap thật trong test suite.
+
+## 2026-11-08T19:49:33Z | code-technique | score: 9
+
+**Where:** `tests/test_main_display.py`, `tests/test_main_logic.py`, `tests/test_main_run.py`, `main.py:398` (`def main(overrides=None)`)
+
+**Pattern:** **Mutation sweep có script** — `sed` từng dòng/điều kiện của file cần bảo vệ, chạy suite, ghi lại mutation nào sống sót. Chỉ con số "test pass" không nói được suite có bảo vệ hay không.
+
+**Why:** 22 mutation trên `main.py` (xoá từng dòng `print`, đảo từng `if` quyết định) cho tỉ lệ bắt 22/22. Lần đầu chỉ 20/22 — 2 survivor **lộ ra gap thật**: không test nào kiểm tra alpha có thực sự được đưa vào dispatcher (chỉ kiểm tra nó được *in* ra), và không test nào kiểm tra nhánh `source == "written"` (bảng operator vừa fetch). Cả hai đều là hành vi quan trọng: in mà không submit thì run online vô nghĩa.
+
+**Bài học về testability:** gom knob vào **dict cục bộ** trong `main()` làm mất khả năng lái nhánh từ test — `main.LOGIN_ALLOW` (module-level) patch được, `config["LOGIN_ALLOW"]` (local) thì không. Cách sửa tối thiểu: `def main(overrides=None)` + `config.update(overrides)`, 2 dòng, không thêm abstraction nào.
+
+**Reusable in:** mọi lần thêm test cho một file quan trọng — chạy mutation sweep trước khi tự nhận "đã test đủ"; đặc biệt cho code có nhiều nhánh `if` quyết định hành vi (dispatch, submit, skip). Mẫu "assert hành vi chứ không assert text" cũng vậy: `dispatcher.items` mạnh hơn `assert "[1] N=2" in text`.
+
+**Sentiment:** 9 — biến "tôi đã viết test" thành "tôi đã đo được test này bảo vệ cái gì"; 2 survivor đầu tiên đã tìm ra gap thật.
+
+## 2026-11-09T16:06:54Z | code-technique | score: 7
+
+**Where:** `Functions/submit/brain_api.py::check_submission`
+
+**Pattern:** Retry có điều kiện theo **tín hiệu của platform** (header `Retry-After` + body rỗng), không theo số lần cố định.
+
+**Why:** `GET /alphas/{id}/check` của BRAIN trả HTTP 200 với **body rỗng** (`Content-Length: 0`) và header `Retry-After: 1` khi các check cần backtest (PROD_CORRELATION, SELF_CORRELATION) chưa tính xong. Body đầy đủ đến vài giây sau. Code cũ gọi `r.json()` ngay → `JSONDecodeError` → alpha **đã đo xong** bị ghi vào CSV với cột metrics rỗng (mất sharpe +1.70 của alpha tốt nhất run).
+
+**Reusable in:** mọi endpoint của BRAIN có thể trả body rỗng khi kết quả chưa sẵn sàng. Reference (`ace_lib.get_check_submission`) dùng đúng pattern này: vòng `while True`, `if "retry-after" in result.headers: time.sleep(...)` — nhưng **không có giới hạn**, nên phải thêm `SUBMIT_CHECK_RETRY_ATTEMPTS` để không treo slot vô hạn.
+
+**Bài học:** `r.json()` trên body có thể rỗng phải được bảo vệ bằng `r.text.strip()` trước, và phải phân biệt 3 trạng thái: *chưa có verdict* (retry) ≠ *verdict là fail* ≠ *endpoint chết* (system error). Gộp 3 cái này về một nhánh `except` là lỗi phân loại — nó biến alpha tốt thành alpha không có số.
+
+## 2026-11-09T18:00:57Z | code-technique | score: 7
+
+**Where:** `Functions/submit/result_store.py::_one_line`, `Functions/submit/result_store.py::ResultStore.save_results`
+
+**Pattern:** Ép **mọi giá trị chuỗi** của một dòng CSV về một dòng vật lý tại đúng chỗ dòng được dựng (`row = {k: _one_line(v) for k, v in row.items()}`), thay vì xử lý từng field.
+
+**Why:** CSV là định dạng **theo dòng**. Một field có newline làm record tràn nhiều dòng, và mọi đọc theo dòng (grep, awk, `cut -d,`, diff, `wc -l`) đếm sai. Bản readable của alpha và body lỗi HTTP đều mang newline theo bản chất, nên đây không phải trường hợp hiếm mà là điều kiện thường trực. Ép ở tầng lưu thay vì ở từng call site: 5 file CSV dùng chung một writer, nên một chỗ sửa là đủ.
+
+**Bài học:** Khi ghi CSV bằng `csv.DictWriter`, **quoted field có newline vẫn hợp lệ theo RFC 4180** — `pandas` và `Excel` đọc đúng. Nhưng "hợp lệ" ≠ "dùng được": file vẫn phá mọi công cụ đọc theo dòng, và người đọc bằng mắt thấy 1 record chiếm 29 dòng. Nếu mục tiêu là CSV **đọc được bằng `grep`/`awk`/diff** thì phải ép một dòng; nếu mục tiêu là round-trip byte-exact thì đừng ép.
+
+**Reusable in:** mọi writer CSV mà nội dung do LLM sinh (comment, mô tả, body lỗi), và mọi file log định dạng dòng mà người khác sẽ `grep` theo.

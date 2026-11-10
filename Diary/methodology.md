@@ -2196,3 +2196,148 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Impact on reported results:** Không ảnh hưởng số liệu nào; ảnh hưởng quy trình — 2 commit gần nhất trong lịch sử do agent tạo cần user quyết định có gỡ hay giữ.
 
 **Sentiment:** 7 — thay đổi quy trình làm việc, reviewer/người dùng sẽ hỏi vì sao agent không được commit.
+
+## 2026-11-08T18:16:22Z | methodology | score: 8
+
+**Decision:** Mọi lần refactor `main.py` phải kèm **một lượt chạy offline end-to-end** (`LOGIN_ALLOW=False`), không chỉ `pytest`. Lượt offline này dùng chính `main()` với `config["LOGIN_ALLOW"]=False`, `ALPHA_COUNT` nhỏ, `BRAIN_RESULTS_DIR` trỏ ra ngoài repo để không bẩn `results/` thật.
+
+**Alternatives considered:**
+- Chỉ chạy `pytest` — bị loại: 73/73 pass trong khi pipeline sinh alpha crash (`AttributeError`); test suite không chạm nhánh `readable.RESERVED`.
+- Test end-to-end trong `tests/` — bị loại: cần `ProcessPoolExecutor` + Ollama + cache 41 scope, chậm và phụ thuộc đĩa; làm lượt chạy tay trước khi commit, không làm test tự động.
+- Chạy online — bị loại: tốn quota submit và login budget của platform.
+
+**Rationale:** `pytest` chứng minh *logic phân loại* đúng; lượt offline chứng minh *đường đi thực sự chạy được*. Hai loại bằng chứng khác nhau, không thay thế được. Đặc biệt sau một refactor hình thức (gom hàm, đổi tên, gom hằng số) thì "không đổi behavior" chỉ được chứng minh bằng việc chạy thật.
+
+**Impact on reported results:** Không đổi con số nào, nhưng lượt offline đã phát hiện và sửa 1 lỗi chặn toàn bộ pipeline (`readable.RESERVED` → `const.RESERVED`). Trước khi sửa, mọi run online lẫn offline đều crash ở bước sinh alpha đầu tiên.
+
+**Sentiment:** 8 — đổi tiêu chuẩn "đã verify" của cả dự án: giờ "73/73 pass" không đủ, phải có lượt chạy offline.
+
+## 2026-11-08T18:34:58Z | methodology | score: 9
+
+**Decision:** Claim "refactor không đổi behavior" phải kèm **differential test giữa 2 cây git** (pre-refactor commit vs working tree), với 4 lớp kiểm chứng: (1) offline branch end-to-end, (2) ma trận nhánh early-return, (3) online branch với payload dispatcher bị record, (4) đối chiếu giá trị mọi hằng số đã di chuyển.
+
+**Alternatives considered:**
+- Chỉ `pytest` — bị loại: 73/73 pass không đảm bảo `main()` còn chạy đúng đường (chính lần trước `readable.RESERVED` crash là bằng chứng).
+- Chỉ đọc diff/code review — bị loại: chứng minh *hình thức* tương đương, không chứng minh *thứ tự thực thi* tương đương; refactor dạng "gom hàm + đổi tên tham số + đưa knob vào dict" rất dễ lệch 1 nhánh `if`.
+- Chỉ test offline — bị loại: nhánh submit (`dispatcher.enqueue`) là nơi payload được dựng, và đó mới là phần dễ sai nhất sau refactor.
+- Chạy online thật — bị loại: tốn quota submit + login budget của platform; thay bằng recorder (fake dispatcher ghi lại payload) — so sánh được *nội dung payload* mà không chạm platform.
+
+**Rationale:** Mỗi lớp kiểm chứng bắt một loại sai lệch khác nhau. (1) bắt lệch về *nội dung sinh ra*; (2) bắt lệch về *điều kiện rẽ nhánh*; (3) bắt lệch về *payload gửi đi*; (4) bắt lệch về *hằng số bị gom sai giá trị*. Không lớp nào thay được lớp khác. Ba nguồn phi tính định (LLM, entropy, process pool) là điều kiện tiên quyết — không có chúng thì diff chỉ toàn nhiễu.
+
+**Impact on reported results:** Không đổi con số nào — và đó chính là kết quả: **0 sai lệch** trên cả 4 lớp. Baseline được chốt là `d84235e` (trước đợt gom hằng số + gom class), không phải `1da480c`, vì `10a9392` đã chứa bản refactor hiện tại.
+
+**Sentiment:** 9 — đây là tiêu chuẩn chứng minh duy nhất chấp nhận được cho claim "không đổi behavior"; đặt nó thành quy trình mặc định cho mọi refactor sau.
+
+## 2026-11-08T18:44:24Z | methodology | score: 8
+
+**Decision:** Thêm `pytest-cov` vào dev group và coi **coverage là báo cáo bắt buộc** của mỗi lần refactor, không phải metric tùy chọn. Ngưỡng chấp nhận cho một refactor hình thức: file vừa sửa phải có test chạm tới, hoặc phải có differential test 2 cây (như lượt trước) làm bằng chứng thay thế.
+
+**Alternatives considered:**
+- Chỉ báo "73/73 pass" — bị loại: đo thực nghiệm cho thấy suite **không** bắt được lỗi chặn toàn bộ pipeline.
+- Coverage gate cứng trong CI (fail dưới ngưỡng) — bị loại: phần lớn codebase là pipeline sinh alpha cần Ollama + cache 41 scope, đạt ngưỡng cao là bất khả thi và sẽ tạo áp lực viết test vô nghĩa chỉ để lên số.
+- Bỏ qua coverage, chỉ dựa vào lượt chạy offline tay — bị loại: lượt offline bắt được lỗi, nhưng nó tốn thời gian và không chạy trong CI nên không chặn được commit sai.
+
+**Rationale:** Coverage không nói "logic đúng", nhưng nó nói **"phần nào không được bảo vệ"** — đây là thông tin quyết định có nên viết test cho file vừa sửa. Với `main.py` (572 dòng, vừa refactor 2 lần) coverage = 0% ⇒ bắt buộc có bằng chứng thay thế, và bằng chứng thay thế đã có (differential test 2 cây, 4 lớp, 0 sai lệch).
+
+**Impact on reported results:** Không đổi con số nào. Đã thay `.gitignore` để `.coverage` không lọt vào repo. Đề xuất tiếp: `tests/test_main.py` cho `RunDisplay`/`RunLogic` để đóng gap 0% của `main.py`.
+
+**Sentiment:** 8 — đặt được tiêu chuẩn đo cho mọi refactor sau; ngưỡng cụ thể và khả thi, không lạc hướng vào metric.
+
+## 2026-11-08T19:49:33Z | methodology | score: 8
+
+**Decision:** Chuẩn chứng minh cho một file được "test đủ" là **mutation score**, không phải coverage. Mục tiêu đặt ra cho `main.py`: mọi mutation trên các dòng quyết định hành vi phải bị ít nhất một test bắt (22/22 đạt được sau 2 vòng).
+
+**Alternatives considered:**
+- Chỉ đo coverage — bị loại: coverage cao không bảo đảm assertion có sức bắt (một test assert `assert True` vẫn tính vào coverage).
+- Chỉ đọc test để cảm nhận độ bao phủ — bị loại: 2 mutation sống sót đã chứng minh cảm nhận sai.
+- Snapshot/golden file của toàn bộ stdout — bị loại: đã thử ở lượt trước và thấy thứ tự in không ổn định (`as_completed` duyệt `set`); golden file sẽ flaky.
+
+**Rationale:** Coverage trả lời "dòng nào chưa chạy", mutation trả lời "hành vi nào chưa được bảo vệ" — đây mới là câu hỏi của reviewer. Với `main.py` (điều phối 9 bước, 3 nhánh early-return, 2 nhánh offline/online) mutation score là đại lượng đúng. Chi phí: 22 lần chạy suite × 38 s ≈ 15 phút — chấp nhận được vì chạy 1 lần sau mỗi đợt refactor, không chạy mỗi commit.
+
+**Impact on reported results:** Không đổi con số nào. Đã thay đổi `main.py` (thêm `overrides`) — đây là **thay đổi API của `main()`**, không đổi hành vi: `main()` không có tham số vẫn chạy đúng như trước (đã xác minh lại bằng differential test 2 cây ở lượt trước, và bằng mutation sweep ở lượt này).
+
+**Sentiment:** 8 — đặt được tiêu chuẩn đo có thể lặp lại cho mọi file quan trọng sau này; gap còn lại đã được ghi nhận rõ (`Functions/generation/**` và `Functions/catalog/**` vẫn 0%).
+
+## 2026-11-09T13:49:08Z | methodology | score: 8
+
+**Decision:** Chạy online test với `ALPHA_COUNT=30` (scope GLB_1_TOPDIV3000, FIELD_COUNTS=(2,)) và đánh giá kết quả bằng 4 tiêu chí: (1) tính đúng đắn của pipeline (POST → poll → measure → check → store), (2) nhánh reverse có kích hoạt đúng, (3) tính nhất quán giữa trace / CSV / JSON per-alpha, (4) không mất quota nhầm.
+
+**Alternatives considered:**
+- Chạy `ALPHA_COUNT=30` với `LOGIN_ALLOW=False` — bỏ qua, không chạm được nhánh submit/ reverse, tức phần quan trọng nhất của online path.
+- Test với `ALPHA_COUNT` nhỏ hơn (3–5) — bỏ qua, không đủ để quan sát hành vi refill của 3 slot và nhánh reverse (cần ít nhất 1 alpha có sharpe < -1.0).
+- Sửa luôn lỗi tìm được trong lúc chạy — bỏ qua, theo Rule 12 (chỉ làm đúng việc được yêu cầu: test online).
+
+**Rationale:** Run online là kiểm chứng end-to-end duy nhất cho toàn bộ dispatcher (3 slot, priority queue, registry, quota, session guard). 30 alpha tạo đủ workload để cả 3 slot chạy đồng thời và đủ để một alpha rơi vào nhánh `sharpe < -1.0` → reverse (ngưỡng `REVERSE_SHARPE_THRESHOLD = -1.0`).
+
+**Impact on reported results:** Run cho kết quả 31 alpha được xử lý (30 original + 1 reverse), 0 submit, quota 0/4. **Phát hiện 1 lỗi thật**: alpha `LLMv3vp2` (reverse, sharpe **+1.70**) bị ghi vào `submitable.csv` với `outcome=submit_error` và reason `Expecting value: line 1 column 1 (char 0)` — root cause: `GET /alphas/{id}/check` trả **HTTP 200 với body rỗng** (len 0, không Content-Type) ngay sau khi alpha vừa được tạo; `BrainAPI.check_submission` gọi `r.json()` không có guard → JSONDecodeError. Đây là **system error của platform**, không phải lỗi của alpha: alpha đó pass `LOW_SHARPE` (1.7), chỉ fail `LOW_FITNESS` / `LOW_GLB_EMEA_SHARPE` / `PROD_CORRELATION` khi poll lại vài giây sau. Lỗi nằm ở `Functions/submit/brain_api.py:233` (`body = r.json()` trong `check_submission`), không nằm ở code sau refactor. **Chưa sửa** — cần user quyết định.
+
+**Sentiment:** 8 — là lần đầu tiên online path chạy hết 30 alpha và lộ ra một lỗi JSON-decode thật mà toàn bộ 137 unit test không thể bắt (vì không có test nào chạm `BrainAPI.check_submission` với body rỗng).
+
+## 2026-11-09T16:06:54Z | methodology | score: 9
+
+**Decision:** Sửa 4 điểm trong submit pipeline sau khi phân tích sâu hành vi thật của platform BRAIN (đo bằng API call trực tiếp, không đoán):
+
+1. **`GET /alphas/{id}/check` trả body RỖNG** (HTTP 200, `Content-Length: 0`, header `Retry-After: 1`) ngay sau khi alpha được tạo; body đầy đủ đến vài giây sau. Client phải chờ `Retry-After` rồi hỏi lại — đúng như reference `ace_lib.get_check_submission` (vòng `while True` + `time.sleep(Retry-After)`). Đặt `SUBMIT_CHECK_RETRY_ATTEMPTS = 12`, `SUBMIT_CHECK_RETRY_WAIT_SECONDS = 5`.
+2. **Body không có check** (`{"is": {}}`) = "platform chưa phán xét" → `submittable: None` (system error), KHÔNG phải pass. Reference đọc cùng shape: `result.json().get("is", 0) == 0` → "cant check".
+3. **Exception sau khi đo** giữ lại metrics đã đo: `item["metrics"]` được gắn ngay sau `fetch_alpha`, và `save_failure(..., metrics=...)` ghi số thật vào CSV thay vì cột rỗng.
+4. **403 do check chuyển PENDING→FAIL** = lỗi của ALPHA (`check_failed`), không phải `policy_drift`. `_pending_at_check_time(check)` lưu tập check đang PENDING lúc hỏi; nếu 403 nêu đúng tên đó → `check_failed`.
+
+**Alternatives considered:**
+- **Gate PENDING (không submit khi còn check PENDING)** — **đã thử rồi BỎ**. Đo trên 31 alpha thật: **mọi alpha đều có `PROD_CORRELATION` / `SELF_CORRELATION` ở trạng thái PENDING**, và chúng vẫn PENDING sau hàng giờ. Gate này sẽ chặn **100%** alpha → pipeline chết hoàn toàn. Platform mới là thẩm quyền của quyết định submit; client chỉ đọc để **phân loại** verdict, không tự quyết.
+- **Sửa `_run_slot` để bắt exception của từng slot** — bỏ qua, ngoài phạm vi lỗi đã chứng minh.
+- **Thêm `alpha_id` vào dòng `[POST]`** — không làm được: POST chưa biết alpha_id (chỉ có progress_url). Dùng `sim=<simulation_id>` thay thế, lấy từ segment cuối của progress_url.
+- **Thêm timestamp vào trace** — làm, vì 3 slot ghi đồng thời và thứ tự dòng KHÔNG phải thứ tự alpha.
+
+**Rationale:** Mỗi sửa đổi đều dựa trên **đo đạc thật trên platform**, không phải suy đoán: body rỗng + `Retry-After` đo bằng `curl` trực tiếp; `PENDING` vẫn còn sau hàng giờ đo bằng cách quét 31 alpha; hành vi reference đọc trực tiếp từ `ACE_API__Gold_/ace_lib.py:681-693`.
+
+**Impact on reported results:**
+- Run trước: alpha `LLMv3vp2` (reverse, sharpe **+1.70**) bị ghi vào `submitable.csv` với `sharpe` **rỗng** → báo cáo nói alpha đó không có số nào, trong khi đó là alpha **tốt nhất của cả run**. Sau sửa: giữ sharpe + phân loại đúng.
+- Run trước: 1 alpha vào file sai (`submit_error` thay vì verdict thật). Sau sửa: verdict thật (`check_failed` vì `LOW_FITNESS` FAIL).
+- Trace trước: 93 dòng, không nối được POST↔POLL, không timestamp. Sau sửa: mỗi dòng có timestamp UTC + `sim=<id>` → nối được 1-1.
+
+**Sentiment:** 9 — ảnh hưởng trực tiếp số liệu báo cáo (một alpha có sharpe +1.70 bị ghi là không có số), và đã ngăn được một thay đổi sai (gate PENDING) bằng đo đạc thay vì suy đoán.
+
+## 2026-11-09T17:43:21Z | methodology | score: 8
+
+**Decision:** Với 3 slot chạy song song, **trace dùng `sim=<simulation_id>` làm khóa nối**, không dùng `alpha_id` — vì dòng `[POST]` được ghi *trước khi* alpha_id tồn tại (alpha_id chỉ biết sau khi poll xong). Mỗi dòng trace mang timestamp UTC ISO-8601.
+
+**Alternatives considered:**
+- **Ghi `alpha_id` ở dòng POST** — không làm được (chưa có id tại thời điểm POST). Đã loại.
+- **Ghi thứ tự dòng làm thứ tự alpha** — sai: 3 thread ghi đồng thời, thứ tự file KHÔNG phải thứ tự alpha.
+- **Ghi `alpha_id` ở dòng outcome** — đã làm, nhưng chỉ giúp khi đã biết alpha; `sim=` giúp nối từ đầu.
+
+**Rationale:** `simulation_id` lấy từ segment cuối của `progress_url` (`.../simulations/<id>`), có sẵn ngay trong response 201. Kết hợp timestamp → trace tự nối được chuỗi POST→POLL→verdict cho từng alpha, kể cả khi 3 slot xen kẽ.
+
+**Impact on reported results:** Trace run trước (93 dòng) không nối được: `[POST] reverse` bị đọc nhầm là không có output. Trace run này: mỗi alpha có 1 chuỗi đầy đủ; verify bằng cách `sim=` của `[POLL]` luôn khớp `sim=` của `[POST]` trước đó. Không đổi con số alpha nào — trace là công cụ kiểm chứng, không phải đầu vào của phép tính.
+
+**Sentiment:** 8 — biến log không kiểm chứng được thành log kiểm chứng được; người đọc trace không còn phải đoán.
+
+## 2026-11-09T18:00:57Z | methodology | score: 8
+
+**Decision:** Cột `expression` của 5 file CSV kết quả ghi **FASTEXPR một dòng** của alpha đã đo — với original là `profile["expression"]`, với reverse là `reverse(<expression>)`. Bản readable (comment + assignment) không nằm trong CSV nữa; nó nằm ở `results/alphas/<alpha_id>.json` (bản `regular.code` mà platform lưu) và ở payload gửi đi.
+
+**Alternatives considered:**
+- **Giữ bản readable trong CSV, nén lại 1 dòng** — loại: dài ~1400 ký tự dính comment vào code, đọc như rác; và cột này là **output của LLM**, không tái lập được (không có LLM thì không dựng lại được), trong khi FASTEXPR thì `replicate()` dựng lại được từ profile.
+- **Ghi cả hai vào 2 cột** — loại: đổi schema của file mà 5 file phải đọc chung (`main.run_summary` đọc chung, `conftest.read_rows` đọc chung).
+- **Giữ nguyên, chỉ ép 1 dòng** — loại: cột vẫn mang hai nghĩa khác nhau (raw ở original, readable ở reverse), tức so sánh giữa các dòng là so sánh hai thứ không cùng loại.
+
+**Rationale:** Một record CSV phải là **một dòng vật lý**. Bản readable có sẵn newline → 1 alpha chiếm 29 dòng, mọi công cụ đọc theo dòng (grep, awk, diff, `wc -l`) đếm mảnh vỡ. Sửa ở tầng lưu trữ (`_one_line` trong `result_store`) nên áp dụng cho cả 5 file và cho cả `reason` (body lỗi HTTP có thể chứa newline). Với reverse, `reverse(<expression>)` đúng là FASTEXPR của alpha bị đảo: `explain_reversed` verify expansion phải có AST của `reverse(expression)`, và `description.build_reversed_payload` cũng dùng đúng lệnh `reverse({expression})` — nên cột này khớp với cái mà platform đã nhận.
+
+**Impact on reported results:** Không đổi con số alpha nào. Đổi **nội dung cột `expression`**: dòng reverse nay ghi `reverse(add(...))` thay vì khối readable 25 dòng. Người đọc muốn xem bản readable đầy đủ thì mở `results/alphas/<alpha_id>.json` (đó là bản platform tự lưu) — không mất thông tin.
+
+**Sentiment:** 8 — cột kết quả phải tái lập được và phải đọc được bằng công cụ dòng; một cột chứa text sinh từ LLM là loại artifact không tái lập được.
+
+## 2026-11-09T19:01:43Z | methodology | score: 7
+
+**Decision:** File CSV kết quả được **append, không truncate** — giữ nguyên — nhưng `run summary` chỉ đếm **phần byte mà run hiện tại append** (offset chụp trước khi dispatcher chạy).
+
+**Alternatives considered:**
+- **Truncate 5 file CSV lúc đầu mỗi run** — loại: mất dữ liệu của các run trước khi run bị kill giữa chừng, đúng thứ mà thiết kế "append" bảo vệ.
+- **Thêm cột `run_id` vào CSV** — loại: đổi schema của 5 file; header chỉ ghi 1 lần nên file cũ không có cột mới → phải viết lại file cũ.
+- **Lọc theo `simulated_at` >= giờ bắt đầu run** — loại: alpha được hồi phục sau khi session chết có `simulated_at` của run TRƯỚC → bị đếm thiếu.
+
+**Rationale:** Các dòng của run này **đúng là** các byte mà run này append vào file, nên offset là ranh giới chính xác, không suy đoán. Header được đọc riêng (dòng đầu file) vì vùng đọc bắt đầu giữa file, không có header.
+
+**Impact on reported results:** `alphas processed`, đếm outcome, đếm duplicate và thống kê sharpe trong summary giờ là **của run hiện tại**, không phải của toàn bộ lịch sử. Đo trên dữ liệu thật: file chứa 40 record (30 cũ + 10 mới), summary in `alphas processed : 10`.
+
+**Sentiment:** 7 — file kết quả phải giữ lịch sử (một run bị kill không được xoá dữ liệu), nhưng báo cáo phải nói về run đang chạy; hai yêu cầu này tách bằng offset.

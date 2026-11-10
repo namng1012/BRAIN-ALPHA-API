@@ -12,6 +12,21 @@ from datetime import datetime, timezone
 from Functions import constants as const
 
 
+def _one_line(value):
+    """Put a text on one line.
+
+    A CSV record is one physical line: a value with a newline in it spreads
+    the record over many lines, and every line-based reader — grep, awk, a
+    diff, a spreadsheet import that splits on lines — then reads a fragment of
+    the record as if it were a whole one. The readable form of an alpha and
+    the body of an error message both carry newlines, so the text is
+    flattened here, where the row is built.
+    """
+    if not isinstance(value, str):
+        return value
+    return " ".join(value.split())
+
+
 class ResultStore:
     """Writes the rows of the outcomes and the per-alpha JSON.
 
@@ -22,6 +37,10 @@ class ResultStore:
 
     The CSV files are appended, not truncated: a killed run still keeps the
     alphas it already measured.
+
+    Every record is one physical line: the text of a row is flattened before
+    it is written (see `_one_line`), so a row stays readable with the tools
+    that read a CSV by the line.
     """
 
     def __init__(self, results_dir=None, alpha_dir=None, outcome_csv_path=None):
@@ -31,7 +50,7 @@ class ResultStore:
                                  else const.OUTCOME_CSV_PATH)
 
     def save_failure(self, item, simulated_at, reason, outcome="simulation_error",
-                     alpha_id=None):
+                     alpha_id=None, metrics=None):
         """Write the row of an alpha that failed before it got an alpha_id.
 
         An alpha that fails at the POST step has no metrics, so the measured
@@ -43,18 +62,25 @@ class ResultStore:
         simulation is still running on the platform, the alpha may still be
         born), so it belongs to submitable.csv, not to failed_submit.csv.
 
+        `metrics` is the measurement that WAS obtained, when the alpha was
+        measured and the failure came later. Then the numbers are real and
+        the row carries them: an alpha written down with empty numbers reads
+        as an alpha the platform never measured, which is a different thing
+        from an alpha whose processing failed after it was measured.
+
         This is the one exception to the invariant "one row per alpha, with an
         alpha_id": an alpha that died at the POST step really has no id.
         """
-        empty_metrics = {
-            "alpha_id": alpha_id, "sharpe": None, "turnover": None,
-            "fitness": None, "returns": None, "drawdown": None,
-            "margin": None, "pnl": None, "book_size": None,
-            "long_count": None, "short_count": None, "start_date": None,
-            "raw": {},
-        }
+        if metrics is None:
+            metrics = {
+                "alpha_id": alpha_id, "sharpe": None, "turnover": None,
+                "fitness": None, "returns": None, "drawdown": None,
+                "margin": None, "pnl": None, "book_size": None,
+                "long_count": None, "short_count": None, "start_date": None,
+                "raw": {},
+            }
         return self.save_results(
-            empty_metrics, item["source"], item["scope"], item["expression"],
+            metrics, item["source"], item["scope"], item["expression"],
             None, outcome, simulated_at=simulated_at, reason=reason,
         )
 
@@ -101,14 +127,18 @@ class ResultStore:
             "failed_checks": ";".join(check.get("failed", [])),
             "expression": expression,
         }
+        row = {key: _one_line(value) for key, value in row.items()}
         path = self.outcome_csv_path[outcome]
         self.results_dir.mkdir(parents=True, exist_ok=True)
         self.alpha_dir.mkdir(parents=True, exist_ok=True)
         # The header is written by whoever creates the file. `exists()` and the
         # append are not atomic, but the caller holds the dispatcher's lock
         # around this call, so only one slot can be here at a time.
-        write_header = not path.exists()
-        with path.open("a", newline="") as f:
+        # An empty file counts as a file without a header: a file left behind
+        # by an interrupted run would otherwise turn its first row into the
+        # header, and that row would be lost to every reader.
+        write_header = not path.exists() or path.stat().st_size == 0
+        with path.open("a", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
             if write_header:
                 writer.writeheader()

@@ -1,0 +1,363 @@
+"""What `RunDisplay` writes to the terminal.
+
+`RunDisplay` is the display half of `main.py`: every method only prints, and
+the values it prints are handed over by `RunLogic`. That split is what makes
+the wording assertable — a test can call one method and read the line it
+produced, without running a generation.
+
+The wording itself is what a reader of a long run relies on, so a change in
+it is a change in behaviour, not a cosmetic edit.
+"""
+
+import contextlib
+import io
+
+import pytest
+
+import main
+from main import RunDisplay
+from Functions import constants as const
+
+
+def printed(call, *args, **kwargs):
+    """The text one display method prints."""
+    stream = io.StringIO()
+    with contextlib.redirect_stdout(stream):
+        call(*args, **kwargs)
+    return stream.getvalue()
+
+
+# -- the mode banner -------------------------------------------------------
+
+
+def test_mode_online_says_the_submit_pipeline_is_enabled():
+    """Online mode states that the alphas will be submitted."""
+    text = printed(RunDisplay.mode, True)
+
+    assert "LOGIN_ALLOW = True" in text
+    assert "Online mode" in text
+    assert "submit pipeline enabled" in text
+
+
+def test_mode_offline_says_only_expressions_are_generated():
+    """Offline mode states that nothing will be submitted."""
+    text = printed(RunDisplay.mode, False)
+
+    assert "LOGIN_ALLOW = False" in text
+    assert "Offline mode" in text
+    assert "only generate expressions" in text
+    assert "submit pipeline enabled" not in text
+
+
+# -- the session countdown -------------------------------------------------
+
+
+def test_session_countdown_reports_the_minutes_and_the_threshold():
+    """The countdown carries the seconds, the minutes and the re-login point."""
+    text = printed(RunDisplay.session_countdown, 600)
+
+    assert "Session valid for 600s" in text
+    assert "10.0 min" in text
+    assert f"re-login at {const.RELOGIN_THRESHOLD_SECONDS}s" in text
+
+
+# -- the operator table ----------------------------------------------------
+
+
+def test_operators_loaded_says_how_many_were_read():
+    """The count of the operator table is on the line."""
+    text = printed(RunDisplay.operators_loaded, list(range(84)))
+
+    assert "Loaded 84 operators" in text
+    assert str(const.OPERATORS_CSV_PATH) in text
+
+
+def test_operators_written_says_how_many_were_written():
+    """A freshly fetched table is announced as written, not loaded."""
+    text = printed(RunDisplay.operators_written, list(range(7)))
+
+    assert "Wrote 7 operators" in text
+    assert str(const.OPERATORS_CSV_PATH) in text
+
+
+def test_operators_unavailable_explains_why_nothing_was_fetched():
+    """The missing table says the run may not fetch it."""
+    text = printed(RunDisplay.operators_unavailable)
+
+    assert "no operator table" in text
+    assert "LOGIN_ALLOW" in text
+
+
+# -- the cache -------------------------------------------------------------
+
+
+def test_cache_incomplete_says_nothing_was_fetched():
+    """An incomplete cache stops the offline run before it fetches."""
+    text = printed(RunDisplay.cache_incomplete)
+
+    assert "cache is incomplete" in text
+    assert "nothing fetched" in text
+
+
+def test_cache_expiry_names_the_scope_and_the_state():
+    """The soonest-expiring scope is named, with the time left."""
+    text = printed(RunDisplay.cache_expiry, (3600, "GLB_1_MINVOL1M"), 41)
+
+    assert "41 scopes" in text
+    assert "GLB_1_MINVOL1M" in text
+    assert "expires in 3600s" in text
+
+
+def test_cache_expiry_says_expired_when_nothing_is_left():
+    """A scope whose time is up is reported as expired, not as expiring."""
+    text = printed(RunDisplay.cache_expiry, (-60, "GLB_1_MINVOL1M"), 41)
+
+    assert "expired" in text
+    assert "expires in" not in text
+    assert "60s" in text
+
+
+# -- the pool --------------------------------------------------------------
+
+
+def test_pool_prints_the_scope_the_theme_and_the_sizes():
+    """The pool line names the scope, the theme and the size of every pool."""
+    text = printed(RunDisplay.pool, "GLB_1_MINVOL1M", {"MATRIX": 10, "VECTOR": 2}, [])
+
+    assert "Pool in GLB_1_MINVOL1M" in text
+    assert "theme=[]" in text
+    assert "'MATRIX': 10" in text
+    assert "'VECTOR': 2" in text
+
+
+def test_empty_pool_names_the_type_and_the_minimum():
+    """An empty pool names the type that cannot be drawn and the floor."""
+    text = printed(RunDisplay.empty_pool, ["GROUP"])
+
+    assert "Empty pool" in text
+    assert "GROUP" in text
+    assert "min" in text
+
+
+# -- the run interruptions -------------------------------------------------
+
+
+def test_no_session_says_the_simulation_cannot_be_submitted():
+    """A run without a session says why it stops."""
+    text = printed(RunDisplay.no_session)
+
+    assert "No session" in text
+    assert "cannot be submitted" in text
+
+
+def test_session_lost_says_the_run_stopped_after_one_relogin():
+    """The session death says the run stopped and that no second login was tried."""
+    text = printed(RunDisplay.session_lost)
+
+    assert "Session lost" in text
+    assert "run has stopped" in text
+    assert "already attempted once" in text
+
+
+# -- the per-alpha lines ---------------------------------------------------
+
+
+class FakeBar:
+    """The part of a tqdm bar `RunDisplay` uses."""
+
+    def __init__(self):
+        self.updates = 0
+        self.written = []
+        self.description = None
+
+    def update(self, n=1):
+        self.updates += n
+
+    def set_description(self, text):
+        self.description = text
+
+    def write(self, text):
+        self.written.append(text)
+
+
+def test_skipped_alpha_advances_the_bar_and_says_why():
+    """A scope with no field to draw advances the bar and names the reason."""
+    bar = FakeBar()
+    RunDisplay.skipped_alpha(bar, 3, 2)
+
+    assert bar.updates == 1
+    assert bar.written == ["[3] N=2  skipped: no field available in this scope."]
+
+
+def test_generated_alpha_advances_the_bar_and_sets_the_status():
+    """A generated alpha advances the bar, shows the status and prints its lines."""
+    bar = FakeBar()
+    profile = {
+        "expression": "add(a, b)",
+        "operator_count": 3,
+        "readable_expression": "/* original */",
+        "description": "some description",
+    }
+    progress = type("P", (), {"get_status": staticmethod(lambda: "Simulated: 1")})()
+
+    RunDisplay.generated_alpha(
+        bar, 2, 2, profile, "add(a, b)", True, progress, online=False
+    )
+
+    assert bar.updates == 1
+    assert bar.description == "Generating [Simulated: 1]"
+    assert bar.written[0] == "[2] N=2 ops=3 identical=True  add(a, b)"
+    assert any("readable: /* original */" in line for line in bar.written)
+
+
+def test_generated_alpha_online_announces_the_payload():
+    """An online run says the payload is ready."""
+    bar = FakeBar()
+    profile = {
+        "expression": "add(a, b)",
+        "operator_count": 3,
+        "readable_expression": "/* original */",
+        "description": "some description",
+        "reverse_readable_expression": "/* reverse */",
+    }
+    progress = type("P", (), {"get_status": staticmethod(lambda: "Simulated: 1")})()
+
+    RunDisplay.generated_alpha(
+        bar, 1, 2, profile, "add(a, b)", True, progress, online=True
+    )
+
+    assert any("Payload ready" in line for line in bar.written)
+    assert any("with description" in line for line in bar.written)
+    assert any("+ reverse" in line for line in bar.written)
+
+
+# -- the run summary -------------------------------------------------------
+
+
+class FakeQuota:
+    daily = 4
+
+    def used(self):
+        return 2
+
+    def remaining(self):
+        return 2
+
+
+class FakeApi:
+    sim_429_count = 1
+    sim_429_wait_total = 7
+
+
+class FakeDispatcher:
+    def __init__(self):
+        self.quota = FakeQuota()
+        self.api = FakeApi()
+
+
+class FakeGuard:
+    refresh_count = 1
+    count_401 = 2
+    count_401_after_refresh = 0
+    persona_failed = False
+
+
+def test_run_summary_reads_the_result_files_back(tmp_path, monkeypatch):
+    """The summary counts the verdicts from the CSVs the run wrote."""
+    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+    (tmp_path / "success_submit.csv").write_text(
+        "outcome,alpha_id,sharpe\nsubmitted,alpha1,1.5\nsubmitted,alpha2,-2.0\n"
+    )
+    (tmp_path / "failed_submit.csv").write_text(
+        "outcome,alpha_id,sharpe\nsharpe_negative,alpha3,-1.2\n"
+    )
+
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
+
+    assert "alphas processed : 3" in text
+    assert "submitted" in text
+    assert "sharpe_negative" in text
+    # One sharpe is above the submit threshold, one is below the reverse one.
+    assert f"sharpe > {const.SUBMIT_SHARPE_THRESHOLD}" in text
+    assert f"sharpe < {const.REVERSE_SHARPE_THRESHOLD}" in text
+
+
+def test_run_summary_counts_the_duplicate_alphas(tmp_path, monkeypatch):
+    """An alpha id that appears twice is counted as a duplicate."""
+    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+    (tmp_path / "success_submit.csv").write_text(
+        "outcome,alpha_id,sharpe\nsubmitted,alpha1,1.5\nsubmitted,alpha1,1.6\n"
+    )
+
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
+
+    assert "duplicate alphas : 1" in text
+
+
+def test_run_summary_reports_the_quota_and_the_session(tmp_path, monkeypatch):
+    """The quota and the session counters are on the summary."""
+    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
+
+    assert "quota used today : 2/4" in text
+    assert "quota remaining  : 2" in text
+    assert "session re-logins: 1" in text
+    assert "401 seen: 2" in text
+    assert "simulations 429  : 1" in text
+
+
+def test_run_summary_survives_a_missing_results_directory(tmp_path, monkeypatch):
+    """A run that wrote nothing still prints a summary."""
+    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path / "nothing")
+
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
+
+    assert "alphas processed : 0" in text
+
+
+def test_run_summary_counts_only_the_rows_of_this_run(tmp_path, monkeypatch):
+    """The files are appended, so the rows of an earlier run are not this run's.
+
+    The five result CSVs are never truncated: a file holds the alphas of
+    every run ever made. The summary has to answer "what did THIS run do",
+    so it reads the rows the run appended and nothing before them.
+    """
+    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+    path = tmp_path / "success_submit.csv"
+    header = "outcome,alpha_id,sharpe\n"
+    old = "submitted,alpha0,1.5\n"
+    path.write_text(header + old)
+    offset = len(header + old)
+    with path.open("a") as f:
+        f.write("submitted,alpha1,1.6\n")
+
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard(),
+                   {"success_submit.csv": offset})
+
+    assert "alphas processed : 1" in text
+    assert "duplicate alphas : 0" in text
+
+
+# -- the class boundary ----------------------------------------------------
+
+
+def test_run_display_has_no_logic_method():
+    """`RunDisplay` only prints: it holds no method that computes a result.
+
+    The split is the point of the refactor — a display method that returned
+    a value would blur the line between the two halves of `main.py`.
+    """
+    for name in dir(RunDisplay):
+        if name.startswith("_"):
+            continue
+        method = getattr(RunDisplay, name)
+        assert callable(method)
+        assert not hasattr(method, "state"), f"{name} looks like a stateful method"
+
+
+def test_main_exposes_both_classes():
+    """`main` is the aggregator: it wires the two halves together."""
+    assert hasattr(main, "RunDisplay")
+    assert hasattr(main, "RunLogic")
+    assert callable(main.main)

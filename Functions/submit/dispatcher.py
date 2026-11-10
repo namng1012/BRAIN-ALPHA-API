@@ -13,7 +13,12 @@ from collections import deque
 from datetime import datetime, timezone
 
 from Functions import constants as const
-from Functions.submit.brain_api import BrainAPI, is_broken_metrics, is_quota_rejection
+from Functions.submit.brain_api import (
+    BrainAPI,
+    is_broken_metrics,
+    is_quota_rejection,
+    simulation_id,
+)
 from Functions.display.display import display_reverse_line
 from Functions.submit.result_store import ResultStore
 from Functions.submit.simulation_registry import SimulationRegistry
@@ -185,9 +190,14 @@ class SubmitDispatcher:
             # Location means the simulation is running on the server and
             # the client is waiting for it, anything else means the
             # simulation never started.
+            # The simulation id is on the line because three slots write to
+            # this file at the same time: without the id, the POST of one
+            # alpha and the POLL of another cannot be told apart.
+            location = response.headers.get("Location")
             self._trace_line(f"       [POST] {item['source']} -> HTTP "
                              f"{response.status_code} "
-                             f"location={'yes' if response.headers.get('Location') else 'no'}")
+                             f"location={'yes' if location else 'no'} "
+                             f"sim={simulation_id(location)}")
             if self.guard.dead:
                 self.session_dead = True
                 self._log({"alpha_id": None, "source": item["source"],
@@ -275,6 +285,10 @@ class SubmitDispatcher:
             # the reason, so that "one row per alpha" holds even when the
             # platform or the network fails in an unexpected place.
             self._log({"alpha_id": alpha_id, "source": item["source"], "error": str(exc)})
+            # The measurement, when there is one: the alpha was measured and
+            # the failure came later (the check endpoint, the submit). The
+            # numbers are real, so the row carries them.
+            metrics = item.get("metrics")
             with self._lock:
                 if alpha_id is None:
                     self.store.save_failure(item, simulated_at,
@@ -285,7 +299,8 @@ class SubmitDispatcher:
                     # it in submitable.csv (try again later).
                     self.store.save_failure(item, simulated_at,
                                              f"Alpha đã được tạo nhưng xử lý thất bại (lỗi hệ thống): {exc}",
-                                             outcome="submit_error", alpha_id=alpha_id)
+                                             outcome="submit_error", alpha_id=alpha_id,
+                                             metrics=metrics)
 
     def _run_poll(self, progress_url):
         """Poll a simulation that has been posted but is not finished.
@@ -410,6 +425,12 @@ class SubmitDispatcher:
         metrics = self.api.fetch_alpha(alpha_id)
         sharpe = metrics["sharpe"]
         turnover = metrics["turnover"]
+        # The measurement is put on the item so that a failure AFTER this
+        # point (the check endpoint, the submit) still writes the numbers it
+        # obtained: an alpha written down with empty numbers reads as an
+        # alpha the platform never measured, which is a different thing from
+        # an alpha whose processing failed after it was measured.
+        item["metrics"] = metrics
 
         # -- 0. A broken measurement. A NaN sharpe compares False with
         # every threshold, so it would slip through the sharpe tests and
@@ -463,7 +484,7 @@ class SubmitDispatcher:
             # error), not to potential_submit.csv (the alpha is wrong) —
             # calling an unreachable endpoint a failed check would put a
             # perfectly good alpha into the "fix the expression" pile.
-            reason = ("Không gọi được GET /alphas/{id}/check (lỗi hệ thống) — "
+            reason = ("Không gọi được GET /alphas/<alpha_id>/check (lỗi hệ thống) — "
                       "chưa kết luận được alpha có submit được hay không. "
                       "Alpha vẫn tốt, thử lại ngày mai.")
             with self._lock:
@@ -476,7 +497,7 @@ class SubmitDispatcher:
             # Check FAIL ⇒ the alpha itself is wrong. This is the only group
             # that has to be looked at before submitting: the expression or
             # the data has to change.
-            reason = ("Không pass GET /alphas/{id}/check. Check đã FAIL: "
+            reason = ("Không pass GET /alphas/<alpha_id>/check. Check đã FAIL: "
                       + ("; ".join(check.get("failed", [])) or "không rõ")
                       + ". Bản chất alpha không đạt tiêu chí nền tảng của BRAIN.")
             with self._lock:
@@ -567,6 +588,26 @@ class SubmitDispatcher:
                 reason = ("BRAIN từ chối submit vì hết quota submit 4/ngày phía "
                           "platform (HTTP 403 REGULAR_SUBMISSION). Lần này không tốn "
                           "quota của ta; alpha vẫn tốt, submit lại ngày mai được.")
+            elif self._pending_at_check_time(check) & set(failed):
+                # The check that refused the alpha was still PENDING when we
+                # asked. It did not change policy: the platform had simply
+                # not finished computing it yet, and by the time of the
+                # submit it had come out as FAIL. Calling that a policy
+                # drift would blame the platform's own timing for a
+                # verdict that says the ALPHA is wrong — and would hide a
+                # bad alpha in the "the platform changed the rules" pile,
+                # which is the one pile nobody has to look at.
+                #
+                # Measured on the platform: PROD_CORRELATION and
+                # SELF_CORRELATION stay PENDING for a while after the
+                # alpha is created (they need a backtest against the
+                # production pool).
+                outcome = "check_failed"
+                reason = ("BRAIN từ chối submit (HTTP 403) vì check "
+                          + ("; ".join(sorted(self._pending_at_check_time(check) & set(failed))))
+                          + " chuyển từ PENDING sang FAIL — check này chưa tính xong "
+                          "lúc ta hỏi, và khi tính xong thì alpha không đạt. "
+                          "Đây là lỗi của alpha, không phải policy drift.")
             else:
                 outcome = "policy_drift"
                 reason = ("BRAIN từ chối submit (HTTP 403) dù đã pass check — chính "
@@ -576,7 +617,7 @@ class SubmitDispatcher:
             self.quota.release()
         else:
             outcome = "submit_error"
-            reason = ("Lỗi khi gọi POST /alphas/{id}/submit: "
+            reason = ("Lỗi khi gọi POST /alphas/<alpha_id>/submit: "
                       + (verdict.get("error") or "không rõ")
                       + ". Lỗi hệ thống, alpha vẫn tốt. Lần này không tốn quota.")
             self.quota.release()
@@ -587,6 +628,19 @@ class SubmitDispatcher:
         self._log(row)
 
     # -- 5. The log of the run ------------------------------------------------
+
+    @staticmethod
+    def _pending_at_check_time(check):
+        """The names of the checks that were still PENDING when we asked.
+
+        The check endpoint reports the checks it has computed so far; the
+        ones it has not computed yet are PENDING. The set is what tells a
+        platform that was still working (the check came out FAIL later) from
+        a platform that changed its rules (the check was PASS and became
+        FAIL).
+        """
+        return {c.get("name") for c in (check or {}).get("checks", [])
+                if c.get("result") == "PENDING"}
 
     def _log(self, record):
         """Write one JSON line into the history file.
@@ -623,7 +677,18 @@ class SubmitDispatcher:
             # Not a verdict on an alpha: a failure of the run itself.
             error = record.get("error")
             if error:
-                return f"       [ERROR] {error}"
+                # The alpha is named when there is one: without it the
+                # reader cannot tell WHICH alpha the failure was about.
+                alpha_id = record.get("alpha_id") or "-"
+                sharpe = record.get("sharpe")
+                try:
+                    sharpe_str = "None" if sharpe is None else f"{float(sharpe):.3f}"
+                except (TypeError, ValueError):
+                    sharpe_str = str(sharpe)
+                source = record.get("source", "")
+                source_str = f" ({source})" if source else ""
+                return (f"       [ERROR] {alpha_id} sharpe={sharpe_str}"
+                        f"{source_str}: {error}")
             return None
         alpha_id = record.get("alpha_id") or "-"
         sharpe = record.get("sharpe")
@@ -665,11 +730,16 @@ class SubmitDispatcher:
         The parent directory is created here: the trace is written BEFORE the
         result row (the row is what creates the directory), so without this
         the very first alpha of a run would raise instead of being recorded.
+
+        Every line carries the UTC time it was written. Three slots write to
+        this file at the same time and the platform answers them in whatever
+        order it finishes them, so the order of the lines is NOT the order of
+        the alphas — the timestamp is what makes the trace readable.
         """
         with self._trace_lock:
             self.trace_path.parent.mkdir(parents=True, exist_ok=True)
             with self.trace_path.open("a") as f:
-                f.write(text.strip() + "\n")
+                f.write(f"{self._now()} {text.strip()}\n")
                 f.flush()
 
     def _session_dead_reason(self, fallback):

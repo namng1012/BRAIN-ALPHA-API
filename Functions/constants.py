@@ -237,6 +237,20 @@ SUBMIT_QUOTA_HOUR_UTC7 = 15
 SUBMIT_RETRY_ATTEMPTS = 2
 SUBMIT_RETRY_WAIT_SECONDS = 30
 
+# How many times GET /alphas/{id}/check is asked again while the platform
+# answers with an empty body and a Retry-After header. Measured on the
+# platform: right after the alpha is created the endpoint answers HTTP 200
+# with an EMPTY body and "Retry-After: 1", because the checks that need a
+# backtest (PROD_CORRELATION, SELF_CORRELATION) are not computed yet. The
+# same body comes back a few seconds later. The reference (ace_lib.
+# get_check_submission) waits on the Retry-After header for exactly this
+# reason; the client asks again until the body is there.
+SUBMIT_CHECK_RETRY_ATTEMPTS = 12
+
+# How long the client waits between two GET /alphas/{id}/check calls when
+# the platform gives no Retry-After of its own.
+SUBMIT_CHECK_RETRY_WAIT_SECONDS = 5
+
 # How long a single poll of a simulation may take before the request is
 # given up on. The platform answers the poll with a Retry-After, but a
 # simulation that is queued for a long time can hold the connection open
@@ -282,9 +296,9 @@ OUTCOME_REASON = {
     "submitted": "Đã submit thành công lên platform (HTTP 200).",
     "no_quota": "Đã pass check nhưng hết quota submit 4/ngày (quota chỉ trừ khi submit thành công, nên lần này không tốn quota).",
     "submit_throttled": "Hệ thống submit của BRAIN đang nghẽn (HTTP 429 THROTTLED) — lỗi hạ tầng, không phải lỗi của alpha.",
-    "submit_error": "Lỗi HTTP khác khi gọi POST /alphas/{id}/submit — lỗi hệ thống, alpha vẫn tốt.",
+    "submit_error": "Lỗi HTTP khác khi gọi POST /alphas/<alpha_id>/submit — lỗi hệ thống, alpha vẫn tốt.",
     "policy_drift": "Đã pass check nhưng bị BRAIN từ chối lúc submit (HTTP 403) vì chính sách đã đổi so với lúc check — payload không còn phù hợp tiêu chí hiện hành.",
-    "check_failed": "Không pass GET /alphas/{id}/check — bản chất alpha không đạt tiêu chí nền tảng của BRAIN, cần sửa expression.",
+    "check_failed": "Không pass GET /alphas/<alpha_id>/check — bản chất alpha không đạt tiêu chí nền tảng của BRAIN, cần sửa expression.",
     "sharpe_below_threshold": "Sharpe không vượt ngưỡng 1.0 nên không đủ điều kiện submit.",
     "sharpe_negative": "Sharpe âm (< -1.0) — sai dấu; đã nạp bản reverse vào hàng đợi ưu tiên cho lượt simulate sau.",
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",

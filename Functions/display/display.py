@@ -44,11 +44,15 @@ def display_reverse_line(item):
     level, and that is what the dispatcher puts on the priority queue), and
     an item that CARRIES a reverse payload (nested under "reverse", the
     shape the original alpha uses). Only the second one is a wrapper.
+
+    The readable form is shown, not the FASTEXPR: the readable form is the
+    text a reader can act on, and it is what the reverse was built to be.
     """
     if item.get("reverse"):
-        expression = item["reverse"].get("expression") or ""
+        reverse = item["reverse"]
     else:
-        expression = item.get("expression") or ""
+        reverse = item
+    expression = reverse.get("readable") or reverse.get("expression") or ""
     if not expression:
         return None
     return f"       [PRIORITY] reverse: {expression}"

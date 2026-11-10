@@ -1,4 +1,5 @@
 import csv
+import io
 import sys
 import threading
 import time
@@ -116,7 +117,7 @@ class RunDisplay:
         )
 
     @staticmethod
-    def run_summary(dispatcher, guard):
+    def run_summary(dispatcher, guard, offsets=None):
         """Print what the run did: the verdicts, the quota, the session.
 
         The reader of a long run needs the numbers of the run in one place:
@@ -124,6 +125,11 @@ class RunDisplay:
         the session had to be replaced, and how often the platform throttled
         the client. Every one of these is read back from the files the run
         wrote, so the summary cannot disagree with the result.
+
+        `offsets` is how many bytes each file held before the run wrote to
+        it. The five files are appended, not truncated, so a file holds the
+        alphas of every run ever made; the rows of THIS run are the bytes
+        the run appended, and the summary counts those.
         """
         counts = Counter()
         sharpes = []
@@ -134,15 +140,30 @@ class RunDisplay:
             path = const.RESULTS_DIR / name
             if not path.exists():
                 continue
-            with path.open(newline="") as f:
-                for row in csv.DictReader(f):
-                    counts[row["outcome"]] += 1
-                    if row.get("alpha_id"):
-                        alpha_ids.append(row["alpha_id"])
-                    try:
-                        sharpes.append(float(row["sharpe"]))
-                    except (TypeError, ValueError):
-                        pass
+            offset = 0 if offsets is None else offsets.get(name, 0)
+            with path.open("rb") as f:
+                if offset:
+                    # The offset points at the first record the run appended,
+                    # so the header of the file is read on its own: it names
+                    # the columns of the rows that follow it.
+                    header = f.readline().decode("utf-8")
+                    f.seek(offset)
+                    text = f.read().decode("utf-8")
+                    fieldnames = next(csv.reader(io.StringIO(header, newline="")), None)
+                else:
+                    text = f.read().decode("utf-8")
+                    fieldnames = None
+            if not text.strip():
+                continue
+            for row in csv.DictReader(io.StringIO(text, newline=""),
+                                      fieldnames=fieldnames):
+                counts[row["outcome"]] += 1
+                if row.get("alpha_id"):
+                    alpha_ids.append(row["alpha_id"])
+                try:
+                    sharpes.append(float(row["sharpe"]))
+                except (TypeError, ValueError):
+                    pass
 
         print("\n=== run summary ===")
         print(f"  alphas processed : {sum(counts.values())}")
@@ -285,6 +306,22 @@ class RunLogic:
         return dispatcher, dispatcher_thread, stop_event
 
     @staticmethod
+    def result_offsets():
+        """How many bytes each result CSV holds before this run writes to it.
+
+        The five files are appended, not truncated: a file holds the alphas
+        of every run ever made. The rows of THIS run are exactly the bytes
+        the run appends, so the offset is what separates the two.
+        """
+        offsets = {}
+        for name in ("success_submit.csv", "submitable.csv",
+                     "passcheck_unsubmitable.csv", "potential_submit.csv",
+                     "failed_submit.csv"):
+            path = const.RESULTS_DIR / name
+            offsets[name] = path.stat().st_size if path.exists() else 0
+        return offsets
+
+    @staticmethod
     def build_payloads(profile, expression, online):
         """Build the simulation payloads of one alpha: the original and the reverse.
 
@@ -333,7 +370,13 @@ class RunLogic:
             "reverse": {
                 "payload": reversed_payload,
                 "description": profile.get("reverse_description", ""),
-                "expression": reversed_readable or expression,
+                # The FASTEXPR of the negated alpha: `reverse(<expression>)`,
+                # the same call the description payload makes. It is one line
+                # and it is what the result CSV records. The readable form
+                # travels under "readable" — it is a presentation of the same
+                # alpha, and it is what the display shows.
+                "expression": f"reverse({expression})",
+                "readable": reversed_readable,
                 "scope": profile["scope"],
                 "source": "reverse",
             } if reversed_readable else None,
@@ -395,7 +438,7 @@ class RunLogic:
 # The run: the aggregation of the pieces above.
 # ---------------------------------------------------------------------------
 
-def main():
+def main(overrides=None):
     # The knobs of one run. Every value here changes what the run produces,
     # so they sit together in one dict at the top of the run.
     config = {
@@ -453,6 +496,11 @@ def main():
         # 181; threads were slower than one.
         "WORKERS": 16,
     }
+    # The overrides let a test drive a branch the default knobs never reach:
+    # the offline branch, a smaller batch, another region. They are applied
+    # after the defaults, so an override always wins.
+    if overrides:
+        config.update(overrides)
 
     # Field descriptions contain non-cp1252 characters (e.g. U+2011), so any
     # printout of the catalog would abort on the default Windows console
@@ -540,6 +588,7 @@ def main():
     dispatcher_thread = None
     stop_event = None
     guard = None
+    result_offsets = RunLogic.result_offsets()
     if effective_submit_allow:
         if s is None:
             RunDisplay.no_session()
@@ -564,7 +613,7 @@ def main():
         if dispatcher.session_dead:
             RunDisplay.session_lost()
 
-        RunDisplay.run_summary(dispatcher, guard)
+        RunDisplay.run_summary(dispatcher, guard, result_offsets)
 
 
 if __name__ == "__main__":

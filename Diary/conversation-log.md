@@ -4252,3 +4252,220 @@
 **Open questions:** 2 commit gần nhất (`d84235e`, `1da480c`) của repo do agent tạo — có cần `git reset --soft` để gỡ khỏi history không? Chờ user quyết định, vì `reset` cũng là git write.
 
 **Sentiment:** 6 — quan trọng về quyền sở hữu lịch sử repo.
+
+## 2026-11-08T17:18:31Z | chat-summary | score: 6
+
+**Request:** Test cơ chế gửi email trước khi xây cơ chế persona-notify. User đã lưu `SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/NOTIFY_EMAIL` vào `.env`, yêu cầu 1 script gửi email thử với content "Hello world".
+
+**Outcome:** Tạo `test_email.py` (script độc lập, chưa vào `Functions/`): đọc `.env` qua `dotenv`, dựng `EmailMessage` (From=SMTP_USER, To=NOTIFY_EMAIL, Subject="Test email", body="Hello world"), gọi `aiosmtplib.send` trong `asyncio.run`. Port 465 → `use_tls=True` (implicit TLS); port 587 → `start_tls=True`. Chạy thật: server trả `2.0.0 OK`, `recipient errors: {}` → gửi thành công.
+
+**Files touched:**
+- `test_email.py` (new)
+
+**Open questions:** 3 câu hỏi còn treo cho thiết kế chính (xử lý khi SMTP fail, email nguồn/nhận, dừng run hay dừng submit khi chạm hạn mức refresh) — user chưa trả lời.
+
+**Sentiment:** 6 — bước kiểm chứng đầu tiên của cơ chế, đã xanh.
+
+## 2026-11-08T18:10:26Z | chat-summary | score: 8
+
+**Request:** "trước khi bắt đầu plan, bạn test offline (TEST CÁC TIẾN TRÌNH CŨ TRƯỚC XEM CÓ CHẠY ĐÚNG TỚI HIỆN TẠI KHÔNG) trước cho tôi xem. KHÔNG THỰC THI PLAN"
+
+**Outcome:** Baseline test suite xanh (73 passed). Offline run của `main.py` (`LOGIN_ALLOW=False`) **sập**: `AttributeError: module 'Functions.generation.llm.readable' has no attribute 'RESERVED'`. Root cause: commit `10a9392` ("big refactor") chuyển hằng `RESERVED` từ `readable.py` sang `constants.py` nhưng `Functions/generation/llm/builder.py:98,183` vẫn giữ `readable.RESERVED`. Đây là regression của refactor (ở `6331e89` hằng còn nằm trong `readable.py` nên chạy đúng) và nó chặn **cả nhánh online** — pipeline submit chết ở alpha đầu tiên, không chỉ nhánh offline. Xác minh bằng bản copy tạm của repo: vá `readable.RESERVED` → `const.RESERVED` thì offline run chạy trọn vẹn (84 operators, 41 scopes, 2 alpha sinh + readable form + description), `pytest` vẫn 73 passed. Bản copy đã xoá, repo thật không bị sửa.
+
+**Files touched:**
+- `Diary/conversation-log.md`
+- `Diary/code-technique.md`
+
+**Open questions:** (1) Có sửa 2 dòng `readable.RESERVED` trong `Functions/generation/llm/builder.py` không — nằm ngoài ranh giới "chỉ sửa main.py" mà user đặt cho tính năng email, nhưng nó chặn offline verify. (2) Có gửi email tổng kết khi run kết thúc bình thường không. User đã huỷ questionnaire, chưa trả lời.
+
+**Sentiment:** 8 — phát hiện một regression chặn toàn bộ pipeline mà 73 test hiện có không bắt được; ảnh hưởng trực tiếp lỗi production.
+
+## 2026-11-08T18:16:22Z | chat-summary | score: 9
+
+**Request:** Chạy test offline sau khi refactor `main.py` (gom display → `RunDisplay`, logic → `RunLogic`, knob → dict `config` trong `main()`).
+
+**Outcome:** Test offline **bắt được 1 bug thật do đợt refactor hằng số trước**, không phải do refactor hôm nay: `Functions/generation/llm/builder.py:98,183` gọi `readable.RESERVED` nhưng `RESERVED` đã được chuyển vào `Functions/constants.py` ⇒ `AttributeError: module 'Functions.generation.llm.readable' has no attribute 'RESERVED'`, làm **mọi** lần sinh alpha crash. Sửa thành `const.RESERVED`. Sau khi sửa: offline run sinh đủ 3/3 alpha với `identical=True`, có readable form + description, 73/73 pytest pass.
+
+**Files touched:**
+- `Functions/generation/llm/builder.py` (fix `readable.RESERVED` → `const.RESERVED`, 2 chỗ)
+
+**Open questions:** `Functions/LLM_Explain/` là bản sao cũ (còn `readable.RESERVED` riêng, tự chạy được) — có còn dùng không? Chưa xác minh.
+
+**Sentiment:** 9 — offline test bắt được lỗi chặn toàn bộ pipeline sinh alpha; test suite 73/73 không bắt được lỗi này.
+
+## 2026-11-08T18:34:58Z | chat-summary | score: 9
+
+**Request:** "HÃY ĐẢM BẢO BEHAVIOR GIỐNG NHƯ LÚC CHƯA REFACTOR" — chứng minh refactor `main.py` (gom display → `RunDisplay`, logic → `RunLogic`, knob → dict `config`) không đổi behavior.
+
+**Outcome:** Chứng minh bằng **differential test 2 cây** (bản pre-refactor `d84235e` vs working tree hiện tại), không phải bằng đọc code. Harness thay 3 nguồn phi tính định (LLM → stub luôn fail, `os.urandom` → counter, `ProcessPoolExecutor` → pool inline) rồi so stdout + payload byte-for-byte. Kết quả: **offline branch IDENTICAL**; **3 nhánh early-return IDENTICAL** (no session / cache incomplete / thiếu operators.csv); **online branch IDENTICAL** cả stdout lẫn 2 payload (original + reverse) đã enqueue; **33 hằng số di chuyển giữ nguyên giá trị** (0 thay đổi, 0 mất); `BRAIN_API_URL` là hằng duy nhất "mất" vì nay đọc `os.environ` (mặc định y hệt). 73/73 pytest pass.
+
+**Phát hiện phụ (không phải bug):** thứ tự in alpha khác nhau giữa 2 cây ở lần chạy đầu — do `as_completed` duyệt một `set` future nên thứ tự hoàn tất ngẫu nhiên; **tập alpha sinh ra giống hệt nhau** (đã sort để so). Không phải hồi quy của refactor.
+
+**Files touched:**
+- `Diary/conversation-log.md`
+- `Diary/code-technique.md`
+- `Diary/methodology.md`
+
+**Open questions:** `Functions/LLM_Explain/` vẫn là bản sao cũ (chạy được riêng, còn `readable.RESERVED` riêng) — chưa xác minh còn dùng.
+
+**Sentiment:** 9 — biến "chắc là không đổi" thành bằng chứng đo được; đây là bằng chứng duy nhất chấp nhận được cho claim "behavior không đổi" trong refactor hình thức.
+
+## 2026-11-08T18:44:24Z | chat-summary | score: 8
+
+**Request:** "@tests TEST TẤT CẢ XEM CÓ LỖI KHÔNG" — chạy toàn bộ test suite trong `tests/` và kiểm tra lỗi.
+
+**Outcome:** **73/73 test PASSED**, chạy 3 lần liên tiếp → không flaky (38s/lần), 0 error, 0 warning nghiêm trọng (13 warning `langsmith` deprecated, không liên quan). Thêm `pytest-cov` (dev dep) để đo coverage: **TOTAL 29%**; `main.py` có **0% coverage** — không test nào import `main`. Đã **chứng minh test suite không bắt được lỗi**: cố tình revert `const.RESERVED` → `readable.RESERVED` (bug chặn toàn bộ pipeline từ lượt trước) → **73/73 vẫn PASSED**. Đã restore file về đúng trạng thái trước.
+
+**Files touched:**
+- `pyproject.toml` (+ `pytest-cov>=7.1.0` vào dev group)
+- `uv.lock`
+- `.gitignore` (+ `.coverage`, `htmlcov/`)
+
+**Open questions:** `main.py` chưa có test nào — muốn thêm `tests/test_main.py` (unit cho `RunDisplay`/`RunLogic` + smoke của `main()`) không? Đây là gap thật: refactor hình thức 572 dòng không có một test nào chạm tới.
+
+**Sentiment:** 8 — "73/73 pass" trông reassuring nhưng lượt này chứng minh nó không bảo vệ được phần vừa refactor.
+
+## 2026-11-08T19:49:33Z | chat-summary | score: 9
+
+**Request:** "CÓ" — đồng ý viết `tests/test_main.py` để đóng gap 0% coverage của `main.py`.
+
+**Outcome:** Thêm **3 file test mới** (64 test): `tests/test_main_display.py` (22), `tests/test_main_logic.py` (23), `tests/test_main_run.py` (19). `main.py`: **0% → 97%** coverage; suite **73 → 137 test**, 137/137 pass, độc lập máy (đã chạy trong 1 cây copy không có `cache/` trên đĩa). Đã chạy **mutation sweep 22 điểm** trên `main.py` (xoá từng dòng print, đảo từng `if` quyết định): **22/22 bị bắt**, 0 survivor. 2 mutation đầu tiên **sống sót** (`enqueue` không bao giờ chạy, `source == "written"` bị bỏ qua) → đã viết thêm test để bắt, rồi sweep lại → 0 survivor.
+
+**Sửa 1 dòng ở `main.py`:** `main(overrides=None)` + `config.update(overrides)`. Bắt buộc: sau khi gom knob vào dict **cục bộ**, nhánh `LOGIN_ALLOW=False` không còn lái được từ test (trước refactor `main.LOGIN_ALLOW` là module-level, patch được). Đây là hạn chế testability do chính việc gom knob.
+
+**Files touched:**
+- `tests/test_main_display.py` (mới)
+- `tests/test_main_logic.py` (mới)
+- `tests/test_main_run.py` (mới)
+- `main.py` (+7/-1: tham số `overrides` cho `main()`)
+- `pyproject.toml`, `uv.lock` (+`pytest-cov`)
+- `.gitignore` (+`.coverage`, `htmlcov/`)
+
+**Open questions:** `Functions/generation/**` và `Functions/catalog/**` vẫn 0% coverage — chưa có test nào chạm tới `expression_builder`, `llm/builder`, `llm/readable`, `llm/description`, `operator_builders`, `catalog/data`. Đây là gap lớn nhất còn lại.
+
+**Sentiment:** 9 — biến "73/73 pass" (vốn không bắt được lỗi) thành 137 test có mutation score 22/22; đồng thời phát hiện và sửa một hạn chế testability do chính refactor tạo ra.
+
+## 2026-11-09T00:37:04Z | chat-summary | score: 8
+
+**Request:** "CHỐT LẠI thì code sau refactor có lỗi không ?" — kết luận dứt khoát sau toàn bộ chu kỳ verify.
+
+**Outcome:** Chạy lại toàn suite lần cuối: **137/137 pass (38.6s)**, `git status` sạch ngoài các file đã biết. Kết luận: **không còn lỗi hồi quy** sau refactor. Bằng chứng 5 lớp: (1) differential test vs baseline `d84235e` — bit-exact cho offline run, 3 nhánh early-return, và payload online (gốc + reverse); (2) 137/137 test; (3) mutation sweep 22/22 điểm quyết định trên `main.py` bị bắt, 0 survivor; (4) 33/33 constant trong `Functions/constants.py` khớp giá trị legacy; (5) 1 bug thật do migration (`readable.RESERVED` → `const.RESERVED` tại `Functions/generation/llm/builder.py:98,183`) đã sửa và verify.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** `Functions/generation/**` và `Functions/catalog/**` vẫn 0% coverage trực tiếp (điều kiện có sẵn từ trước, đã được kiểm chứng chức năng qua smoke + differential test). Chưa commit — working tree để user review.
+
+**Sentiment:** 8 — chốt bằng bằng chứng thực nghiệm, không phải bằng cảm tính.
+
+## 2026-11-09T13:49:08Z | chat-summary | score: 8
+
+**Request:** "Bày giờ test online với brain API với alpha count = 30" — chạy pipeline online thật với `ALPHA_COUNT=30`.
+
+**Outcome:** `uv run main.py` (ALPHA_COUNT=30, FIELD_COUNTS=(2,), scope GLB_1_TOPDIV3000) chạy trọn **1h24m**. Persona verify thành công, 30 alpha generate (30/30 `identical=True`, ops 1–14), 31 POST (30 original + 1 reverse), 31 alpha xử lý, **0 submit**, quota 0/4, 0 re-login, 0 429, 0 duplicate. Nhánh reverse kích hoạt đúng: alpha `9qxek6wK` sharpe −1.70 → reverse `LLMv3vp2` được POST và có sharpe **+1.70**. Phát hiện 1 lỗi thật: `GET /alphas/{id}/check` trả HTTP 200 **body rỗng** ngay sau khi alpha được tạo → `r.json()` raise `JSONDecodeError` tại `Functions/submit/brain_api.py:233` → alpha tốt bị ghi nhầm vào `submitable.csv` với `submit_error`.
+
+**Files touched:**
+- `Diary/methodology.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** Có sửa `check_submission` để xử lý body rỗng (retry/treated as system error) không? Đây là lỗi tiền refactor, không do refactor gây ra.
+
+**Sentiment:** 8 — online test đầu tiên chạy hết 30 alpha, xác nhận toàn pipeline hoạt động và lộ ra 1 lỗi thật mà unit test không bắt được.
+
+## 2026-11-09T17:43:21Z | chat-summary | score: 8
+
+**Request:** "Hay pahan tích và suy nghĩ thật kĩ và revise lại cho tôi sau đó bắt đầu test lại với alpha count bàng 30 / note: nên relogin lại trước khi test" — phân tích nguyên nhân lỗi run online #1, sửa, relogin, chạy lại.
+
+**Outcome:** Sửa 4 nhóm lỗi (retry `/check` body rỗng theo `Retry-After`; giữ metrics đã đo khi exception; thêm `sim=<id>` + timestamp UTC cho trace; phân loại 403 PENDING→FAIL là `check_failed` chứ không phải `policy_drift`). Bỏ ý định gate PENDING sau khi đo 31 alpha thật thấy `PROD_CORRELATION`/`SELF_CORRELATION` PENDING vài giờ → gate sẽ chặn 100% alpha. Relogin persona mới (token hạn 14399s). Re-run `ALPHA_COUNT=30` trọn **1h09m**: 31 alpha xử lý (30 original + 1 reverse), **0 lỗi**, **0 JSONDecodeError**, **0 Traceback**, quota 0/4, 0 re-login, 0 429. Reverse `LLMQ6rGL` (sharpe 1.02) đi hết pipeline và được phân loại `check_failed` với đúng danh sách failed_checks.
+
+**Files touched:**
+- `Functions/constants.py`
+- `Functions/submit/brain_api.py`
+- `Functions/submit/dispatcher.py`
+- `Functions/submit/result_store.py`
+- `Functions/testing/mock_brain.py`
+- `tests/test_online_run_fixes.py`
+- `Diary/conversation-log.md`
+- `Diary/methodology.md`
+
+**Open questions:** Chưa alpha nào vượt được bước `check` (1 alpha có sharpe > 1.0 nhưng fail `LOW_SHARPE`/`LOW_FITNESS`) → chưa có case submit thật để kiểm chứng đường `submitable.csv` + quota trừ. Cần alpha có sharpe vượt ngưỡng và pass check thật.
+
+**Sentiment:** 8 — run lại sạch, và một giả thuyết sai (gate PENDING) bị loại bằng đo đạc thay vì suy đoán.
+
+## 2026-11-09T18:00:57Z | chat-summary | score: 8
+
+**Request:** "@results/potential_submit.csv file csv này có vấn đề. Hãy kiểm tra lại cách lưu của tất cả file *.csv" — audit cách ghi CSV kết quả.
+
+**Outcome:** Audit 5 file kết quả (dùng chung `ResultStore`) + `cache/operators.csv`. Tìm 5 vấn đề, sửa 4: (1) `expression` của dòng reverse chứa bản readable có newline → 1 record chiếm 29 dòng vật lý, mọi công cụ đọc theo dòng vỡ; nay cột này ghi FASTEXPR một dòng (`reverse(<expr>)`), còn bản readable nằm ở `results/alphas/<id>.json`. (2) `reason` có thể chứa newline (body lỗi HTTP) → nay mọi giá trị chuỗi của dòng được ép một dòng tại `_one_line`. (3) Header chỉ được ghi khi file **chưa tồn tại** → file rỗng do run bị giật sẽ nuốt dòng đầu thành header; nay kiểm tra `st_size == 0`. (4) `open()` không khai báo encoding → khai báo utf-8 tường minh. (5) placeholder `{id}` trong reason → `<alpha_id>`. Ngoài ra sửa lỗi summary đếm **toàn bộ lịch sử** các file (file được append, không truncate): `run_summary` nay chỉ đọc phần byte mà run này append, qua `RunLogic.result_offsets()`. Dòng `potential_submit.csv` cũ đã sửa lại (backup `/tmp/potential_submit.csv.bak`): 29 dòng → 2 dòng. Test: +8 test mới (156 pass).
+
+**Files touched:**
+- `Functions/submit/result_store.py`
+- `Functions/submit/dispatcher.py`
+- `Functions/display/display.py`
+- `Functions/constants.py`
+- `main.py`
+- `tests/test_result_csv.py` (new)
+- `tests/test_result_csv_integration.py` (new)
+- `tests/test_main_display.py`
+- `tests/test_main_logic.py`
+- `tests/test_reverse_display.py`
+- `tests/test_three_rounds_display.py`
+- `results/potential_submit.csv` (dòng dữ liệu cũ sửa lại)
+- `Diary/*`
+
+**Open questions:** (1) `is_broken_metrics` không bắt được `sharpe=None` → alpha không có sharpe bị ghi là `sharpe_below_threshold` (một phán quyết về alpha) thay vì lỗi hệ thống; cùng cơ chế, alpha `pwdL7lb3` có sharpe 0.0, fitness null, mọi metric bằng 0 (platform trả `LOW_FITNESS` = ERROR) cũng bị ghi là "alpha tệ". Chưa sửa vì đổi hành vi phân loại. (2) `results/` vẫn là artifact gitignored, chưa commit.
+
+**Sentiment:** 8 — file kết quả là nơi kết quả được đọc, và nó đang đọc sai ở bốn chỗ; sửa được đo lại bằng test, không có phán đoán nào không kèm bằng chứng.
+
+## 2026-11-09T19:01:43Z | chat-summary | score: 7
+
+**Request:** "test lại với alpha count bbangwf 10" — chạy lại pipeline online sau các sửa đổi về CSV.
+
+**Outcome:** `uv run python -c "import main; main.main({'ALPHA_COUNT': 10})"` (không sửa file config; dùng `overrides` của `main()`), session cache còn hạn 6323s. Run trọn **~35 phút**: 10 POST, 10 alpha xử lý, **9 `sharpe_below_threshold` + 1 `simulation_error`**, quota 0/4, 0 re-login, 0 429, 0 duplicate. **Không có alpha nào vượt ngưỡng** (cao nhất `zq3VbYYG` sharpe 0.95) → không có nhánh reverse, không có nhánh check/submit. Verify đúng những gì đã sửa: (1) `failed_submit.csv` giờ có **41 dòng vật lý = 40 record** (30 của run trước + 10 của run này) → 1 record = 1 dòng; (2) mọi dòng của run này có `expression` **không chứa newline**; (3) `run summary` in `alphas processed : 10` dù file đang chứa 40 dòng → fix offset hoạt động đúng trên dữ liệu thật. 1 lỗi hệ thống duy nhất: `RemoteDisconnected` khi poll → `simulation_error`.
+
+**Files touched:**
+- `Diary/conversation-log.md`
+- `Diary/methodology.md`
+
+**Open questions:** (1) Lỗi mạng khi poll (`RemoteDisconnected`) được ghi là `simulation_error` → `failed_submit.csv` ("alpha sai"), trong khi poll timeout cùng loại được ghi `submit_error` → `submitable.csv` ("lỗi hệ thống"). Hai nhánh cùng là lỗi hệ thống nhưng khác file. Chưa sửa. (2) Vẫn chưa có alpha nào vượt ngưỡng + pass check → chưa kiểm chứng được đường `submitable.csv`/`success_submit.csv` + quota trừ trên platform thật. (3) Câu hỏi phân loại `sharpe=None` / `sharpe==0` vẫn chờ user quyết.
+
+**Sentiment:** 7 — ba sửa đổi về CSV được kiểm chứng bằng dữ liệu thật (1 record = 1 dòng, không newline trong expression, summary chỉ đếm của run này), nhưng run không sinh được alpha đủ tốt nên các nhánh submit vẫn chưa được chạm.
+
+## 2026-11-10T15:48:17Z | chat-summary | score: 6
+
+**Request:** "bây giờ bạn đọc @/home/namduy1012/.cursor/plans/persona-email-notify_ade35fb4.plan.md và @test_email.py. Khoan code hãy nhận biết và hiểu ý định" — đọc plan + script test email, chưa viết code.
+
+**Outcome:** Đọc `persona-email-notify_ade35fb4.plan.md`, `test_email.py`, và đối chiếu với code hiện có (`Functions/auth/login.py`, `Functions/auth/session_guard.py`, `Functions/submit/quota.py`, `Functions/constants.py`, `main.py`). Xác nhận plan khả thi mà không cần sửa `Functions/`: `BrainLogin.start_session` đã ghi link Persona ra `.brain/persona_url.txt` (kênh báo hiệu), `SessionGuard` đã có cơ chế 1 re-login/run, `SubmitQuota` đã có sẵn anchor 15:00 UTC+7 để `LoginCounter` mượn lại. Đã xác nhận `aiosmtplib` + `python-dotenv` đã có trong `pyproject.toml`, `.env` đã có đủ `SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/NOTIFY_EMAIL`. Chưa viết code nào.
+
+**Files touched:**
+- `Diary/conversation-log.md`
+
+**Open questions:** (1) Hai quyết định còn treo trong plan: SMTP chết thì có refresh chủ động hay không (đề xuất: không), và có gửi email tổng kết khi run kết thúc hay không (đề xuất: có). (2) `Mailer.send` là async còn `PersonaWatcher`/`SessionWatchdog` là thread → cần chốt cơ chế chạy event loop (asyncio.run per-send hay một loop riêng trong thread). (3) `SessionWatchdog` phải ghi `guard.session` dưới `guard._lock` (private) → chấp nhận hay cần API công khai trong `session_guard.py` (plan cấm sửa `Functions/`).
+
+**Sentiment:** 6 — breadcrumb cho phiên thiết kế; chưa có quyết định khoa học nào được chốt nên chưa có mục methodology.
+
+## 2026-11-10T15:58:00Z | chat-summary | score: 7
+
+**Request:** "kiểm tra lại độ phù hợp của plan với tình hình hiện tại của project" — rà plan `persona-email-notify` với code hiện tại trước khi code.
+
+**Outcome:** Rà 6 file (`main.py`, `Functions/auth/login.py`, `Functions/auth/session_guard.py`, `Functions/submit/quota.py`, `Functions/submit/dispatcher.py`, `Functions/constants.py`) + `tests/conftest.py` + `pyproject.toml` + `.env` + Ollama. Xác nhận **nền tảng của plan đúng**: `get_session()` gọi `self.start_session()` nên override bắt được mọi lần login; `persona_url.txt` là kênh báo hiệu có sẵn; `check_login()` là read-only (không tốn login); `aiosmtplib`/`python-dotenv`/`lfm3:latest` đều sẵn sàng; `.env` có đủ 5 biến SMTP (`smtp.gmail.com:465`). Phát hiện **6 chỗ lệch** (xem mục Open questions), nghiêm trọng nhất: (1) watcher khởi động **sau** `open_session()` ⇒ lần login đầu cần persona sẽ **không** gửi email (đúng case quan trọng nhất); (2) `MAX_PERSONA_ATTEMPTS=3` × timeout 600s = 1800s chặn + đốt 3 login platform với 1 lần refresh, nhưng `LoginCounter` chỉ ghi 1 ⇒ vượt cap 25/ngày; (3) `enqueue_alpha` chờ `pending_count() >= slots` không có điều kiện thoát ⇒ `session_dead` làm treo vòng generate (bug có sẵn, plan làm nó dễ xảy ra hơn); (4) `ChatOllama` + `aiosmtplib` là async trong thread ⇒ cần một event loop riêng, không `asyncio.run` rải rác. Baseline test cũng lệch: plan ghi "73 test cũ", thực tế **156 passed**.
+
+**Files touched:**
+- `Diary/conversation-log.md`
+
+**Open questions:** (1) SMTP chết → có refresh chủ động không (đề xuất: không, cần SMTP preflight lúc start để biết trước khi tốn login). (2) Có gửi email tổng kết cuối run không (đề xuất: có). (3) `MAX_PERSONA_ATTEMPTS` = 1 hay 3 (đề xuất: 1, vì 1 refresh có thể đốt tối đa 3 login platform với budget 25/ngày). (4) Mailer + LLM nên nằm trong một thread riêng có event loop của riêng nó.
+
+**Sentiment:** 7 — plan viết tốt nhưng lệch ở 6 điểm cụ thể với code hiện tại; 2 điểm trong số đó (watcher khởi động sau login, và retry persona đốt login) sẽ làm hỏng đúng tính năng mà plan sinh ra.
+
+## 2026-11-10T15:59:30Z | chat-summary | score: 3
+
+**Request:** thông báo kết quả task `uv run pytest` (đã chạy nền lúc rà plan).
+
+**Outcome:** `156 passed, 13 warnings in 58.11s` — baseline xanh toàn bộ trước khi thêm feature email persona. Con số này là baseline mới (plan cũ ghi 73 test, đã lệch).
+
+**Files touched:**
+- `Diary/conversation-log.md`
+
+**Open questions:** không có.
+
+**Sentiment:** 3 — breadcrumb thường lệ.

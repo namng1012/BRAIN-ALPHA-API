@@ -133,13 +133,21 @@ class BrainAPI:
                 continue
             retry_after = float(r.headers.get("Retry-After", 0))
             if retry_after == 0:
+                if not r.text.strip():
+                    # The platform answered 200 with an empty body: the poll
+                    # has no verdict to give. It is a system error of this
+                    # attempt, not a verdict on the alpha — and it must not
+                    # raise, or the slot thread dies with it.
+                    return {"alpha_id": None, "error": "empty poll body",
+                            "running": False}
                 body = r.json()
                 # The simulation is over: the platform says what it produced.
                 # The line is the measurement of how long the whole cycle took
                 # — POST, queue, backtest — which is the number a reader needs
                 # to judge the throughput of a run.
                 self._trace(f"       [POLL] done status={body.get('status')} "
-                            f"alpha={body.get('alpha')}")
+                            f"alpha={body.get('alpha')} "
+                            f"sim={simulation_id(progress_url)}")
                 if body.get("status") == "ERROR":
                     return {"alpha_id": None, "error": body, "running": False}
                 alpha_id = body.get("alpha")
@@ -227,12 +235,49 @@ class BrainAPI:
         `is.checks` are the in-sample tests, while `/check` is the readiness to
         be submitted — it includes the correlation with production, which needs
         an extra request.
+
+        The endpoint answers with an EMPTY body while the checks are still
+        being computed (measured on the platform: HTTP 200, body empty,
+        "Retry-After: 1" right after the alpha is created; the full body
+        comes a few seconds later). The reference waits on the Retry-After
+        header for exactly this reason (ace_lib.get_check_submission), so the
+        client does the same: it waits and asks again until the body is
+        there. A body that never arrives is a SYSTEM error — the alpha was
+        not judged, which is not the same as a failed check.
+
+        A body WITHOUT checks is also a system error, not a pass: the
+        reference reads the same shape (`result.json().get("is", 0) == 0`
+        means "cannot check", and it returns an empty frame). Reading "no
+        check failed" out of an empty check list would submit an alpha
+        nobody ever looked at.
         """
         r = self.guard.request("GET", "/alphas/" + alpha_id + "/check")
-        if r.status_code // 100 != 2:
+        for attempt in range(const.SUBMIT_CHECK_RETRY_ATTEMPTS):
+            if r.status_code // 100 != 2:
+                return {"checks": [], "failed": [], "submittable": None}
+            if r.text.strip():
+                break
+            # The body is empty: the platform asks to be asked again.
+            wait = r.headers.get("Retry-After")
+            wait = float(wait) if wait else const.SUBMIT_CHECK_RETRY_WAIT_SECONDS
+            self._trace(f"       [CHECK] empty body for {alpha_id} "
+                        f"(attempt {attempt + 1}/{const.SUBMIT_CHECK_RETRY_ATTEMPTS}) "
+                        f"— waiting {wait}s")
+            time.sleep(wait)
+            r = self.guard.request("GET", "/alphas/" + alpha_id + "/check")
+        else:
+            # The platform never produced a body: the alpha was NOT judged.
+            # That is a system error, not a failed check.
+            self._trace(f"       [CHECK] no body for {alpha_id} after "
+                        f"{const.SUBMIT_CHECK_RETRY_ATTEMPTS} attempts")
             return {"checks": [], "failed": [], "submittable": None}
         body = r.json()
         checks = body.get("is", {}).get("checks", [])
+        if not checks:
+            # The body came, but it carries no check: the platform did not
+            # judge this alpha. Unknown, not a pass.
+            self._trace(f"       [CHECK] no checks in the body for {alpha_id}")
+            return {"checks": [], "failed": [], "submittable": None}
         failed = [c.get("name") for c in checks if c.get("result") == "FAIL"]
         return {"checks": checks, "failed": failed, "submittable": not failed}
 
@@ -298,6 +343,21 @@ def failed_checks(response):
     except ValueError:
         return []
     return [c.get("name") for c in checks if c.get("result") == "FAIL"]
+
+
+def simulation_id(progress_url):
+    """The id of a simulation, taken from its progress url.
+
+    The progress url of a simulation is
+    `https://api.worldquantbrain.com/simulations/<id>`, so the id is its
+    last path segment. The id is what ties a POST to its poll: the POST
+    does not know the alpha yet and the poll does not know the payload, so
+    without the simulation id the two lines of one alpha cannot be matched
+    in the trace.
+    """
+    if not progress_url:
+        return "-"
+    return progress_url.rstrip("/").rsplit("/", 1)[-1]
 
 
 def is_quota_rejection(failed):
