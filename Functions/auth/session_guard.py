@@ -83,7 +83,7 @@ class SessionGuard:
         there really is a new session.
 
         `login.get_session()` runs OUTSIDE the lock because it can block up
-        to PERSONA_TIMEOUT_SECONDS (600 s) waiting for the persona. Holding
+        to PERSONA_TIMEOUT_SECONDS (240 s) waiting for the persona. Holding
         the lock that long would block the other two slots as well.
         """
         with self._lock:

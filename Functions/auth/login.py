@@ -40,8 +40,13 @@ class BrainLogin:
     def check_login(self, s: requests.Session) -> int:
         """Return the seconds left on the session, or 0 when not logged in.
 
-        Mirrors ace_lib.check_session_timeout: GET /authentication answers with
-        {"token": {"expiry": ...}} for a live session and 401 for a dead one.
+        Mirrors ace_lib.check_session_timeout: GET /authentication answers
+        with {"token": {"expiry": ...}} for a live session and 204 with an
+        empty body for a dead one. Measured on the platform (2026-11-13):
+        the 204 is the answer of an expired token, not of a live one — so
+        0 here means "the session is over", and the caller has to log in
+        again. The expiry is read off the JWT the platform gave us, so it
+        is the platform's own number and not a local estimate.
         """
         try:
             expiry = s.get(self.base_url + "/authentication").json()["token"]["expiry"]

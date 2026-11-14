@@ -2341,3 +2341,293 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Impact on reported results:** `alphas processed`, đếm outcome, đếm duplicate và thống kê sharpe trong summary giờ là **của run hiện tại**, không phải của toàn bộ lịch sử. Đo trên dữ liệu thật: file chứa 40 record (30 cũ + 10 mới), summary in `alphas processed : 10`.
 
 **Sentiment:** 7 — file kết quả phải giữ lịch sử (một run bị kill không được xoá dữ liệu), nhưng báo cáo phải nói về run đang chạy; hai yêu cầu này tách bằng offset.
+
+## 2026-11-10T16:12:00Z | methodology | score: 8
+
+**Decision:** Xác nhận bằng đo đạc trực tiếp trên JWT thật: **1 session BRAIN sống đúng 4.0 h** (`exp - iat` của cookie `t` trong `.brain/session.json`; `exp` = 2026-11-09T20:04:31Z, file được ghi lúc 2026-11-09T16:04:31Z → 14399.66 s).
+
+**Alternatives considered:**
+- Tin theo giả định "4 giờ" trong docstring `session_guard.py` — rejected: con số này chỉ được dùng để đặt `RELOGIN_THRESHOLD_SECONDS = 1000`; nó không nói được hạn dùng thực tế của token, nên phải đo từ `exp` của chính cookie.
+- Đo bằng `check_login()` (`GET /authentication`) — rejected: chỉ trả số giây *còn lại* tại thời điểm gọi, tức là cần biết thời điểm login để suy ra lifetime; JWT `exp` cho cả hai mốc trong một lần đọc.
+
+**Rationale:** Số 4 h là giới hạn cứng của một token; nó quyết định run dài bao lâu thì chết và quyết định có cần cơ chế renew hay không. Đo trực tiếp từ JWT (không suy đoán từ docstring) là cách duy nhất không tốn login — `exp` nằm ngay trong cookie cache.
+
+**Impact on reported results:** Feature email Persona **không** kéo dài hạn token (vẫn 4 h/session). Nó chỉ gỡ điều kiện "phải có người ngồi trước terminal trong 600 s" khi session chết giữa run. Với `SessionGuard.relogin_used` hiện tại (= 1 lần re-login/run), run tối đa đi được **2 chu kỳ session ≈ 8 h**; muốn dài hơn thì phải nới `relogin_used` (đắt: mỗi lần renew tốn 1/25 lượt login/ngày của platform).
+
+**Sentiment:** 8 — quyết định này quyết định luôn kỳ vọng về feature (email = cứu run chứ không phải gia hạn token) và trả lời trực tiếp câu hỏi "4h có đúng không".
+
+## 2026-11-10T16:25:00Z | methodology | score: 9
+
+**Decision:** Trần 8 h của một run là **lựa chọn thiết kế của ta, không phải giới hạn của platform**. Nguồn: cờ `relogin_used` trong `Functions/auth/session_guard.py` (đặt `True` lần đầu, không bao giờ reset) ⇒ guard chỉ re-login **đúng 1 lần/run**. Giới hạn thật của platform là **25 lần đăng nhập/ngày** (và 5 lần/phút). Yêu cầu của người dùng: vòng lặp renew **tiếp tục đến khi đủ `ALPHA_COUNT` alpha**, mỗi lần renew gửi email link persona → cần bỏ trần "1 lần/run" và thay bằng ngân sách theo ngày.
+
+**Alternatives considered:**
+- Giữ `relogin_used = 1` và chỉ dựa vào watchdog renew chủ động — rejected: sau một lần 401 khẩn cấp, mọi 401 kế tiếp mà không có renew của watchdog chen vào giữa sẽ kết luận `dead` ⇒ run chết non, dù platform còn 24 lượt login/ngày.
+- Bỏ hẳn `SessionGuard` khỏi vòng lặp — rejected: dispatcher dùng `guard.request()` cho mọi HTTP call; thay nó là viết lại tầng session.
+- Sửa `Functions/auth/session_guard.py` — không chọn: ràng buộc "chỉ sửa `main.py`". Thay vào đó, `SessionGuard` được **subclass trong `main.py`** để mở lại ngân sách re-login, giữ nguyên file gốc.
+
+**Rationale:** Con số "8 h" suy ra từ `relogin_used`, tức từ *chính sách nội bộ*, không phải từ hạn dùng của token (4 h, đã đo ở entry trước). Một run chỉ cần sống đủ lâu để đủ `ALPHA_COUNT` alpha; với throughput đo được (~0.5 alpha/phút), `ALPHA_COUNT=30` × `FIELD_COUNTS=(2,)` = 30 alpha ≈ 55 phút ⇒ 1 chu kỳ session là đủ ⇒ vòng lặp chỉ quay thêm khi scale lên. Ngân sách: mỗi lần renew tốn **1 lượt login (trong 25/ngày)** + **1 lần xác minh persona của con người** (600 s) ⇒ ngân sách thực sự là *sự hiện diện của người dùng*, không phải số lượng login.
+
+**Impact on reported results:** Không đổi số liệu alpha nào (renew chỉ khôi phục khả năng gọi API). Nhưng nó đổi **độ bao phủ của một run**: với cờ "1 re-login/run" hiện tại, một run có thể mất đuôi (đúng case đã xảy ra: run 30 alpha dừng ở 26/30 vì session hết hạn giữa chừng). Với vòng lặp có ngân sách, run chỉ dừng khi đủ alpha hoặc hết ngân sách 25 lượt/ngày — và phải báo cáo kèm số lần renew đã dùng.
+
+**Sentiment:** 9 — đảo ngược một quyết định kiến trúc đã ghi trong diary (mục "Re-login không giới hạn số lần — rejected"), và làm rõ ranh giới thật giữa hạn dùng token (4 h) và hạn dùng của cơ chế (1 lần/run).
+
+## 2026-11-10T17:07:39Z | methodology | score: 8
+
+**Decision:** Cổng bật/tắt của toàn bộ cơ chế email Persona đọc từ **`os.environ["BRAIN_NOTIFY"]`**, KHÔNG đọc từ `.env` (`load_dotenv`).
+
+**Alternatives considered:**
+- `load_dotenv()` rồi đọc `BRAIN_NOTIFY` từ `.env` — rejected: file `.env` của máy đã có sẵn ⇒ feature **bật trong mọi lần chạy test** ⇒ 19 test gọi `main.main()` sẽ gửi email thật và dựng thread ⇒ suite vừa chậm vừa phụ thuộc SMTP/Ollama ngoài.
+- Bật theo `config["NOTIFY_ENABLED"]` mặc định `True` — rejected: test cũ không override ⇒ feature bật ⇒ cùng hậu quả.
+- Bật theo `config["NOTIFY_ENABLED"]` mặc định `False`, **không** có đường bật từ môi trường — rejected: người dùng phải sửa code mỗi lần chạy online.
+
+**Rationale:** `os.environ` không bị `.env` ghi đè ⇒ trạng thái mặc định của feature là **tắt**, và chỉ được bật **tường minh** (`BRAIN_NOTIFY=1 uv run python main.py`). Đây là điều kiện đủ để giữ 156 test cũ xanh mà không sửa một dòng test nào: 19 test gọi `main.main()` không có override nào ⇒ feature tắt ⇒ không thread, không file log, không SMTP, không Ollama ⇒ hành vi **y hệt trước refactor**.
+
+**Impact on reported results:** Không đổi số liệu alpha nào. Nó đổi **tiền đề của mọi kết luận về regression**: một test đỏ sau khi thêm feature phải được đọc là "thiết kế feature sai", **không phải** "test cũ cần cập nhật". Điều này làm tài liệu hóa được trạng thái "trước/sau" một cách khách quan.
+
+**Sentiment:** 8 — chốt chặn regression bằng **cơ chế bật/tắt**, không bằng sửa test; sửa test cũ để feature chạy được là dấu hiệu thiết kế sai và làm mất giá trị của baseline 156 test.
+
+## 2026-11-10T18:22:03Z | methodology | score: 9
+
+**Decision:** Ngưỡng **gia hạn chủ động = `expiry < 1000 s`** (=`const.RELOGIN_THRESHOLD_SECONDS`), **cooldown 1800 s**, **dừng sau 3 lần fail liên tiếp** — và ở nhánh renew chủ động, một persona không được xác minh **không** dừng run (giữ session cũ, thử lại sau cooldown); ở nhánh 401, persona không được xác minh **dừng run** sau **đúng 1 lần**.
+
+**Alternatives considered:**
+- Dừng run ở cả hai nhánh khi persona timeout — rejected: ở nhánh renew, session của run **vẫn còn sống**; dừng run ở đó nghĩa là một người không bấm link trong 600 s giết cả run, đúng cái sự cố mà cơ chế này sinh ra để chữa.
+- Cho phép retry persona ở nhánh 401 — rejected: mỗi lần retry là **1 lượt login thật** trong 25/ngày; người dùng chốt "1 lần duy nhất".
+- Cooldown ngắn hơn 1800 s — rejected: 5 lần login/phút của platform ⇒ cooldown phải >> 60 s; 1800 s = 30 phút là độ trễ chấp nhận được cho một session 4 h.
+- Sửa `Functions/auth/session_guard.py` để có sẵn multi-relogin — không chọn: ràng buộc "chỉ sửa `main.py`"; `BudgetedSessionGuard` subclass trong `main.py` giữ nguyên file gốc.
+
+**Rationale:** Ba con số này là **ba câu hỏi khác nhau**: (1) *khi nào* thì session đáng gia hạn → 1000 s để còn thời gian xác minh persona (600 s) trước khi token chết; (2) *bao lâu* giữa hai lần gia hạn → 1800 s để không vượt trần 5 lần/phút và không spam người dùng; (3) *khi nào* thôi → 3 lần fail liên tiếp, vì 3 lần thất bại liên tiếp nghĩa là vấn đề không phải tạm thời (người không bấm, link sai) ⇒ để watchdog tiếp tục chỉ đốt lượt login của ngày.
+
+**Impact on reported results:** Số liệu alpha **không đổi** (renew chỉ khôi phục khả năng gọi API). Nhưng nó đổi **kỳ vọng về độ dài của một run**: một run giờ có thể sống qua nhiều chu kỳ session 4 h, và phải báo cáo kèm *số lần renew đã dùng / ngân sách 15 lượt*. Ngưỡng dừng chạy là `ALPHA_COUNT × len(FIELD_COUNTS)`, không phải "session hết hạn".
+
+**Sentiment:** 9 — ba ngưỡng được gắn với ba cơ chế khác nhau của platform (hạn dùng token 4 h, trần 5 lần/phút, trần 25 lần/ngày) thay vì là con số bốc thăm; nhánh 401 và nhánh renew cố tình **không** cùng hành vi vì ngữ cảnh rủi ro khác nhau.
+
+## 2026-11-10T18:22:03Z | methodology | score: 8
+
+**Decision:** Email **không** gia hạn token. Nó chỉ gỡ điều kiện "phải có người ngồi trước terminal trong 600 s". Vì vậy mail được gửi **khi link persona xuất hiện**, không phải theo lịch; và mail **tổng kết cuối run** không chứa link.
+
+**Alternatives considered:**
+- Gửi mail định kỳ ("session còn 900 s, hãy chuẩn bị") — rejected: link chỉ tồn tại **sau** khi platform trả 401 + `Location`; gửi mail trước khi có link là mail rỗng, và người dùng không làm được gì.
+- Nhúng link vào mail tổng kết — rejected: link chết ngay khi persona được xác minh; mail tổng kết là thứ đọc *sau* run ⇒ link đó đã vô dụng.
+- Để LLM viết link/số liệu — rejected: LLM là **sinh văn bản**, không phải nguồn sự thật; số liệu và link đến từ template cứng, LLM chỉ viết subject + đoạn mở đầu, và **fail-closed** (subject >120 ký tự hoặc chứa `http`, intro >1500 ký tự hoặc có code fence ⇒ bỏ, dùng template).
+
+**Rationale:** Token sống đúng 4 h (đo từ JWT `exp` = 14399.66 s). Run có thể dài hơn nhiều. Vấn đề duy nhất khiến run chết là **không ai bấm link persona** ⇒ email là đủ. Việc đưa số liệu vào tay LLM là điểm rủi ro thật: một con số sai trong mail là một con số sai trong log của người dùng ⇒ template cứng giữ cho mọi thứ đo được.
+
+**Impact on reported results:** Không đổi số liệu alpha. Nó định nghĩa lại **vai trò của feature**: email là *kênh thông báo*, không phải *kênh gia hạn*. Một reviewer hỏi "email có gia hạn token không" có câu trả lời ngắn và đúng: không, và không cần.
+
+**Sentiment:** 8 — ràng buộc "LLM không bao giờ chạm vào số liệu" là ranh giới đạo đức khoa học nhỏ nhưng quan trọng: nó biến một lỗi model vô hại thành một lỗi model đáng báo cáo.
+
+## 2026-11-11T12:31:28Z | methodology | score: 8
+
+**Decision:** Mọi timestamp mà project **tự ghi** (CSV kết quả, `submit_trace.log`, `login_log.txt`) được ghi ở **UTC+7** (`const.TZ = timezone(timedelta(hours=7))`), một nguồn duy nhất cho cả project. Timestamp do **platform** trả về (`alpha_created_at` = `dateCreated`, múi giờ US/Eastern) giữ nguyên — không bị bóp méo.
+
+**Alternatives considered:**
+- Chuyển cả `alpha_created_at` sang UTC+7 — rejected: đó là **ground truth của platform**, và test `test_alpha_created_at_is_not_before_simulated_at` so sánh nó với `simulated_at` để chứng minh alpha không tồn tại trước lúc ta POST. Bóp méo nó làm mất đúng tính chất cần kiểm.
+- Sửa riêng từng chỗ ghi timestamp — rejected: 5 nơi (`result_store`, `dispatcher._now`, `quota`, `main.LoginCounter.record`, `main.session_start`) mỗi nơi một timezone ⇒ dễ quên nơi thứ sáu. Một hằng số + `const.TZ` là cách chống quên.
+- Để `quota.py` tự dựng `timezone(timedelta(hours=7))` — rejected: hai nguồn cho cùng một timezone là cách chắc chắn chúng lệch nhau sau này; đã gộp về `const.TZ`.
+
+**Rationale:** Người đọc file là người đọc giờ địa phương; UTC ép họ tự cộng 7 mỗi lần. Nhưng ranh giới quan trọng là: **timestamp ta tạo** thuộc về ta (UTC+7), **timestamp platform tạo** thuộc về platform (giữ nguyên). Hai hệ giờ khác nhau vẫn so sánh được vì `datetime` có offset ⇒ chỉ cần `fromisoformat` và so sánh datetime, không so sánh chuỗi.
+
+**Impact on reported results:** Số liệu alpha **không đổi**. Đổi mặt thời gian của mọi file timestamp ⇒ các file của các run cũ (viết ở UTC) và run mới (viết ở UTC+7) **không so sánh được bằng chuỗi**: `2026-11-10T20:00:00+00:00` < `2026-11-11T03:00:00+07:00` theo chuỗi nhưng là **cùng một thời điểm**. Mọi lọc/sắp xếp theo thời gian phải parse thành datetime — đã sửa ở `_session_rows`.
+
+**Sentiment:** 8 — thay đổi nhìn thấy được trên mọi file đầu ra của project, nhưng là thay đổi **hiển thị**, không phải thay đổi **tính toán**; và nó chặn một lỗi thứ tự âm thầm (sort bằng chuỗi trên hai múi giờ).
+
+## 2026-11-11T12:31:28Z.1 | methodology | score: 9
+
+**Decision:** `results/session_alphas.csv` mang thêm cột **`stt`** đánh số từ 1 theo **thứ tự simulate**, và thứ tự đó được định nghĩa bằng `simulated_at` (thời điểm POST `/simulations`), tie-break bằng `alpha_created_at` rồi `alpha_id`. Mỗi CSV nhánh (một file cho mỗi outcome) cũng mang cột `stt` **cùng hệ số** với file gộp.
+
+**Alternatives considered:**
+- Sắp xếp theo thứ tự ghi vào file — rejected: 5 file được đọc lần lượt, nên thứ tự là *nhóm theo outcome*, không phải *thứ tự chạy*. Người đọc không biết alpha nào simulate trước.
+- Sắp xếp theo `alpha_created_at` (platform) — rejected: thời điểm platform tạo alpha, **không phải** thời điểm ta gửi expression; alpha tạo sau có thể về đầu danh sách vì queue đa slot ⇒ không phản ánh thứ tự simulate.
+- Dùng thứ tự file gốc không đánh số — rejected: yêu cầu rõ ràng của user, và `stt` là cách rẻ nhất để "biết cái nào simulate trước cái nào simulate sau".
+- Một `stt` riêng cho mỗi file nhánh (đánh số lại từ 1) — rejected: hai hệ số khác nhau trong hai file làm người đọc phải tra cứu chéo; dùng **cùng** `stt` với file gộp ⇒ cắt ngang hai file vẫn tra được.
+
+**Rationale:** Thứ tự thật của một run là thứ tự **ta POST**, không phải thứ tự platform trả kết quả (3 slot chạy song song, kết quả về lệch thứ tự). `simulated_at` là mốc đúng của thứ tự đó. Tie-break cần vì timestamp chỉ có giây và 3 slot có thể POST cùng giây.
+
+**Impact on reported results:** `stt` là **thứ tự hành động**, không phải thứ tự chất lượng — một alpha có sharpe cao có thể có `stt` lớn. File `session_alphas.csv` đổi header (thêm cột `stt` ở đầu) ⇒ mọi script đọc nó bằng `DictReader` theo **tên cột** vẫn chạy; đọc theo **chỉ số** thì phải dịch chỉ số.
+
+**Sentiment:** 9 — cột thứ tự là thứ reviewer hỏi ("alpha nào được thử trước?") và là câu trả lời cho tính lặp lại của thứ tự; nó cũng là thứ làm cho các file nhánh cắt ngang được nhau.
+
+## 2026-11-11T19:18:17Z | methodology | score: 6
+
+**Decision:** Phân loại lỗi run theo **nguồn**, không theo kết quả alpha: `simulation_error` (platform trả `status=ERROR` khi chạy simulation) và `submit_error` (poll timeout — alpha có thể vẫn được tạo, xếp vào `submitable.csv` để thử lại) đều là **lỗi hệ thống**, tách khỏi `sharpe_below_threshold` (alpha thật sự kém).
+
+**Alternatives considered:**
+- Gộp mọi alpha không có verdict vào `failed_submit.csv` — bị vì làm mất thông tin rằng 2 alpha trong số đó có thể vẫn đẹp (nên thử lại ngày mai).
+- Không ghi lỗi hệ thống vào CSV — bị vì CSV là nguồn đối chiếu duy nhất khi ngoại tuyến; trace log không có đủ cột metrics.
+
+**Rationale:** Quyết định loại alpha là quyết định của nhà đầu tư, nhưng lỗi hạ tầng không phải tín hiệu alpha. Giữ chúng ở nhánh riêng cho phép đo tỉ lệ lỗi hệ thống theo thời gian (4/30 ở run `FIELD_COUNTS=(3,)` so với 0/15 ở run `(2,)`) mà không làm sai lệch thống kê chất lượng alpha.
+
+**Impact on reported results:** Nếu tính tỉ lệ thành công của pipeline là "alpha có verdict / alpha đã tạo", thì run này là 30/30; nếu tính "alpha dùng được", phải loại 2 `submit_error` (có thể hồi sinh) và 2 `simulation_error` (chết vĩnh viễn). Báo cáo nên nêu cả hai.
+
+**Sentiment:** 6 — ảnh hưởng cách đọc tỉ lệ thành công của pipeline, đáng một dòng trong bảng kết quả.
+
+## 2026-11-12T15:39:32Z | methodology | score: 7
+
+**Decision:** Tách lỗi hệ thống theo **bước của pipeline đã đi tới**: `measurement_error` (alpha có id, chưa đọc được metrics, chưa check) khác `submit_error` (đã đọc metrics, đã pass check, chỉ chết ở bước submit). Cả hai cùng nằm ở `submitable.csv` vì đều là lỗi hệ thống, nhưng khác `outcome` vì hành động ngày mai khác nhau (đo+check lại vs submit lại).
+
+**Alternatives considered:**
+- Giữ nguyên gộp vào `submit_error` — bị vì đọc `submitable.csv` sẽ tưởng cả 2 alpha đó đã pass check; cột `reason` là mô tả dài, không ai đọc hết.
+- Tạo file CSV thứ sáu riêng cho lỗi đo — bị vì phá vỡ quy ước "5 file theo nhánh quyết định" mà `main.py`, `conftest.py`, `const.OUTCOME_CSV_NAMES` đều dựa vào; lỗi đo vẫn thuộc nhóm "lỗi hệ thống, thử lại ngày mai" nên tách file là thêm khái niệm cho 4 dòng dữ liệu.
+
+**Rationale:** Nguyên tắc đã có trong codebase: "a SYSTEM error goes to submitable.csv, a verdict on the alpha goes to potential_submit.csv". Nguyên tắc mới bổ sung: **system error phải nói lỗi hệ thống ở bước nào**, vì bước quyết định hành động ngày mai. Đây là điều chỉnh phân loại, không thay đổi hành vi số liệu (sharpe, turnover, PnL) của bất kỳ alpha nào.
+
+**Impact on reported results:** Run 2026-11-12 (`FIELD_COUNTS=(3,)`, 30 alpha) trước khi sửa: 25 `sharpe_below_threshold` + 2 `simulation_error` + 2 `submit_error` + 1 `check_failed`. Sau khi sửa: 2 dòng đó thành `measurement_error` ⇒ **tỉ lệ lỗi hệ thống không đổi (4/30 = 13%)**, nhưng phân bố theo bước đã đúng. Không có con số nào của alpha nào bị thay đổi.
+
+**Sentiment:** 7 — ảnh hưởng cách đọc file kết quả và hành động ngày mai; reviewer sẽ hỏi vì sao có alpha không có sharpe.
+
+## 2026-11-13T01:12:55Z | methodology | score: 8
+
+**Decision:** Tách outcome `measurement_error` (alpha đã tạo nhưng chưa đọc được metrics) khỏi `submit_error` (đã pass check, lỗi ở bước submit), cả hai vẫn vào `submitable.csv` nhưng khác nghĩa xử lý ngày mai.
+
+**Alternatives considered:**
+- Giữ một outcome `submit_error` cho cả hai — lẫn lộn "đã pass check" với "chưa từng check"; ngày mai xử lý sai.
+- Xếp `measurement_error` vào `failed_submit.csv` — sai về mặt ngữ nghĩa: alpha chưa bị platform đánh giá, không có cơ sở gọi nó là "alpha sai".
+
+**Rationale:** Alpha chưa đo được metrics thì **chưa từng được check** ⇒ ngày mai phải đo + check lại, không phải submit lại. `submit_error` thì đã pass check ⇒ ngày mai submit thẳng. Gộp chung làm sai hướng xử lý.
+
+**Impact on reported results:** Tỷ lệ lỗi hệ thống trong báo cáo phải tách 2 nhóm; 2 alpha lịch sử (`QP0JXexG`, `d5aXLekw`) đã được relabel từ `submit_error` → `measurement_error`.
+
+**Sentiment:** 8 — ảnh hưởng cách đọc báo cáo lỗi hệ thống; có tiền lệ chuẩn (phân biệt lỗi từng bước trong pipeline nhiều bước).
+
+## 2026-11-13T01:12:55Z | methodology | score: 7
+
+**Decision:** Alpha được **giữ lại** (submitable / passcheck_unsubmitable / success) thì PATCH description lên platform; alpha **bị loại** (sharpe dưới ngưỡng, check FAIL) thì không PATCH.
+
+**Alternatives considered:**
+- PATCH mọi alpha — tốn 1 request/alpha, không cần thiết cho alpha sẽ không bao giờ đọc lại.
+- Không PATCH ai — alpha trong submitable.csv mở ra không biết nó là gì.
+
+**Rationale:** Description là thông tin đọc-lại-lần-sau. Alpha bị loại sẽ không được đọc lại ⇒ không PATCH. Trước 2026-11-12 PATCH chỉ chạy ở bước submit cuối ⇒ trong các run thật chưa alpha nào tới được bước đó ⇒ cả 217 alpha trong `results/alphas/` có `regular.description == null`.
+
+**Impact on reported results:** Không đổi số liệu tài chính, nhưng thay đổi khả năng submit được của alpha giữ lại (platform đọc description khi submit).
+
+**Sentiment:** 7 — thay đổi hành vi của pipeline, có lý do kinh tánh rõ ràng.
+
+## 2026-11-13T08:33:00Z | methodology | score: 8
+
+**Decision:** Chấp nhận kết luận "0 alpha vượt ngưỡng sharpe 1.25 ở `GLB/1/TOPDIV3000`" như kết quả của run 90 alpha, và **không** coi đó là lỗi của pipeline.
+
+**Alternatives considered:**
+- Tăng `ALPHA_COUNT` thêm để "cải thiện tỷ lệ" — không có cơ sở: 93 alpha với 0 vượt ngưỡng là bằng chứng mạnh về phân bố sharpe của bộ sinh expression hiện tại trên universe này, không phải thiếu mẫu.
+- Sửa ngưỡng để "có alpha được submit" — thay đổi khoa học (ngưỡng sharpe 1.25 là tiêu chí nền tảng của BRAIN: `LOW_SHARPE` limit 1.25-1.58), không tự ý đổi.
+
+**Rationale:** `check_failed` (5 alpha) cho thấy ngưỡng đúng: platform tự FAIL các alpha này ở `LOW_SHARPE`. Việc không alpha nào nào đạt ngưỡng là **kết quả khoa học của bộ expression**, không phải hỏng pipeline — bằng chứng: 0 lỗi hệ thống, 0 duplicate, mọi alpha đều có verdict hợp lệ.
+
+**Impact on reported results:** Nhánh `submit` / `PATCH description` **chưa được kiểm chứng trên dữ liệu thật** (0 dòng `[PATCH]` trong trace của run này). Báo cáo phải nói rõ điều này thay vì suy rộng từ test offline.
+
+**Sentiment:** 8 — ảnh hưởng cách diễn giải kết quả run; reviewer sẽ hỏi "vì sao 0 submit?" và câu trả lời phải dựa trên dữ liệu này.
+
+## 2026-11-13T09:56:28Z | methodology | score: 9
+
+**Decision:** Sửa TTL của persona: `PERSONA_TIMEOUT_SECONDS` 600 → 240 (4 phút), đồng thời **không** coi timeout là hết phiên — vòng chờ phải **tạo inquiry mới** khi link cũ chết.
+
+**Alternatives considered:**
+- Giữ 600 s — link chết sau ~4 phút, chờ thêm 6 phút vô nghĩa rồi báo timeout; mất 1 lượt login/ngày mà không có cơ hội xác minh.
+- Hạ xuống 240 s nhưng vẫn chờ 1 inquiry — inquiry cũ đã chết, poll vẫn trả `INQUIRY_INCOMPLETE` ⇒ vẫn timeout.
+- `PERSONA_TIMEOUT_SECONDS = 240` + tạo inquiry mới khi hết hạn — mỗi lần thử có một link sống thật.
+
+**Rationale:** Đo trên platform: `POST /authentication/persona?inquiry=…` trả **403 `INQUIRY_INCOMPLETE`** ngay từ đầu (không phải 401 như code giả định) và trang Persona báo *"Session expired — request a new link"* sau ~3-4 phút. **TTL thật của link nằm ở phía Persona, không phải ở API BRAIN** ⇒ poll API không phát hiện được link đã chết. Nên: (1) trần chờ = TTL thật, (2) hết trần thì xin inquiry mới thay vì báo timeout.
+
+**Impact on reported results:** Không đổi số liệu tài chính. Đổi hành vi: một lần login có thể tạo nhiều inquiry ⇒ **tiêu 25 lượt login/ngày không đổi** (mỗi inquiry vẫn là 1 POST /authentication) nhưng cơ hội xác minh tăng lên.
+
+**Sentiment:** 9 — nguyên nhân gốc của cả 3 lần "persona hết hạn" trong các run trước; sửa được bằng một hằng số + một vòng lặp.
+
+## 2026-11-13T09:56:28Z | methodology | score: 8
+
+**Decision:** `check_login` phải phân biệt "token hết hạn" với "endpoint đổi hành vi" — `GET /authentication` trả **204 No Content** (không phải 200 + JSON `token.expiry`) khi session còn sống ⇒ `check_login` trả 0 ⇒ **cả watchdog lẫn `get_session` đều nghĩ session đã chết**.
+
+**Alternatives considered:**
+- Sửa `check_login` để coi 204 là "còn sống" — đúng, nhưng không đủ: endpoint có thể trả 200 với JSON ở lần khác ⇒ cần chấp nhận **cả** hai hình thức.
+- Không sửa — watchdog sẽ renew session liên tục mỗi 120 s, mỗi lần tốn 1 lượt login ⇒ 15 lượt/ngày bay mất.
+
+**Rationale:** Đo trên platform lúc 09:54 UTC: `GET /authentication` → **HTTP 204, body rỗng**, `check_login()` → **0**. `ace_lib.check_session_timeout` (reference) cũng trả 0 khi có exception — tức reference cũng coi 204 là "hết hạn", nhưng reference **không có watchdog** nên hậu quả không lộ ra. Ở đây hậu quả là rõ ràng: `SessionWatchdog._tick` coi `expiry <= 0` là "không có token" ⇒ renew.
+
+**Impact on reported results:** Không đổi số liệu, nhưng nó quyết định run có tốn hết lượt login/ngày hay không.
+
+**Sentiment:** 8 — tìm ra từ hành vi thật của platform, không phải từ đọc code; ảnh hưởng trực tiếp ngân sách login 25/ngày.
+
+## 2026-11-13T10:21:41Z | methodology | score: 8
+
+**Decision:** `PERSONA_TIMEOUT_SECONDS = 240` — timeout của poll persona = **thời sống của link**, không phải "ngân sách kiên nhẫn".
+
+**Alternatives considered:**
+- Giữ 600 s — chờ link đã chết thêm 6 phút, rồi timeout mà không đưa ra link mới ⇒ mất 1 lượt login/ngày (giới hạn 25) cho một inquiry không bao giờ xác minh được.
+- Ngắn hơn (150 s) — đề phòng TTL là 3 phút, nhưng nếu TTL là 4 phút thì cắt ngang một link còn sống.
+- Dài hơn (300 s) — poll link chết thêm 1 phút, không đổi kết quả.
+
+**Rationale:** Đo tay trên trình duyệt (2026-11-11 và 2026-11-13): trang Persona báo "Session expired — request a new link" khoảng **4 phút** sau khi inquiry được tạo. Quan trọng: `POST /authentication/persona` trả **403 `INQUIRY_INCOMPLETE`** cả khi link còn sống lẫn khi link đã chết ⇒ **API không báo hết hạn**, client chỉ có thể dừng *trước* lúc link chết. 240 s là giá trị đo được, sát ngưỡng, và sai số chấp nhận được.
+
+**Impact on reported results:** Không đổi số liệu tài chính. Đổi hành vi: mỗi lần persona timeout tốn **một** lượt login thay vì một lượt login + 6 phút chờ vô ích; ngân sách `LOGIN_DAILY_LIMIT = 15` giữ nguyên theo yêu cầu của user.
+
+**Sentiment:** 8 — giá trị có căn cứ đo, lạc quan có lệch nhưng có biện pháp.
+
+## 2026-11-13T10:21:41Z | methodology | score: 7
+
+**Decision:** `check_login` giữ nguyên hành vi "204 ⇒ 0"; giả đoán trước đó (rằng 204 nghĩa là session còn sống) bị **bác bởi phép đo lại**.
+
+**Alternatives considered:**
+- Sửa `check_login` để coi 204 là "còn sống" — sai: đo lại token hết hạn cho thấy 204 **chính là** câu trả lời của session đã chết.
+- Không đổi gì — hành vi hiện tại đã đúng.
+
+**Rationale:** JWT đọc từ `.brain/session.json` có `exp` đã qua ⇒ `GET /authentication` trả **204**; token sống trả **200** kèm `{"token": {"expiry": …}}` (13915 s quan sát được). `check_login` nuốt exception và trả 0 là **đúng** — 0 nghĩa là "không còn giá trị sử dụng", khiến watchdog chỉ renew khi thật sự cần.
+
+**Impact on reported results:** Không đổi gì. Giá trị chính của lần đo này là **loại bỏ một giả đoán** khỏi danh sách lỗi, tránh sửa nhầm hành vi đang đúng.
+
+**Sentiment:** 7 — một giả đoán bị bác bởi đo lại; đã ghi đè lại entry 09:56 trong `code-technique.md` (vốn mô tả 204 như lỗi) bằng entry này.
+
+## 2026-11-13T17:06:16Z | methodology | score: 7
+
+**Decision:** Run xác minh hậu-sửa đổi `ALPHA_COUNT` 30→60 và xóa sạch `results/` trước khi chạy, để **mọi file kết quả đều thuộc về đúng một run** (không trộn dữ liệu của các run trước).
+
+**Alternatives considered:**
+- Không xóa `results/` — run summary đọc **offset** (byte đầu file trước khi run ghi) nên vẫn đếm đúng phần của run mới, nhưng các file `session_*.csv` và `submit_trace.log` sẽ chứa lịch sử của run cũ ⇒ khó kiểm chứng "run này có lỗi gì không".
+- Xóa `results/` nhưng giữ `results/alphas/` — không giữ được: `result_store` ghi JSON từng alpha vào đó và không tự tạo thư mục khi `alpha_dir` đã tồn tại ⇒ đã tạo lại `results/alphas/` rỗng.
+
+**Rationale:** Run này là run kiểm chứng sau 6 sửa lỗi, nên điều cần đọc được là: (a) không có lỗi nào trong log, (b) mọi dòng kết quả đều từ run này. Xóa sạch là cách rẻ nhất để có (b) mà không phải lọc thủ công 125 file JSON của run cũ.
+
+**Impact on reported results:** Số liệu của run 60 alpha trước đó (trong `results/` cũ) bị xoá — mất lịch sử, không mất khả năng tái lập (cache catalog và `cache/operators.csv` còn nguyên). Run mới cho **62 alpha có verdict** trong 2h40m.
+
+**Sentiment:** 7 — thao tác phá huỷ dữ liệu cũ nên phải nêu rõ trong log để không ai hiểu nhầm là mất dữ liệu không thể khôi phục.
+
+## 2026-11-13T17:06:16Z | methodology | score: 8
+
+**Decision:** Nhánh "submit thật" **chưa** được chứng minh end-to-end trên platform: 6 alpha có sharpe > 1.0 đều bị platform từ chối bằng check, không phải bằng quota hay lỗi kỹ thuật.
+
+**Alternatives considered:**
+- Coi run là thất bại và sửa code tiếp — sai: không có lỗi client nào được phát hiện trong run (0 traceback, 0 HTTP 4xx/5xx, 0 429, quota còn nguyên 4/4).
+- Đẩy `SUBMIT_SHARPE_THRESHOLD` xuống để ép submit — sai về mặt khoa học: check của platform (`LOW_FITNESS`, `IS_LADDER_SHARPE`, `LOW_GLB_AMER_SHARPE`, `LOW_SUB_UNIVERSE_SHARPE`) là điều kiện **bắt buộc**, không phải bộ lọc tuỳ chọn; submit một alpha fail check chỉ tốn quota.
+
+**Rationale:** 62 alpha có verdict: 54 `sharpe_below_threshold` (< 1.0), 6 `check_failed` (sharpe 1.02–2.78 nhưng fail check), 2 `sharpe_negative` (sinh alpha đảo dấu). Không alpha nào đạt đồng thời (sharpe ≥ 1.0) ∧ (pass check) ⇒ không có lần submit nào. Đây là hạn chế **của bộ sinh expression**, không phải của pipeline.
+
+**Impact on reported results:** Con số "alpha được submit = 0" của run này là hệ quả của chất lượng expression (sharpe trung bình thấp, fitness thấp), **không** phải của fix persona-TTL hay của 6 lỗi đã sửa. Cần nâng chất lượng expression (chọn field theo value score, tránh `vec_count` trộn với field chất lượng thấp) mới chạm được nhánh submit.
+
+**Sentiment:** 8 — phân biệt rõ "lỗi kỹ thuật" với "giới hạn của phương pháp", tránh việc sửa code theo một hiện tượng không phải lỗi.
+
+## 2026-11-14T12:19:05Z | methodology | score: 7
+
+**Decision:** Ghi nhận `simulation_error` do **platform** ("simulation has been running too long") là lỗi **không thuộc client**, và không hạ `SUBMIT_SLOTS` trong lúc này.
+
+**Alternatives considered:**
+- Hạ `SUBMIT_SLOTS` 3 → 2 — sẽ giảm tần suất lỗi, nhưng chạy 90 alpha còn lâu hơn (~+50%) và lỗi chỉ xảy ra **1/91** lần ⇒ đổi throughput lấy 1 lỗi là không đáng, chưa đủ dữ liệu để kết luận.
+- Coi đây là lỗi client cần sửa — sai: thông điệp của platform nói rõ *"consider to reduce number of concurrent simulations"*, và trace cho thấy `POST /simulations` trả **201** (đã nhận) rồi mới `status=ERROR` ⇒ client đã làm đúng, platform tự hủy phiên chạy.
+
+**Rationale:** Đây là lần đầu trong các run gần đây xuất hiện lỗi loại này, và nó xuất hiện khi chạy **90 alpha** với `FIELD_COUNTS = (2,3)` (nhiều expression n=3 ⇒ simulation nặng hơn ⇒ hàng đợi dài hơn). Cần thêm dữ liệu (tần suất lỗi theo số alpha đồng thời) trước khi đổi tham số hệ thống.
+
+**Impact on reported results:** 1 alpha trong 91 không có verdict ⇒ 1.1 % mất. Không ảnh hưởng số liệu tài chính, nhưng phải được đưa vào báo cáo để không tính nhầm là alpha "hỏng".
+
+**Sentiment:** 7 — phân biệt lỗi client với giới hạn platform, tránh sửa tham số theo một mẫu 1 điểm.
+
+## 2026-11-14T12:19:05Z | methodology | score: 6
+
+**Decision:** `FIELD_COUNTS = (2,3)` **giảm** chất lượng expression so với `(2,)`: 89/91 alpha rơi dưới ngưỡng sharpe 1.0, chỉ 2 alpha có sharpe > 1.0.
+
+**Alternatives considered:**
+- Giữ `(2,3)` — hợp lý nếu mục tiêu là **phủ rộng** (nhiều cấu trúc cây khác nhau) chứ không phải tỉ lệ alpha tốt.
+- Quay lại `(2,)` — tối ưu cho tỉ lệ alpha đạt ngưỡng, nhưng giảm độ đa dạng.
+
+**Rationale:** Run hôm qua (`FIELD_COUNTS = (2,)`, 62 alpha): 6 alpha có sharpe > 1.0 (9.7 %). Run hôm nay (`(2,3)`, 91 alpha): 2 alpha (2.2 %). Chênh lệch có thể là do nhiều yếu tố (khoảng thời gian, tải platform), nên **chưa đủ dữ liệu để kết luận**; ghi nhận là quan sát, chưa phải kết luận.
+
+**Impact on reported results:** Không có số liệu tài chính nào bị ảnh hưởng. Điểm đáng chú ý: alpha tốt nhất `mLa2wnV1` (sharpe 1.72) chỉ fail **3** check (`LOW_FITNESS;IS_LADDER_SHARPE;LOW_GLB_EMEA_SHARPE`) — gần đạt hơn bất kỳ alpha nào trước đó ⇒ hướng cải thiện là **fitness**, không phải sharpe.
+
+**Sentiment:** 6 — ghi nhận trung thực kèm cảnh báo chưa đủ bằng chứng.

@@ -38,6 +38,7 @@ CSVS = {
     "no_quota": "submitable.csv",
     "submit_throttled": "submitable.csv",
     "submit_error": "submitable.csv",
+    "measurement_error": "submitable.csv",
     "policy_drift": "passcheck_unsubmitable.csv",
     "check_failed": "potential_submit.csv",
     "sharpe_below_threshold": "failed_submit.csv",
@@ -445,6 +446,23 @@ def test_quota_reserve_is_exclusive():
     quota.release()
     assert quota.reserve() is True
     assert quota.remaining() == 0
+
+
+def test_a_quota_log_line_that_was_cut_in_half_is_skipped(tmp_path):
+    """A torn line of the quota log must not break the counter.
+
+    The log is appended, and a run that was killed while it was writing
+    leaves a fragment of a timestamp behind. That fragment cannot be read
+    as a timestamp, so it cannot be counted either — but it must not stop
+    the quota of every later run of the day from being counted.
+    """
+    path = tmp_path / "submit_quota.log"
+    now = datetime.now(const.TZ).isoformat(timespec="seconds")
+    path.write_text(f"{now}\n2026-11-13T10:0")
+    quota = SubmitQuota(path=path, daily=4)
+
+    assert quota.used() == 1
+    assert quota.remaining() == 3
 
 
 def test_refresh_does_not_stop_the_run_when_the_session_was_already_replaced():
@@ -1006,5 +1024,34 @@ def test_platform_metrics_error(mock_brain, dispatcher, results_dir):
         assert row["alpha_id"] not in submitted_ids
         assert row["outcome"] == "submit_error"
     assert quota_log_lines(results_dir) == 3
+
+
+def test_a_platform_that_never_gives_a_verdict_does_not_hold_the_slot(mock_brain,
+                                                                    dispatcher,
+                                                                    results_dir):
+    """The submit poll is bounded: a platform that never answers must not hang.
+
+    The platform answers 503 while the submission is being processed, and
+    it answers 503 for as long as it likes when the submit system is
+    congested. A client that polls for ever holds the submit slot for
+    ever: the queue stops moving and the run never finishes.
+    """
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "never_verdict",
+                        "sharpe": 1.8, "submit_retry_after": 0}
+
+    original = const.SUBMIT_VERDICT_TIMEOUT_SECONDS
+    const.SUBMIT_VERDICT_TIMEOUT_SECONDS = 2
+    try:
+        run_dispatcher(dispatcher, items=1, timeout=30)
+    finally:
+        const.SUBMIT_VERDICT_TIMEOUT_SECONDS = original
+
+    # The alpha is a system error: the platform may well have taken it.
+    rows = read_rows(results_dir / "submitable.csv")
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "submit_error"
+    assert "timeout" in rows[0]["reason"].lower()
+    # A timeout is NOT a confirmed success: no quota was spent.
+    assert quota_log_lines(results_dir) == 0
 
 

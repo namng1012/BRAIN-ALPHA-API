@@ -10,11 +10,12 @@ import json
 import threading
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime
 
 from Functions import constants as const
 from Functions.submit.brain_api import (
     BrainAPI,
+    MeasurementError,
     is_broken_metrics,
     is_quota_rejection,
     simulation_id,
@@ -280,6 +281,19 @@ class SubmitDispatcher:
             # refresh() returned True inside poll_simulation), this is the
             # moment to recover the running simulations.
             self._maybe_recover()
+        except MeasurementError as exc:
+            # The alpha exists but its measurement never came back: the
+            # platform refused the GET or answered a body that is not the
+            # alpha. It is a SYSTEM error, not a verdict on the alpha, and
+            # it is NOT the same as a submit error — the check was never
+            # asked. Its own outcome says so, so that the reader knows the
+            # alpha still has to be measured (and checked) tomorrow.
+            self._log({"alpha_id": alpha_id, "source": item["source"], "error": str(exc)})
+            with self._lock:
+                self.store.save_failure(
+                    item, simulated_at,
+                    f"Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {exc}",
+                    outcome="measurement_error", alpha_id=alpha_id)
         except Exception as exc:
             # The alpha must not disappear: it gets a row of its own, with
             # the reason, so that "one row per alpha" holds even when the
@@ -400,6 +414,31 @@ class SubmitDispatcher:
 
     # -- 4. The decision on a finished alpha ---------------------------------
 
+    def _attach_description(self, alpha_id, item):
+        """Put the description of the alpha on the platform.
+
+        The description is attached to every alpha that is KEPT — the ones
+        that go to submitable.csv, passcheck_unsubmitable.csv or
+        success_submit.csv — because those are read again on another day,
+        and whoever opens the alpha has to see what it is about. An alpha
+        that is written off (sharpe below the threshold, check FAIL) is
+        never read again, so it is not touched.
+
+        The measurement was taken BEFORE the PATCH, so the description is
+        put back into it: the local snapshot in results/alphas/ has to
+        show the same description as the platform, or the two contradict
+        each other.
+        """
+        description = item.get("description")
+        if not description:
+            return
+        status = self.api.patch_description(alpha_id, description)
+        metrics = item.get("metrics")
+        if metrics is not None:
+            raw = metrics.get("raw")
+            if isinstance(raw, dict):
+                raw.setdefault("regular", {})["description"] = description
+
     def _process_completed(self, item, alpha_id, simulated_at=None):
         """Process an alpha that has an alpha_id: measure → decide → store.
 
@@ -422,7 +461,24 @@ class SubmitDispatcher:
           sharpe > 1.0, submit 403 policy    → passcheck_unsubmitable
           sharpe > 1.0, submit 429    → submitable (a system error)
         """
-        metrics = self.api.fetch_alpha(alpha_id)
+        try:
+            metrics = self.api.fetch_alpha(alpha_id)
+        except MeasurementError as exc:
+            # The measurement never came back. The alpha exists but is
+            # unmeasured, so there is nothing to decide about it — it goes
+            # to submitable.csv with its own outcome, which says "not
+            # measured yet" and not "measured and blocked".
+            # It is KEPT, so it carries its description: it is read again
+            # on another day, and whoever opens it has to see what it is.
+            self._attach_description(alpha_id, item)
+            self._log({"alpha_id": alpha_id, "source": item["source"],
+                       "error": str(exc)})
+            with self._lock:
+                self.store.save_failure(
+                    item, simulated_at,
+                    f"Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {exc}",
+                    outcome="measurement_error", alpha_id=alpha_id)
+            return
         sharpe = metrics["sharpe"]
         turnover = metrics["turnover"]
         # The measurement is put on the item so that a failure AFTER this
@@ -484,6 +540,8 @@ class SubmitDispatcher:
             # error), not to potential_submit.csv (the alpha is wrong) —
             # calling an unreachable endpoint a failed check would put a
             # perfectly good alpha into the "fix the expression" pile.
+            # It is KEPT, so it carries its description.
+            self._attach_description(alpha_id, item)
             reason = ("Không gọi được GET /alphas/<alpha_id>/check (lỗi hệ thống) — "
                       "chưa kết luận được alpha có submit được hay không. "
                       "Alpha vẫn tốt, thử lại ngày mai.")
@@ -515,6 +573,8 @@ class SubmitDispatcher:
         # and the platform may answer with a complete measurement next
         # time.
         if broken_metrics:
+            # It is KEPT, so it carries its description.
+            self._attach_description(alpha_id, item)
             reason = ("Metric của platform bị lỗi (sharpe không phải số hữu hạn "
                       "hoặc turnover=null) — chưa kết luận được alpha có hợp lệ hay "
                       "không, nên chưa submit. Alpha vẫn tốt, thử lại ngày mai.")
@@ -529,6 +589,8 @@ class SubmitDispatcher:
         # Without quota the alpha is certainly submittable tomorrow, so it
         # goes into submitable.csv.
         if not self.quota.reserve():
+            # It is KEPT, so it carries its description.
+            self._attach_description(alpha_id, item)
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
                                               item["expression"], check, "no_quota",
@@ -540,7 +602,7 @@ class SubmitDispatcher:
         # be there BEFORE the submit: it is a field of the alpha, and the
         # platform reads it when the alpha is submitted.
         try:
-            self.api.patch_description(alpha_id, item["description"])
+            self._attach_description(alpha_id, item)
             verdict = self.api.submit_alpha(alpha_id)
         except Exception:
             # The slot would leak its quota slot if the submit raised.
@@ -761,8 +823,8 @@ class SubmitDispatcher:
 
     @staticmethod
     def _now():
-        """The UTC timestamp of the moment, second precision."""
-        return datetime.now(timezone.utc).isoformat(timespec="seconds")
+        """The timestamp of the moment, second precision, in UTC+7."""
+        return datetime.now(const.TZ).isoformat(timespec="seconds")
 
     # -- 6. The slots ---------------------------------------------------------
 

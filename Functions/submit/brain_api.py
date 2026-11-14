@@ -16,6 +16,21 @@ import requests
 from Functions import constants as const
 
 
+class MeasurementError(Exception):
+    """The platform did not deliver the measurement of an alpha.
+
+    The alpha exists (it has an id, the simulation finished), but the GET
+    of its metrics did not come back as the alpha JSON: the request was
+    throttled, the server answered an error, or the body was not JSON at
+    all.
+
+    It is a SYSTEM error of the platform, not a verdict on the alpha — the
+    alpha may be perfectly good, the client just never read it. The
+    dispatcher catches it and writes the alpha down with its id and without
+    numbers, so that the reader knows the alpha is there and unmeasured.
+    """
+
+
 class BrainAPI:
     """Every call the submit pipeline makes to the platform.
 
@@ -178,19 +193,58 @@ class BrainAPI:
         # Right after a simulation completes the platform may answer this GET
         # with a Retry-After header or an empty body while the alpha is still
         # being written (ace_lib.get_simulation_result_json waits on Retry-After
-        # the same way). Wait and ask again; if the body is still empty after the
-        # last attempt, r.json() raises and the caller records the failure.
-        for _ in range(const.SUBMIT_RETRY_ATTEMPTS):
+        # the same way). Wait and ask again.
+        #
+        # The status code decides what to do, and it is checked BEFORE the
+        # body: a throttled answer (429) and a server error (5xx) carry a
+        # body of their own, and a body that is not the alpha JSON makes
+        # r.json() raise "Expecting value: line 1 column 1 (char 0)" — the
+        # alpha would then be written down as a broken measurement when the
+        # platform had simply refused to answer. Both are system errors of
+        # THIS attempt, so they are waited out and asked again.
+        for attempt in range(const.SUBMIT_RETRY_ATTEMPTS + 1):
             r = self.guard.request("GET", "/alphas/" + alpha_id)
-            if r.headers.get("Retry-After"):
-                time.sleep(float(r.headers["Retry-After"]))
-            elif not r.text.strip():
-                time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
-            else:
+            if r.status_code // 100 == 2:
+                if r.headers.get("Retry-After"):
+                    # The alpha is still being written. The wait is capped
+                    # for the same reason as the one below: a Retry-After
+                    # of 3191 seconds would hold the slot for 53 minutes.
+                    wait = min(float(r.headers["Retry-After"]),
+                               const.SUBMIT_FETCH_MAX_WAIT_SECONDS)
+                    time.sleep(wait)
+                    continue
+                if not r.text.strip():
+                    # HTTP 200 with an empty body: the alpha is still being
+                    # written. The platform asks to be asked again.
+                    time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
+                    continue
                 break
+            # Not a 2xx: the platform refused. 429 carries a Retry-After
+            # (how long the rate limit lasts), the other errors do not.
+            # The wait is capped: the platform has answered 429 with a
+            # Retry-After of 3191 seconds (53 minutes), and a slot that
+            # slept that long would block the whole run on one request.
+            wait = r.headers.get("Retry-After")
+            wait = float(wait) if wait else const.SUBMIT_RETRY_WAIT_SECONDS
+            wait = min(wait, const.SUBMIT_FETCH_MAX_WAIT_SECONDS)
+            self._trace(f"       [FETCH] {alpha_id} -> HTTP {r.status_code} "
+                        f"(attempt {attempt + 1}/{const.SUBMIT_RETRY_ATTEMPTS + 1}) "
+                        f"— waiting {wait}s")
+            time.sleep(wait)
         else:
-            r = self.guard.request("GET", "/alphas/" + alpha_id)
-        result = r.json()
+            # The last attempt still failed: the body is not the alpha.
+            # r.json() would raise on it, and the exception would travel to
+            # the dispatcher as a broken measurement. The status is raised
+            # instead, so the caller can tell what the platform said.
+            raise MeasurementError(
+                f"GET /alphas/{alpha_id} answered HTTP {r.status_code} after "
+                f"{const.SUBMIT_RETRY_ATTEMPTS + 1} attempts: "
+                f"{r.text[:200]}")
+        try:
+            result = r.json()
+        except ValueError as exc:
+            raise MeasurementError(
+                f"GET /alphas/{alpha_id} answered a body that is not JSON: {exc}") from exc
         is_stats = result.get("is", {})
         return {
             "alpha_id": alpha_id,
@@ -214,11 +268,16 @@ class BrainAPI:
 
         The shape of the API is `{"regular": {"description": ...}}` — the key
         `regular_desc` is rejected by the platform (400, "Unexpected property").
+
+        The status is traced: a refused PATCH (400, 429) leaves the alpha on
+        the platform without a description while the run carries on as if it
+        had one. That has to be visible, not silent.
         """
         r = self.guard.request(
             "PATCH", "/alphas/" + alpha_id,
             json={"regular": {"description": description}},
         )
+        self._trace(f"       [PATCH] {alpha_id} -> HTTP {r.status_code}")
         return r.status_code
 
     def check_submission(self, alpha_id):
@@ -254,6 +313,8 @@ class BrainAPI:
         r = self.guard.request("GET", "/alphas/" + alpha_id + "/check")
         for attempt in range(const.SUBMIT_CHECK_RETRY_ATTEMPTS):
             if r.status_code // 100 != 2:
+                self._trace(f"       [CHECK] {alpha_id} -> HTTP {r.status_code} "
+                            f"— endpoint unreachable, alpha not judged")
                 return {"checks": [], "failed": [], "submittable": None}
             if r.text.strip():
                 break
@@ -283,7 +344,7 @@ class BrainAPI:
 
     # -- 3. Submission -------------------------------------------------------
 
-    def submit_alpha(self, alpha_id):
+    def submit_alpha(self, alpha_id, timeout=None):
         """Submit an alpha to the platform and wait for the verdict.
 
         Endpoint: POST /alphas/{alpha_id}/submit (no body), then poll GET on the
@@ -297,7 +358,15 @@ class BrainAPI:
         The list `failed` comes from the 403 body, to know WHY the alpha was
         refused — the reason can be temporary (no quota left), so it must not be
         treated as "the alpha is broken".
+
+        `timeout` is how long the whole verdict may take. The poll loop is
+        bounded by it: the platform answers 503 while the submission is being
+        processed, and a platform that keeps answering 503 must not hold a
+        submit slot for ever — a slot that never returns blocks the queue and
+        the run. It is a budget for the whole loop, not for one request.
         """
+        deadline = time.monotonic() + (timeout if timeout is not None
+                                       else const.SUBMIT_VERDICT_TIMEOUT_SECONDS)
         url = "/alphas/" + alpha_id + "/submit"
         r = self.guard.request("POST", url)
         if r.status_code == 403:
@@ -311,6 +380,12 @@ class BrainAPI:
                     "failed": [], "body": r.text}
 
         while True:
+            if time.monotonic() > deadline:
+                # The platform never gave a verdict. The alpha may well have
+                # been submitted — the quota is NOT consumed here, because
+                # that is decided by the caller on a confirmed success.
+                return {"ok": False, "error": "submit verdict timeout",
+                        "failed": [], "body": ""}
             p = self.guard.request("GET", url)
             if p.status_code == 200:
                 body = p.json() if p.text.strip() else {}
@@ -328,7 +403,14 @@ class BrainAPI:
                 # 2xx without a clear verdict: treat it as accepted.
                 return {"ok": True, "error": None, "failed": [],
                         "body": p.json() if p.text.strip() else {}}
-            time.sleep(max(retry_after, 1.0))
+            # The wait never crosses the deadline: the platform's own
+            # Retry-After can be far longer than the budget (3191 seconds
+            # was measured on the measurement endpoint), and a sleep that
+            # outlasts the deadline means the timeout is only noticed after
+            # it — the slot is held long past the limit it was given.
+            remaining = deadline - time.monotonic()
+            wait = min(max(retry_after, 1.0), max(remaining, 1.0))
+            time.sleep(wait)
 
 
 def failed_checks(response):

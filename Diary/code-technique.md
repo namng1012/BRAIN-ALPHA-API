@@ -1918,3 +1918,217 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 **Bài học:** Khi ghi CSV bằng `csv.DictWriter`, **quoted field có newline vẫn hợp lệ theo RFC 4180** — `pandas` và `Excel` đọc đúng. Nhưng "hợp lệ" ≠ "dùng được": file vẫn phá mọi công cụ đọc theo dòng, và người đọc bằng mắt thấy 1 record chiếm 29 dòng. Nếu mục tiêu là CSV **đọc được bằng `grep`/`awk`/diff** thì phải ép một dòng; nếu mục tiêu là round-trip byte-exact thì đừng ép.
 
 **Reusable in:** mọi writer CSV mà nội dung do LLM sinh (comment, mô tả, body lỗi), và mọi file log định dạng dòng mà người khác sẽ `grep` theo.
+
+## 2026-11-10T17:07:39Z | code-technique | score: 8
+
+**Where:** `main.py::build_notify`, `main.py::LoginTracker`, `tests/test_main_run.py:207,224`
+
+**Pattern:** Khi một lớp test đang patch **module-global của module sản phẩm** (ở đây `monkeypatch.setattr(main, "BrainLogin", ...)` và `monkeypatch.setattr(main, "SessionGuard", ...)`), thì lớp mới **không được subclass** lớp bị patch — phải dùng **composition**, và phải tra cứu tên ở **module-global lúc chạy** (không gắn cứng lúc import).
+
+**Why:** `class LoginTracker(BrainLogin)` gắn `BrainLogin` vào `__bases__` **lúc import module**. `monkeypatch.setattr(main, "BrainLogin", lambda: login)` chỉ đổi **attribute** của module `main`, không đổi `__bases__` ⇒ `main()` vẫn dựng login thật ⇒ **test gọi mạng thật** (và với `LoginTracker` còn ghi file log thật). Tương tự, `SessionGuard` phải được đọc ở thời điểm gọi thay vì gắn cứng.
+
+**Bài học:** "Subclass để override" và "monkeypatch một class ở module level" là hai thứ **không tương thích**. Nguyên tắc chung: **mọi seam mà test đang patch phải được tra cứu muộn** (late binding). Nếu không tra cứu muộn, test không chỉ fail — nó **chạy sai đường** (network, disk, SMTP) và fail muộn, hoặc tệ hơn là pass giả.
+
+**Reusable in:** mọi lần thêm một lớp bọc (decorator/proxy/adapter) quanh một dependency mà test đang stub — luôn hỏi "test này stub cái gì, và tên đó được tra cứu ở đâu?".
+
+## 2026-11-10T17:07:39Z | code-technique | score: 7
+
+**Where:** `main.py::RunLogic.enqueue_alpha`, `main.py::RunLogic.generate_alphas`
+
+**Pattern:** Thêm tham số mới vào hàm đã có test ⇒ **tham số có default `None` ở cuối danh sách**, và dùng `None` làm cờ "tính năng tắt" ⇒ lời gọi cũ không đổi hành vi.
+
+**Why:** `tests/test_main_logic.py` gọi `RunLogic.enqueue_alpha(dispatcher, profile, expr, payload, None, None)` — **6 tham số vị trí**. Thêm `run_state` bắt buộc (không default) sẽ làm `TypeError` ngay, và để sửa phải đụng file test cũ ⇒ vi phạm ràng buộc "không sửa test cũ".
+
+**Bài học:** "không sửa test cũ" là ràng buộc **thiết kế API**, không phải ràng buộc hành vi. API mới phải **tương thích nguồn** (source-compatible) với lời gọi cũ: tham số mới luôn có default, và default phải là giá trị "tính năng tắt" để hành vi cũ được giữ nguyên tuyệt đối.
+
+**Reusable in:** mọi lần mở rộng hàm/classmethod trong project này — `RunDisplay.*` và `RunLogic.*` đều được test gọi trực tiếp với số tham số cố định.
+
+## 2026-11-10T18:22:03Z | code-technique | score: 8
+
+**Where:** `main.py::BudgetedSessionGuard.refresh`, `main.py::BudgetedSessionGuard.request`
+
+**Pattern:** Khi gỡ trần "1 lần re-login/run" của `SessionGuard`, **phải giữ nguyên nghĩa của tham số `observed_count`**: nó là số refresh mà caller đã *thấy* trước khi gửi request, và `refresh_count > observed_count` nghĩa là "session đã bị thay, đừng login lần nữa". Reset `relogin_used = False` sau mỗi vòng thành công ⇒ caller gọi `refresh()` **không truyền** `observed_count` sẽ luôn thấy `refresh_count > 0` ⇒ **vòng thứ hai trở đi không login nữa** ⇒ trần "1 re-login/run" quay lại, chỉ khác chỗ.
+
+**Why:** Test T13 (session chết 3 lần liên tiếp → 3 lần refresh) là bằng chứng cho việc gỡ trần. Viết `guard.refresh()` trong test mà không truyền count đã khiến `refresh_count == 1` thay vì 3 — đúng cái lỗi mà trần cũ gây ra, chỉ là do caller sai, không phải do guard.
+
+**Bài học:** Khi lift một giới hạn của code cũ, **giữ nguyên hợp đồng của tham số** của nó. `SessionGuard.refresh(observed_count=0)` có mặc định `0` nghĩa là "tôi chưa thấy refresh nào" ⇒ mặc định này **chỉ đúng cho lần gọi đầu**. Lần thứ hai phải truyền `guard.refresh_count` (đúng như `request()` làm: đọc `observed = self.refresh_count` dưới lock rồi truyền vào).
+
+**Reusable in:** mọi lần subclass một lớp có cờ "đã dùng" và muốn cho phép dùng lại nhiều lần — cờ phải được **reset kèm một tín hiệu thời gian/thứ tự** để caller cũ vẫn phân biệt được "vòng cũ" với "vòng mới".
+
+## 2026-11-10T18:22:03Z | code-technique | score: 7
+
+**Where:** `main.py::Mailer.start`, `main.py::Mailer.stop`
+
+**Pattern:** Thread có event loop riêng được dựng **dưới một `threading.Lock`**, và loop được publish vào `self._loop` **từ trong thread** (qua holder dict) chỉ sau khi thread đã bắt đầu — không publish trước rồi mới start.
+
+**Why:** `Mailer.send_persona` có thể được gọi đồng thời từ nhiều thread (watcher + watchdog + summary). Không có lock, mỗi thread thấy `self._loop is None` và **tự dựng một loop riêng** ⇒ mỗi lần đó một thread tên `MailerLoop` ⇒ thread rò rỏ, không ai `join` được, và test "run không còn thread nào" đỏ. Lock + publish sau `start()` ⇒ chỉ một loop tồn tại.
+
+**Bài học:** "lazy init một tài nguyên sở hữu thread" phải có lock, và phải có **đường kiểm tra lại** (nếu thread tạo ra bị chết giữa chừng thì phải dựng lại được, không phải trả về một loop đã chết).
+
+**Reusable in:** `Mailer`, và bất kỳ lớp nào có `start()`/`stop()` kiểu "pool 1 thread + 1 event loop".
+
+## 2026-11-11T12:31:28Z | code-technique | score: 7
+
+**Where:** `main.py::_session_rows`, `main.py::_created_at_key`
+
+**Pattern:** Lọc và sắp xếp dòng CSV theo thời gian phải **parse ISO string thành `datetime`**, không so sánh chuỗi — và tie-break bằng một cột thời gian thứ hai (`alpha_created_at`) trước khi xuống tới khoá chuỗi (`alpha_id`).
+
+**Why:** Sau khi chuyển timestamp của project sang UTC+7, file kết quả chứa **hai múi giờ**: dòng của run cũ ghi `+00:00`, dòng của run mới ghi `+07:00`. So sánh chuỗi cho kết quả sai: `"2026-11-10T20:00:00+00:00"` > `"2026-11-11T03:00:00+07:00"` theo chuỗi, dù hai thời điểm đó **bằng nhau**. `datetime.fromisoformat` giữ offset nên so sánh là so sánh thời điểm thật. Ngoài ra timestamp chỉ có giây và có 3 slot POST song song ⇒ cần tie-break, nếu không `stt` sẽ gán ngẫu nhiên giữa các alpha có cùng giây.
+
+**Reusable in:** mọi lần đọc file do project tự ghi mà có thể chứa dữ liệu của nhiều phiên bản format (đổi timezone, đổi tên cột). Đặc biệt là các file **append** (`success_submit.csv`…) — chúng tích luỹ mọi run, nên format cũ và mới cùng nằm trong một file.
+
+**Sentiment:** 7 — lỗi âm thầm (sort sai thứ tự) trong file kết quả là thứ reviewer không phát hiện ngay nhưng làm hỏng mọi phân tích theo thứ tự.
+
+## 2026-11-11T12:31:28Z.1 | code-technique | score: 6
+
+**Where:** `main.py::Mailer.send_summary`, `main.py::Mailer._send`
+
+**Pattern:** `EmailMessage.add_attachment` chỉ giả định **một** file; để đính kèm nhiều CSV, `send_summary` nhận `attachments: list[tuple[str, str]]` (tên file + nội dung text) và `_send` lặp `for filename, text in attachments: message.add_attachment(...)`. Vẫn chấp nhận một tuple đơn để không phá caller cũ.
+
+**Why:** Mail tổng kết cần mang theo `session_alphas.csv` **và** một file cho mỗi nhánh outcome mà run thực sự đi qua. Một attachment duy nhất buộc phải gộp mọi thứ vào một file, mất ngữ nghĩa "nhánh nào của quyết định".
+
+**Reusable in:** mọi báo cáo mail có nhiều file kèm theo; nhớ `add_attachment` giả định `maintype`/`subtype` — CSV là `text/csv`.
+
+**Sentiment:** 6 — mẫu nhỏ nhưng lặp lại nhiều lần trong codebase.
+
+## 2026-11-11T16:51:43Z | code-technique | score: 7
+
+**Where:** `Functions/auth/login.py::start_session` (vòng poll `s.post(inquiry_url)`), `const.PERSONA_TIMEOUT_SECONDS`
+
+**Pattern:** Link persona có **hai múi sống khác nhau**: API BRAIN (`POST /authentication/persona?inquiry=…` → `403 {"detail":"INQUIRY_INCOMPLETE"}`) và trang Persona (`worldquantbrain.withpersona.com/verify?inquiry-id=…`). Khi trang Persona báo *"Session expired — request a new link"* thì API BRAIN **vẫn** báo `INQUIRY_INCOMPLETE` ⇒ chỉ poll API không phát hiện được link đã chết, và code chờ tới hết 600 s rồi báo timeout.
+
+**Why:** Chẩn đoán phải mở trang Persona trong browser và đọc tiêu đề lỗi; `curl` trên link trả 302 sang `withpersona.com/verify` nên phải theo redirect để thấy trạng thái. Một inquiry hỏng làm run treo trọn 10 phút rồi chết, mỗi vòng lặp tốn 1 lượt login trong ngân sách 25/ngày.
+
+**Reusable in:** mọi luồng có link xác minh do bên thứ ba cấp (email, SMS, webhook). Nên coi "link còn sống" là trạng thái **hai phía**, và hạ ngưỡng chờ khi phát hiện phía UI báo hết hạn.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "vì sao 10 phút chờ rồi mới biết link chết", và đây là lo lắng thật về ngân sách login.
+
+## 2026-11-12T15:39:32Z | code-technique | score: 8
+
+**Where:** `Functions/submit/brain_api.py::BrainAPI.fetch_alpha`, `Functions/submit/dispatcher.py::SubmitDispatcher._process_completed`
+
+**Pattern:** Kiểm tra **status code trước nội dung body** khi đọc JSON từ API, và retry theo `Retry-After` khi status không phải 2xx. Body rỗng hoặc body của lỗi (HTML, text) đều làm `r.json()` ném `Expecting value: line 1 column 1 (char 0)` — lỗi này **che mất** status code thật, nên người đọc không phân biệt được rate-limit với platform hỏng.
+
+**Why:** Run online 2026-11-12 (`FIELD_COUNTS=(3,)`, 30 alpha) ghi 2 alpha vào `submitable.csv` với `outcome=submit_error` và lý do `Expecting value: line 1 column 1 (char 0)`, trong khi trace cho thấy alpha **đã** có `alpha_id` và `status=COMPLETE`. Hai alpha đó là **không đo được metrics** (chưa từng tới bước check), nhưng lại bị gán cùng outcome với "đã pass check rồi bị chặn lúc submit" — hai sự việc khác hẳn nhau về mặt khoa học.
+
+**Reusable in:** mọi lần đọc JSON từ HTTP. Với BRAIN: `GET /alphas/{id}` trả 429 với `Retry-After` khi bị rate-limit (đã đo: `Retry-After: 3191`), 5xx khi server lỗi, 200 rỗng khi alpha còn đang được ghi. `fetch_alpha` cũ chỉ xử lý "body rỗng + Retry-After", còn 429 thì `break` ngay rồi `r.json()` raise.
+
+**Sentiment:** 8 — lỗi âm thầm làm sai phân loại alpha trong file kết quả; reviewer sẽ hỏi "tại sao alpha không có sharpe".
+
+## 2026-11-12T15:39:32Z.1 | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py` (except `MeasurementError`), `Functions/constants.py` (`OUTCOME_REASON`, `OUTCOME_CSV_PATH`)
+
+**Pattern:** Tách **lỗi đo lường** (`measurement_error`) khỏi **lỗi submit** (`submit_error`) bằng exception type riêng (`MeasurementError`), thay vì gộp tất cả exception vào một nhánh. Outcome mới đi vào `submitable.csv` nhưng với `outcome` riêng, nên đọc file vẫn phân biệt được "chưa đo" với "đo rồi mà bị chặn".
+
+**Why:** `submit_error` trong hệ thống cũ mang nghĩa "đã pass check, submit bị lỗi hệ thống ⇒ ngày mai submit lại". Alpha chưa đo được metrics thì **chưa từng được check** ⇒ ngày mai phải đo + check, không phải submit lại. Gộp chung làm sai hướng xử lý ngày mai.
+
+**Reusable in:** mọi pipeline nhiều bước (measure → check → submit) có nhánh "bước trước thất bại" khác "bước sau thất bại".
+
+## 2026-11-13T01:12:55Z | code-technique | score: 8
+
+**Where:** `Functions/submit/brain_api.py::fetch_alpha`, `Functions/constants.py::SUBMIT_FETCH_MAX_WAIT_SECONDS`
+
+**Pattern:** Trần (cap) cho `Retry-After` khi polling endpoint đọc metrics.
+
+**Why:** Platform trả HTTP 429 kèm `Retry-After: 3191` (53 phút) cho `GET /alphas/{id}`. Client sleep thẳng số đó ⇒ một slot của dispatcher bị chiếm 53 phút, cả run đứng. Sửa: `wait = min(wait, SUBMIT_FETCH_MAX_WAIT_SECONDS=60)`. Retry-After vẫn được tôn trọng nếu ≤ 60s (đủ để platform ghi alpha xong).
+
+**Reusable in:** mọi HTTP client có vòng retry dựa trên `Retry-After` — luôn có trần, vì header do server kiểm soát, không phải do mình.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao không sleep đúng Retry-After?"; đây là câu trả lời đo được trên platform thật.
+
+## 2026-11-13T01:12:55Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py::_attach_description`, `Functions/submit/brain_api.py::patch_description`
+
+**Pattern:** Gắn description vào alpha NGAY SAU khi biết alpha được giữ lại, và đồng bộ ngược description vào `metrics["raw"]` để snapshot local khớp platform.
+
+**Why:** Measurement được lấy TRƯỚC PATCH ⇒ snapshot `results/alphas/*.json` ghi `description: ""` trong khi platform có text ⇒ hai nguồn mâu thuẫn. Fix: `raw.setdefault("regular", {})["description"] = description`. Ngoài ra `patch_description` không kiểm tra status ⇒ PATCH bị từ chối (400/429) im lặng; giờ trace `[PATCH] ... -> HTTP <code>`.
+
+**Reusable in:** bất kỳ pipeline nào ghi snapshot local từ dữ liệu đọc trước khi ghi (write) lên remote.
+
+**Sentiment:** 7 — chống mâu thuẫn local/remote, nhưng đã có ở dạng file test mô tả sẵn.
+
+## 2026-11-13T09:56:28Z | code-technique | score: 9
+
+**Where:** `Functions/auth/login.py::start_session`, `Functions/constants.py::PERSONA_TIMEOUT_SECONDS`
+
+**Pattern:** Link persona có **hai vòng đời khác nhau**: inquiry của API BRAIN và trang Persona. TTL nằm ở trang Persona (~3-4 phút), API BRAIN vẫn trả `INQUIRY_INCOMPLETE` cho một link đã chết ⇒ **poll API không phát hiện được link chết**.
+
+**Why:** Code cũ poll `POST /authentication/persona?inquiry=…` trong 600 s rồi báo timeout. Nhưng link đã chết từ phút thứ 4 ⇒ 9 phút chờ vô nghĩa, rồi mất 1 lượt login/ngày (giới hạn 25) mà không có cơ hội xác minh. Đây là nguyên nhân gốc của **cả 3** lần "persona hết hạn" trong các run 11-11, 11-13.
+
+**Reusable in:** mọi flow xác thực hai bước có link có TTL phía server (magic link, OTP, e-mail verification): thời sống của link phải lấy từ phía phát, không đo bằng phản hồi của API kiểm tra.
+
+**Sentiment:** 9 — reviewer sẽ hỏi "tại sao 600 s?"; câu trả lời nằm ở hành vi thật của Persona.
+
+## 2026-11-13T09:56:28Z | code-technique | score: 8
+
+**Where:** `Functions/auth/login.py::check_login`
+
+**Pattern:** Phải đo **hình thức** phản hồi của endpoint, không chỉ mã lỗi: `GET /authentication` trả **204 No Content** (body rỗng) khi token còn sống, chứ không phải 200 + `{"token": {"expiry": …}}`.
+
+**Why:** `check_login` đọc `["token"]["expiry"]` và nuốt exception ⇒ 204 ⇒ trả 0 ⇒ cả `SessionWatchdog` lẫn `get_session` nghĩ session đã chết. Watchdog renew mỗi 120 s ⇒ mỗi lần tốn 1 lượt login ⇒ hết 15 lượt/ngày trong ~30 phút. `ace_lib.check_session_timeout` (reference) **cũng** trả 0 khi có exception — reference chỉ "đúng" vì không có watchdog.
+
+**Reusable in:** mọi health-check dựa trên body JSON: 204 là "sống" chứ không phải "lỗi"; phải kiểm tra status **trước** khi parse body.
+
+**Sentiment:** 8 — âm thầm, không crash, chỉ lộ ra qua số liệu login.
+
+## 2026-11-13T10:21:41Z | code-technique | score: 7
+
+**Where:** `main.py::RunDisplay.run_summary`
+
+**Pattern:** Nhận diện dòng CSV bị cắt bằng **cái tên outcome hợp lệ**, không phải bằng "thiếu outcome".
+
+**Why:** Một dòng bị ghi dở có thể còn giữ *tiền đoạn* của tên outcome (`subm` thay vì `submitted`). Kiểm tra `if not outcome` cho qua dòng đó ⇒ nó bị đếm như một verdict riêng ("alphas processed" sai). Cách đúng: `outcome not in const.OUTCOME_CSV_PATH` — mọi outcome mà run có thể ghi đều là key của bảng này, nên một tiền đoạn không thể là outcome hợp lệ.
+
+**Reusable in:** mọi bộ đọc CSV kết quả (`success_submit.csv`, `submitable.csv`, …) và mọi parser log append-only: hãy kiểm tra giá trị thuộc tập hợp hợp lệ, đừng chỉ kiểm tra "có rỗng không".
+
+**Sentiment:** 7 — non-obvious; reviewer sẽ hỏi vì sao không dùng `if not outcome`.
+
+## 2026-11-13T10:21:41Z | code-technique | score: 7
+
+**Where:** `Functions/testing/mock_brain.py`, `tests/test_submit_smoke.py`
+
+**Pattern:** Plan mode `never_verdict` để test đường "platform nhận submit nhưng không bao giờ trả verdict".
+
+**Why:** `submit_alpha` trước đây có `while True` — chỉ có thể chứng minh là có deadline bằng cách cho mock trả 503 vô hạn rồi khẳng định run kết thúc và alpha bị ghi là `submit_error` (không phải `submitted`, vì timeout không phải xác nhận thành công ⇒ **không tiêu quota**).
+
+**Reusable in:** mọi vòng poll có deadline: luôn có một plan "không bao giờ trả lời" để test deadline thay vì đo bằng mắt.
+
+**Sentiment:** 7 — tái dùng được cho mọi poll loop.
+
+## 2026-11-13T10:21:41Z.1 | code-technique | score: 6
+
+**Where:** `Functions/auth/login.py::check_login` — **cảnh báo đính chính** cho entry 09:56 cùng file.
+
+**Pattern:** Đo lại trước khi sửa: phép đo thứ hai bác bỏ giả đoán của phép đo thứ nhất.
+
+**Why:** Entry 09:56 khẳng định 204 = "session còn sống" và `check_login` sai. Đo lại với JWT hết hạn: **204 = session đã chết**, 200 + `token.expiry` = session sống. ⇒ `check_login` trả 0 là đúng, **không sửa code nào**. Entry cũ giữ nguyên (append-only) nhưng bị entry này đính chính.
+
+**Reusable in:** mọi khi một endpoint trả nhiều hình thức phản hồi (200 JSON / 204 rỗng / 401): phải đo **cả hai** chiều (token sống, token chết) trước khi kết luận hành vi.
+
+**Sentiment:** 6 — giá trị chính là tránh sửa nhầm một hành vi đang đúng.
+
+## 2026-11-13T17:06:16Z | code-technique | score: 6
+
+**Where:** `Functions/auth/login.py::start_session`
+
+**Pattern:** Timeout của persona poll nên bằng **đúng TTL của link**, và bằng chứng là link có sống hay không phải từ API poll.
+
+**Why:** Run kiểm chứng 60 alpha: token hết hạn lúc 15:19, run bắt buộc re-login, link persona được xác minh trong khoảng **2–4 phút** ⇒ `PERSONA_TIMEOUT_SECONDS = 240` vừa đủ và **không** phải chờ link chết thêm 6 phút như bản 600s. Sau khi xác minh, `POST /authentication/persona` trả 201 ⇒ session mới, và **0 re-login** xảy ra trong suốt 2h40m của run.
+
+**Reusable in:** mọi flow có link/OTP có TTL: đặt timeout = TTL đo được, không phải ngân sách kiên nhẫn; và đừng dựa vào phản hồi của endpoint kiểm tra để biết link đã chết (API trả `403 INQUIRY_INCOMPLETE` cho cả hai trạng thái).
+
+**Sentiment:** 6 — xác nhận thực tế cho hằng số đã sửa.
+
+## 2026-11-14T12:19:05Z | code-technique | score: 6
+
+**Where:** `Functions/submit/dispatcher.py` → `POST /simulations` → `GET /simulations/{id}`
+
+**Pattern:** Phân biệt "platform hủy phiên chạy" với "client hỏng" bằng **mã ở bước POST**, không phải ở verdict.
+
+**Why:** Trace của run 90 alpha ghi `POST /simulations -> HTTP 201 location=yes` rồi mới `[POLL] done status=ERROR` với message *"Your simulation has been running too long"*. 201 nghĩa là platform **đã nhận** việc; lỗi đến sau đó ở phía platform (hàng đợi quá tải). Nếu chỉ nhìn verdict thì sẽ tưởng client hỏng và sửa nhầm.
+
+**Reusable in:** mọi hàng đợi bất đồng bộ (submit, poll, job queue): **mã của lệnh gửi** và **lý do của kết quả cuối** là hai nguồn bằng chứng độc lập; dùng cả hai để phán đoán ai có lỗi.
+
+**Sentiment:** 6 — hữu ích khi chẩn đoán, nhưng chỉ là kỹ thuật đọc trace.

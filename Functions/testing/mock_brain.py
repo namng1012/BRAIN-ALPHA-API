@@ -26,7 +26,7 @@ scenario is one dict literal:
         "check": "pass",         # pass | fail_correlation | fail_ladder
         "submit": "ok",          # ok | quota_403 | policy_403
                                # | throttled_429 | async_201 | redirect_303
-                               # | queued_503 | http_500
+                               # | queued_503 | http_500 | never_verdict
         "sharpe": 1.8,           # the sharpe the alpha reports
         "retry_after": 0,        # the Retry-After of the simulation poll
     }
@@ -63,6 +63,11 @@ the single global modes above, so the plan also accepts:
         body and a Retry-After before it answers with the real body
         (measured on the real platform). "no_checks" answers with a body
         that carries no check at all.
+    "fetch": "rate_limited_429" | "http_500" | "empty_body"
+        The measurement of the alpha is refused by the platform: the GET
+        of /alphas/{id} is throttled, answers an error, or answers 200
+        with an empty body. The client has to wait it out, and an alpha
+        that stays unreadable is written down as `measurement_error`.
     "empty_check_calls": 1
         How many empty bodies the check endpoint gives before the real one.
     "check_pending": ["PROD_CORRELATION"]
@@ -106,6 +111,7 @@ class MockBrain:
         self._submit_polls = {}  # alpha id -> how many times it was polled
         self._poll_401_done = set()  # the simulations that already answered 401
         self._empty_check_calls = {}  # alpha id -> how many empty check bodies it got
+        self._fetch_refusals = {}  # alpha id -> how many times the measurement was refused
         self._server = None
         self._thread = None
 
@@ -252,9 +258,25 @@ class MockBrain:
             return errors.get(index) or errors.get(str(index))
         return None
 
+    @staticmethod
+    def _code_of(payload):
+        """The FASTEXPR of a simulation payload.
+
+        The platform takes `regular` as the expression ITSELF (a string) —
+        see ace_lib.generate_alpha_dict and the payload the production code
+        builds. The mock used to read `payload["regular"]["code"]`, which
+        breaks on the real shape.
+        """
+        regular = (payload or {}).get("regular")
+        if isinstance(regular, str):
+            return regular
+        if isinstance(regular, dict):
+            return regular.get("code") or ""
+        return ""
+
     def new_alpha(self, payload=None):
         alpha_id = self.next_id("alpha")
-        code = ((payload or {}).get("regular") or {}).get("code") or ""
+        code = self._code_of(payload)
         index = self._index_of_code(code)
         sharpe = self._sharpe_for(payload, index)
         metric_mode = self._metric_mode(alpha_id, index)
@@ -312,9 +334,7 @@ class MockBrain:
                 if key in by_index:
                     sharpe = by_index[key]
                     break
-        code = ""
-        if payload:
-            code = ((payload.get("regular") or {}).get("code") or "")
+        code = self._code_of(payload)
         if "reverse" in code:
             return -sharpe
         return sharpe
@@ -524,6 +544,43 @@ def _make_handler(mock):
             if alpha is None:
                 self._send(404, {"detail": "not found"})
                 return
+            # The measurement of an alpha can be refused by the platform:
+            # the endpoint is throttled (429), it answers an error (5xx),
+            # or it answers 200 with an empty body while the alpha is still
+            # being written. These are the failures the client has to wait
+            # out instead of reading as "the alpha has no metrics".
+            mode = mock.plan.get("fetch", "ok")
+            mode = mock._plan_for(alpha_id, mock._index_of(alpha_id),
+                                  kind="fetch").get("fetch", mode)
+            # How many times the measurement of this alpha is refused before
+            # it is answered. The default is 1: the platform refuses once and
+            # then answers, which is what the real one does (a rate limit
+            # that lasts a few seconds). "always" refuses every time.
+            refusals = mock.plan.get("fetch_refusals", 1)
+            if refusals == "always":
+                refuse = True
+            else:
+                with mock._lock:
+                    seen = mock._fetch_refusals.get(alpha_id, 0)
+                    mock._fetch_refusals[alpha_id] = seen + 1
+                refuse = seen < refusals
+            if mode == "rate_limited_429" and refuse:
+                mock.log_event("RateLimited", alpha_id=alpha_id)
+                self._send(429, {"message": "API rate limit exceeded"},
+                           headers={"Retry-After": 1})
+                return
+            if mode == "http_500" and refuse:
+                mock.log_event("FetchError", alpha_id=alpha_id)
+                self._send(500, {"detail": "internal error"})
+                return
+            if mode == "empty_body" and refuse:
+                mock.log_event("EmptyFetchBody", alpha_id=alpha_id)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "0")
+                self.send_header("Retry-After", "1")
+                self.end_headers()
+                return
             self._send(200, alpha)
 
         def _get_check(self, alpha_id):
@@ -627,6 +684,11 @@ def _make_handler(mock):
             if mode == "queued_503":
                 self._send(503, {"status": "queued"})
                 return
+            if mode == "never_verdict":
+                # The platform accepts the submission and never gives a
+                # verdict: the poll answers 503 for ever.
+                self._send(503, {"status": "queued"})
+                return
             self._send(200, {"status": "submitted"})
 
         def _get_submit(self, alpha_id):
@@ -640,6 +702,15 @@ def _make_handler(mock):
                     self._send(202, {"status": "processing"},
                                headers={"Retry-After": mock.plan.get("submit_retry_after", 1)})
                     return
+            if mode == "never_verdict":
+                # The platform accepts the submission and never gives a
+                # verdict: the poll answers 503 for ever. The client has to
+                # give up on its own, or the submit slot is held for ever.
+                polls = mock._submit_polls.get(alpha_id, 0)
+                mock._submit_polls[alpha_id] = polls + 1
+                self._send(503, {"status": "queued"},
+                           headers={"Retry-After": mock.plan.get("submit_retry_after", 1)})
+                return
             self._send(200, {"status": "submitted"})
 
     return Handler

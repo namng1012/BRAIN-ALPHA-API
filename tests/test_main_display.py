@@ -339,6 +339,27 @@ def test_run_summary_counts_only_the_rows_of_this_run(tmp_path, monkeypatch):
     assert "duplicate alphas : 0" in text
 
 
+def test_run_summary_survives_a_row_that_was_cut_in_half(tmp_path, monkeypatch):
+    """A run that was killed while it was writing still prints its summary.
+
+    The last line of a result file can be a fragment: the run was killed
+    between the write of the first half of the row and the write of the
+    second. The row has no outcome, so it cannot be counted — but it must
+    not cost the summary of a run that took hours.
+    """
+    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+    (tmp_path / "success_submit.csv").write_text(
+        "outcome,alpha_id,sharpe\n"
+        "submitted,alpha1,1.5\n"
+        "submitted,alpha2,1.6\n"
+        "subm"
+    )
+
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
+
+    assert "alphas processed : 2" in text
+
+
 # -- the class boundary ----------------------------------------------------
 
 

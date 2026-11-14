@@ -1,7 +1,7 @@
 """The daily submission quota: four successful submissions per day."""
 
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from Functions import constants as const
@@ -61,7 +61,15 @@ class SubmitQuota:
         for line in self.path.read_text().splitlines():
             if not line.strip():
                 continue
-            stamp = datetime.fromisoformat(line.strip())
+            try:
+                stamp = datetime.fromisoformat(line.strip())
+            except ValueError:
+                # A line cut in half by a killed run cannot be read as a
+                # timestamp, so it cannot be counted either. It is skipped
+                # rather than allowed to break the counter of every later
+                # run: the quota must not become unreadable because one
+                # write was interrupted.
+                continue
             if stamp >= start:
                 count += 1
         return count
@@ -73,7 +81,7 @@ class SubmitQuota:
         that submission succeeds is still unknown. `commit()` has to be
         called on success and `release()` on failure, otherwise a slot leaks.
         """
-        now = datetime.now(timezone(timedelta(hours=7)))
+        now = datetime.now(const.TZ)
         with self._lock:
             if self._platform_exhausted:
                 return False
@@ -89,7 +97,7 @@ class SubmitQuota:
         the slot that was held in RAM. The in-flight count goes back down by
         one, so a submission that fails has to call `release()` instead.
         """
-        now = datetime.now(timezone(timedelta(hours=7)))
+        now = datetime.now(const.TZ)
         with self._lock:
             self._inflight -= 1
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -113,7 +121,7 @@ class SubmitQuota:
 
     def remaining(self):
         """Quota slots left today (the in-flight ones already counted out)."""
-        now = datetime.now(timezone(timedelta(hours=7)))
+        now = datetime.now(const.TZ)
         with self._lock:
             return max(0, self.daily - self._used_in_window(now) - self._inflight)
 
@@ -124,6 +132,6 @@ class SubmitQuota:
         still counts, so the number shown to the user is the number the
         platform will see.
         """
-        now = datetime.now(timezone(timedelta(hours=7)))
+        now = datetime.now(const.TZ)
         with self._lock:
             return min(self.daily, self._used_in_window(now) + self._inflight)

@@ -247,9 +247,91 @@ def test_every_trace_line_carries_a_timestamp(results_dir, dispatcher, mock_brai
     assert lines
     for line in lines:
         stamp = line.split(" ")[0]
-        # An ISO timestamp in UTC, second precision.
+        # An ISO timestamp in UTC+7, second precision.
         assert "T" in stamp, line
-        assert stamp.endswith("+00:00"), line
+        assert stamp.endswith("+07:00"), line
+
+
+# -- 6. The measurement of an alpha can be refused ---------------------------
+
+
+def test_a_throttled_measurement_is_waited_out(mock_brain, dispatcher, results_dir):
+    """A 429 on GET /alphas/{id} is waited out, not read as "no metrics".
+
+    Measured on the real platform (2026-11-12): the GET of the alpha was
+    answered with HTTP 429 and an empty body, and the client turned that
+    into "Expecting value: line 1 column 1 (char 0)" — an alpha that was
+    born and measured fine was written down as unmeasured.
+    """
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
+                        "sharpe": 1.8, "fetch": "rate_limited_429"}
+
+    run_dispatcher(dispatcher, items=1)
+
+    # The alpha was read after the wait: the throttle did not lose it.
+    rows = read_rows(results_dir / "success_submit.csv")
+    assert len(rows) == 1
+    assert rows[0]["sharpe"] == "1.8"
+
+
+def test_an_empty_measurement_body_is_waited_out(mock_brain, dispatcher, results_dir):
+    """HTTP 200 with an empty body is waited out, like the check endpoint.
+
+    The platform writes the alpha a moment after the simulation ends, so
+    the GET can answer 200 with nothing in it.
+    """
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
+                        "sharpe": 1.8, "fetch": "empty_body"}
+
+    run_dispatcher(dispatcher, items=1)
+
+    rows = read_rows(results_dir / "success_submit.csv")
+    assert len(rows) == 1
+    assert rows[0]["sharpe"] == "1.8"
+
+
+def test_an_unreadable_measurement_is_not_a_submit_error(mock_brain, dispatcher,
+                                                         results_dir):
+    """An alpha that could not be MEASURED is not a submit error.
+
+    The submit error says "the alpha passed the check and the platform
+    refused to take it". An alpha whose metrics never came back never
+    reached the check at all — it has to be measured and judged again, so
+    it needs its own outcome.
+    """
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
+                        "sharpe": 1.8, "fetch": "http_500",
+                        "fetch_refusals": "always"}
+
+    run_dispatcher(dispatcher, items=1)
+
+    rows = read_rows(results_dir / "submitable.csv")
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "measurement_error"
+    # The alpha exists: it has an id, it just has no numbers yet.
+    assert rows[0]["alpha_id"]
+    assert rows[0]["sharpe"] == ""
+    # The check was never reached, so the platform was never asked to submit.
+    assert mock_brain.count("POST", "/alphas/") == 0
+
+
+def test_the_trace_says_which_status_the_measurement_gave(mock_brain, dispatcher,
+                                                            results_dir):
+    """The status code of a refused measurement is in the trace.
+
+    Without it, the trace says only "Expecting value: line 1 column 1
+    (char 0)" and the reader cannot tell a throttle from a broken platform.
+    """
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
+                        "sharpe": 1.8, "fetch": "http_500",
+                        "fetch_refusals": "always"}
+
+    run_dispatcher(dispatcher, items=1)
+
+    lines = (results_dir / "submit_trace.log").read_text().splitlines()
+    fetches = [line for line in lines if "[FETCH]" in line]
+    assert fetches
+    assert any("HTTP 500" in line for line in fetches)
 
 
 def test_simulation_id_is_the_last_segment_of_the_progress_url():

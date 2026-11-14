@@ -19,10 +19,17 @@ repository root no matter where the package is imported from.
 
 import os
 import re
+from datetime import timedelta, timezone
 from pathlib import Path
 
 # The repository root. Every path below is relative to it.
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+# The timezone every timestamp of the project is written in: UTC+7 (ICT).
+# The platform answers with its own timestamps (US/Eastern), so the two are
+# not comparable by eye; the files of the project are written in the time
+# zone of the person who reads them.
+TZ = timezone(timedelta(hours=7))
 
 # ---------------------------------------------------------------------------
 # Platform
@@ -84,6 +91,16 @@ PASSCHECK_UNSUBMITABLE_CSV_PATH = RESULTS_DIR / "passcheck_unsubmitable.csv"
 POTENTIAL_CSV_PATH = RESULTS_DIR / "potential_submit.csv"
 FAILED_CSV_PATH = RESULTS_DIR / "failed_submit.csv"
 
+# The five files, in the order they are read: the file of a successful
+# submission first, the file of a wrong alpha last.
+OUTCOME_CSV_NAMES = (
+    "success_submit.csv",
+    "submitable.csv",
+    "passcheck_unsubmitable.csv",
+    "potential_submit.csv",
+    "failed_submit.csv",
+)
+
 # History of every alpha that reached the submit step (one JSON line each,
 # appended).
 SUBMIT_LOG_PATH = RESULTS_DIR / "submitted_alphas.jsonl"
@@ -115,8 +132,22 @@ RELOGIN_THRESHOLD_SECONDS = 1000
 
 # Persona verification is completed in the browser; the script polls the
 # inquiry endpoint instead of waiting for a keypress.
+#
+# The timeout is the lifetime of the link, not a patience budget. Measured on
+# the platform (2026-11-11, browser): the Persona page answers "Session
+# expired — request a new link" about four minutes after the inquiry was
+# created, while the BRAIN API keeps answering POST /authentication/persona
+# with 403 INQUIRY_INCOMPLETE — the dead link is indistinguishable from an
+# unverified one from the API side. So the client cannot detect the death of
+# the link; it can only stop before it happens. Waiting the old 600 s polled
+# a dead link for six more minutes and then gave up without ever offering a
+# fresh one, spending a login of the day for nothing.
+#
+# 240 s is the measured lifetime of the link. The poll stops at the deadline
+# and reports a timeout, which is what the run's other components already
+# know how to handle.
 PERSONA_POLL_INTERVAL_SECONDS = 5
-PERSONA_TIMEOUT_SECONDS = 600
+PERSONA_TIMEOUT_SECONDS = 240
 
 # ---------------------------------------------------------------------------
 # Catalog
@@ -237,6 +268,14 @@ SUBMIT_QUOTA_HOUR_UTC7 = 15
 SUBMIT_RETRY_ATTEMPTS = 2
 SUBMIT_RETRY_WAIT_SECONDS = 30
 
+# The longest wait the client accepts from a Retry-After header of the
+# measurement endpoint. Measured on the platform (2026-11-13): the GET of
+# /alphas/{id} answered HTTP 429 with "Retry-After: 3191" — 53 minutes.
+# A slot that slept that long would block the whole run, so the wait is
+# capped: the client asks again sooner and the platform either answers or
+# refuses again, and the refusal is written down as a system error.
+SUBMIT_FETCH_MAX_WAIT_SECONDS = 60
+
 # How many times GET /alphas/{id}/check is asked again while the platform
 # answers with an empty body and a Retry-After header. Measured on the
 # platform: right after the alpha is created the endpoint answers HTTP 200
@@ -257,6 +296,14 @@ SUBMIT_CHECK_RETRY_WAIT_SECONDS = 5
 # past this. Without a timeout the slot stays blocked on a socket for as
 # long as the server keeps it open, and the run never finishes.
 SUBMIT_POLL_TIMEOUT_SECONDS = 120
+
+# How long the whole verdict of one submission may take. The platform
+# answers 503 while the submission is being processed, and it answers 503
+# for as long as it likes when the submit system is congested. Without a
+# bound the submit slot is held for ever, the queue stops moving and the
+# run never finishes. The budget is for the whole poll loop, not for one
+# request.
+SUBMIT_VERDICT_TIMEOUT_SECONDS = 900
 
 # On 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED the platform gives no
 # Retry-After header, so the client has to wait on its own. Three slots sit
@@ -302,6 +349,7 @@ OUTCOME_REASON = {
     "sharpe_below_threshold": "Sharpe không vượt ngưỡng 1.0 nên không đủ điều kiện submit.",
     "sharpe_negative": "Sharpe âm (< -1.0) — sai dấu; đã nạp bản reverse vào hàng đợi ưu tiên cho lượt simulate sau.",
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
+    "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại và check lại, chưa có kết luận nào về alpha.",
 }
 
 # Which file receives the row of every outcome. The boundary: a SYSTEM error
@@ -319,6 +367,7 @@ OUTCOME_CSV_PATH = {
     "sharpe_below_threshold": FAILED_CSV_PATH,
     "sharpe_negative": FAILED_CSV_PATH,
     "simulation_error": FAILED_CSV_PATH,
+    "measurement_error": SUBMITABLE_CSV_PATH,
 }
 
 # ---------------------------------------------------------------------------

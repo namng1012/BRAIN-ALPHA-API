@@ -7,7 +7,7 @@ one of five files) and the raw JSON of the alpha itself. Both live in
 
 import csv
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 
 from Functions import constants as const
 
@@ -103,7 +103,7 @@ class ResultStore:
         """
         check = check or {}
         row = {
-            "simulated_at": simulated_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "simulated_at": simulated_at or datetime.now(const.TZ).isoformat(timespec="seconds"),
             "alpha_created_at": (metrics.get("raw") or {}).get("dateCreated"),
             "alpha_id": metrics.get("alpha_id"),
             "source": source,
