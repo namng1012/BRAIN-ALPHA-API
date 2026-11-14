@@ -1,0 +1,264 @@
+"""The login of the run: the budget, the persona timeout, the session guard."""
+
+import threading
+
+from Functions.auth.session_guard import SessionGuard
+
+
+class LoginTracker:
+    """The login of the run, with the budget and the persona timeout enforced.
+
+    It WRAPS a BrainLogin instead of extending it, and that is not a
+    style choice. `main.BrainLogin` is the seam the tests replace: a
+    subclass freezes the class it was defined with, so the stand-in the
+    test installs would be ignored and the run would talk to the real
+    platform. Composition keeps the seam: the wrapper is built around
+    whatever `main.BrainLogin()` returned.
+
+    The wrapper owns the two things the stock login does not have: the
+    count of the logins spent today, and the reaction to a persona that
+    was not verified in time.
+    """
+
+    def __init__(self, base, counter, run_state=None, max_persona_attempts=1):
+        self.base = base
+        self.counter = counter
+        self.run_state = run_state
+        self.max_persona_attempts = max_persona_attempts
+        self.persona_failed = False
+        self.session = None
+        # The last persona link the platform asked for. The login deletes
+        # the file once the persona is verified, so the link is kept here:
+        # a watcher that reads the file alone would miss a link that was
+        # confirmed faster than its poll.
+        self.persona_url = ""
+        self._base_start_session = base.start_session
+        # The override sits on the INSTANCE, so `base.get_session()` — which
+        # calls `self.start_session(...)` — goes through the counter.
+        base.start_session = self._tracked_start_session
+
+    def __getattr__(self, name):
+        # Only reached for what the wrapper does not define itself. The
+        # session helpers of the stock login are forwarded as they are.
+        # `start_session` is NOT forwarded: it is the wrapper's own hook,
+        # and forwarding it would let a caller bypass the counter.
+        if name.startswith("__") or name == "start_session":
+            raise AttributeError(name)
+        base = self.__dict__.get("base")
+        if base is None:
+            raise AttributeError(name)
+        return getattr(base, name)
+
+    def _halt(self, reason):
+        if self.run_state is not None:
+            self.run_state.halt(reason)
+
+    def _remember_persona_url(self):
+        """Keep the persona link the platform just wrote to the file.
+
+        The file is deleted by the login once the persona is verified, so a
+        watcher that only reads the file can miss the link when the
+        confirmation is faster than its poll.
+        """
+        try:
+            url = self.base.persona_url_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return
+        if url:
+            self.persona_url = url
+
+    def _tracked_start_session(self, email, password, fatal=True):
+        """The one place a real POST /authentication is allowed to happen.
+
+        The budget is checked first: a run that has no login left stops
+        instead of asking the platform for a 26th one of the day. The
+        counter is written before the call, because the call is the login
+        whether it succeeds or not.
+
+        `fatal` says what a persona that was not verified means. In the 401
+        branch of the run it means the run cannot go on: there is no second
+        try, because the platform allows 25 logins a day. In the proactive
+        renewal it does not: the session of the run is still alive, the
+        renewal is tried again after the cooldown.
+        """
+        for _ in range(self.max_persona_attempts):
+            if self.counter.remaining() <= 0:
+                self._halt("login_cap")
+                return None
+            self.counter.record()
+            session = self._base_start_session(email, password)
+            # The login writes the persona link into the file and waits for
+            # the confirmation. The link is read after the call, because
+            # that is when the file holds it.
+            self._remember_persona_url()
+            if session is not None:
+                self.session = session
+                return session
+        # The persona was not verified in time. There is no second try:
+        # the platform allows 25 logins a day and a wrong link would only
+        # waste another one.
+        if fatal:
+            self.persona_failed = True
+            self._halt("persona_timeout")
+        return None
+
+    def get_session(self):
+        """The session of the run: the cached one when it is alive, else a new login."""
+        session = self.base.get_session()
+        self.session = session
+        return session
+
+    def force_login(self, fatal=True):
+        """A new session, ignoring the cached one.
+
+        A revoked token still looks alive to the clock, so get_session()
+        would hand back the very session that just answered 401 and the
+        run would 401 again. A forced login always asks the platform for a
+        new token, and writes it to the cache so the next run can use it.
+        """
+        email, password = self.base.credentials()
+        session = self._tracked_start_session(email, password, fatal=fatal)
+        if session is None:
+            return None
+        self.base.save_session(session)
+        self.base.persona_url_path.unlink(missing_ok=True)
+        return session
+
+
+class BudgetedSessionGuard(SessionGuard):
+    """The session guard of a run that may re-login more than once.
+
+    The stock guard allows exactly one re-login per run: `relogin_used` is
+    set on the first 401 and never cleared, so the second 401 stops the
+    run. A run that has to survive several renewals needs that ceiling
+    lifted — the daily login budget takes its place.
+
+    The race handling of the stock guard is kept: the three submit slots
+    can meet a 401 at the same moment and only one of them may log in.
+    What changes is that the "a refresh is running" state is reset after
+    every round, so the next 401 can start a new one. The reset is done
+    with a generation counter, because an Event alone cannot say WHICH
+    refresh a waiter is waiting for.
+    """
+
+    # How often a waiter wakes up to check whether the refresh it is
+    # waiting for is over. The Condition wakes it first; the timeout is the
+    # safety net for the window where the notification is missed.
+    WAIT_POLL_SECONDS = 0.2
+
+    # How many times ONE request may re-login before it is given up. Each
+    # round costs one login of the day, and the daily budget is what bounds
+    # the run in the end.
+    MAX_REFRESH_PER_REQUEST = 3
+
+    def __init__(self, login, session, run_state=None):
+        super().__init__(login, session)
+        self.run_state = run_state
+        self._refresh_gen = 0
+        # The condition the waiters of a refresh use. It shares the lock of
+        # the guard, so the state of the refresh is read and written under
+        # the same lock.
+        self._refresh_cond = threading.Condition(self._lock)
+
+    def refresh(self, observed_count=0):
+        """Re-login after a 401, as often as the budget allows.
+
+        `observed_count` is the refresh count before the request that
+        answered 401, exactly as in the stock guard: a count that grew
+        since then means the session was already replaced, and the new
+        one is used instead of logging in again. A caller that wants a
+        new session passes the count it saw, so that the comparison
+        below is against the count of the round it is waiting for.
+        """
+        with self._lock:
+            if self.refresh_count > observed_count:
+                # The session was replaced after the request went out.
+                return True
+            already_refreshing = self.relogin_used
+            generation = self._refresh_gen
+            if not already_refreshing:
+                self.relogin_used = True
+
+        if already_refreshing:
+            # Another slot is waiting for the persona. Wait for that round
+            # to end and take the session it produced.
+            with self._refresh_cond:
+                while self._refresh_gen <= generation:
+                    self._refresh_cond.wait(timeout=self.WAIT_POLL_SECONDS)
+                if self.refresh_count > observed_count:
+                    return True
+            # No new session appeared after the request that answered 401:
+            # the persona could not be verified.
+            self.dead = True
+            self.persona_failed = True
+            return False
+
+        new_session = None
+        try:
+            new_session = self.login.force_login()
+        finally:
+            with self._lock:
+                if new_session is None:
+                    self.dead = True
+                    self.persona_failed = True
+                else:
+                    self.session = new_session
+                    self.refresh_count += 1
+                    self.just_refreshed = True
+                # The ceiling is lifted: the next 401 may start a new
+                # round, bounded by the budget of the day.
+                self.relogin_used = False
+                self._refresh_gen += 1
+                self._refresh_cond.notify_all()
+                # The signal of the stock guard is one-shot, so it is
+                # cleared here: the round it belonged to is over.
+                self._refresh_done.clear()
+            self._notify_refresh(new_session is not None)
+        return not self.dead
+
+    def request(self, method, path, **kwargs):
+        """Call the API, re-logging in on a 401 — as often as it takes.
+
+        The stock guard re-logs in once and gives up when the request
+        after the re-login is refused as well: that is the revoked token,
+        which nothing recovers from. A session that is renewed can be
+        refused again — the platform kills sessions — so the request is
+        tried again after every round, up to MAX_REFRESH_PER_REQUEST
+        rounds, and the daily budget is what stops the run in the end.
+        """
+        url = path if path.startswith("http") else self.login.base_url + path
+        for _ in range(self.MAX_REFRESH_PER_REQUEST):
+            with self._lock:
+                observed = self.refresh_count
+                session = self.session
+            response = session.request(method, url, **kwargs)
+            if response.status_code != 401:
+                return response
+            with self._lock:
+                self.count_401 += 1
+            if not self.refresh(observed):
+                return response
+            with self._lock:
+                session = self.session
+            response = session.request(method, url, **kwargs)
+            if response.status_code != 401:
+                return response
+            with self._lock:
+                self.count_401_after_refresh += 1
+        # The session is refused after every round: the run cannot go on.
+        self.dead = True
+        if self.run_state is not None:
+            self.run_state.halt("session_dead")
+        return response
+
+    def adopt_session(self, session):
+        """Take over a session the watchdog obtained on its own.
+
+        The watchdog renews the session before it dies, without a 401
+        telling it to. The submit slots are using the guard's session, so
+        it has to be the new one.
+        """
+        with self._lock:
+            self.session = session
+            self.refresh_count += 1
+            self.just_refreshed = True
