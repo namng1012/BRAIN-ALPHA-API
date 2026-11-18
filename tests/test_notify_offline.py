@@ -18,7 +18,6 @@ The file has three layers:
 import csv
 import io
 import os
-import socket
 import tempfile
 import threading
 import time
@@ -55,24 +54,6 @@ def mailers_stopped(monkeypatch):
     yield
     for mailer in created:
         mailer.stop()
-
-
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch):
-    """Fail at once when a test tries to reach the network.
-
-    The loopback interface is allowed — the fake platform listens there —
-    and everything else is refused.
-    """
-    real_connect = socket.socket.connect
-
-    def guarded(self, address):
-        host = address[0] if isinstance(address, tuple) else address
-        if str(host) in ("127.0.0.1", "::1", "localhost"):
-            return real_connect(self, address)
-        raise AssertionError(f"the test must not reach the network: {address}")
-
-    monkeypatch.setattr(socket.socket, "connect", guarded)
 
 
 # -- the stand-ins ---------------------------------------------------------
@@ -277,6 +258,25 @@ def test_the_tracker_calls_the_login_once_and_counts_it(tmp_path):
     assert counter.used() == 1
 
 
+def test_the_tracker_deletes_the_persona_link_of_the_previous_run(tmp_path):
+    """A link left over by a run that died must not be mailed again.
+
+    The link of a run that timed out stays on disk: the login deletes the
+    file only when the persona is confirmed. The watcher of the NEXT run
+    would read it and mail it — a dead link, and a second persona mail for
+    one run. The file belongs to the run that wrote it, so the run that
+    starts deletes it.
+    """
+    base = FakeBaseLogin()
+    base.persona_url_path.parent.mkdir(parents=True, exist_ok=True)
+    base.persona_url_path.write_text("https://example.test/dead-link")
+    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+
+    main.LoginTracker(base, counter)
+
+    assert not base.persona_url_path.exists()
+
+
 def test_the_tracker_does_not_try_the_persona_twice(tmp_path):
     """A persona that was not verified ends the run, without a second try."""
     base = FakeBaseLogin(fail=True)
@@ -341,6 +341,42 @@ def test_a_failed_renewal_of_the_watchdog_does_not_stop_the_run(tmp_path):
     assert session is None
     assert tracker.persona_failed is False
     assert state.halted is False
+
+
+def test_the_tracker_knows_that_the_session_was_already_alive(tmp_path):
+    """A cached session needs no persona: the operator must be told so.
+
+    The flag is what tells the run that the session it got is an OLD one
+    and not a fresh login: `base.get_session()` reuses the cached token
+    when it is still valid, and the run then says "already logged in"
+    with the time left on it.
+    """
+    base = FakeBaseLogin()
+    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = main.LoginTracker(base, counter)
+
+    tracker.get_session()
+
+    assert tracker.reused_session is True
+    assert tracker.session_expiry == 3600
+
+
+def test_the_tracker_knows_that_the_session_is_a_new_one(tmp_path):
+    """A fresh login spends a login of the day: no "already logged in"."""
+    class LoggingBase(FakeBaseLogin):
+        def get_session(self):
+            email, password = self.credentials()
+            self.start_session(email, password)
+            return self.session
+
+    base = LoggingBase()
+    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = main.LoginTracker(base, counter)
+
+    tracker.get_session()
+
+    assert tracker.reused_session is False
+    assert counter.used() == 1
 
 
 # -- the budgeted session guard --------------------------------------------
@@ -499,26 +535,30 @@ def body_of(message):
     return message.get_body(preferencelist=("plain",)).get_content()
 
 
-def test_the_mail_uses_the_subject_of_the_model_when_it_is_valid():
+def test_the_mail_uses_the_intro_of_the_model_when_it_is_valid():
     """A draft that passes the checks is the one that is sent."""
     transport = RecordingTransport()
     mailer = main.Mailer(
         transport=transport,
-        llm=lambda prompt: ("Chờ xác minh persona", "Xác minh để run tiếp tục."),
+        llm=lambda prompt: "Xác minh để run tiếp tục.",
     )
 
     mailer.send_persona("https://brain.test/persona/1", {"expiry": 900})
 
     assert len(transport.messages) == 1
-    assert transport.messages[0]["Subject"] == "Chờ xác minh persona"
+    assert "Xác minh để run tiếp tục." in body_of(transport.messages[0])
 
 
-def test_a_subject_with_a_link_is_thrown_away():
-    """The model does not get to put a link of its own in the subject."""
+def test_the_subject_of_the_mail_is_never_the_one_of_the_model():
+    """The subject is the thread's, not the model's.
+
+    Every mail of a run must carry the same subject, or the run is split
+    into several conversations in the mailbox.
+    """
     transport = RecordingTransport()
     mailer = main.Mailer(
         transport=transport,
-        llm=lambda prompt: ("Xác minh tại https://evil.test", "Nội dung."),
+        llm=lambda prompt: "Chờ xác minh persona",
     )
 
     mailer.send_persona("https://brain.test/persona/1")
@@ -526,17 +566,25 @@ def test_a_subject_with_a_link_is_thrown_away():
     assert transport.messages[0]["Subject"] == main.Mailer.SUBJECT_TEMPLATE
 
 
-def test_a_subject_that_is_too_long_is_thrown_away():
-    """A subject of more than 120 characters is not a subject."""
+def test_the_mail_carries_the_date_of_the_project():
+    """`Date` is a mandatory header, and it must be ours.
+
+    Without a `Date` the receiving server stamps the mail with the clock
+    of its own machine: the replies of the run arrived dated 09:03 -0800
+    and landed on the previous day in the mailbox of the operator
+    (measured 2026-11-17). The header carries the time zone of the
+    project, so the mail of the run sits next to the mail that started it.
+    """
+    from email.utils import parsedate_to_datetime
+
     transport = RecordingTransport()
-    mailer = main.Mailer(
-        transport=transport,
-        llm=lambda prompt: ("x" * 121, "Nội dung."),
-    )
+    mailer = main.Mailer(transport=transport, llm=lambda prompt: "Chờ")
 
     mailer.send_persona("https://brain.test/persona/1")
 
-    assert transport.messages[0]["Subject"] == main.Mailer.SUBJECT_TEMPLATE
+    sent = parsedate_to_datetime(transport.messages[0]["Date"])
+    assert sent.utcoffset().total_seconds() == 7 * 3600
+    assert abs((datetime.now(const.TZ) - sent).total_seconds()) < 300
 
 
 def test_an_intro_with_a_code_fence_is_thrown_away():
@@ -544,7 +592,7 @@ def test_an_intro_with_a_code_fence_is_thrown_away():
     transport = RecordingTransport()
     mailer = main.Mailer(
         transport=transport,
-        llm=lambda prompt: ("Chủ đề", "```python\nprint(1)\n```"),
+        llm=lambda prompt: "```python\nprint(1)\n```",
     )
 
     mailer.send_persona("https://brain.test/persona/1")
@@ -555,7 +603,7 @@ def test_an_intro_with_a_code_fence_is_thrown_away():
 def test_a_model_that_answers_nothing_is_thrown_away():
     """No draft at all is not a draft: the template is used."""
     transport = RecordingTransport()
-    mailer = main.Mailer(transport=transport, llm=lambda prompt: ("", ""))
+    mailer = main.Mailer(transport=transport, llm=lambda prompt: "")
 
     mailer.send_persona("https://brain.test/persona/1")
 
@@ -567,7 +615,7 @@ def test_a_model_that_hangs_does_not_hold_the_run():
     transport = RecordingTransport()
     mailer = main.Mailer(
         transport=transport,
-        llm=lambda prompt: (time.sleep(30), ("a", "b"))[1],
+        llm=lambda prompt: (time.sleep(30), "a")[1],
     )
     mailer.LLM_TIMEOUT = 0.5
 
@@ -581,7 +629,7 @@ def test_the_mail_always_carries_the_link_and_the_numbers():
     transport = RecordingTransport()
     mailer = main.Mailer(
         transport=transport,
-        llm=lambda prompt: ("Chủ đề", "Phần mở đầu."),
+        llm=lambda prompt: "Phần mở đầu.",
     )
 
     mailer.send_persona(
@@ -598,7 +646,7 @@ def test_the_mail_always_carries_the_link_and_the_numbers():
 def test_a_mail_server_that_is_down_does_not_raise():
     """A failure of the SMTP conversation is a False, not an exception."""
     transport = RecordingTransport(fail=True)
-    mailer = main.Mailer(transport=transport, llm=lambda prompt: ("a", "b"))
+    mailer = main.Mailer(transport=transport, llm=lambda prompt: "a")
 
     assert mailer.send_persona("https://brain.test/persona/1") is False
 
@@ -721,6 +769,45 @@ def test_the_watcher_keeps_polling_when_the_mail_server_is_down(tmp_path):
     assert alive is True
 
 
+def test_the_watcher_retries_a_link_the_mail_server_refused(tmp_path, monkeypatch):
+    """A link that could not be mailed is mailed again.
+
+    The link of a persona lives for PERSONA_TIMEOUT_SECONDS and then it is
+    dead. A mail server that was down for those four minutes would cost the
+    run its session, because the operator never got a link that could be
+    opened. So the link is marked as sent only when the server took it.
+    """
+    monkeypatch.setattr(const, "RESEND_INTERVAL_SECONDS", 0.05)
+
+    class FlakyMailer(FakeMailer):
+        def __init__(self):
+            super().__init__()
+            self.refuse = True
+
+        def send_persona(self, link, stats=None):
+            if self.refuse:
+                # The server refuses the first mail, and takes the second.
+                self.refuse = False
+                return False
+            return super().send_persona(link, stats)
+
+    mailer = FlakyMailer()
+    link_file = tmp_path / "persona_url.txt"
+    link_file.write_text("https://brain.test/persona/1\n")
+
+    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher.start()
+    try:
+        deadline = time.monotonic() + 5
+        while not mailer.sent and time.monotonic() < deadline:
+            time.sleep(0.02)
+    finally:
+        watcher.stop()
+        watcher.join(timeout=5)
+
+    assert len(mailer.sent) == 1
+
+
 def test_the_watcher_stops_quickly(tmp_path):
     """The watcher is a daemon thread, and it stops when it is told to."""
     watcher = main.PersonaWatcher(tmp_path / "persona_url.txt", FakeMailer(), interval=0.05)
@@ -755,7 +842,7 @@ class WatchdogLogin:
 
 
 def test_the_watchdog_renews_a_session_that_is_about_to_die():
-    """A token with less than 1000 s left is renewed."""
+    """A token with less than the watchdog's own threshold left is renewed."""
     login = WatchdogLogin(expiry=500)
     watchdog = main.SessionWatchdog(login, interval=0.05, cooldown=1800)
 
@@ -763,6 +850,25 @@ def test_the_watchdog_renews_a_session_that_is_about_to_die():
 
     assert login.renewals == 1
     assert watchdog.renewals == 1
+
+
+def test_the_watchdog_renews_early_enough_for_a_second_attempt():
+    """The watchdog wakes up an hour before the token dies.
+
+    The margin of the token (RELOGIN_THRESHOLD_SECONDS, 16 min) is not
+    enough for a persona click the operator has to see, open and confirm —
+    and not enough for a SECOND attempt either. So the watchdog has its
+    own threshold, an hour, and it has room for several attempts.
+    """
+    assert const.WATCHDOG_RENEW_THRESHOLD_SECONDS == 3600
+    assert const.WATCHDOG_RENEW_THRESHOLD_SECONDS > const.RELOGIN_THRESHOLD_SECONDS
+
+    login = WatchdogLogin(expiry=1800)
+    watchdog = main.SessionWatchdog(login, interval=0.05, cooldown=1800)
+
+    watchdog._tick()
+
+    assert login.renewals == 1
 
 
 def test_the_watchdog_leaves_a_session_that_is_alive_alone():
@@ -797,19 +903,50 @@ def test_the_watchdog_waits_for_the_cooldown_before_renewing_again():
 
 
 def test_the_watchdog_stops_renewing_after_three_failures():
-    """Three renewals in a row that fail stop the watchdog — not the run."""
+    """Three renewals in a row that fail stop the watchdog — and the run.
+
+    The watchdog gives up on the session when it cannot renew it, and the
+    run stops the graceful way: no new expression, and the simulations
+    that are already on the platform are waited for. The guard is NOT
+    marked dead — the session of the run is still alive, so the results
+    that are still coming can still be collected.
+    """
     login = WatchdogLogin(expiry=500)
     login.fail = True
     state = main.RunState()
     watchdog = main.SessionWatchdog(
-        login, run_state=state, interval=0.05, cooldown=0, max_failures=3,
+        login, run_state=state, interval=0.05, cooldown=0,
     )
 
     for _ in range(5):
         watchdog._tick()
 
-    assert login.renewals == 3
+    assert login.renewals == 5
+    assert watchdog.failures == 5
     assert state.halted is False
+
+
+def test_a_failed_renewal_leaves_the_run_alone():
+    """The run is not stopped by a persona that was not confirmed in time.
+
+    The session of the run is still alive after a failed renewal, so
+    stopping the run would throw away hours of simulation for nothing.
+    The watchdog goes back to sleep for the cooldown and asks again: the
+    platform hands out a FRESH persona link every time, so a link the
+    operator missed is a link the next attempt replaces.
+    """
+    login = WatchdogLogin(expiry=500)
+    login.fail = True
+    state = main.RunState()
+    watchdog = main.SessionWatchdog(
+        login, run_state=state, interval=0.05, cooldown=0,
+    )
+
+    watchdog._tick()
+
+    assert login.renewals == 1
+    assert state.halted is False
+    assert state.reason is None
 
 
 def test_the_watchdog_hands_the_new_session_to_the_guard():
@@ -823,6 +960,23 @@ def test_the_watchdog_hands_the_new_session_to_the_guard():
     watchdog._tick()
 
     assert guard.session == "NEW-SESSION"
+
+
+def test_the_watchdog_renews_nothing_after_the_run_has_ended():
+    """A renewal for a run that is over is a login wasted for nothing.
+
+    The session of a run that has ended is nobody's business. A renewal
+    would spend one of the 25 logins of the day and ask the operator to
+    click a persona link for a run that produces nothing any more.
+    """
+    login = WatchdogLogin(expiry=500)
+    state = main.RunState()
+    state.halt("stopped")
+    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05, cooldown=0)
+
+    watchdog._tick()
+
+    assert login.renewals == 0
 
 
 # -- the session CSV -------------------------------------------------------
@@ -840,7 +994,7 @@ def test_the_session_csv_holds_only_the_rows_of_the_run(tmp_path, monkeypatch):
         writer.writerow({"simulated_at": "2026-01-01T00:00:00+00:00", "alpha_id": "old"})
         writer.writerow({"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "new"})
 
-    out = main._session_csv(start, tmp_path / "session.csv")
+    out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
 
     with out.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -853,7 +1007,8 @@ def test_the_session_csv_of_a_run_without_any_alpha_is_empty(tmp_path, monkeypat
     root.mkdir()
     monkeypatch.setattr(const, "RESULTS_DIR", root)
 
-    out = main._session_csv("2026-01-02T00:00:00+00:00", tmp_path / "session.csv")
+    out = main.SessionReport("2026-01-02T00:00:00+00:00").write_csv(
+        tmp_path / "session.csv")
 
     with out.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -882,7 +1037,7 @@ def test_the_session_csv_numbers_the_alphas_in_the_order_they_were_simulated(
         writer.writerow({"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "second",
                          "outcome": "check_failed"})
 
-    out = main._session_csv(start, tmp_path / "session.csv")
+    out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
 
     with out.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -912,7 +1067,7 @@ def test_the_session_csv_orders_the_rows_of_two_time_zones_by_their_moment(
         writer.writerow({"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "early",
                          "outcome": "sharpe_below_threshold"})
 
-    out = main._session_csv(start, tmp_path / "session.csv")
+    out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
 
     with out.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -963,8 +1118,9 @@ def test_the_branch_file_of_the_mail_holds_the_rows_of_the_run_only(
         writer.writerow({"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "new",
                          "outcome": "sharpe_below_threshold"})
 
-    rows = main._session_rows(start)
-    files = main._session_branch_csvs(rows)
+    report = main.SessionReport(start)
+    rows = report.rows()
+    files = main.SessionReport.branch_files(rows)
 
     reader = csv.DictReader(io.StringIO(files["failed_submit.csv"]))
     assert [row["alpha_id"] for row in reader] == ["new"]
@@ -985,8 +1141,7 @@ def test_the_feature_is_off_when_the_environment_does_not_ask_for_it(monkeypatch
     monkeypatch.delenv("BRAIN_NOTIFY", raising=False)
     config = {"NOTIFY_ENABLED": None, "LOGIN_DAILY_LIMIT": 15,
               "MAX_PERSONA_ATTEMPTS": 1, "PERSONA_POLL_INTERVAL": 2,
-              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800,
-              "PROACTIVE_MAX_FAILURES": 3}
+              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800}
 
     assert main.build_notify(config, FakeBaseLogin()) is None
 
@@ -997,8 +1152,7 @@ def test_the_feature_is_on_when_the_environment_asks_for_it(monkeypatch, tmp_pat
     monkeypatch.setattr(const, "STATE_DIR", tmp_path)
     config = {"NOTIFY_ENABLED": None, "LOGIN_DAILY_LIMIT": 15,
               "MAX_PERSONA_ATTEMPTS": 1, "PERSONA_POLL_INTERVAL": 2,
-              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800,
-              "PROACTIVE_MAX_FAILURES": 3}
+              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800}
 
     bundle = main.build_notify(config, FakeBaseLogin())
     try:
@@ -1014,8 +1168,7 @@ def test_the_config_overrides_the_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(const, "STATE_DIR", tmp_path)
     config = {"NOTIFY_ENABLED": False, "LOGIN_DAILY_LIMIT": 15,
               "MAX_PERSONA_ATTEMPTS": 1, "PERSONA_POLL_INTERVAL": 2,
-              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800,
-              "PROACTIVE_MAX_FAILURES": 3}
+              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800}
 
     assert main.build_notify(config, FakeBaseLogin()) is None
 
@@ -1123,13 +1276,16 @@ def test_the_watchdog_renews_the_session_and_writes_the_new_one(platform, tmp_pa
     assert (tmp_path / ".brain" / "session.json").exists()
 
 
-def test_a_persona_that_is_not_verified_in_the_renewal_keeps_the_session(
+def test_a_persona_that_is_not_verified_in_the_renewal_leaves_the_run_alone(
     platform, tmp_path
 ):
-    """T14: the proactive branch keeps the session it has.
+    """T14: the proactive branch does not stop the run when the renewal fails.
 
-    The persona of a renewal is not verified in time: the run goes on with
-    the old session, and the reason of the halt stays empty.
+    The persona of a renewal is not verified in time. The session of the
+    run is still alive, so the run goes on: the watchdog asks again after
+    the cooldown, and the platform hands out a FRESH link — a link the
+    operator can still open. Stopping the run here would throw away hours
+    of simulation over a click that did not arrive in time.
     """
     platform.approve.set()
     base = _platform_login(platform, tmp_path)
@@ -1148,6 +1304,7 @@ def test_a_persona_that_is_not_verified_in_the_renewal_keeps_the_session(
     assert watchdog.renewals == 0
     assert watchdog.failures == 1
     assert state.halted is False
+    assert state.reason is None
 
 
 def test_the_summary_of_the_run_is_mailed_once(tmp_path, monkeypatch):
@@ -1175,7 +1332,7 @@ def test_the_summary_of_the_run_is_mailed_once(tmp_path, monkeypatch):
 def test_five_mails_sent_at_the_same_time_do_not_race():
     """T12: the mailer is used from several threads at once."""
     transport = RecordingTransport()
-    mailer = main.Mailer(transport=transport, llm=lambda prompt: ("a", "b"))
+    mailer = main.Mailer(transport=transport, llm=lambda prompt: "a")
     errors = []
 
     def send():

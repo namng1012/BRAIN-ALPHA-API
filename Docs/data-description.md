@@ -182,7 +182,11 @@ uv run main.py
 
 Sau khối login, `main.py` xử lý bảng operator **trước** catalog (xem `Docs/all-operators.md` §7.2): CSV có trên đĩa thì load, không có thì fetch nếu `LOGIN_ALLOW = True`, còn không thì báo lỗi và dừng.
 
-**Cấu trúc `main.py`:** toàn bộ hằng số của một run nằm ở module level, trên `main()`. `main()` chia thành bảy khối, mỗi khối có header comment đánh số: (1) catalog, (2) session, (3) bảng operator, (4) catalog trên đĩa, (5) scope của run, (6) builder, (7) các alpha.
+**Cấu trúc `main.py`:** toàn bộ hằng số của một run nằm trong **một dict `config`**, ngay đầu `main()` — không phải ở module level nữa. `main()` chia thành mười khối, mỗi khối có header comment đánh số: (1) catalog, (2) session, (3) bảng operator, (4) catalog trên đĩa, (5) scope của run, (6) builder, (7) submit pipeline, (8) các alpha, (9) kết thúc submit pipeline, (10) mail tổng kết.
+
+Khối (1)–(2) và (7)–(10) được gom vào hai hàm riêng: `main()` (mở session + dựng feature notify + gọi pipeline, trong `try/finally`) và `_run_the_pipeline()` (phần còn lại). Lý do: thread của feature notify phải dừng được **ở một chỗ** duy nhất khi run kết thúc.
+
+Ngoài `main()`, `main.py` còn chứa `RunTrigger` + `_build_trigger_app()` + `serve()` — server trigger, chạy bằng `uv run main.py --serve`. Xem [notify.md](notify.md).
 
 In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operator đã load hoặc ghi, scope cache hết hạn sớm nhất, pool field theo type, rồi từng alpha (expression, payload JSON, bản readable, description, và bản `reverse` tương ứng).
 

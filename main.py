@@ -1,3 +1,20 @@
+"""The run: the display half, the logic half, and the entry point.
+
+Everything else lives in `Functions/`:
+
+- `Functions.notify` — the notify feature of a run: the persona mail, the
+  session watchdog, the budget of the logins, the summary of the run;
+- `Functions.trigger` — what asks for a run: the mailbox that carries the
+  order, the child process that runs it, the server that waits, the unit
+  of systemd and the knobs a trigger may set;
+- `Functions.pipeline` — the order of the steps of a run.
+
+`main` is their API: the names of those packages are imported here, and
+the tests reach them through it. The aliases at the bottom of this file
+are the SAME objects as the ones in `Functions/` — not copies — so a test
+that replaces one of them here replaces it everywhere it is used.
+"""
+
 import csv
 import io
 import sys
@@ -5,20 +22,27 @@ import threading
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 from datetime import datetime
-from tqdm import tqdm
+
+# `os` and `subprocess` are not used by the run itself: they are the seam
+# the tests patch to observe the child process the trigger starts
+# (`Functions.trigger.process` uses them). They are imported here so the
+# tests can reach them through `main.os` / `main.subprocess`.
+import os
+import subprocess
 
 from Functions import constants as const
 from Functions.generation.alpha_worker import AlphaWorker
 from Functions.catalog.data import BrainData, CatalogBuilder
-from Functions.display.display import ProgressTracker, display_lines
+from Functions.display.display import ProgressBar, display_lines
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.auth.login import BrainLogin
 from Functions.catalog.operator_table import OperatorTable
 from Functions.utils.random import IntegerSampler
 from Functions.submit.result_store import ResultStore
-from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
+from Functions.auth.session_guard import SessionGuard
 
 # The notify feature lives in its own package. The names are imported here
 # because they are the API of `main`: the tests reach them through it.
@@ -26,12 +50,91 @@ from Functions.notify.bundle import build_notify as _build_notify
 from Functions.notify.login import BudgetedSessionGuard, LoginTracker
 from Functions.notify.mailer import Mailer
 from Functions.notify.session_report import SessionReport
-from Functions.notify.session_report import session_branch_csvs as _session_branch_csvs
-from Functions.notify.session_report import session_csv as _session_csv
-from Functions.notify.session_report import session_rows as _session_rows
-from Functions.notify.state import LoginCounter, RunState
+from Functions.notify.state import (
+    LoginCounter,
+    RunState,
+    clear_mail_thread,
+    read_mail_thread,
+)
+from Functions.notify.summary import RunSummary
 from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
 
+# The trigger lives in its own package: what asks for a run, the child
+# process that runs it, the server that waits, and the knobs a trigger
+# may set.
+from Functions.pipeline.pipeline import RunPipeline, StopHandler
+from Functions.trigger.knobs import RUN_OVERRIDES_ENV, TriggerKnobs
+from Functions.trigger.mail_trigger import (
+    MAIL_SCAN_LIMIT,
+    TRIGGER_STOP_SUBJECT,
+    TRIGGER_SUBJECT,
+    MailTrigger,
+)
+from Functions.trigger.process import LOG_TAIL_LINES, MAIL_THREAD_ENV, RunTrigger
+from Functions.trigger.server import TRIGGER_TOKEN_ENV, TriggerServer
+from Functions.trigger.service import SystemdService
+
+# ---------------------------------------------------------------------------
+# The API of `main`: the names the tests reach it through.
+#
+# They are ALIASES of the names in `Functions/` — the same objects, not
+# copies — so a test that replaces one of them here replaces it in the
+# package too. The functions that were moved keep their old names as
+# thin wrappers, because the seam of a test is the name it patches.
+# ---------------------------------------------------------------------------
+
+parse_mail_knobs = TriggerKnobs.parse
+run_overrides_from_env = TriggerKnobs.from_env
+
+mail_trigger_matches = MailTrigger.subject_starts_run
+mail_stop_matches = MailTrigger.subject_stops_run
+mail_body_stop_matches = MailTrigger.body_stops_run
+mail_body_status_matches = MailTrigger.body_asks_status
+imap_host = MailTrigger.imap_host
+
+_authorised = TriggerServer.authorised
+systemd_unit_text = SystemdService.unit_text
+install_service = SystemdService.install
+
+
+def _build_trigger_app(trigger=None):
+    """The app of the server: three routes and one run at a time."""
+    return TriggerServer(trigger).build_app()
+
+
+def build_notify(config, login):
+    """Assemble the notify feature, or None when it is switched off.
+
+    The mailer of the run is the `Mailer` of this module, read at call
+    time: replacing it here replaces it in the feature too.
+    """
+    return _build_notify(config, login, mailer_class=Mailer)
+
+
+def _install_stop_handler(notify):
+    """Make SIGTERM stop the run instead of killing it."""
+    return StopHandler(notify).install()
+
+
+def _run_the_pipeline(config, login, notify, effective_submit_allow, session_start):
+    """The steps of a run, from the catalog to the summary.
+
+    The pipeline holds the order of the steps; this is the seam the
+    tests patch, so the name stays here even though the body moved.
+    """
+    RunPipeline(
+        logic=RunLogic,
+        display=RunDisplay,
+        builder_class=CatalogBuilder,
+        expression_class=ExpressionBuilder,
+        guard_class=SessionGuard,
+        summary=_mail_summary,
+    ).run(config, login, notify, effective_submit_allow, session_start)
+
+
+def _mail_summary(notify, dispatcher, guard, session_start):
+    """Mail the summary of the run: the numbers and the alphas of this run."""
+    RunSummary(notify, dispatcher, guard, session_start).mail()
 
 # ---------------------------------------------------------------------------
 # Display: everything that writes to the terminal.
@@ -113,8 +216,11 @@ class RunDisplay:
 
     @staticmethod
     def generated_alpha(pbar, done, n, profile, expression, identical, progress, online):
-        pbar.update(1)
+        # The status is set BEFORE the bar advances: the bar of a terminal
+        # then shows the status and the count of the same alpha, and the
+        # progress line of a log file holds both too.
         pbar.set_description(f"Generating [{progress.get_status()}]")
+        pbar.update(1)
         for line in display_lines(
             done, n, profile, expression, identical, online
         ):
@@ -305,7 +411,7 @@ class RunLogic:
 
         Three slots run in parallel, sharing ONE session through the
         SessionGuard. A BRAIN session lives about four hours, enough for the
-        whole run; if it dies halfway the guard re-logins EXACTLY ONCE (persona
+        whole run; if it dies halfway the guard re-logs in EXACTLY ONCE (persona
         included), and if the persona cannot be verified the whole run stops —
         no spam (25 logins per day).
 
@@ -430,15 +536,32 @@ class RunLogic:
                 pool.submit(AlphaWorker.generate, n)
                 for n in field_counts for _ in range(alpha_count)
             ]
-            with tqdm(total=total_futures, desc="Generating", unit="alpha") as pbar:
+            with ProgressBar(total_futures, desc="Generating", unit="alpha") as pbar:
                 # The dispatcher writes its own lines through this bar, so the
                 # reverse that leaves the priority queue does not tear it.
                 if dispatcher is not None:
                     dispatcher.pbar = pbar
                 for done, future in enumerate(as_completed(futures), start=1):
                     if run_state is not None and run_state.halted:
+                        # The run was told to stop: the expressions that were
+                        # not started are not started at all. The ones that
+                        # are already running in a worker are left to finish
+                        # — killing them would throw away an expression that
+                        # is already paid for.
+                        for pending in futures:
+                            pending.cancel()
                         break
-                    n, profile = future.result()
+                    try:
+                        n, profile = future.result()
+                    except BrokenProcessPool:
+                        # A worker died. The usual reason is the one the
+                        # server itself caused: the run was stopped with
+                        # SIGTERM to the whole process group, so the workers
+                        # of the pool died with it. The run stops here; the
+                        # summary of the run is still written.
+                        if run_state is None or not run_state.halted:
+                            raise
+                        break
                     # KHOAN update progress.update_simulated() ở đây — chỉ count khi POST thành công
                     # (moved to the dispatcher slot, right after HTTP 2xx)
                     if profile is None:
@@ -463,28 +586,43 @@ class RunLogic:
 
     @staticmethod
     def drain_dispatcher(dispatcher, dispatcher_thread, stop_event):
-        """Wait until the queues are empty and every slot is done."""
-        dispatcher.drain(timeout=3600)
+        """Wait until the queues are empty and every slot is done.
+
+        The wait is BOUNDED. A simulation that the platform keeps at
+        `progress: 0.1` holds its slot for ever — the poll of one
+        simulation has its own budget (`SUBMIT_POLL_BUDGET_SECONDS`), but
+        that budget is LONGER than this drain (`SUBMIT_DRAIN_TIMEOUT_SECONDS`
+        is 900 s, the poll budget is 5400 s) — so a run that waits for the
+        slots without a deadline never writes its CSVs and never mails its
+        summary. That is exactly what happened to a real run on 2026-11-17:
+        the operator stopped the run and waited three hours for a summary
+        that could not come, because two simulations never finished.
+
+        `join(timeout=...)` is what makes the deadline real: a `join()`
+        without a timeout waits for the slot for ever, even after `drain`
+        gave up. The slots are daemon threads, so the ones that are still
+        working die with the process — the run does not hang on them.
+
+        When the drain gives up, the simulations that are still on the
+        platform are CANCELLED: the drain timeout is shorter than the poll
+        budget, so the poll never reaches the branch that cancels them, and
+        a simulation left in the platform's queue keeps one of its seven
+        concurrency slots for the rest of the day. Every new simulation of
+        the next run pays for it with a 429. Walking away is what the
+        drain must not do.
+        """
+        deadline = time.monotonic() + const.SUBMIT_DRAIN_TIMEOUT_SECONDS
+        finished = dispatcher.drain(timeout=max(0, deadline - time.monotonic()))
         stop_event.set()
-        dispatcher_thread.join()
-
-
-# ---------------------------------------------------------------------------
-# Notify: the persona mail, the session watchdog and the login budget.
-# ---------------------------------------------------------------------------
-
-def build_notify(config, login):
-    """Assemble the notify feature, or None when it is switched off.
-
-    The mailer of the run is the `Mailer` of this module, read at call
-    time: replacing it here replaces it in the feature too.
-    """
-    return _build_notify(config, login, mailer_class=Mailer)
+        if not finished:
+            dispatcher.cancel_pending()
+        dispatcher_thread.join(timeout=max(0, deadline - time.monotonic()))
 
 
 # ---------------------------------------------------------------------------
 # The run: the aggregation of the pieces above.
 # ---------------------------------------------------------------------------
+
 
 def main(overrides=None):
     # The knobs of one run. Every value here changes what the run produces,
@@ -559,10 +697,13 @@ def main(overrides=None):
         "PERSONA_POLL_INTERVAL": 2,
         # How long the watchdog waits before it tries to renew the session
         # again, after a renewal (successful or not).
+        #
+        # The cooldown is the pause between two persona links. The platform
+        # keeps a link alive for PERSONA_TIMEOUT_SECONDS, so a link that was
+        # not confirmed is dead long before the next attempt — which is the
+        # point: the next attempt asks for a FRESH link, and the operator
+        # gets a mail with a link that can actually be opened.
         "PROACTIVE_REFRESH_COOLDOWN": 1800,
-        # How many renewals in a row may fail before the watchdog stops
-        # renewing. The run goes on with the session it has.
-        "PROACTIVE_MAX_FAILURES": 3,
         # The switch of the notify feature. None means "ask the environment":
         # the feature is on when BRAIN_NOTIFY=1 is set in the environment of
         # the process. It is deliberately NOT read from .env — a .env on the
@@ -575,6 +716,10 @@ def main(overrides=None):
     # after the defaults, so an override always wins.
     if overrides:
         config.update(overrides)
+    # The knobs the trigger of a remote run sets, in the environment of the
+    # run. They arrive as JSON so a list and a tuple keep their shape:
+    # `FIELD_COUNTS=(2,3)` must not become the string "2,3".
+    config.update(TriggerKnobs.from_env())
 
     # Field descriptions contain non-cp1252 characters (e.g. U+2011), so any
     # printout of the catalog would abort on the default Windows console
@@ -602,6 +747,12 @@ def main(overrides=None):
     # it, or the very first link is never mailed.
     notify = build_notify(config, login) if effective_submit_allow else None
     session_start = datetime.now(const.TZ).isoformat(timespec="seconds")
+    # SIGTERM is caught, not obeyed. The default action of SIGTERM kills
+    # the process at once, without running the `finally` below — so the
+    # summary mail with the CSVs of the run would never go out. The server
+    # stops a run with SIGTERM (see RunTrigger.stop), so this is the path
+    # of a run that was asked to stop: it has to end cleanly and report.
+    _install_stop_handler(notify)
     try:
         _run_the_pipeline(config, login, notify, effective_submit_allow,
                           session_start)
@@ -610,159 +761,13 @@ def main(overrides=None):
             notify.stop()
 
 
-def _run_the_pipeline(config, login, notify, effective_submit_allow, session_start):
-    """The steps of a run, from the catalog to the summary.
-
-    It is a function of its own so that the threads of the notify feature
-    can be stopped in one place: main() opens the try/finally around it.
-    """
-    # -- 1. The catalog of data fields --------------------------------------
-    # The builder knows which fields exist in which scope and which of them
-    # are worth drawing. Fetching is its job; this run only asks it to.
-    builder = CatalogBuilder(
-        config["MIN_COVERAGE"], refetch_stale=effective_submit_allow,
-        max_value_score=config["MAX_VALUE_SCORE"],
-        min_value_score=config["MIN_VALUE_SCORE"],
-    )
-
-    # The login the run uses: the plain one, or the one that counts the
-    # logins of the day and watches the persona.
-    login_for_run = notify.tracker if notify is not None else login
-    data = None
-    if effective_submit_allow:
-        s, data = RunLogic.open_session(login_for_run)
-        if s is None:
-            return
-    else:
-        s, expiry = RunLogic.cached_session_expiry(login)
-        if expiry is not None:
-            RunDisplay.session_countdown(expiry)
-
-    # -- 3. The operator table ----------------------------------------------
-    operators, source = RunLogic.load_operators(data)
-    if source == "loaded":
-        RunDisplay.operators_loaded(operators)
-    elif source == "written":
-        RunDisplay.operators_written(operators)
-    else:
-        RunDisplay.operators_unavailable()
-        return
-
-    # -- 4. The field catalog on disk ----------------------------------------
-    # run() fetches whatever it considers a miss, and with LOGIN_ALLOW off the
-    # only misses left are absent scopes. Completing that fetch would need a
-    # session this branch deliberately never opened.
-    if not effective_submit_allow and builder.needs_download():
-        RunDisplay.cache_incomplete()
-        return
-
-    builder.run(data)
-
-    soonest = RunLogic.soonest_cache_expiry(builder)
-    if soonest is not None:
-        RunDisplay.cache_expiry(soonest, len(builder.scopes))
-
-    # -- 5. The scope this run draws from ------------------------------------
-    # Expression builder examples: two real MATRIX field ids from one cached
-    # scope, run through every builder so the printed FASTEXPR is exactly what
-    # the platform would receive. The snapshot id is printed because
-    # frame_id + scope is what pins the two field ids to one catalog snapshot.
-    scope = RunLogic.draw_scope(builder, config["REGION"])
-
-    # -- 6. The builder -------------------------------------------------------
-    expressions = ExpressionBuilder(
-        builder, scope, config["THEME"], config["OPERATOR_LIMIT"],
-        config["JOIN_COST"], config["POST_WRAPPERS"],
-    )
-    RunDisplay.pool(builder.cache.key(scope), expressions.pools, config["THEME"])
-    if expressions.empty:
-        RunDisplay.empty_pool(expressions.empty)
-
-    # -- 7. The submit pipeline -----------------------------------------------
-    progress = ProgressTracker()
-    dispatcher = None
-    dispatcher_thread = None
-    stop_event = None
-    guard = None
-    result_offsets = RunLogic.result_offsets()
-    if effective_submit_allow:
-        if s is None:
-            RunDisplay.no_session()
-            return
-        # Two branches, two different lookups. The stock guard is read from
-        # the module globals at call time, so a test that replaces it still
-        # replaces it. The guard of the notify feature is the budgeted one,
-        # read from the module globals of its own name.
-        if notify is not None:
-            guard = notify.guard_for(s)
-            notify.run_state.attach(
-                guard=guard, dispatcher=None, stop_event=None,
-            )
-        else:
-            guard = SessionGuard(login, s)
-        dispatcher, dispatcher_thread, stop_event = RunLogic.start_dispatcher(guard, progress)
-        if notify is not None:
-            notify.run_state.attach(dispatcher=dispatcher, stop_event=stop_event)
-
-    # -- 8. The alphas --------------------------------------------------------
-    RunLogic.generate_alphas(
-        expressions, operators, dispatcher, progress, effective_submit_allow,
-        config["FIELD_COUNTS"], config["ALPHA_COUNT"], config["WORKERS"],
-        run_state=notify.run_state if notify is not None else None,
-    )
-
-    # -- 9. The end of the submit pipeline ------------------------------------
-    if dispatcher is not None:
-        RunLogic.drain_dispatcher(dispatcher, dispatcher_thread, stop_event)
-
-        # The session died during the run: the guard has tried one re-login.
-        # If that did not work either (the token was revoked, or the persona
-        # could not be verified within PERSONA_TIMEOUT_SECONDS), the run
-        # stops here.
-        if dispatcher.session_dead:
-            RunDisplay.session_lost()
-
-        RunDisplay.run_summary(dispatcher, guard, result_offsets)
-
-    # -- 10. The summary of the run, by mail -----------------------------------
-    if notify is not None:
-        _mail_summary(notify, dispatcher, guard, session_start)
-
-
-def _mail_summary(notify, dispatcher, guard, session_start):
-    """Mail the summary of the run: the numbers and the alphas of this run.
-
-    The mail carries no persona link: the link is only useful while the
-    persona is waiting, and this mail is about a run that is over.
-
-    The attachments are the CSVs of THIS run: the alphas of the run in one
-    file, and one file per decision branch — the alphas that were
-    submitted, the ones that were blocked by a system error, the ones
-    whose check failed, the ones that were never eligible. A branch the
-    run never took has no file to attach.
-    """
-    lines = []
-    attachments = []
-    alphas = 0
-    report = SessionReport(session_start)
-    rows = report.rows()
-    try:
-        path = report.write_csv(const.RESULTS_DIR / "session_alphas.csv")
-        attachments.append(("session_alphas.csv", path.read_text(encoding="utf-8")))
-        alphas = len(rows)
-    except OSError as error:
-        print(f"[notify] session CSV not written: {error}")
-    for name, text in report.branch_files(rows).items():
-        attachments.append((name, text))
-    lines.append(f"Alphas của run: {alphas}")
-    lines.append(f"Session re-logins: {getattr(guard, 'refresh_count', 0)}")
-    lines.append(f"401 gặp: {getattr(guard, 'count_401', 0)}")
-    lines.append(f"Persona failed: {getattr(guard, 'persona_failed', False)}")
-    lines.append(f"Login hôm nay: {notify.counter.used()}/{notify.counter.limit}")
-    if notify.run_state.reason:
-        lines.append(f"Lý do dừng: {notify.run_state.reason}")
-    notify.mailer.send_summary(lines, attachments=attachments)
-
-
 if __name__ == "__main__":
-    main()
+    if "--serve" in sys.argv:
+        TriggerServer().serve(mail="--mail" in sys.argv)
+    elif "--install-service" in sys.argv:
+        path = SystemdService.install(mail="--mail" in sys.argv)
+        print(f"[service] unit written to {path}")
+        print("[service] systemctl --user daemon-reload")
+        print("[service] systemctl --user enable --now brain-trigger.service")
+    else:
+        main()

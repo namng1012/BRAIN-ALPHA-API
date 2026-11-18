@@ -161,6 +161,7 @@ class FakeDispatcher:
         self.items = []
         self.session_dead = False
         self.pbar = None
+        self.cancelled = False
         FakeDispatcher.instances.append(self)
 
     def pending_count(self):
@@ -173,7 +174,10 @@ class FakeDispatcher:
         return None
 
     def drain(self, timeout=None):
-        return None
+        return True
+
+    def cancel_pending(self):
+        self.cancelled = True
 
 
 class FakeGuard:
@@ -356,8 +360,11 @@ def test_every_generated_alpha_reaches_the_dispatcher(run):
 
     Printing an alpha and submitting it are two different things, and only
     the second one makes the run worth anything online.
+
+    FIELD_COUNTS is pinned to (2,) here: the test counts the alphas of ONE
+    batch, and the number of batches is a knob of the run, not of the test.
     """
-    run(overrides={"ALPHA_COUNT": 2})
+    run(overrides={"ALPHA_COUNT": 2, "FIELD_COUNTS": (2,)})
 
     dispatcher = FakeDispatcher.instances[-1]
     assert len(dispatcher.items) == 2
@@ -424,7 +431,7 @@ def test_an_offline_run_shows_no_payload_line(run):
 
 def test_the_batch_size_of_the_run_is_the_number_of_alphas(run, monkeypatch):
     """The run submits as many alphas as the knob says."""
-    text = run(overrides={"ALPHA_COUNT": 2})
+    text = run(overrides={"ALPHA_COUNT": 2, "FIELD_COUNTS": (2,)})
 
     assert "[1] N=2" in text
     assert "[2] N=2" in text

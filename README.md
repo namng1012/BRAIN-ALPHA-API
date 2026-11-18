@@ -1,0 +1,161 @@
+# Brain-Alpha-API
+
+Sinh FASTEXPR cho nền tảng WorldQuant BRAIN, backtest chúng qua API, và submit khi alpha đạt chuẩn.
+
+## Chạy
+
+```bash
+uv sync                 # cài đúng phiên bản trong uv.lock
+uv run main.py          # chạy pipeline (lệnh tái lập số liệu)
+uv run pytest           # test offline
+```
+
+Lệnh `uv run main.py` là **lệnh tái lập số liệu** của dự án: nó chạy toàn bộ pipeline. Server chờ (kích hoạt run từ xa) là lệnh khác:
+
+```bash
+uv run main.py --serve --mail   # server FastAPI trên 127.0.0.1:8770 + watcher mailbox
+
+export BRAIN_TRIGGER_TOKEN="..." # bắt buộc: không có token thì /run và /stop đều bị từ chối
+curl -s localhost:8770/health
+curl -s -X POST -H "Authorization: Bearer $BRAIN_TRIGGER_TOKEN" localhost:8770/run
+curl -s -X POST -H "Authorization: Bearer $BRAIN_TRIGGER_TOKEN" localhost:8770/stop
+```
+
+**Trigger từ xa bằng mail**: gửi mail (từ địa chỉ khác) tới `SMTP_USER` với subject `BRAIN RUN` — watcher poll mỗi 60 s. Không cần mở port: mail đi vào qua kết nối outbound.
+
+Thân mail có thể đặt knob của run, mỗi dòng một `KEY=VALUE` — `REGION`, `THEME`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS`:
+
+```
+REGION=USA,EUR
+FIELD_COUNTS=2,3
+ALPHA_COUNT=20
+```
+
+Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme không có trong `Docs/categoryid.md`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/notify.md` §13.
+
+Cài service để server sống qua reboot (đã chạy trên máy này):
+
+```bash
+uv run main.py --install-service --mail
+```
+
+Lệnh này in ra 3 dòng hướng dẫn tiếp theo — chạy chúng để nạp lại unit và bật service.
+
+**Script tiện lợi** (`scripts/`):
+
+```bash
+scripts/start_server.sh            # bật server, tách khỏi terminal (đóng shell vẫn chạy)
+scripts/start_server.sh status     # trạng thái + log gần nhất
+scripts/start_server.sh stop       # dừng server
+scripts/install_autostart.sh       # cài luật "tự chạy khi mở máy" (systemd + linger)
+scripts/install_autostart.sh --autostart   # thay bằng XDG autostart (login desktop)
+```
+
+Token của server nằm ở `.brain/trigger_token` (chmod 600), sinh tự động nếu chưa có. `start_server.sh` in ra token mỗi lần bật. Dùng:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $(cat .brain/trigger_token)" localhost:8770/run
+```
+
+Chi tiết ở [Docs/notify.md](Docs/notify.md) §7.4 (cả 5 bước đã xong) và §11.
+
+## Cấu trúc
+
+```
+main.py                 # entry point: knob của một run + RunDisplay + RunLogic + main()
+Functions/
+├── constants.py        # toàn bộ hằng số: đường dẫn, ngưỡng, schema
+├── auth/               # BrainLogin (login + persona), SessionGuard (401 → re-login)
+├── catalog/            # cache .npz theo scope × field type, CatalogBuilder, OperatorTable
+├── generation/         # ExpressionBuilder, operator_builders, AlphaWorker, llm/
+├── submit/             # dispatcher (3 slot), brain_api, quota, result_store, registry
+├── display/            # những gì hiện ra terminal
+├── notify/             # email persona, watchdog session, ngân sách login
+├── pipeline/           # RunPipeline, StopHandler — thứ tự các bước của một run
+├── trigger/            # RunTrigger, MailTrigger, TriggerServer, SystemdService, knobs
+├── utils/              # IntegerSampler, FloatSampler
+└── testing/            # fake platform cho test offline
+config/scopes.yaml      # snapshot của OPTIONS /simulations (41 scope)
+cache/                  # catalog .npz + operators.csv (gitignored)
+results/                # CSV kết quả + trace, chia theo ngày (gitignored)
+│   ├── submit_quota.log   # file DUY NHẤT ở gốc: cửa sổ quota 24h cắt qua nửa đêm
+│   └── 2026-11-15/       # folder của một ngày (UTC+7): 5 CSV outcome, alphas/,
+│                          # submit_trace.log, submitted_alphas.jsonl, session_*.csv
+.brain/                 # session cookie, link persona, log login, run.lock (gitignored)
+Docs/                   # tài liệu kỹ thuật
+Diary/                  # nhật ký nghiên cứu (append-only)
+```
+
+## Cấu hình một run
+
+Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những giá trị **đổi số liệu**:
+
+| Knob | Mặc định | Ý nghĩa |
+|---|---|---|
+| `FIELD_COUNTS` | `(2, 3)` | số field mỗi expression, theo từng batch |
+| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy |
+| `WORKERS` | `16` | số tiến trình sinh expression |
+| `OPERATOR_LIMIT` | `14` | ngân sách operator của một FASTEXPR (trần platform: 64) |
+| `JOIN_COST` | `2` | chi phí operator của một join (thực tế là 3) |
+| `POST_WRAPPERS` | `1` | số wrapper trên cây đã join |
+| `MIN_COVERAGE` | `0.8` | ngưỡng coverage + dateCoverage của một field |
+| `MAX_VALUE_SCORE` / `MIN_VALUE_SCORE` | `4` / `1` | cắt dataset theo `dataset_valueScore` |
+| `REGION` | `['GLB']` | region được draw (rỗng = đều 11 region) |
+| `THEME` | `[]` | giới hạn categoryid (rỗng = đều) |
+| `LOGIN_ALLOW` | `True` | `False` ⇒ offline, chỉ đọc cache |
+| `LOGIN_DAILY_LIMIT` | `15` | số login tối đa của ngày (platform cho 25) |
+
+## Ngân sách
+
+| Tài nguyên | Giới hạn | Nơi kiểm soát |
+|---|---|---|
+| Login / ngày | platform 25, dự án dùng **15** | `LoginCounter` (`.brain/login_log.txt`, ngày UTC) |
+| Login / phút | platform 5 | không vượt 1 login mỗi lần cần |
+| Submit / ngày | **4** | `SubmitQuota` (cửa sổ 24h neo 15:00 UTC+7) |
+| Simulation đồng thời | platform 7, dự án dùng **3** | `SUBMIT_SLOTS` |
+| Operator / expression | platform 64, dự án dùng **14** | `OPERATOR_LIMIT` |
+| Tuổi link persona | **240 s** (đo trên platform) | `PERSONA_TIMEOUT_SECONDS` |
+
+## Tài liệu
+
+| File | Nội dung |
+|---|---|
+| [Docs/Login.md](Docs/Login.md) | đăng nhập BRAIN, persona, cache session, ngưỡng re-login |
+| [Docs/notify.md](Docs/notify.md) | feature notify (email persona, watchdog, ngân sách login) + server trigger |
+| [Docs/data-description.md](Docs/data-description.md) | cấu trúc dữ liệu, scope, catalog |
+| [Docs/data-field-sampling.md](Docs/data-field-sampling.md) | cách lấy mẫu field, coverage, valueScore |
+| [Docs/expression-builder.md](Docs/expression-builder.md) | sinh FASTEXPR, ngân sách operator, profile, replicate |
+| [Docs/ace-simulation.md](Docs/ace-simulation.md) | submit pipeline, quota, 429, check của platform |
+| [Docs/all-operators.md](Docs/all-operators.md) | bảng operator của platform |
+| [Docs/readable-alpha.md](Docs/readable-alpha.md) | dựng bản đọc được của expression |
+| [Docs/alpha-description.md](Docs/alpha-description.md) | sinh description cho alpha |
+| [Docs/categoryid.md](Docs/categoryid.md) | categoryid và cách lọc theo theme |
+| [Docs/expression-search-experimental.md](Docs/expression-search-experimental.md) | hướng tìm expression tốt (chưa triển khai) |
+
+## Biến môi trường
+
+`.env` (gitignored):
+
+```
+BRAIN_CREDENTIALS=["email@example.com","password"]
+BRAIN_API_URL=https://api.worldquantbrain.com     # tuỳ chọn
+BRAIN_RESULTS_DIR=/path/to/results                 # tuỳ chọn
+```
+
+`.env` cho feature notify (gitignored, giá trị thật):
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=...
+SMTP_PASSWORD=...
+NOTIFY_EMAIL=...
+```
+
+`BRAIN_NOTIFY=1` bật feature notify. Biến này được đọc từ `os.environ`, **không** từ `.env` — xem [Docs/notify.md](Docs/notify.md) §1.
+
+## Quy ước
+
+- `uv` là package manager duy nhất. `uv.lock` là nguồn sự thật.
+- `ACE_API__Gold_/` là **reference code** của WorldQuant, chỉ đọc — không sửa.
+- Mọi thay đổi hành vi đều ghi vào `Diary/` (3 file: `conversation-log.md`, `code-technique.md`, `methodology.md`).

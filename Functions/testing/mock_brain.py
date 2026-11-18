@@ -437,6 +437,15 @@ def _make_handler(mock):
             else:
                 self._send(404, {"detail": "not found"})
 
+        def do_DELETE(self):
+            path = urlparse(self.path).path
+            mock.record("DELETE", path)
+            parts = [p for p in path.split("/") if p]
+            if len(parts) == 2 and parts[0] == "simulations":
+                self._delete_simulation(parts[1])
+            else:
+                self._send(404, {"detail": "not found"})
+
         def do_PATCH(self):
             path = urlparse(self.path).path
             body = self._read_body()
@@ -497,6 +506,21 @@ def _make_handler(mock):
             if mode == "no_alpha":
                 self._send(200, {"status": "COMPLETE"}, headers={"Retry-After": retry_after})
                 return
+            if mode == "stuck":
+                # The simulation the platform parks at 10 % and never moves
+                # (measured on the real platform 2026-11-17: the answer is
+                # HTTP 200 with {"progress": 0.1} and a Retry-After, for as
+                # long as the client keeps asking). The alpha it will
+                # produce is never produced — the client has to give the
+                # slot back on its own.
+                with mock._lock:
+                    alive = sim_id in mock._simulations
+                if not alive:
+                    self._send(404, {"detail": "not found"})
+                    return
+                self._send(200, {"progress": 0.1},
+                           headers={"Retry-After": mock.plan.get("stuck_retry_after", 1)})
+                return
             alpha_id = mock._simulations.get(sim_id)
             if alpha_id is None:
                 self._send(404, {"detail": "not found"})
@@ -538,6 +562,23 @@ def _make_handler(mock):
                 mock._sim_done_at.setdefault(sim_id, time.monotonic())
             self._send(200, {"status": "COMPLETE", "alpha": alpha_id},
                        headers={"Retry-After": retry_after})
+
+        def _delete_simulation(self, sim_id):
+            """Cancel a simulation.
+
+            The real platform answers 200 and the simulation is gone: a GET
+            of the same url answers 404 afterwards. The mock does the same,
+            so a test can assert both that the cancellation was asked for
+            and that the simulation is really off the platform.
+            """
+            with mock._lock:
+                existed = sim_id in mock._simulations
+                mock._simulations.pop(sim_id, None)
+                mock._sim_posted_at.pop(sim_id, None)
+            if not existed:
+                self._send(404, {"detail": "not found"})
+                return
+            self._send(200, {"detail": "simulation cancelled"})
 
         def _get_alpha(self, alpha_id):
             alpha = mock._alphas.get(alpha_id)

@@ -9,12 +9,19 @@ Brain-Alpha-API/
 ├── main.py                    # entry point, gọi BrainLogin
 ├── Functions/
 │   ├── __init__.py
-│   └── auth/
-│       ├── __init__.py
-│       └── login.py           # class BrainLogin — toàn bộ logic đăng nhập
+│   ├── auth/
+│   │   ├── __init__.py
+│   │   ├── login.py           # class BrainLogin — toàn bộ logic đăng nhập
+│   │   └── session_guard.py   # class SessionGuard — 401 → re-login 1 lần
+│   ├── notify/                # feature notify (xem Docs/notify.md)
+│   │   ├── login.py           # class LoginTracker — bọc BrainLogin, đếm login
+│   │   ├── state.py           # class LoginCounter + RunState
+│   │   └── ...
+│   └── constants.py           # PERSONA_TIMEOUT_SECONDS, RELOGIN_THRESHOLD_SECONDS…
 └── .brain/                    # runtime state
     ├── session.json           # cache cookie (JWT)
-    └── persona_url.txt        # link xác minh persona (tạm, xoá khi login OK)
+    ├── persona_url.txt        # link xác minh persona (tạm, xoá khi login OK)
+    └── login_log.txt          # lịch sử login của ngày (chỉ khi BRAIN_NOTIFY=1)
 ```
 
 `BrainLogin` là class có state (`base_url`, `state_dir`, các path), nên các method là **instance method** — không dùng global.
@@ -88,8 +95,12 @@ while True:
 ```
 
 - `PERSONA_POLL_INTERVAL_SECONDS = 5` — nhịp hỏi server
-- `PERSONA_TIMEOUT_SECONDS = 600` — bỏ sau 10 phút
+- `PERSONA_TIMEOUT_SECONDS = 240` — bỏ sau **4 phút**
 - Dùng `time.monotonic()` chứ không phải `time.time()`: monotonic không bị ảnh hưởng bởi đổi đồng hồ hệ thống (NTP sync, đổi múi giờ).
+
+**Vì sao 240 s, không 600 s.** Timeout này **không phải** ngân sách kiên nhẫn — nó là **thời gian sống của link**. Đo trên platform (2026-11-11, trình duyệt): trang Persona trả lời *"Session expired — request a new link"* khoảng **4 phút** sau khi inquiry được tạo, trong khi API vẫn trả `403 INQUIRY_INCOMPLETE` — link chết **không phân biệt được** với link chưa xác minh từ phía API. Nên client không thể phát hiện link chết; nó chỉ có thể dừng **trước khi** nó xảy ra.
+
+Bản cũ chờ 600 s ⇒ poll một link đã chết thêm 6 phút rồi bỏ, **không** đưa ra link mới nào, và tiêu 1 login của ngày vào việc vô ích. Đổi sang 240 s là chờ đúng bằng tuổi thọ của link.
 
 ### 4.2 Link persona lưu ra file
 
@@ -125,6 +136,16 @@ Logic: re-auth **trước khi** session chết, chứ không phải sau — đ�
 
 `check_login()` bắt lỗi trả về `0` = coi như hết hạn → login lại.
 
+**Hai lớp bảo vệ quanh session.** `RELOGIN_THRESHOLD_SECONDS` chỉ là *ngưỡng thời gian*; cơ chế **chủ động** gia hạn session nằm ở feature notify:
+
+| Lớp | Cơ chế | Khi nào |
+|---|---|---|
+| Phản ứng | `SessionGuard` (stock) | 401 trả về → re-login **1 lần** rồi bỏ |
+| Phản ứng | `BudgetedSessionGuard` (notify) | 401 → re-login lại được, tới khi hết ngân sách ngày |
+| Chủ động | `SessionWatchdog` (notify) | đọc `GET /authentication` (read-only, **không** tốn login) mỗi 120 s; khi token còn `< 1000 s` thì renew trước khi nó chết |
+
+Watchdog renew **trước** khi session chết, không phải sau. Lý do: stock guard chỉ thấy 401 ⇒ phản ứng *sau* khi session đã chết, tức là giữa chừng một run có thể gặp session chết. Watchdog đọc thời gian còn lại nên đi trước. Xem `Docs/notify.md`.
+
 ### 4.5 `s.auth = (email, password)`
 
 `requests` gửi HTTP Basic Auth header. Ở bước POST `/authentication` đầu tiên, server dùng header này để biết *ai* đang xin xác minh, rồi mới trả về `inquiry` tương ứng.
@@ -150,6 +171,8 @@ uv run main.py
 ```
 
 Cache còn sống → in `Reusing cached session, valid for <n>s`. Hết hạn → in link persona, chờ xác minh.
+
+> `uv run main.py` là lệnh **tái lập số liệu** của dự án — nó chạy pipeline. Lệnh này được ghi lại trong `Diary/methodology.md` và phải giữ nguyên hành vi. Server chờ (trigger từ xa) là lệnh khác: `uv run main.py --serve` — xem `Docs/notify.md`.
 
 ### 6.2 Case SSH: máy A chạy code, máy B xác minh
 
@@ -177,6 +200,8 @@ ssh user@machine-A 'tail -f ~/Brain-Alpha-API/login.log'
 
 Cả 3 cách đều chỉ cần **mở link trên máy B**; script tự hoàn tất sau khi xác minh.
 
+**Cách 4 — không cần terminal nào: link được gửi bằng email.** Bật feature notify (`BRAIN_NOTIFY=1`) thì `PersonaWatcher` theo dõi `.brain/persona_url.txt` và **gửi mail link xác minh** tới `NOTIFY_EMAIL` ngay khi platform viết ra link. Người nhận chỉ cần mở link trên điện thoại; run không cần terminal, không cần SSH. Xem `Docs/notify.md`.
+
 ## 7. Kiểm tra session đã sống chưa
 
 ```bash
@@ -193,11 +218,14 @@ print(login.check_login(s), 'seconds left')
 | Triệu chứng | Nguyên nhân |
 |---|---|
 | `Incorrect email or password` | `401` mà `WWW-Authenticate` ≠ `persona` → sai credential |
-| `Biometrics authentication timed out` | Xác minh persona chưa hoàn tất trong 10 phút |
+| `Biometrics authentication timed out` | Xác minh persona chưa hoàn tất trong **4 phút** (`PERSONA_TIMEOUT_SECONDS = 240`) — link đã chết, cần link mới |
 | Persona từ chối | Ảnh/giọng không đạt chuẩn → làm lại inquiry mới |
 | `401` khi gọi API dù cache còn "sống" | Session bị server revoke → xoá `.brain/session.json` rồi chạy lại |
+| Run dừng với `persona_timeout` | Tín hiệu của `MAX_PERSONA_ATTEMPTS = 1`: không có lần thử thứ hai, vì platform chỉ cho 25 login/ngày |
+| Run dừng với `login_cap` | Đã dùng hết `LOGIN_DAILY_LIMIT = 15` login của ngày (UTC) |
+| Run dừng với `session_dead` | Session chết và **không** gia hạn được (watchdog đã thử 3 lần liên tiếp) |
 
 ## 9. Ghi chú lịch sử
 
 - `Functions/auth/login.py` là bản rút gọn từ `ACE_API__Gold_/ace_lib.py`: thay logic `input()` bằng poll + timeout, bổ sung cơ chế lưu link persona ra file cho môi trường SSH, và gom toàn bộ vào class `BrainLogin`.
-- `main.py` chỉ còn là entry point mỏng.
+- `main.py` là entry point: knob của một run + `main()` + `_run_the_pipeline()` + `RunTrigger`/`serve()` (server trigger). Xem [notify.md](notify.md) §7.

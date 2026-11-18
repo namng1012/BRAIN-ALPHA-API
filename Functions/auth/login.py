@@ -47,9 +47,17 @@ class BrainLogin:
         0 here means "the session is over", and the caller has to log in
         again. The expiry is read off the JWT the platform gave us, so it
         is the platform's own number and not a local estimate.
+
+        The read has a TIMEOUT. It is a read-only call, and the watchdog
+        makes one every WATCHDOG_INTERVAL to learn how much life the token
+        has left: a platform that answers slowly would block the watchdog
+        thread for ever, and a watchdog that is blocked renews nothing and
+        mails nothing — the run would lose its session without a word.
         """
         try:
-            expiry = s.get(self.base_url + "/authentication").json()["token"]["expiry"]
+            expiry = s.get(self.base_url + "/authentication",
+                           timeout=const.SESSION_CHECK_TIMEOUT_SECONDS
+                           ).json()["token"]["expiry"]
         except Exception:
             return 0
         return int(expiry)
@@ -80,7 +88,8 @@ class BrainLogin:
         """Authenticate against /authentication, following the persona biometric flow."""
         s = requests.Session()
         s.auth = (email, password)
-        r = s.post(self.base_url + "/authentication")
+        r = s.post(self.base_url + "/authentication",
+                   timeout=const.SESSION_CHECK_TIMEOUT_SECONDS)
 
         if r.status_code == requests.status_codes.codes.unauthorized:
             if r.headers.get("WWW-Authenticate") == "persona":
@@ -96,17 +105,37 @@ class BrainLogin:
                 )
                 deadline = time.monotonic() + const.PERSONA_TIMEOUT_SECONDS
                 while True:
-                    if s.post(inquiry_url).status_code == 201:
+                    # The poll is bounded by the time that is LEFT, not by a
+                    # fixed timeout: a platform that stops answering must not
+                    # hold this call past the deadline, or the loop below
+                    # would never notice that the link is dead.
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
                         break
-                    if time.monotonic() > deadline:
-                        print(
-                            "\nBiometrics authentication timed out after "
-                            f"{const.PERSONA_TIMEOUT_SECONDS}s\n"
-                        )
-                        return None
+                    try:
+                        verified = s.post(inquiry_url, timeout=remaining).status_code == 201
+                    except requests.exceptions.RequestException:
+                        # The platform did not answer. The persona is simply
+                        # not confirmed YET: the link is still alive, and the
+                        # deadline below is what ends the wait.
+                        verified = False
+                    if verified:
+                        return s
                     time.sleep(const.PERSONA_POLL_INTERVAL_SECONDS)
+                print(
+                    "\nBiometrics authentication timed out after "
+                    f"{const.PERSONA_TIMEOUT_SECONDS}s\n"
+                )
+                # The link is dead: the inquiry is over. The file is
+                # deleted, or the next run's watcher reads it and mails
+                # a link that cannot be opened — a link that would be
+                # spent for nothing and would look like a second
+                # persona request to the operator.
+                self.persona_url_path.unlink(missing_ok=True)
+                return None
             else:
                 print("\nIncorrect email or password\n")
+                self.persona_url_path.unlink(missing_ok=True)
                 return None
 
         return s

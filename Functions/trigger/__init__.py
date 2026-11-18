@@ -1,0 +1,62 @@
+"""The trigger: what asks the server for a run.
+
+Three things live here, and they are the three ways a run is asked for:
+
+- `RunTrigger` (process.py): the child run itself — the lock file, the
+  process group, the stop;
+- `MailTrigger` (mail_trigger.py): the mailbox that carries the order;
+- `TriggerServer` (server.py) and `SystemdService` (service.py): the
+  server that waits, and the unit that keeps it alive;
+- `TriggerKnobs` (knobs.py): the values a trigger may change.
+"""
+
+from Functions.trigger.knobs import (
+    MAIL_KNOBS,
+    MAX_ALPHA_COUNT,
+    MAX_FIELD_COUNT,
+    MAX_WORKERS,
+    RUN_OVERRIDES_ENV,
+    TriggerKnobs,
+)
+from Functions.trigger.mail_trigger import (
+    MAIL_POLL_SECONDS,
+    MAIL_SCAN_LIMIT,
+    STATUS_PHRASES,
+    STOP_PHRASES,
+    STOP_SEARCH_SUBJECTS,
+    TRIGGER_STOP_SUBJECT,
+    TRIGGER_SUBJECT,
+    MailTrigger,
+)
+from Functions.trigger.process import (
+    LOG_TAIL_LINES,
+    MAIL_THREAD_ENV,
+    RunTrigger,
+    default_lock_path,
+)
+from Functions.trigger.server import TRIGGER_TOKEN_ENV, TriggerServer
+from Functions.trigger.service import SystemdService
+
+__all__ = [
+    "LOG_TAIL_LINES",
+    "MAIL_KNOBS",
+    "MAIL_POLL_SECONDS",
+    "MAIL_SCAN_LIMIT",
+    "MAIL_THREAD_ENV",
+    "MAX_ALPHA_COUNT",
+    "MAX_FIELD_COUNT",
+    "MAX_WORKERS",
+    "RUN_OVERRIDES_ENV",
+    "STATUS_PHRASES",
+    "STOP_PHRASES",
+    "STOP_SEARCH_SUBJECTS",
+    "TRIGGER_STOP_SUBJECT",
+    "TRIGGER_SUBJECT",
+    "TRIGGER_TOKEN_ENV",
+    "MailTrigger",
+    "RunTrigger",
+    "SystemdService",
+    "TriggerKnobs",
+    "TriggerServer",
+    "default_lock_path",
+]

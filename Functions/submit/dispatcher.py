@@ -75,6 +75,10 @@ class SubmitDispatcher:
         # already used, or the persona could not be verified. The slots stop
         # and the run ends.
         self.session_dead = False
+        # Set when the run was told to stop but the simulations that are
+        # already on the platform may still be finished. The dispatcher
+        # stops taking NEW payloads and keeps the ones it is working on.
+        self._draining = False
         self._lock = threading.Lock()  # protects the file writes of the slots
         self._trace_lock = threading.Lock()  # protects the trace file only
         self._active = 0               # slots currently working on something
@@ -96,8 +100,31 @@ class SubmitDispatcher:
         return len(self.queue_reverse) + len(self.queue_normal)
 
     def enqueue(self, item, reverse=False):
-        """Put a payload on the queue."""
-        (self.queue_reverse if reverse else self.queue_normal).append(item)
+        """Put a payload on the queue.
+
+        A payload that arrives after the run was told to stop is refused:
+        the simulation it would start is a new simulation, and the
+        operator asked for no more of them.
+        """
+        with self._lock:
+            if self._draining:
+                return
+            (self.queue_reverse if reverse else self.queue_normal).append(item)
+
+    def begin_drain(self):
+        """Stop taking new payloads, keep the simulations that are running.
+
+        The stop of a run is not a reason to throw away the alphas that
+        are already on the platform: the simulation keeps running there
+        and its result is what the operator asked for. So the payloads
+        that were never posted are dropped — posting them now would be a
+        new simulation the operator did not ask for — and the ones that
+        are being polled are left to finish.
+        """
+        with self._lock:
+            self._draining = True
+            self.queue_reverse.clear()
+            self.queue_normal.clear()
 
     def _enqueue_poll(self, progress_url):
         """Put a progress_url back on the poll queue, once.
@@ -129,6 +156,15 @@ class SubmitDispatcher:
         if self.session_dead:
             return None
         with self._lock:
+            if self._draining:
+                # The run was told to stop: no new simulation is posted,
+                # but the ones that are already on the platform are still
+                # polled to the end.
+                if not self.poll_queue:
+                    return None
+                job = ("poll", self.poll_queue.popleft())
+                self._active += 1
+                return job
             if self.queue_reverse:
                 job_item = self.queue_reverse.popleft()
                 # The reverse readable form is printed HERE, not when the
@@ -238,7 +274,8 @@ class SubmitDispatcher:
             # the alpha_id of the interrupted simulation is still recovered
             # instead of simulating it again.
             result = self.api.poll_simulation(progress_url,
-                                              timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
+                                              timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
+                                              budget=const.SUBMIT_POLL_BUDGET_SECONDS)
             if self.guard.dead:
                 self.session_dead = True
                 self._log({"alpha_id": None, "source": item["source"],
@@ -249,8 +286,30 @@ class SubmitDispatcher:
                 # The simulation ran on the server and produced no alpha. It
                 # is NOT simulated again: that would create an extra alpha
                 # and waste quota.
-                self.registry.complete(progress_url)
-                if result.get("error") == "timeout":
+                #
+                # The claim: whoever takes the simulation out of the registry
+                # owns it and writes its row. Without this check the row
+                # would be written twice — by this slot and by the run that
+                # cancelled the simulation when the drain gave up.
+                if not self.registry.complete(progress_url):
+                    return
+                if result.get("error") == "poll budget exceeded":
+                    # The platform had the whole budget and the simulation is
+                    # still not done — it is one of the ones the platform
+                    # parks at `progress: 0.1` (measured 2026-11-17). The
+                    # slot is taken back, and the simulation is cancelled on
+                    # the platform: a simulation left in the platform's queue
+                    # occupies one of its concurrency slots (the limit is 7)
+                    # and makes every new simulation of the run pay for it
+                    # with a 429. This is a SYSTEM error, not a verdict on
+                    # the alpha — the expression is not what is wrong.
+                    status = self.api.cancel_simulation(progress_url)
+                    reason = ("Poll budget hết hạn — nền tảng không hoàn tất "
+                              "simulation trong thời hạn, simulation đã bị huỷ "
+                              f"(HTTP {status}). Đây là lỗi hệ thống, không phải lỗi "
+                              "của alpha. Thử lại ngày mai.")
+                    outcome = "submit_error"
+                elif result.get("error") == "timeout":
                     # The platform stopped answering the poll. The
                     # simulation keeps running on its side, so the alpha
                     # may still be born — it is a SYSTEM error, not a
@@ -260,6 +319,16 @@ class SubmitDispatcher:
                     reason = ("Poll simulation timeout — nền tảng không trả kết quả "
                               "trong thời hạn. Simulation vẫn chạy trên server, alpha "
                               "có thể vẫn được tạo; đây là lỗi hệ thống, không phải "
+                              "lỗi của alpha. Thử lại ngày mai.")
+                    outcome = "submit_error"
+                elif result.get("error") == "simulation gone (HTTP 404)":
+                    # The simulation is gone from the platform: it was
+                    # deleted (by the run that cancelled it, or by the
+                    # platform itself). The expression is not what is
+                    # wrong — the SYSTEM is — so it goes to submitable.csv
+                    # with the other system errors.
+                    reason = ("Simulation không còn trên nền tảng (HTTP 404) — đã bị "
+                              "huỷ hoặc bị nền tảng dọn. Đây là lỗi hệ thống, không phải "
                               "lỗi của alpha. Thử lại ngày mai.")
                     outcome = "submit_error"
                 else:
@@ -890,3 +959,43 @@ class SubmitDispatcher:
                 return True
             time.sleep(0.05)
         return False
+
+    def cancel_pending(self):
+        """Cancel the simulations that are still on the platform.
+
+        Called when the drain gave up: the drain timeout
+        (`SUBMIT_DRAIN_TIMEOUT_SECONDS`) is shorter than the poll budget
+        (`SUBMIT_POLL_BUDGET_SECONDS`), so the poll never reaches the
+        branch that cancels a stuck simulation on its own. Walking away
+        from the simulations that are still running would leave them in
+        the platform's queue, where each of them holds one of the seven
+        concurrency slots for the rest of the day — and every new
+        simulation of the next run pays for it with a 429.
+
+        Every simulation that is cancelled here also gets its row: it is a
+        SYSTEM error (the expression is not what is wrong), so it goes to
+        submitable.csv — "try again tomorrow". The claim of the registry
+        is taken first, so a slot that is polling the same simulation at
+        the same moment does not write a second row for it.
+
+        Returns the number of simulations that were cancelled.
+        """
+        cancelled = 0
+        for item in self.registry.pending_items():
+            progress_url = item.get("progress_url")
+            if progress_url is None:
+                continue
+            if not self.registry.complete(progress_url):
+                # A slot owns this simulation: it is polling it right now
+                # and it will write the row itself.
+                continue
+            status = self.api.cancel_simulation(progress_url)
+            reason = ("Run kết thúc trước khi simulation xong — simulation đã bị "
+                      f"huỷ trên platform (HTTP {status}). Đây là lỗi hệ thống, "
+                      "không phải lỗi của alpha. Thử lại ngày mai.")
+            self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
+            with self._lock:
+                self.store.save_failure(item, item.get("simulated_at"), reason,
+                                        outcome="submit_error")
+            cancelled += 1
+        return cancelled

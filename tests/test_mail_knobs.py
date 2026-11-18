@@ -1,0 +1,250 @@
+"""The knobs a trigger mail sets: which ones, and which values are legal.
+
+The knobs are the values of `config` in `main()` that a mail may change:
+the region, the theme, the number of leaves and the number of alphas.
+They travel from the mail to the run through the environment of the run,
+as JSON, so a tuple keeps its shape.
+"""
+
+import json
+
+import pytest
+
+import main
+
+
+# -- the knobs of a mail body ------------------------------------------------
+
+
+def test_an_empty_body_sets_nothing():
+    knobs, error = main.parse_mail_knobs("")
+
+    assert knobs == {}
+    assert error is None
+
+
+def test_the_region_of_the_mail():
+    knobs, error = main.parse_mail_knobs("REGION=USA,EUR")
+
+    assert error is None
+    assert knobs["REGION"] == ["USA", "EUR"]
+
+
+def test_the_theme_of_the_mail():
+    knobs, error = main.parse_mail_knobs("THEME=model,news")
+
+    assert error is None
+    assert knobs["THEME"] == ["model", "news"]
+
+
+def test_the_field_counts_of_the_mail_stay_a_tuple():
+    """`FIELD_COUNTS=(2,3)` must not become the string "2,3"."""
+    knobs, error = main.parse_mail_knobs("FIELD_COUNTS=2,3")
+
+    assert error is None
+    assert knobs["FIELD_COUNTS"] == (2, 3)
+
+
+def test_the_alpha_count_of_the_mail():
+    knobs, error = main.parse_mail_knobs("ALPHA_COUNT=10")
+
+    assert error is None
+    assert knobs["ALPHA_COUNT"] == 10
+
+
+def test_the_workers_of_the_mail():
+    knobs, error = main.parse_mail_knobs("WORKERS=8")
+
+    assert error is None
+    assert knobs["WORKERS"] == 8
+
+
+def test_a_mail_may_set_several_knobs():
+    body = "REGION=USA\nALPHA_COUNT=20\nFIELD_COUNTS=2\n"
+
+    knobs, error = main.parse_mail_knobs(body)
+
+    assert error is None
+    assert knobs == {"REGION": ["USA"], "ALPHA_COUNT": 20, "FIELD_COUNTS": (2,)}
+
+
+def test_a_line_that_is_not_a_knob_is_ignored():
+    """The mail may carry a salutation."""
+    body = "Hi,\nplease run this.\nREGION=USA\nthanks\n"
+
+    knobs, error = main.parse_mail_knobs(body)
+
+    assert error is None
+    assert knobs == {"REGION": ["USA"]}
+
+
+def test_a_knob_that_is_not_on_the_list_cannot_be_set():
+    """The list of the knobs is the whole surface a mail can reach."""
+    knobs, error = main.parse_mail_knobs("LOGIN_ALLOW=False")
+
+    assert knobs == {}
+    assert error is None
+
+
+def test_the_spaces_around_a_knob_are_ignored():
+    knobs, error = main.parse_mail_knobs("  REGION  =  USA  ")
+
+    assert error is None
+    assert knobs["REGION"] == ["USA"]
+
+
+# -- the values that are refused ----------------------------------------------
+
+
+def test_an_unknown_region_is_refused():
+    knobs, error = main.parse_mail_knobs("REGION=XXX")
+
+    assert knobs is None
+    assert "region unknown" in error
+
+
+def test_an_unknown_theme_is_refused():
+    knobs, error = main.parse_mail_knobs("THEME=unicorns")
+
+    assert knobs is None
+    assert "theme unknown" in error
+
+
+def test_a_region_that_is_not_a_number_is_refused():
+    knobs, error = main.parse_mail_knobs("ALPHA_COUNT=lots")
+
+    assert knobs is None
+    assert "not a number" in error
+
+
+def test_an_alpha_count_beyond_the_quota_is_refused():
+    """Each alpha costs one simulation slot of the platform."""
+    knobs, error = main.parse_mail_knobs("ALPHA_COUNT=500")
+
+    assert knobs is None
+    assert "between 1 and" in error
+
+
+def test_a_field_count_beyond_the_operator_budget_is_refused():
+    """n leaves need n-1 joins, and the operator budget is 14."""
+    knobs, error = main.parse_mail_knobs("FIELD_COUNTS=9")
+
+    assert knobs is None
+    assert "between 1 and" in error
+
+
+def test_an_empty_region_is_refused():
+    knobs, error = main.parse_mail_knobs("REGION=")
+
+    assert knobs is None
+    assert error is not None
+
+
+# -- the trip to the run -----------------------------------------------------
+
+
+def test_the_knobs_travel_to_the_run_as_json(monkeypatch):
+    """The run reads them from its environment, once, at its start."""
+    monkeypatch.setenv(main.RUN_OVERRIDES_ENV,
+                       json.dumps({"REGION": ["USA"], "FIELD_COUNTS": (2, 3)}))
+
+    overrides = main.run_overrides_from_env()
+
+    assert overrides["REGION"] == ["USA"]
+    assert overrides["FIELD_COUNTS"] == (2, 3)
+
+
+def test_a_run_without_knobs_keeps_its_defaults(monkeypatch):
+    monkeypatch.delenv(main.RUN_OVERRIDES_ENV, raising=False)
+
+    assert main.run_overrides_from_env() == {}
+
+
+def test_broken_json_keeps_the_defaults(monkeypatch):
+    monkeypatch.setenv(main.RUN_OVERRIDES_ENV, "{not json")
+
+    assert main.run_overrides_from_env() == {}
+
+
+def test_a_knob_that_is_not_on_the_list_does_not_reach_the_run(monkeypatch):
+    monkeypatch.setenv(main.RUN_OVERRIDES_ENV,
+                       json.dumps({"REGION": ["USA"], "LOGIN_ALLOW": False}))
+
+    overrides = main.run_overrides_from_env()
+
+    assert overrides == {"REGION": ["USA"]}
+
+
+def test_the_environment_of_the_run_carries_the_knobs(tmp_path, monkeypatch):
+    """The child process is the one that has to carry them."""
+    captured = {}
+
+    class FakePopen:
+        pid = 4242
+
+        def __init__(self, command, **kwargs):
+            captured["env"] = kwargs["env"]
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
+    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+                              lock_path=tmp_path / "run.lock")
+
+    trigger.start(overrides={"REGION": ["USA"], "ALPHA_COUNT": 10})
+
+    assert json.loads(captured["env"][main.RUN_OVERRIDES_ENV]) == {
+        "REGION": ["USA"], "ALPHA_COUNT": 10}
+
+
+def test_a_run_without_knobs_carries_no_environment(tmp_path, monkeypatch):
+    captured = {}
+
+    class FakePopen:
+        pid = 4242
+
+        def __init__(self, command, **kwargs):
+            captured["env"] = kwargs["env"]
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
+    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+                              lock_path=tmp_path / "run.lock")
+
+    trigger.start()
+
+    assert main.RUN_OVERRIDES_ENV not in captured["env"]
+
+
+# -- the knobs reach the run -------------------------------------------------
+
+
+def test_the_mail_carries_its_knobs_to_the_run(monkeypatch):
+    """The end of the road: the knobs of the mail are the knobs of the run."""
+    import email.message
+
+    from tests.test_mail_trigger import FakeTrigger, make_watcher
+
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(
+        monkeypatch, ["BRAIN RUN"], trigger,
+        bodies=["REGION=USA\nALPHA_COUNT=10\n"])
+
+    assert watcher.poll_once() is True
+    assert trigger.overrides == [{"REGION": ["USA"], "ALPHA_COUNT": 10}]
+
+
+def test_a_mail_with_a_bad_knob_starts_no_run(monkeypatch):
+    from tests.test_mail_trigger import FakeTrigger, make_watcher
+
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(
+        monkeypatch, ["BRAIN RUN"], trigger, bodies=["REGION=XXX\n"])
+
+    assert watcher.poll_once() is False
+    assert trigger.calls == 0

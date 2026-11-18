@@ -4739,3 +4739,762 @@
 **Open questions:** (1) 1/91 alpha lỗi do **platform**: `status=ERROR` — *"Your simulation has been running too long... consider to reduce number of concurrent simulations"* ⇒ hàng đợi simulation của platform quá tải ở `SUBMIT_SLOTS = 3`, không phải lỗi client. (2) Chất lượng expression **giảm** so với run hôm qua: 89/91 alpha dưới ngưỡng sharpe 1.0, chỉ 2 alpha có sharpe > 1.0 và cả hai đều fail check ⇒ `FIELD_COUNTS = (2,3)` (thêm n=3) sinh ra expression tệ hơn, và `mLa2wnV1` sharpe 1.72 chỉ fail 3 check (tốt nhất từ trước tới nay). (3) Nhánh submit thật **vẫn chưa** được kích hoạt — không phải do code.
 
 **Sentiment:** 8 — hệ thống sạch hoàn toàn sau 6 lỗi đã sửa, nhưng phát hiện được 2 điểm mới: (a) giới hạn độ trễ của platform khi chạy nhiều alpha, (b) n=3 làm giảm chất lượng expression.
+
+## 2026-11-14T18:44:25Z | chat-summary | score: 7
+
+**Request:** "tôi muốn mọi thứ được viết và kiểm soát trong @main.py và đề nghị bạn nhắc lại step trước khi code" — sau khi thống nhất hướng dùng **FastAPI + uvicorn** làm server chờ, mọi code nằm trong `main.py` (không tách package riêng như lần trước).
+
+**Outcome:** Bước 1 hoàn tất. Thêm vào `main.py`: `class RunTrigger` (spawn `uv run main.py` thành child process, `start_new_session=True`, env con có `BRAIN_NOTIFY=1`, log → `results/triggered_run.log`, chặn 2 run đồng thời), `_build_trigger_app()` (FastAPI, route `GET /health` + `POST /run`), `serve(host="127.0.0.1", port=8770)`. `__main__` rẽ nhánh theo cờ `--serve`: `uv run main.py` **vẫn chạy pipeline như cũ** (không phá lệnh tái lập số liệu), `uv run main.py --serve` mở server. Dependency đã thêm qua `uv add`: `fastapi>=0.163.0`, `uvicorn[standard]>=0.54.0` (+ `starlette`, `uvloop`, `httptools`, `watchfiles`, `websockets`, `annotated-doc`).
+
+**Files touched:**
+- `main.py` (+85 dòng)
+- `pyproject.toml` (+2 dep)
+- `uv.lock` (regenerated)
+- `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/methodology.md`
+
+**Open questions:** (1) `POST /run` **chưa** được test end-to-end với run thật — có 1 run pipeline cũ (PID 73205, 58/90 alpha) đang chạy nên test bằng `Popen` stub trong `TestClient`; cần test thật khi run cũ xong. (2) `POST /run` chưa nhận tham số (`alpha_count`) — user chọn "tối giản" ở Bước 1. (3) Còn 4 bước: (2) trạng thái thật + exit code + tail log, (3) token auth + lock file chống trigger trùng, (4) systemd unit, (5) expose ra ngoài — IP public `14.169.171.84` bị **CGNAT** (probe từ 3 node nước ngoài → "Connection refused") ⇒ bắt buộc qua Cloudflare Tunnel, không mở port trực tiếp được.
+
+**Sentiment:** 7 — Bước 1 sạch, 235/236 test xanh (1 fail **có sẵn từ trước**: `test_every_generated_alpha_reaches_the_dispatcher` assert 4 == 2 do `FIELD_COUNTS=(2,3)`); nhưng endpoint trigger chưa từng chạy với pipeline thật nên "kích hoạt từ xa" mới chỉ được chứng minh ở mức cơ chế.
+
+## 2026-11-14T18:58:23Z | chat-summary | score: 8
+
+**Request:** "cập nhật diary và đảm bảo test patch, cái này là đúng `FIELD_COUNTS=(2,3)` / Đặc biệt cập nhật Docs đảm bảo phải có đầy đủ dữ kiện. tôi quên yêu cầu bạn cập nhật khá lâu rồi"
+
+**Outcome:** (1) **Sửa test** — `tests/test_main_run.py`: 2 test (`test_every_generated_alpha_reaches_the_dispatcher`, `test_the_batch_size_of_the_run_is_the_number_of_alphas`) trước đây đếm alpha **không** pin `FIELD_COUNTS`, nên đọc config toàn cục `(2,3)` ⇒ assert 4 == 2. Pin `FIELD_COUNTS: (2,)` trong `overrides` ⇒ test đo **đúng một batch** thay vì phụ thuộc config của run. Suite: **236 passed, 0 failed** (trước: 235 passed, 1 failed). (2) **Tạo `Docs/notify.md`** (file mới, ~230 dòng) — tài liệu đầy đủ cho feature notify (cổng `BRAIN_NOTIFY`, `LoginCounter`, `Mailer`, `PersonaWatcher`, `SessionWatchdog`, `RunState`) **và** server trigger (`RunTrigger`, route, quyết định spawn subprocess, bind loopback, ràng buộc CGNAT). (3) **Sửa 5 file `Docs/` cũ** vì sai so với code: `PERSONA_TIMEOUT_SECONDS` 600→240 (kèm lý do đo), cây `Functions/` thiếu `notify/`, `main.py` không còn "bảy khối" mà là **mười** khối + 2 hàm, `OPERATOR_LIMIT`/`JOIN_COST`/`POST_WRAPPERS` là **knob của run** chứ không phải hằng class, `allowance` dùng `operator_limit`/`join_cost` chứ không phải hằng 64/3, `FIELD_COUNTS` (2,)→(2,3). (4) **Viết `README.md`** (trước đó rỗng): câu hỏi nghiên cứu, cách chạy, cấu trúc, bảng knob, bảng ngân sách, mục lục Docs, biến môi trường.
+
+**Files touched:**
+- `tests/test_main_run.py` (2 test pin `FIELD_COUNTS`)
+- `Docs/notify.md` (new)
+- `README.md` (new — trước rỗng)
+- `Docs/Login.md`, `Docs/ace-simulation.md`, `Docs/all-operators.md`, `Docs/data-description.md`, `Docs/data-field-sampling.md`, `Docs/expression-builder.md`
+- `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/methodology.md`
+
+**Open questions:** (1) `POST /run` **chưa** được test end-to-end với run thật — có run pipeline cũ (PID 73205) đang chạy nên chưa spawn thêm. (2) `Docs/notify.md` §10 liệt kê 6 việc chưa làm (token auth, lock file bền, exit code trong `/health`, `POST /run` nhận tham số, Cloudflare Tunnel, systemd unit, trigger qua email). (3) Nhánh submit **chưa** được chứng minh end-to-end trên platform — đã ghi rõ vào `Docs/ace-simulation.md` §10.7 là ranh giới giữa "thiết kế theo API" và "hành vi quan sát".
+
+**Sentiment:** 8 — sửa test theo hướng "pin cái mà test đang đo" thay vì nới lỏng assert; Docs lệch code ở 6 chỗ đều là chỗ reviewer sẽ đọc và thấy sai.
+
+## 2026-11-14T19:30:32Z | chat-summary | score: 7
+
+**Request:** "còn 1 vấn đề nữa trước khi test bước đầu tiên. results mỗi 1 ngày resutls nên lưu vào 1 subfolder khác nhau trong folder results. Bạn hiểu ý tôi chứ ?? hãy kiểm tra scripts liên quan đến việc lưu các file csv này"
+
+**Outcome:** (1) **Khảo sát** toàn bộ chỗ ghi/đọc `results/`: `Functions/constants.py` (13 hằng đường dẫn), `Functions/submit/result_store.py`, `Functions/submit/dispatcher.py` (trace + submit log), `Functions/submit/quota.py`, `Functions/notify/session_report.py`, `main.py` (đọc lại CSV theo offset, ghi `session_alphas.csv`, `triggered_run.log`). (2) **Sửa `Functions/constants.py`**: thêm `RESULTS_ROOT` (gốc cây) + hàm `daily_results_dir(now=None)`; `RESULTS_DIR` nay là `results/<YYYY-MM-DD>/` (ngày UTC+7, lấy lúc import); `ALPHA_DIR` và 5 CSV outcome + `SUBMIT_TRACE_LOG_PATH` + `SUBMIT_LOG_PATH` theo ngày. **`SUBMIT_QUOTA_LOG_PATH` giữ ở gốc** — cửa sổ quota 24h neo 15:00 UTC+7 cắt qua nửa đêm, chia theo ngày sẽ cho 8 submit/ngày thay vì 4. (3) **Sửa `main.py`**: `RunTrigger.start()` gọi `const.daily_results_dir()` **tại lúc trigger** (server có thể sống qua nửa đêm) thay vì dùng hằng đã import. (4) **Thêm `tests/test_results_layout.py`** (6 test): tên folder theo ngày, ngày là UTC+7 kể cả khi moment ở zone khác, mọi thứ trong folder ngày trừ quota log. (5) **Docs**: `README.md` (cây `results/` mới), `Docs/ace-simulation.md` §11.0 (cây kết quả + lý do ngoại lệ quota), `Docs/notify.md` (log trigger theo ngày). Suite: **242 passed, 0 failed**.
+
+**Files touched:**
+- `Functions/constants.py`
+- `main.py`
+- `tests/test_results_layout.py` (new)
+- `README.md`, `Docs/ace-simulation.md`, `Docs/notify.md`
+- `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/methodology.md`
+
+**Open questions:** (1) Dữ liệu cũ ở `results/*.csv` phẳng **chưa** migrate vào `results/<ngày>/` — user có muốn script chia lại theo `simulated_at` không? (2) `main_v1.py` (file untracked, bản copy của `main.py` trước khi thêm trigger server) vẫn dùng `const.RESULTS_DIR` ⇒ nó sẽ tự động theo layout mới, không cần sửa.
+
+**Sentiment:** 7 — thay đổi nhỏ về code nhưng đổi thật về cách đếm alpha (mỗi run chỉ thấy alpha của ngày đó); ngoại lệ quota log là quyết định phòng ngừa lỗi vượt quota thật.
+
+## 2026-11-14T19:47:52Z | chat-summary | score: 6
+
+**Request:** "bây giờ ghi 5 bước thêm server khi nãy đã bàn luận vào Docs"
+
+**Outcome:** Ghi kế hoạch 5 bước của server trigger vào `Docs/notify.md` §7.4 (mới), chi tiết từng bước: bước 2 (trạng thái thật — `pid`/`started_at`/`exit_code`/tail log, 3 trạng thái `idle`/`running`/`finished`, và cảnh báo `poll()` trả `None` hay exit code nên phải so với `None` chứ không dùng truthiness), bước 3 (token auth + `.brain/run.lock`, `hmac.compare_digest`, token đọc từ `os.environ` chứ không từ `.env`), bước 4 (systemd unit + hardening, `ProtectSystem=strict` cần `ReadWritePaths` cho `results/` và `.brain/`), bước 5 (Cloudflare Tunnel bắt buộc do CGNAT; hai cách URL cố định vs webhook dịch vụ email; `imaplib` stdlib cho trigger mail; ràng buộc 240 s của link persona). §10 "Điều chưa làm" cập nhật lại theo đúng 5 bước (gắn số bước cho từng việc). `README.md` thêm dòng tóm tắt kế hoạch 5 bước ngay dưới khối lệnh chạy.
+
+**Files touched:**
+- `Docs/notify.md`
+- `README.md`
+- `Diary/conversation-log.md`, `Diary/methodology.md`
+
+**Open questions:** (1) Run PID 73205 vẫn đang chạy (~80/90 alpha, 0 submit thành công) ⇒ chưa thể xoá `results/` và chưa test `POST /run` end-to-end với pipeline thật. (2) Bước 2 chưa chốt trường nào thật sự cần trong `/health` — đề xuất hiện tại là `pid`, `started_at`, `exit_code`, `last_log_lines`. (3) Bước 5: chọn tunnel URL cố định hay webhook dịch vụ email — ảnh hưởng việc có cần domain riêng.
+
+**Sentiment:** 6 — chủ yếu là di chuyển kế hoạch đã bàn từ chat vào Docs; giá trị nằm ở chỗ bước 4 có một cạm bẫy (`ProtectSystem=strict` làm hỏng run) đã được ghi lại trước khi người ta vấp.
+
+## 2026-11-15T03:12:20Z | chat-summary | score: 7
+
+**Request:** "bây giờ bạn thực hiện cả 4 bước còn lại 1 cách thận trọng, chỉ kiểm soát trong @main.py. ĐẢM BẢO KHÔNG LÀM THAY ĐỔI BEHAVIOR CỦA CÁC THÀNH PHẦN KHÁC. TEST LẠI SAU KHI EDIT"
+
+**Outcome:** Cài xong Bước 2–5, tất cả trong `main.py`: (2) `/health` trả `state`/`pid`/`started_at`/`finished_at`/`exit_code`/`log_path`/`tail`; (3) token auth constant-time + lock file JSON giữ **PGID**; (4) systemd unit sinh từ `main.py --install-service`, `ProtectSystem=strict` + `ReadWritePaths`; (5) `cloudflared` 2026.11.0 + `MailTrigger` (IMAP stdlib). Diff của `main.py` chỉ có 2 hunk (import + khối server từ dòng 771) — `Functions/` và pipeline không đổi dòng nào. Suite: **310 passed, 0 failed** (242 → 310, thêm 68 test ở 3 file mới).
+
+**Files touched:** `main.py` · `tests/test_trigger_server.py` (mới) · `tests/test_mail_trigger.py` (mới) · `tests/test_tunnel_and_service.py` (mới) · `Docs/notify.md` §7.4/§10/§11 · `README.md` · `Diary/{methodology,code-technique,conversation-log}.md` · `~/.config/systemd/user/brain-trigger.service` (mới, 0600) · `~/.local/bin/cloudflared` (mới)
+
+**Open questions:** `POST /run` chưa nhận tham số (`alpha_count`) — còn nằm trong "điều chưa làm" của Docs §10. Subject trigger mail hiện là `BRAIN RUN` chính xác (`Re:`/`Fwd:` không kích hoạt) — có thể đổi nếu user muốn reply từ điện thoại. Token đang nằm trong unit file dạng rõ (0600); chưa có `EnvironmentFile=` riêng.
+
+**Sentiment:** 7 — 4 bước trong một lượt, mỗi bước đều kiểm được bằng test và bằng chạy thật.
+## 2026-11-15T03:42:00Z | chat-summary | score: 6
+
+**Request:** "@main.py (542-552) , @main.py (529-537) trong gmail tôi muốn set cả cái này" — set `THEME`, `REGION`, `FIELD_COUNTS`, `ALPHA_COUNT` từ mail trigger.
+
+**Outcome:** Mail body nay mang knob `KEY=VALUE`; server validate (region/theme/giới hạn số) rồi truyền xuống tiến trình con qua `BRAIN_RUN_OVERRIDES` (JSON). `main()` đọc lúc khởi động. Script `scripts/send_trigger.py` có thêm cờ `--region --theme --field-counts --alpha-count --workers`. Thêm `tests/test_mail_knobs.py` (24 test). Suite: **334 passed, 0 failed**.
+
+**Files touched:**
+- `main.py` — `MAIL_KNOBS`, `parse_mail_knobs()`, `run_overrides_from_env()`, `valid_regions()`, `valid_themes()`, `RunTrigger.start(overrides=)`, `MailTrigger._body_of()`, `MailTrigger._find_trigger_mail()` (fetch full body thay vì subject)
+- `scripts/send_trigger.py`
+- `tests/test_mail_knobs.py` (mới), `tests/test_mail_trigger.py`
+- `Docs/notify.md` §13
+
+**Open questions:** không.
+
+**Sentiment:** 6 — feature nhỏ, nhưng đã kiểm end-to-end thật (mail thật → `/proc/<pid>/environ`).
+
+## 2026-11-15T03:50:00Z | chat-summary | score: 4
+
+**Request:** "1 lệnh terminal có theme … lấy đây làm mẫu" — dùng lệnh `send_trigger.py` có `--theme` làm ví dụ mẫu.
+
+**Outcome:** Cập nhật docstring `scripts/send_trigger.py` và `Docs/notify.md` §13 dùng mẫu `--region USA --theme model --field-counts 2,3 --alpha-count 20`. Thêm ghi chú cặp `THEME` × `REGION` phải khớp (`option` chỉ USA, `macro` chỉ GLB).
+
+**Files touched:**
+- `scripts/send_trigger.py` (docstring)
+- `Docs/notify.md` §13
+
+**Open questions:** chưa quyết định có validate cặp region×theme trước khi chạy hay không.
+
+**Sentiment:** 4 — breadcrumb thường lệ.
+
+## 2026-11-15T04:10:00Z | chat-summary | score: 8
+
+**Request:** "bây giờ bạn hãy xác nhận quy trình giúp tôi … BÂY LÀ SUY NGHĨ CỦA TÔI CHO HỆ THỐNG CỦA PROJECT NÀY BẠN HÃY REDTEAM"
+
+**Outcome:** Đọc toàn bộ `Functions/notify/*` + `main.py` (trigger server, mail trigger, summary) và đối chiếu 6 điểm của kịch bản với code. Kết luận: 4/6 điểm đã có sẵn; **STOP bằng mail chưa có**; **CSV không được gửi khi bị SIGTERM** (bug thật, đã kiểm chứng bằng script); **link persona gửi tới mailbox khác** với mailbox gửi trigger; **quota submit 4/ngày** giới hạn thực tế.
+
+**Files touched:**
+- `Diary/methodology.md` (red-team)
+- `Diary/code-technique.md` (bug SIGTERM)
+
+**Open questions:** (a) có làm nhánh STOP bằng mail không; (b) sửa SIGTERM để run gửi được CSV không; (c) đổi `NOTIFY_EMAIL` về cùng `SMTP_USER` để link persona quay lại đúng hộp thư không.
+
+**Sentiment:** 8 — red-team tìm ra một bug thật trong đúng nhánh người dùng cần.
+
+## 2026-11-15T05:16:15Z | chat-summary | score: 8
+
+**Request:** "tạm thời không login brain api, giả định hành vi của brain api để dễ test" — sau khi yêu cầu làm cả 3 fix (SIGTERM graceful + STOP bằng mail + hộp thư thông báo).
+
+**Outcome:** Làm cả 3 fix trong `main.py`/`Functions/notify/bundle.py`: (1) `_install_stop_handler` bắt SIGTERM → `run_state.halt("stopped")` + `SystemExit(143)`, idempotent vì tín hiệu đến 2 lần; `_run_the_pipeline` bọc `try/except SystemExit` để gọi lại `_mail_summary` — không có thì CSV không bao giờ được mail; `generate_alphas` bắt `BrokenProcessPool`. (2) `TRIGGER_STOP_SUBJECT = "BRAIN STOP"` + `mail_stop_matches()` + nhánh stop trong `MailTrigger.poll_once()` (mail mới hơn thắng) + cờ `--stop` của `scripts/send_trigger.py`. (3) `NOTIFY_EMAIL` mặc định = `SMTP_USER`. Thêm mock: `tests/fake_smtp_server.py` (SMTP thật + STARTTLS với cert self-signed trong `tests/fixtures/`), `tests/test_scenario_offline.py` (23 test), `tests/test_run_signals.py` (2 test E2E với child process thật + SIGTERM thật). Thêm `BRAIN_STATE_DIR` để test cô lập state dir.
+
+**Files touched:**
+- `main.py`
+- `Functions/notify/bundle.py`
+- `Functions/constants.py`
+- `scripts/send_trigger.py`
+- `tests/fake_smtp_server.py` (new)
+- `tests/test_scenario_offline.py` (new)
+- `tests/test_run_signals.py` (new)
+- `tests/fixtures/fake_smtp_cert.pem`, `tests/fixtures/fake_smtp_key.pem` (new)
+- `Docs/notify.md` (§14, §15, §16)
+- `Diary/code-technique.md`, `Diary/methodology.md`, `Diary/conversation-log.md`
+
+**Open questions:** Có nên thêm `NOTIFY_EMAIL` cùng giá trị `SMTP_USER` vào `.env` không (mặc định đã đúng, nhưng `.env` đang ghi `namduytw2020@gmail.com` ⇒ vẫn ghi đè mặc định).
+
+**Sentiment:** 8 — 3 fix đều được kiểm chứng bằng test thật (child process thật, signal thật), không phải bằng đọc code.
+
+## 2026-11-15T05:19:00Z | chat-summary | score: 5
+
+**Request:** "tạm thời không login brain api, giả định hành vi của brain api để dễ test" — yêu cầu lặp lại ở turn cuối, sau khi 3 fix (SIGTERM graceful, mail STOP, mailbox routing) đã xong.
+
+**Outcome:** Đóng nốt phần còn treo: sửa `.env` để `NOTIFY_EMAIL=namduy1012@gmail.com` — trước đó `.env` ghi `namduytw2020@gmail.com`, ghi đè mặc định `SMTP_USER` trong `Functions/notify/bundle.py`, nên link persona và mail tổng kết vẫn về hộp thư không được watcher IMAP theo dõi. Chạy lại toàn bộ test suite: 359 passed, 0 failed, 117s.
+
+**Files touched:**
+- `.env`
+- `Diary/conversation-log.md`
+
+**Open questions:** none
+
+**Sentiment:** 5 — routine closing turn, không có kỹ thuật mới ngoài việc đồng bộ `.env` với mặc định đã viết.
+
+## 2026-11-15T05:22:00Z | chat-summary | score: 4
+
+**Request:** Task notification — báo kết quả 4 background task (SIGTERM test, full suite ×2, E2E signal test).
+
+**Outcome:** Task 701329 (`tests/test_run_signals.py`) **fail** với `no summary mail` — log của child process cho thấy `[notify] mail not sent: SMTP STARTTLS extension not supported by server`. Nguyên nhân: task nền đó được khởi chạy **trước** khi `tests/fake_smtp_server.py` được sửa để hỗ trợ STARTTLS, nên nó chạy với code cũ. Task 701327/701328 (334 passed) cũng là của bản cũ, trước khi thêm 25 test mới. Chạy lại trên code hiện tại: `tests/test_run_signals.py` → **2 passed**; toàn suite → **359 passed**. Không cần sửa code.
+
+**Files touched:**
+- `Diary/conversation-log.md`
+
+**Open questions:** none
+
+**Sentiment:** 4 — breadcrumb kỹ thuật: một background task báo fail có thể là **ảnh chụp của code cũ**, phải tái chạy trên code hiện tại trước khi kết luận.
+
+## 2026-11-15T05:25:00Z | chat-summary | score: 4
+
+**Request:** "bây giờ khởi động server thế nào cho tôi lệnh terminal" — lệnh chạy server trigger + cách trigger/dừng run.
+
+**Outcome:** Kiểm tra trạng thái: `brain-trigger.service` (systemd user) **đang chạy** (`uv run main.py --serve --mail`, active 1h48m), `GET /health` trả `ok:true, running:false, state:finished`. Lệnh chạy tay cần `BRAIN_TRIGGER_TOKEN` (đọc từ ENVIRONMENT, không đọc `.env` — không có thì server từ chối mọi `/run` và `/stop`): `BRAIN_NOTIFY=1 BRAIN_TRIGGER_TOKEN=... uv run main.py --serve --mail`. Phát hiện run gần nhất (10:37) chết vì `Biometrics authentication timed out after 240s` — link persona có vòng đời ~4 phút. Hôm nay đã dùng 5/15 login.
+
+**Files touched:**
+- `Diary/conversation-log.md`
+
+**Open questions:** Chưa quyết định có nên gửi lại link persona mới khi timeout (hiện run chết hẳn thay vì thử lại) — vượt quá phạm vi câu hỏi.
+
+**Sentiment:** 4 — breadcrumb vận hành, không có kỹ thuật mới.
+
+## 2026-11-15T05:35:00Z | chat-summary | score: 5
+
+**Request:** "viết cho tôi 1 file sh để tôi chạy tự chạy mỗi lần mở máy. file để start server cho nó vào trạng thái chờ" — rồi chốt: "vẫn còn phải test nhiều nên hãy manual trước đã".
+
+**Outcome:** Tạo `scripts/start_server.sh` (start/stop/status, detach bằng `setsid nohup`, health-check loop 30 s, token tự sinh ở `.brain/trigger_token` chmod 600, log ở `results/server.log`) và `scripts/install_autostart.sh` (systemd user unit + `loginctl enable-linger` để server lên ngay khi **bật máy**, kể cả chưa đăng nhập desktop; hoặc `--autostart` dùng XDG `~/.config/autostart`). Đã kiểm thật: start → `/health` 200, `/run` 200 với token trong file, `/stop` 200 (exit 143 ⇒ SIGTERM path hoạt động), `stop` giết hết group (không còn tiến trình `main.py --serve`, port trả về). `install_autostart.sh` **chưa chạy** — user chọn manual trước; unit systemd hiện `enabled` nhưng `failed` (đã bị `systemctl --user stop` lúc test), nên muốn dùng thì phải `systemctl --user start brain-trigger.service` hoặc `scripts/start_server.sh start`. Đồng bộ `README.md`.
+
+**Files touched:**
+- `scripts/start_server.sh` (new)
+- `scripts/install_autostart.sh` (new)
+- `README.md`
+- `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** Chưa bật `enable-linger` (cần sudo hoặc quyền polkit) — server sẽ **không** tự lên lúc bật máy cho tới khi chạy `scripts/install_autostart.sh`.
+
+**Sentiment:** 5 — bổ sung công cụ vận hành, chưa có kỹ thuật khoa học mới.
+
+## 2026-11-15T05:58:00Z | chat-summary | score: 7
+
+**Request:** "bạn thấy nó sinh ra quá nhiều email không? tìm cách để chính trong 1 cuộc hội thoại email thôi... email 1 trigger với config, sau đó hệ thống reply lại trên chính email đó... nếu không làm thế thì sẽ spam email rất nhiều" — kèm ảnh mailbox đầy mail rời.
+
+**Outcome:** Sửa cơ chế mail: **mọi mail của run (link persona, re-login, tổng kết) trở thành REPLY trong cùng thread với mail trigger**. (1) `Functions/notify/state.py`: thêm `MAIL_THREAD_PATH` + `write_mail_thread()` / `read_mail_thread()` / `clear_mail_thread()` — file JSON làm hand-over giữa server (đọc mail) và run (tiến trình con, đọc lại). (2) `Functions/notify/mailer.py`: `Mailer.__init__` nhận `in_reply_to` + `references`; `_send()` gắn header `In-Reply-To` + `References`; `_reply_subject()` thêm tiền tố `Re: `. (3) `Functions/notify/bundle.py`: `build_notify` đọc thread và truyền vào mailer. (4) `main.py`: `MailTrigger.poll_once()` ghi thread **trước** khi start run; `POST /run` (HTTP) gọi `clear_mail_thread()` để không rơi vào thread cũ; `_find_action_mail()` **bỏ qua mọi mail có header `In-Reply-To`** ⇒ reply không bao giờ kích hoạt run (chống loop) và không chiếm chỗ trong cửa sổ 20 mail; `MAIL_SCAN_LIMIT` 20 → 60 vì các mail reply chưa đọc chiếm chỗ trong cửa sổ. Test: +9 test trong `tests/test_scenario_offline.py` (thread được ghi, mail không có `Message-ID` thì không thread được, header reply tới tận SMTP server thật giả, reply không trigger run).
+
+**Files touched:**
+- `Functions/notify/state.py`
+- `Functions/notify/mailer.py`
+- `Functions/notify/bundle.py`
+- `Functions/notify/__init__.py`
+- `main.py`
+- `tests/test_scenario_offline.py`
+
+**Open questions:** Full test suite **chưa** chạy xong sau thay đổi (bị kill giữa chừng theo yêu cầu dừng tiến trình); `tests/test_scenario_offline.py` → 31 passed.
+
+**Sentiment:** 7 — vấn đề người dùng thấy bằng mắt (mailbox đầy rác), và cách sửa đúng chuẩn RFC 5322 (`In-Reply-To`/`References`) thay vì workaround.
+
+## 2026-11-15T07:05:00Z | chat-summary | score: 7
+
+**Request:** "hãy test tiếp vấn đề liên quan đến email cho tôi" — test tiếp cơ chế email-thread sau khi đã sửa.
+
+**Outcome:** Test offline mới (`tests/test_mail_thread.py`, 16 test) + test online thật với Gmail. Online: gửi `BRAIN RUN` (REGION=GLB, FIELD_COUNTS=2, ALPHA_COUNT=45) → watcher nhặt mail, ghi `.brain/mail_thread.json`, start run (pid 181844) → mail tổng kết về với `In-Reply-To: <6af9552e...@mx.google.com>` trùng `Message-ID` của mail trigger, `References` trỏ về cùng, subject `Re: [BRAIN] Tổng kết run` ⇒ Gmail gom về **một cuộc hội thoại**. Phát hiện và sửa 2 lỗi isolation: `MAIL_THREAD_PATH` là hằng số module-level tính lúc import nên `monkeypatch.setattr(const, "STATE_DIR", tmp_path)` không áp dụng ⇒ test ghi/xóa file thật trong `.brain/`, phá server đang chạy song song (đổi thành hàm `_thread_path()` resolve lúc gọi, giống `login_log.txt`); fixture `mailer` trong test mới dừng thread `MailerLoop` để không rò sang test khác.
+
+**Files touched:**
+- `Functions/notify/state.py`
+- `tests/test_mail_thread.py` (mới)
+- `tests/test_scenario_offline.py`
+- `scripts/check_mail_thread.py` (mới — đọc header mail qua IMAP)
+- `scripts/send_thread_probe.py` (mới — gửi mail thật để kiểm tra header)
+
+**Open questions:** Mail `BRAIN STOP` đã được watcher nhặt và đánh dấu `\Seen` nhưng run không dừng — nghi vấn lưu lượng `stop()` qua `killpg` (cần test riêng, chưa xác minh).
+
+**Sentiment:** 7 — end-to-end xác minh được trên Gmail thật; hai lỗi isolation tìm ra nhờ chạy test song song với server thật.
+
+## 2026-11-15T07:23:30Z | chat-summary | score: 6
+
+**Request:** Thông báo kết quả các task nền đã xong + follow-up (nhánh `BRAIN STOP` qua mail còn nghi vấn).
+
+**Outcome:** Xác minh lại nhánh STOP end-to-end và tìm ra nguyên nhân lần test trước bị fail. (1) `tests/test_mail_stop_integration.py` mới (3 test): STOP mail → `RunTrigger.stop()` → SIGTERM thật tới process group của run thật → run viết CSV và gửi mail tổng kết có `Lý do dừng: stopped`; STOP là lời cuối của operator (RUN sau STOP thì chạy); STOP không ghi đè thread của run đang đi. (2) Test online lại với server sạch: `BRAIN STOP` **dừng được run** (exit=143) và mail tổng kết (uid 22576) reply đúng về mail trigger (uid 22574). (3) **Nguyên nhân lần trước**: `.brain/run.lock` còn trỏ tới process group đã chết từ run trước ⇒ `RunTrigger.start()` từ chối chạy mới, còn `stop()` nhắm vào group cũ. (4) Loại trừ hai giả thuyết sai: Gmail KHÔNG tự đánh dấu `\Seen` mail tự gửi (đo 60s: `FLAGS ()` nguyên vẹn), và fetch hàng loạt 60 mail bằng `BODY.PEEK[]` không đánh dấu seen (unseen count không đổi). Full suite: **386 passed**.
+
+**Files touched:**
+- `tests/test_mail_stop_integration.py` (mới)
+- `scripts/read_mail.py` (mới — đọc thân mail qua IMAP)
+
+**Open questions:** `run.lock` của một run đã chết vẫn làm `_recover_running()` chặn run mới trong một số tình huống — `_group_alive()` có xử lý, nhưng nên test riêng đường "lock cũ + group đã chết ⇒ run mới phải chạy được".
+
+**Sentiment:** 6 — phần lớn là xác minh lại và loại trừ giả thuyết sai; giá trị nằm ở chỗ tìm ra nguyên nhân thật của hiện tượng lạ.
+
+## 2026-11-15T08:52:23Z | chat-summary | score: 7
+
+**Request:** "hãy đảm bảo thêm 1 chuyện nữa về email. Các email nên đi theo dạng In-Reply-To để không spam hộp thoại email của tôi. Khi edit xong test offline trước" — kèm quyết định: re-login thất bại thì watchdog chỉ thử **1 lần**, và dừng theo kiểu "STOP" (dừng generate expression, chờ Brain API trả hết kết quả rồi mới dừng hẳn).
+
+**Outcome:** Triển khai trọn 3 hành vi: (1) `Mailer.send_notice()` — mail thông báo không kèm CSV, reply đúng thread (`In-Reply-To` + `References` + `Re:` subject); `_run_the_pipeline()` gọi nó khi `open_session()` fail (persona timeout lúc đầu) thay vì thoát im lặng. (2) Tách `RunState.halt()` (cứng — kill guard/dispatcher) khỏi `RunState.stop_gracefully()` (mềm — chỉ đóng cửa generate, dispatcher drain các simulation đang chạy); `SubmitDispatcher.begin_drain()` bỏ queue payload chưa POST, giữ poll queue; `_take()` khi draining chỉ lấy job poll. (3) `PROACTIVE_MAX_FAILURES` đổi 3 → 1 (hằng số module-level `main.PROACTIVE_MAX_FAILURES = 1`); watchdog gọi `stop_gracefully("persona_timeout")`. `generate_alphas` cancel các future chưa chạy khi run halt. `except SystemExit` drain dispatcher **trước** khi ghi summary.
+
+**Files touched:**
+- `Functions/notify/state.py`
+- `Functions/notify/mailer.py`
+- `Functions/notify/watchers.py`
+- `Functions/submit/dispatcher.py`
+- `main.py`
+- `tests/test_run_endings_offline.py` (new, 12 test)
+- `tests/test_notify_offline.py`
+
+**Open questions:** Chưa có test E2E (child process thật) cho graceful stop — `tests/test_run_signals.py` vẫn assert "Lý do dừng: stopped" và vẫn pass, nhưng nó không kiểm tra rằng simulation đang chạy được thu thập lại.
+
+**Sentiment:** 7 — ba quyết định hành vi run đều được đặt rõ và kiểm chứng offline.
+
+## 2026-11-15T11:00:08Z | chat-summary | score: 8
+
+**Request:** "quan sát kĩ các vẫn đề email. TÔi không muốn bị spam email gửi nhé ý tôi là mọi thứ phải được thực hiện trong 1 in-text mail cùng title, reply và answer đều phải cùng 1 1 lò đi ra. trừ khi là run mới"
+
+**Outcome:** (1) **Subject thống nhất theo thread**: `Mailer` nhận `thread_subject`; `_reply_subject()` trả `Re: {subject của mail trigger}` cho MỌI mail của run (persona / notice / summary). `_MailDraft` bỏ field `subject` — model chỉ viết `intro`; loại mail nói ở dòng đầu body (`PERSONA_TAG`/`SUMMARY_TAG`/`NOTICE_TAG`). (2) **Hand-over thread qua env**: `RunTrigger.start()` đặt `env[BRAIN_MAIL_THREAD]`; `build_notify()` đọc env trước, file `.brain/mail_thread.json` chỉ là fallback — file đã bị xoá giữa chừng trong lúc run online, khiến mail có nguy cơ rơi thành mail rời. (3) Test offline: 403 passed. Docs `Docs/notify.md` §3 cập nhật.
+
+**Files touched:**
+- `Functions/notify/mailer.py`
+- `Functions/notify/bundle.py`
+- `main.py`
+- `tests/test_mail_thread.py`
+- `tests/test_notify_offline.py`
+- `tests/test_scenario_offline.py`
+- `scripts/send_thread_probe.py`
+- `Docs/notify.md`
+
+**Open questions:** Run online (PID 219173, ALPHA_COUNT=45, FIELD_COUNTS=(2,3), REGION=GLB) đang chạy với **code cũ** — nó đã nạp thread vào memory nên mail của run vẫn đúng thread, nhưng subject của mail tổng kết sẽ là `Re: [BRAIN] Tổng kết run` (code cũ), không phải `Re: BRAIN RUN`. Cần quan sát mail tổng kết của run này để xác nhận; các run sau sẽ dùng code mới.
+
+**Sentiment:** 8 — đây là yêu cầu UX mà người dùng phải chụp ảnh mới báo được, và nguyên nhân gốc nằm ở 2 tầng (subject + hand-over), không phải 1.
+
+## 2026-11-15T15:47:11Z | chat-summary | score: 8
+
+**Request:** "bây giờ tôi sẽ gửi email xem có chạy đc ko nhé" → user gửi mail trigger `BRAIN RUN`, sau đó chọn **dừng run** (BRAIN STOP) để xác nhận mail tổng kết + CSV.
+
+**Outcome:** Test online end-to-end bằng code mới — **PASS**. Trigger mail uid 22574 (`<CAE-grg1Y6X-...>`) ⇒ watcher bắt, run PID 250819 (`REGION=GLB`, `FIELD_COUNTS=(2,3)`, `ALPHA_COUNT=45`). `env[BRAIN_MAIL_THREAD]` truyền đúng vào tiến trình con (xác nhận qua `/proc/<pid>/environ`). **Cả 3 mail của run (2 persona + 1 tổng kết) đều mang subject `Re: BRAIN RUN`** và `In-Reply-To`/`References` trỏ về đúng mail trigger ⇒ **1 thread, 1 title**. Mail tổng kết uid 22578 có tag `[tổng kết run]`, `Lý do dừng: stopped`, và đính kèm `session_alphas.csv`.
+
+**Files touched:** (không sửa code lần này)
+
+**Open questions:** (1) User gửi **2 mail `BRAIN RUN`** ⇒ watcher chạy 1 run nhưng run login **2 lần** và gửi **2 link xác minh** cho cùng 1 thread (login 9/15 → 10/15). (2) Dòng `Session còn: 0s` trong mail persona luôn bằng 0 ⇒ vô nghĩa (`tracker.check_login()` lúc gửi trả 0).
+
+**Sentiment:** 8 — xác nhận end-to-end đúng yêu cầu "1 thread, 1 title" trên mailbox thật, không chỉ qua test offline.
+
+## 2026-11-15T16:25:41Z | chat-summary | score: 8
+
+**Request:** "sửa luôn và như trên hình mail đã hoạt động đúng ý tồi tui nhiên 'BRAIN STOP' thì không. Nó lại gửi 1 email độc lập nữa bạn kiểm tra luôn re-login có bbij như vậy ko @Functions/notify kiểm tra chỗ này."
+
+**Outcome:** Điều tra mailbox thật (IMAP) và tìm ra **3 nguyên nhân riêng biệt**, đều đã sửa + có test:
+1. `BRAIN STOP` gửi bằng `send_trigger.py --stop` **không có header thread** ⇒ thành conversation riêng. Nay `--stop` đọc `mail_thread.json`, gửi subject `Re: {thread subject}` + `In-Reply-To` + `References`, và **body = `BRAIN STOP`** (vì Gmail giữ subject gốc khi reply).
+2. Watcher **bỏ qua mọi mail có `In-Reply-To`** ⇒ STOP nằm trong thread không bao giờ được thấy. Nay `_find_action_mail` kiểm tra STOP **trước** filter reply, và `mail_body_stop_matches()` nhận STOP trong body của mail reply.
+3. **Link persona stale**: run trước timeout persona mà không xóa `.brain/persona_url.txt` ⇒ watcher của run sau đọc file cũ và mail link chết (`inq_UPCw` lúc 22:44:13) trước link thật (`inq_ufUK` lúc 22:44:23). Nay `LoginTracker.__init__` và `BrainLogin.start_session` (timeout) xóa file.
+4. Thêm: `mail_stop_matches` giờ chấp nhận `Re:`/`Fwd:` prefix.
+5. `Session còn: 0s` — dòng bị **ẩn** khi `has_session` false (mail persona đầu gửi lúc login chưa xong ⇒ session chưa tồn tại, không phải session chết).
+
+Test: 413 pass offline (2m31s). Server restart sạch.
+
+**Files touched:**
+- `main.py`
+- `Functions/notify/login.py`
+- `Functions/notify/mailer.py`
+- `Functions/notify/bundle.py`
+- `Functions/auth/login.py`
+- `scripts/send_trigger.py`
+- `tests/test_scenario_offline.py`
+- `tests/test_mail_thread.py`
+
+**Open questions:** (1) `mail_stop_matches` bỏ giờ match `Re: BRAIN STOP` — nhưng Gmail **không** tạo `Re: BRAIN STOP` khi reply vào thread `BRAIN RUN` (nó giữ subject gốc), nên đường thực tế là body `BRAIN STOP`. (2) User gửi 2 mail `BRAIN RUN` vẫn gây 2 login — chưa xử lý (ngoài phạm vi lượt này). (3) Login hôm nay đã dùng 21 lần (giới hạn 25 của platform) — cần chạy online mà không phí login.
+
+**Sentiment:** 8 — 3 nguyên nhân riêng biệt, mỗi cái đều chỉ ra được bằng dữ liệu mailbox thật chứ không phải suy đoán.
+
+
+## 2026-11-15T17:26:09Z | chat-summary | score: 7
+
+**Request:** "hãy xử lý hai điểm còn lại" — (1) trigger `BRAIN RUN` trùng gây 2 run / 2 login, (2) ngân sách login & chống phí login.
+
+**Outcome:** (1) Trigger trùng: mail action **cũ hơn** trong cửa sổ scan bị đánh dấu `\Seen` (`_superseded()`), nên poll sau không hành động lại; thread của run đang chạy được khôi phục (`restore_mail_thread()`) khi trigger bị từ chối. (2) Ngân sách: `LoginCounter` đếm theo ngày UTC, `LoginTracker` chặn login khi hết budget (`login_cap`), watchdog **không** renew sau khi run đã halt, session cache được tái dùng. Số đếm thực tế hôm nay: **10/15** (project) — 21 là *tổng số dòng file* chứ không phải số login của ngày; còn 15/25 của platform.
+
+**Files touched:**
+- `tests/test_mail_thread.py`
+- `tests/test_notify_offline.py`
+- `Docs/notify.md`
+
+**Open questions:** Không còn. Trigger bị từ chối (đã có run) hiện **không** gửi mail báo lại — operator phải tự đoán. Nếu muốn, có thể reply trong thread của run đang chạy ("đã có run").
+
+**Sentiment:** 7 — hai điểm đều đóng lại bằng test hồi quy, không chỉ bằng giải thích.
+
+## 2026-11-16T00:27:00+07:00 | chat-summary | score: 5
+
+**Request:** Báo kết quả job "Build full BRAIN mail timeline" (IMAP dump 140 mail từ 10-Nov).
+
+**Outcome:** Timeline xác nhận đúng 3 lỗi đã sửa: mail `22569` + `22570` (2 `BRAIN RUN`), mail `22571` (link persona `qJ1H6tam`, chết) + `22572` (link `FWCycqD9`, thật), mail `22573` (`BRAIN STOP` standalone, `In-Reply-To: none`). Mail `22574` (`[tổng kết run]`) **đã** reply đúng thread (`irt: ...gmail.com>`). Ba lỗi còn lại đã có fix + test; `BRAIN STOP` standalone là hành vi **trước** khi sửa `--stop`.
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** Không có — toàn bộ 6 mail trong timeline giờ đều đúng hành vi mong muốn.
+
+**Sentiment:** 5 — xác nhận bằng dữ liệu mailbox thật, không có phát hiện mới.
+
+## 2026-11-15T18:35:38Z | chat-summary | score: 6
+
+**Request:** "đã gửi" — operator gửi mail test `BRAIN RUN` lần nữa để kiểm tra watcher đã bắt được mail đã đọc (`\Seen`).
+
+**Outcome:** Restart server (code mới: `SEARCH SUBJECT` + `.brain/mail_handled.json`) bằng `scripts/start_server.sh stop && start`; run đang chạy (pgid 274369, 18/90 alpha, `results/2026-11-16/triggered_run.log`) **không bị ảnh hưởng** vì nó là tiến trình tách rời. Xác minh logic watcher trên mailbox thật: `_find_action_mail` trả `None` với danh sách handled thật (mail 00:28 đã xử lý) và trả `(22575, 'run', 'BRAIN RUN')` khi bỏ danh sách handled ⇒ cơ chế dedupe hoạt động đúng. Mail mới của operator **chưa tới hộp thư**: `INBOX` vẫn 22576 mail, mail mới nhất vẫn là `BRAIN RUN` lúc 00:28 (đã trigger lúc 00:44). Đã quét toàn bộ folder Gmail (Tất cả thư, Đã gửi, Thư rác, Spam, Nháp, Quan trọng) — không có mail mới nào. Thêm `r"""` cho 3 docstring của `MailTrigger` để hết `SyntaxWarning: "\S" is an invalid escape sequence`.
+
+**Files touched:**
+- `main.py`
+- `Diary/conversation-log.md`
+- `Diary/code-technique.md`
+- `Diary/methodology.md`
+
+**Open questions:** Mail test của operator chưa xuất hiện trên IMAP — cần operator gửi lại hoặc kiểm tra phía client (có thể bị filter trước khi tới server Gmail).
+
+**Sentiment:** 6 — xác minh trên mailbox thật, nhưng trigger mới chưa được chứng minh chạy.
+
+## 2026-11-16T17:01:30Z | chat-summary | score: 7
+
+**Request:** "kiểm tra lại 1) trong main.py vấn đề liên quan đến nhận email... tôi đã gửi 1 lệnh BRAIN RUN. Tuy nhiên không được hồi đáp bởi server... 2) sáng nay khi tiến trình bắt đầu simulation, tôi đã thử reply 'Stop the run' nhưng tiến trình vẫn chạy mà không dừng. Trước khi edit hãy bắt đầu rà soát lại main.py và Functions/notify xem coi có chỗ nào phi logic, overengineering, deadcode."
+
+**Outcome:** Rà soát bằng **mailbox thật** (probe IMAP) đã tìm ra nguyên nhân chính xác của cả 2 vấn đề — không phải "server chỉ nhận 1 request" mà là request đó **bị từ chối âm thầm**: mail uid 22598 (`ALPHA_COUNT=90`, 13:31) bị `parse_mail_knobs` từ chối vì cap 60, watcher chỉ `print` vào journal của server rồi `mark_mail_handled` đốt Message-ID ⇒ operator không nhận được gì. Vấn đề 2: mail uid 22585 có body `"Stop the run"` — `mail_body_stop_matches` chỉ so khớp đúng `"BRAIN STOP"` nên bỏ qua, run chạy tới 11:10 (`persona_timeout`). Đã sửa: cap `ALPHA_COUNT` 60→200, `STOP_PHRASES` đóng gồm 6 cách nói (bỏ dấu câu cuối dòng), `STOP_SEARCH_SUBJECTS` thêm "STOP THE RUN"/"STOP RUN" (không dò `STOP` trần — 62 mail nhiễu), server **trả lời trong thread** cho 3 ca (knob sai / đã có run / lệnh dừng) qua `Mailer.send_answer`, mail của server đánh dấu header `X-Brain-Trigger: server` và watcher bỏ qua để server không tự đọc lệnh của chính mình. Dọn dead code: `os.killpg(pgid, 9)` sau 10 s trong `RunTrigger.stop()` (giết đúng lúc run đang drain ⇒ mất CSV + mất mail tổng kết), `_clear_lock()` hỏi kernel thay vì RAM (lock của run đang unwind bị xoá ⇒ 2 run chạy song song), `except: pass` trong `run_forever`, `SUBJECT_MAX`/`{subject_max}`, 3 wrapper `session_rows/session_branch_csvs/session_csv`. 438 test pass. Server đã restart với code mới, trạng thái `idle`.
+
+**Files touched:**
+- `main.py`
+- `Functions/notify/mailer.py`
+- `Functions/notify/session_report.py`
+- `main_v1.py`
+- `tests/test_mail_trigger.py`
+- `tests/test_mail_thread.py`
+- `tests/test_scenario_offline.py`
+- `tests/test_trigger_server.py`
+- `tests/test_notify_offline.py`
+- `Docs/notify.md`
+
+**Open questions:** (1) Operator chưa gửi mail test lại với code mới — cần xác nhận thực tế phản hồi trong thread. (2) `main_v1.py` vẫn là bản copy untracked; đã dọn import chết nhưng chưa xoá file (thuộc quyền quyết định của user).
+
+**Sentiment:** 7 — hai lỗi đều tìm được bằng dữ liệu mailbox thật, không phải suy đoán.
+
+## 2026-11-16T17:13:20Z | chat-summary | score: 8
+
+**Request:** "đã gửi" — operator gửi mail `BRAIN RUN` (REGION=GLB, FIELD_COUNTS=2,3, ALPHA_COUNT=45) để kiểm tra server đã restart có bắt mail và chạy run không.
+
+**Outcome:** Mail uid 22680 được `MailTrigger` bắt, run start 00:03:25, `ALPHA_COUNT=45` nằm trong giới hạn mới (cap 200). Server gửi mail persona (uid 22681) và mail "run không chạy được" (uid 22682) **cùng thread** `Re: BRAIN RUN` với `In-Reply-To` trỏ về Message-ID của mail trigger. Run kết thúc `persona_timeout` (240 s) vì không ai mở link xác minh. Phát hiện lỗi tự gây: 9 mail "trả lời trigger" có `In-Reply-To: <m0@test>` trong mailbox là **mail thật do test suite gửi** — guard chặn network nằm trong `test_notify_offline.py` nên các file test khác không được bảo vệ.
+
+**Files touched:**
+- `tests/conftest.py`
+- `tests/test_notify_offline.py`
+
+**Open questions:** Chưa có; run tiếp theo cần operator mở link persona trong vòng 240 s.
+
+**Sentiment:** 8 — mail thật lọt vào mailbox của operator là lỗi nghiêm trọng, đo được trên dữ liệu thật.
+
+## 2026-11-16T17:30:12Z | chat-summary | score: 7
+
+**Request:** Operator reply "Stop the run" vào thread của mail `BRAIN RUN` để kiểm tra cơ chế dừng bằng câu tự nhiên.
+
+**Outcome:** Mail reply uid 22683 (subject `Re: BRAIN RUN`, body `Stop the run`) được `MailTrigger` nhận diện đúng là lệnh dừng (match theo dòng body sau khi bỏ dấu câu) → server gọi `trigger.stop()` → không có run nào đang chạy (run trước đã chết vì `persona_timeout` lúc 00:08) → trả lời in-thread uid 22684: "Không có run nào đang chạy, nên không có gì để dừng." Mail được đánh dấu đã xử lý, không lặp lại ở vòng poll sau.
+
+**Files touched:**
+- không có (chỉ kiểm chứng)
+
+**Open questions:** Chưa kiểm chứng đường dừng *khi run đang chạy* — cần một run thật còn sống để thử reply "Stop the run".
+
+**Sentiment:** 7 — xác nhận được phần nhận diện, nhưng nhánh quan trọng nhất (dừng run đang chạy) chưa chạy.
+
+## 2026-11-16T17:45:00Z | chat-summary | score: 8
+
+**Request:** "tiến trình đã dừng chưa ? sao nãy giờ tôi không thấy gửi persona" — operator không thấy mail persona trong hộp thư, và thắc mắc về 18 process còn sống.
+
+**Outcome:** (1) Run tối nay đã dừng lúc 00:08 vì `persona_timeout` — mail persona **đã** gửi (uid 22681) nhưng mang `Date: Mon, 16 Nov 2026 09:03:36 -0800`, nên Gmail xếp nó vào 16/11: operator không thấy. Đã sửa: `Mailer._send` tự đặt header `Date` với `const.TZ` (+07). (2) 18 process còn sống là **worker `forkserver` mồ côi của run hôm qua 16/11 01:09**, chỉ nối tới **Ollama** (127.0.0.1:11434) chứ không nối BRAIN API; chúng sống sót vì run đó bị dừng bằng đường cũ (SIGKILL cả group, không chạy cleanup Python). Đã `kill -TERM -278202` → còn 0 process. Đường dừng mới (SIGTERM) không tái tạo lỗi này.
+
+**Files touched:**
+- `Functions/notify/mailer.py`
+- `tests/test_notify_offline.py`
+
+**Open questions:** Chưa kiểm chứng trực quan việc mail mới có nằm đúng ngày trong hộp thư — cần một mail thật sau khi restart (đã restart server lúc 00:44).
+
+**Sentiment:** 8 — hai lỗi đều do chính hệ thống gây ra và đều lộ ra qua dữ liệu thật.
+
+## 2026-11-16T18:07:00Z | chat-summary | score: 7
+
+**Request:** Tất cả trigger thực hiện trong cùng 1 mail in-thread như hình, tránh spam email; chốt kịch bản vòng lặp vô tận server chờ BRAIN RUN.
+
+**Outcome:** Chưa sửa code. Đã xác nhận hiểu: mọi phản hồi (persona, đã-login+TTL, bắt đầu simulate, đang chạy, relogin, tổng kết+CSV, notice timeout) đều là reply cùng thread (In-Reply-To = mail trigger). Chốt 2 điểm: timeout → chỉ notice text không CSV; TTL session 4h.
+
+**Files touched:**
+- không có (chỉ xác nhận)
+
+**Open questions:** Triển khai các reply còn thiếu (đã-login+TTL, bắt đầu simulate) + chống persona trùng.
+
+**Sentiment:** 7 — chốt spec vòng lặp chính của hệ thống.
+
+## 2026-11-16T18:52:53Z | chat-summary | score: 8
+
+**Request:** "hãy bắt đầu edit code… tập trung vào `main.py` và `Functions/notify`… TÔI KHÔNG MUỐN BẠN LÀM THAY ĐỔI CÁC BEHAVIOR CỦA CÁC THÀNH PHẦN KHÁC" + "`@tests` TRONG ĐÂY CÓ THỂ CÓ NHỮNG TEST KHÔNG PHÙ HỢP VỚI KỊCH BẢN TRÊN BẠN NÊN CÂN NHẮC REDTEAM".
+
+**Outcome:** Đã hiện thực 3 mốc còn thiếu của vòng đời run trong **cùng một luồng hội thoại email**: (1) "Đã đăng nhập sẵn … Session còn sống: {TTL}s" khi session cache còn sống, (2) "Bắt đầu simulate." + knobs trước `generate_alphas`, (3) sửa lỗi header gấp dòng (`ValueError: Header values may not contain linefeed`) làm chết reply — đây là nguyên nhân `poll failed` trong log server. Đã viết `tests/test_run_lifecycle_mail.py` (10 test) phủ đúng kịch bản operator + 2 test tracker trong `test_notify_offline.py`. **Toàn bộ suite offline: 451 passed** (không có test nào bị phá; các test cũ về thread/STOP/persona đều vẫn đúng với hành vi mới). Server đã restart với code mới, đang ở trạng thái `idle`.
+
+**Files touched:**
+- `main.py` (`_run_the_pipeline`: reply đã-đăng-nhập + reply bắt-đầu-simulate; notice timeout đổi câu chữ)
+- `Functions/notify/login.py` (`LoginTracker`: cờ `_login_spent`, `reused_session`, `session_expiry`)
+- `Functions/notify/state.py` (`unfolded` cho `Message-ID`/`References`/`Subject`)
+- `Functions/notify/mailer.py` (`_reply_subject` unfold subject)
+- `tests/test_run_lifecycle_mail.py` (mới)
+- `tests/test_notify_offline.py` (2 test tracker)
+
+**Open questions:** (1) Chưa kiểm chứng trực quan: sau khi operator gửi `BRAIN RUN` thật, hộp thư phải có **một** luồng chứa đủ các reply — cần operator xác nhận. (2) Nhánh "session mới" chưa có test end-to-end với persona thật (watcher gửi link) — có sẵn test cũ cho watcher. (3) `Docs/notify.md` chưa cập nhật vòng đời mới.
+
+**Sentiment:** 8 — hoàn thiện phần còn thiếu của hợp đồng vận hành, và bắt được một lỗi âm thầm (header fold) làm server chết ngầm mỗi lần operator gửi mail dài.
+
+## 2026-11-17T01:28:47Z | chat-summary | score: 8
+
+**Request:** "bây giờ nếu gửi 1 email brain run, sau đó verify persona, cho chạy 5ph sau đó stop the run. 10 phứt sau lại gửi 1 brain run nữa. vậy server có chạy không ??? đây là câu hỏi tôi dành cho bạn".
+
+**Outcome:** Đã trả lời bằng **bằng chứng**, không bằng suy luận: (1) `tests/test_two_runs_integration.py` — 2 test **tích hợp** với tiến trình con thật trên fake platform: run 1 chạy → `RunTrigger.stop()` (SIGTERM tới group) → run chết với **exit 143** ⇒ chết *đúng cách* → lock được nhả (`_recover_running()` → None) → **run 2 chạy thật** (log có 2 lần "Online mode"). (2) `tests/test_two_runs_chain.py` + `tests/test_second_run_traps.py` — 9 test với mailbox giả, phủ **2 cạm bẫy im lặng** của chuỗi đó: mail thứ hai gửi bằng nút Reply trong luồng cũ ⇒ có `In-Reply-To` ⇒ watcher bỏ qua ⇒ **không có phản hồi nào**; và mail thứ hai đến khi run thứ nhất còn unwind ⇒ bị từ chối với reply "một run đang chạy". Toàn bộ suite: **462 passed**. Server vẫn `idle`, không lỗi.
+
+**Files touched:**
+- `tests/test_two_runs_integration.py` (mới, 2 test tích hợp)
+- `tests/test_two_runs_chain.py` (mới, 6 test)
+- `tests/test_second_run_traps.py` (mới, 3 test)
+
+**Open questions:** (1) Chưa kiểm chứng bằng **mail thật**: operator cần gửi mail thứ hai bằng cách **soạn mail mới** (subject `BRAIN RUN`), không bấm Reply trong luồng cũ — nếu không, sẽ không có phản hồi. (2) Thời gian unwind thực tế của run trên platform thật có thể dài hơn 10 phút nếu hàng đời simulation dài; khi đó reply "một run đang chạy" là câu trả lời đúng.
+
+**Sentiment:** 8 — câu hỏi của operator là một ca lỗi vận hành thật; trả lời bằng integration test + nêu tên hai cạm bẫy im lặng.
+
+## 2026-11-17T10:14:12Z | chat-summary | score: 7
+
+**Request:** "tôi đã thử từ sáng tới giờ. tôi cảm thầy chạy Okay phết bạn có thể kiểm tra server.log hôm nay. Tuy nhiên còn 1 thứ nữa, trong thread của email (in-text reply), tôi muốn thêm 1 thứ nữa, đó là, khi nào tôi reply email với cụm "simulation process", server sẽ trả lại trạng thái simulate process tại thời điểm đó (kiểu như bao nhiêu alpha đã simulate, v.v)" + "nhớ reset server và luôn chuẩn nó ở trạng thái sẵn sàng".
+
+**Outcome:** (1) **Kiểm tra server.log hôm nay**: server chạy từ 01:52 (PID 421563), **không còn lỗi nào** sau restart — lỗi duy nhất trong ngày là `poll failed: Header values may not contain linefeed` lúc ~09:xx, đã fix từ hôm qua bằng `unfolded()`. Run hôm nay: 2 run, 47 alpha xử lý (39 `sharpe_below_threshold`, 5 `check_failed`, 2 `sharpe_negative`, 1 `simulation_error`), quota 0/4. (2) **Tính năng mới**: reply trong thread với cụm `"simulation process"` → server trả trạng thái simulate tại thời điểm đó. Thêm `Functions/notify/status_report.py` (đếm số alpha từ `submit_trace.log` của run: POST 2xx / POLL done / verdict / error; đọc thanh generation từ log của run; quota từ `SubmitQuota`) + `main.mail_body_status_matches()` + `STATUS_PHRASES` + nhánh `"status"` trong `MailTrigger._find_action_mail`/`poll_once`. Câu hỏi **không** huỷ các mail action cũ hơn (khác STOP), và **STOP vẫn thắng** câu hỏi. Suite: **480 passed**. Server restart, `state: idle`.
+
+**Files touched:**
+- `Functions/notify/status_report.py` (mới)
+- `main.py` (`STATUS_PHRASES`, `mail_body_status_matches`, nhánh `"status"` trong watcher)
+- `tests/test_mail_status_reply.py` (mới, 20 test)
+
+**Open questions:** (1) Chưa kiểm chứng bằng **mail thật**: operator cần reply "simulation process" vào luồng của mail `BRAIN RUN` để xác nhận luồng hiển thị đúng. (2) Số "expression đã sinh" đọc từ thanh tqdm cuối cùng trong log — khi run đang ở giữa, thanh có thể đã bị ghi đè bởi `set_description`, nên con số là *snapshot cuối file* chứ không phải *thời điểm chính xác*.
+
+**Sentiment:** 7 — hoàn thiện vòng đời "chờ email → chạy → hỏi trạng thái → dừng", nhưng số liệu đọc từ file là snapshot gần nhất chứ không phải counter thời gian thực.
+
+## 2026-11-17T10:23:33Z | chat-summary | score: 5
+
+**Request:** "@scripts tôi ưu chỗ này xóa những thứ không cân thiết đi (file và script code)".
+
+**Outcome:** Dọn `scripts/` còn **3 script vận hành** (`start_server.sh`, `install_autostart.sh`, `send_trigger.py`). Đã **xoá 4 file**: `_probe_mail.py`, `send_thread_probe.py` (probe một lần) và `check_mail_thread.py`, `read_mail.py` (chẩn đoán IMAP thủ công). Gọn code: bỏ helper `build_message` (dùng 1 lần) và 3 option không cần (`--to`, `--sender`, `--subject`) trong `send_trigger.py` — mail trigger **phải** gửi tới mailbox watcher theo dõi, nên `--to` là tuỳ chọn nguy hiểm; bỏ cờ `--no-install` (dead) và 2 biến `UNIT_DIR`/`UNIT_PATH` không dùng trong `install_autostart.sh`. 571 → 377 dòng.
+
+**Files touched:**
+- `scripts/_probe_mail.py`, `scripts/send_thread_probe.py`, `scripts/check_mail_thread.py`, `scripts/read_mail.py` (xoá)
+- `scripts/send_trigger.py`, `scripts/install_autostart.sh` (gọn code)
+
+**Open questions:** (1) `scripts/` **chưa được git track** (`?? scripts/`) ⇒ xoá là không khôi phục được bằng git; nên commit sớm. (2) Một run đang chạy (bắt đầu 17:20, do operator gửi mail) — server restart lúc 17:14 đã dùng code mới.
+
+**Sentiment:** 5 — dọn dẹp thường lệ, không ảnh hưởng khoa học.
+
+## 2026-11-17T13:58:35Z | chat-summary | score: 7
+
+**Request:** "kiểm tra cách tqdm vận hành trong project này, tôi thấy nó in và spam nhiều quá @triggered_run.log (5855-5932)"
+
+**Outcome:** Chẩn đoán: `tqdm` vẽ bar bằng `\r` (ghi đè) nhưng output của run bị redirect vào file ⇒ mọi redraw đều bị append. Ba nguồn redraw: `update(1)`, `set_description()` (refresh không điều kiện), `pbar.write()` (`external_write_mode` → `clear()` + `refresh()`). Đo thực tế: 279 KB bar + 85 KB padding trên 505 KB log = **71% là rác**. Thêm `Functions/display/display.py::ProgressBar` — tty thì bar tqdm thật, file thì không vẽ bar mà ghi một dòng phẳng mỗi alpha (`Generating [...]: N/M`, flush ngay). `main.py` dùng lớp này, `set_description` chuyển lên **trước** `update` và dùng `refresh=False` để status khớp count. `status_report.generation_progress` đọc được cả dạng cũ (`\r`) lẫn dạng mới. Test mới: `tests/test_progress_bar.py` (8 test) + 1 test cho `status_report`. 491 test pass. Server restart, run đang chạy được recover (`state: running`, `started_at` giữ nguyên).
+
+**Files touched:**
+- Functions/display/display.py
+- Functions/notify/status_report.py
+- main.py
+- Docs/notify.md
+- tests/test_progress_bar.py (mới)
+- tests/test_mail_status_reply.py
+- Diary/code-technique.md
+- Diary/methodology.md
+- Diary/conversation-log.md
+
+**Open questions:** Run đang chạy (bắt đầu 17:20) vẫn dùng code cũ nên log của run đó còn bar rác; run kế tiếp sẽ sạch. `main_v1.py` (backup untracked) vẫn dùng `tqdm` trực tiếp — không sửa vì không nằm trong phạm vi.
+
+**Sentiment:** 7 — nguyên nhân không hiển nhiên (carriage return + redirect), sửa nhỏ nhưng chạm cả display lẫn status report.
+
+## 2026-11-17T14:30:00Z | chat-summary | score: 9
+
+**Request:** "sẵn kiểm tra luôn có tiến trình nào đang chạy không?? tại sao stop run nửa tiếng rồi chưa trả kết quả csv" (kèm yêu cầu trước đó: "cập nhật diary chúng ta qua bước tiếp theo").
+
+**Outcome:** Đã trả lời bằng **đo đạc**. (1) **Tiến trình**: run vẫn sống — `uv run main.py` PID 508689 (3h55m), con là python PID 508692, 29 thread; server PID 535615 (`--serve --mail`) trên `127.0.0.1:8770`, `state: running`. Một zombie `<defunct>` (worker pool đã chết) — vô hại. (2) **STOP ĐÃ tới và ĐÃ có hiệu lực**: đọc mailbox thật qua IMAP cho thấy mail `stop the run` (uid 22662, 20:44:23) và server **đã trả lời** (uid 22663, 20:44:55) *"Đã nhận lệnh dừng"*. Mtime `triggered_run.log` = **20:44:55** ⇒ generation dừng đúng lúc đó ⇒ SIGTERM đã được giao và run đang **unwinding**. (3) **Vì sao chưa có CSV**: run đang **drain** 2 simulation mà platform **không bao giờ cho kết quả** — `1kbGSa3DX584bi5jdmc4xGA` (POST 18:32:54) và `1nNTGA2oe50ta5tZ1K0idBS` (POST 18:49:36); probe trực tiếp trả **HTTP 200 `{"progress":0.1}`** + `Retry-After: 5.0` ⇒ chúng kẹt ở **10%** trên platform. Trace của run: 51 POST / 49 POLL done ⇒ đúng 2 sim đó. `session_alphas.csv` của run này **chưa được viết** vì nó chỉ được ghi ở bước summary, **sau** khi drain xong (mtime 16:26 là của run trước). (4) **Lỗi thật**: `drain_dispatcher` gọi `dispatcher.drain(timeout=3600)` (có trần) rồi `dispatcher_thread.join()` **không có timeout** ⇒ kể cả khi drain hết trần lúc **21:44:55** thì `join()` vẫn chờ slot kẹt ⇒ **run không bao giờ thoát**; cả `except SystemExit` (đường thoát của SIGTERM) cũng gọi chính `drain_dispatcher` đó ⇒ **tín hiệu dừng không thoát được khỏi chỗ đang chờ**. (5) `main.py` đã trả về đúng trạng thái trước (phần sửa dở dang cho `POST /run` nhận tham số đã hoàn tác, không còn dấu vết).
+
+**Files touched:**
+- Diary/methodology.md
+- Diary/code-technique.md
+- Diary/conversation-log.md
+
+**Open questions:** (1) **Chưa sửa gì** — cần operator chọn hành vi mong muốn khi drain không bao giờ xong: (a) đặt trần cho `join()` và viết CSV thiếu + gửi summary, (b) coi một simulation quá hạn là **đã chết** ⇒ bỏ nó và ghi `submit_error`, (c) giữ nguyên và chờ platform. (2) 2 sim kẹt vẫn đang chạy trên platform — có thể hỏi platform về chúng. (3) `POST /run` nhận tham số (việc còn lại của `Docs/notify.md` §10) chưa làm vì bị kéo sang việc này.
+
+**Sentiment:** 9 — câu hỏi của operator bắt được một lỗi thật có thể lặp lại ở mọi run; bài học cho tôi: **đọc nguồn thật (mailbox) thay vì suy từ artefact của state** — chẩn đoán đầu tiên của tôi đã sai vì chỉ nhìn mtime.
+
+## 2026-11-17T14:50:00Z | chat-summary | score: 9
+
+**Request:** "sẵn kiểm tra luôn có tiến trình nào đang chạy không?? tại sao stop run nửa tiếng rồi chưa trả kết quả csv" + chọn cách sửa: **join-timeout** và **fix-and-kill**.
+
+**Outcome:** Đã sửa xong. (1) **Sửa code**: `Functions/constants.py` thêm `SUBMIT_DRAIN_TIMEOUT_SECONDS = 900`; `main.py::RunLogic.drain_dispatcher` dùng **một deadline tuyệt đối** cho cả `dispatcher.drain(timeout=…)` **và** `dispatcher_thread.join(timeout=…)` (trước: `drain(timeout=3600)` + `join()` không timeout ⇒ **deadlock logic**: SIGTERM → `except SystemExit` → `drain_dispatcher` → chờ đúng slot bị kẹt ⇒ tín hiệu dừng không thoát được khỏi chỗ đang chờ). Test cũ `test_drain_dispatcher_waits_for_the_queue_and_stops_the_thread` cập nhật cho hành vi mới + thêm `test_drain_dispatcher_gives_up_when_the_slots_do_not_finish`. **492 test pass** (3m15s). (2) **Kill run kẹt**: `kill -9 -508689` (SIGTERM không dùng được vì handler đã "acted" một lần nên lần hai bị bỏ qua — chính là hành vi được thiết kế để lần hai không cắt ngang lúc summary đang viết, nhưng ở đây run không bao giờ tới bước summary). Trace **không** mất dòng nào (538 dòng trước và sau). Lock `.brain/run.lock` được nhả khi server hỏi lại `/health` ⇒ `state: idle`. (3) **Restart server** để nạp code mới: `scripts/start_server.sh stop` + `start` ⇒ PID 545248/545254, `state: idle`, sẵn sàng nhận trigger. (4) **`Docs/notify.md` §15.1** mới: giải thích vì sao drain phải có trần, bảng "trước / sau" của 3 tầng, và **đo trên run thật** (STOP 20:44:23 → server trả lời 20:44:55 → generation dừng → 3 giờ sau vẫn chưa có CSV vì 2 sim kẹt ở `progress: 0.1`).
+
+**Files touched:**
+- Functions/constants.py (+`SUBMIT_DRAIN_TIMEOUT_SECONDS`)
+- main.py (`RunLogic.drain_dispatcher`)
+- tests/test_main_logic.py (1 test cập nhật + 1 test mới)
+- Docs/notify.md (§15.1 mới)
+- Diary/methodology.md
+- Diary/code-technique.md
+- Diary/conversation-log.md
+
+**Open questions:** (1) 2 simulation treo (`1kbGSa3DX584bi5jdmc4xGA`, `1nNTGA2oe50ta5tZ1K0idBS`) vẫn ở `progress: 0.1` trên platform — chúng có thể tự hết hạn, nhưng nếu không thì chúng **vẫn ở đó**. (2) **Chưa kiểm chứng bằng mail thật**: chưa gửi `BRAIN RUN` mới để xác nhận chuỗi "STOP → CSV + mail tổng kết về trong 15 phút" chạy đúng với code mới. (3) `POST /run` nhận tham số (`Docs/notify.md` §10) vẫn chưa làm.
+
+**Sentiment:** 9 — sửa xong một deadlock logic thật, đo được trên run thật, và server đã sẵn sàng nhận trigger với code mới.
+
+## 2026-11-17T15:10:30Z | chat-summary | score: 9
+
+**Request:** "bạn đã kill 2 simulation đó chưa ??? đã có cơ chế chống treo chưa ?" rồi làm rõ: *"trên platform brain bạn không làm gì được đâu. tôi đang nói trong khuôn khổ system của chúng ta đã có cơ chế chống treo chưa"*.
+
+**Outcome:** Đã làm đủ 3 việc. (1) **Huỷ cả 2 simulation treo trên platform** — tôi đã tìm ra endpoint thật: `DELETE /simulations/{id}` trả `HTTP 200`, `GET` lại trả `404 {"detail":"Not found."}` ⇒ `1kbGSa3DX584bi5jdmc4xGA` và `1nNTGA2oe50ta5tZ1K0idBS` **đã bị huỷ thật**, không còn chiếm slot đồng thời của platform. (Điều này **đúng ngược** với nhận định trước đó của tôi rằng BRAIN không có endpoint huỷ — reference `ace_lib.py` không có, nhưng platform thật có; tôi đã kiểm chứng bằng request thật trước khi kết luận.) (2) **Bổ sung cơ chế chống treo ở tầng gốc** — trước đó chỉ có lưới an toàn lúc dừng (`SUBMIT_DRAIN_TIMEOUT_SECONDS`), **vòng poll của một simulation không có trần** ⇒ khi run đang chạy, một simulation ở `progress: 0.1` vẫn giữ slot vô hạn. Nay: `SUBMIT_POLL_BUDGET_SECONDS = 5400` (90 phút) cho **cả vòng lặp**; hết trần ⇒ slot được trả lại, simulation bị `DELETE` trên platform, alpha ghi với `outcome=submit_error` (`submitable.csv`, lỗi **hệ thống** chứ không phải lỗi của alpha). (3) **Số 90 phút có căn cứ đo**: 394 simulation đã hoàn tất trên 3 run (2026-11-15..17) → p50 = 7 phút, p90 = 16, p99 = 34, **max = 67 phút** ⇒ 90 phút cao hơn simulation chậm nhất từng đo ~1/3 ⇒ không bao giờ cắt ngang một simulation đang thực sự chạy. **495 test pass** (3m19s, +3 test mới ở `tests/test_anti_hang.py`). Server restart với code mới, `state: idle`.
+
+**Files touched:**
+- Functions/constants.py (+`SUBMIT_POLL_BUDGET_SECONDS = 5400`)
+- Functions/submit/brain_api.py (`poll_simulation` nhận `budget=`; thêm `cancel_simulation`)
+- Functions/submit/dispatcher.py (truyền budget; nhánh `poll budget exceeded` → huỷ + `submit_error`)
+- Functions/testing/mock_brain.py (`do_DELETE`, mode `stuck`)
+- tests/test_anti_hang.py (mới, 3 test)
+- Docs/notify.md (§15.2 mới)
+- Docs/ace-simulation.md (§7.1 mới — huỷ simulation)
+- Diary/methodology.md, Diary/code-technique.md, Diary/conversation-log.md
+
+**Open questions:** (1) Chưa kiểm chứng bằng run thật: một simulation thật bị đẩy vào `progress: 0.1` sẽ bị huỷ đúng sau 90 phút — con số này chỉ mới được chứng minh bằng mock. (2) `POST /run` nhận tham số (`Docs/notify.md` §10) vẫn chưa làm.
+
+**Sentiment:** 9 — câu hỏi của operator chỉ ra đúng tầng còn thiếu: tôi đã sửa hậu quả (lúc dừng) mà chưa sửa nguyên nhân (vòng poll không trần); và tôi đã **sai** khi tin rằng platform không huỷ được simulation.
+
+## 2026-11-17T16:06:31Z | chat-summary | score: 6
+
+**Request:** "lên kết hoạch xóa khỏi @main.py coi như là deathcode vì không cần tới" — lên kế hoạch và thực hiện việc xóa code Cloudflare Tunnel vì không còn dùng.
+
+**Outcome:** Lên kế hoạch 5 file rồi thực hiện: `main.py` xóa `import re` + `CLOUDFLARED` + 3 hàm tunnel + tham số `tunnel=` của `serve()` + cờ `--tunnel`; `tests/test_tunnel_and_service.py` → `tests/test_service.py` (chỉ còn 11 test systemd unit); `tests/test_trigger_server.py` xóa 3 test tunnel; `Docs/notify.md` §7.4/§8/§10 ghi Cloudflare Tunnel là "đã gỡ". Suite: **485 passed, 0 failed** (495 → 485, đúng 10 test tunnel bị xóa).
+
+**Files touched:** `main.py` · `tests/test_service.py` (mới, thay `tests/test_tunnel_and_service.py`) · `tests/test_trigger_server.py` · `Docs/notify.md` · `Diary/{methodology,code-technique,conversation-log}.md`
+
+**Open questions:** (1) `~/.local/bin/cloudflared` vẫn còn trên máy — có nên gỡ binary không (user chưa yêu cầu). (2) Mất khả năng gọi `POST /run` từ ngoài bằng `curl`; nếu cần thì phải dựng lại từ đầu.
+
+**Sentiment:** 6 — breadcrumb cho replay: yêu cầu rõ, việc làm sạch cơ học, không có quyết định khoa học nào bị đụng tới.
+
+## 2026-11-17T16:19:30Z | chat-summary | score: 6
+
+**Request:** "kiểm tra xem server còn chạy không, tôi đã yêu cầu stop từ 10 phút trước nhưng chưa mail lại kết quả csv" → sau đó "tôi đã thấy kết quả csv rồi không vấn đề gì, bạn hãy restart lại server theo code mới nhất".
+
+**Outcome:** Điều tra: server (PID 549649) còn sống nhưng run (PID 553390) đã kết thúc (`<defunct>`), CSV `failed_submit.csv`/`potential_submit.csv` đã ghi lúc 23:09:55 ⇒ lệnh stop của operator (mail UID 22669 lúc 22:48) **đã có hiệu lực**, chỉ là mail tổng kết tới muộn. Mailbox xác nhận: server đã trả lời "Đã nhận lệnh dừng" (UID 22670). Restart: kill process group cũ → `systemctl --user restart brain-trigger.service` ⇒ `active (running)`, Main PID 560733, `/health` trả `state: idle`. Code mới đã nạp: `main.tunnel_command` và `main.start_tunnel` không còn tồn tại, `serve()` không còn tham số `tunnel`.
+
+**Files touched:** (không sửa code) · `Diary/conversation-log.md`
+
+**Open questions:** (1) `brain-trigger.service` trước đó ở trạng thái `failed` vì run trước kết thúc bằng SIGTERM (exit 143) và `Restart=always` không cứu được ⇒ nay đã restart sạch. (2) `~/.local/bin/cloudflared` vẫn còn trên máy (binary thừa, user chưa yêu cầu gỡ).
+
+**Sentiment:** 6 — breadcrumb: phân biệt được "run chưa dừng" với "mail tổng kết đến muộn"; hai thứ đó trông giống nhau từ phía operator.
+
+## 2026-11-17T16:22:55Z | chat-summary | score: 5
+
+**Request:** "có thêm lệnh restart" cho `scripts/start_server.sh`.
+
+**Outcome:** Thêm lệnh `restart` vào `scripts/start_server.sh`: nếu unit `brain-trigger.service` đang active thì đi qua `systemctl --user restart` (và chờ `/health` trả lời trong 30 s), nếu không thì rơi về `stop` + `start` của chính script. Test thật: PID 560733 → 561623, `active (running)`, `/health` trả `state: idle`.
+
+**Files touched:** `scripts/start_server.sh` · `Diary/{code-technique,conversation-log}.md`
+
+**Open questions:** `scripts/start_server.sh` và systemd vẫn cùng tồn tại; hai tầng giám sát cùng một daemon là nguồn drift tiềm ẩn (token, log file, cách dừng) — nên chọn một.
+
+**Sentiment:** 5 — breadcrumb ngắn, thay đổi nhỏ và có test thật.
+
+## 2026-11-17T19:02:07Z | chat-summary | score: 7
+
+**Request:** Tách `main.py` (ngoại trừ `RunDisplay`, `RunLogic`, `main()`) thành class đặt trong `Functions/`, và bảo đảm refactor không đổi hành vi.
+
+**Outcome:** Trigger → `Functions/trigger/` (`TriggerKnobs`, `MailTrigger`, `RunTrigger`, `TriggerServer`, `SystemdService`); pipeline → `Functions/pipeline/` (`RunPipeline`, `StopHandler`); summary → `Functions/notify/summary.py` (`RunSummary`). `main.py` giữ 2 class + `main()` + khối alias/wrapper làm API facade. Test suite: 485/485 pass (từ 114 fail + 19 error). Sửa 2 lỗi có sẵn trong test: `results.glob("*/")` khớp nhầm folder state `.brain`.
+
+**Files touched:** `main.py`, `Functions/pipeline/pipeline.py`, `Functions/trigger/*.py`, `Functions/notify/summary.py`, `tests/test_run_signals.py`, `tests/test_mail_stop_integration.py`
+
+**Open questions:** `main_v1.py` (bản backup không track) vẫn còn trong repo — nên xoá hay giữ làm tham chiếu?
+
+**Sentiment:** 7 — refactor lớn, hành vi được chứng minh bằng test chứ không phải bằng so sánh output (run có random draw nên không deterministic).
+
+
+## 2026-11-18T01:26:00Z | chat-summary | score: 6
+
+**Request:** Xoá `main_v1.py` (bản backup pre-refactor) khỏi repo.
+
+**Outcome:** Đã xoá. `main_v1.py` là bản backup không được track, đã gây sự cố thật: lúc đối chiếu output trước/sau refactor, tôi tạm copy nó đè lên `main.py`; systemd restart đúng lúc đó nên server chạy nhầm pipeline thay vì `--serve` (port 8770 không listen). Đã `systemctl --user restart brain-trigger.service` và xác nhận `/health` trả `{"ok":true,"state":"idle"}` trên pid 590814.
+
+**Files touched:** `main_v1.py` (xoá), `Diary/conversation-log.md`
+
+**Open questions:** `main_v0.py` vẫn còn và **đã được track trong git** — nó là bản cũ hơn nữa, có `--serve`. Chưa xoá vì nó thuộc git history.
+
+**Sentiment:** 6 — bài học rõ: file backup không track trong repo là bẫy, vì systemd restart có thể rơi vào nó bất cứ lúc nào.
+
+
+## 2026-11-18T13:58:42Z | chat-summary | score: 8
+
+**Request:** "đang có 1 lỗi quá nghiêm trọng ... email simulation đã run được 3h55 phút rồi nhưng không có 1 email relogin nào được gửi vào thread verify persona ... cuối cùng là nó đã chết. Bạn hãy tìm hiểu kĩ nguyên nhân"
+
+**Outcome:** Điều tra bằng log + IMAP thật. Phát hiện **giả định của user là sai**: email verify persona ĐÃ được gửi và ĐÃ nằm đúng thread `BRAIN RUN` (lúc 14:59:05, link `inq_AUAgjsUpgA7DJgMScaGgsVqENm1uQw`, `Session còn: 976s`). Mailer hoạt động (probe gửi thật → `True`). Nguyên nhân thật của cái chết là: watchdog chạy trong **thread daemon**, `force_login()` block tối đa 240s chờ persona; operator phải bấm link trong 240s — nhưng lúc đó operator đang ở thư mục mail khác. Lần renew đầu (11:14) đã fail 240s, `PROACTIVE_MAX_FAILURES=1` → watchdog **tự dừng** (`_disabled=True`) và `stop_gracefully("persona_timeout")` → run chết dần. Run vẫn sống nhờ session cũ còn ~1h, không chết vì token hết hạn.
+
+**Files touched:** `Diary/conversation-log.md` (chỉ)
+
+**Open questions:** (1) Operator có mở được link persona trong ≤240s không — cần giải pháp thay vì giả địm; (2) `PersonaWatcher` poll 2s nhưng link bị xoá file khi timeout 240s → có gửi lại được không; (3) `PROACTIVE_MAX_FAILURES=1` khiến watchdog tắt vĩnh viễn — nên có retry/backoff thay vì tắt.
+
+**Sentiment:** 8 — user nghĩ sai nguyên nhân (mail không gửi) nhưng lỗi là thật và nghiêm trọng; việc kiểm chứng bằng IMAP thay vì tin log là điều đã cứu khỏi một fix sai hướng.
+
+## 2026-11-18T14:50:00Z | chat-summary | score: 9
+
+**Request:** Chọn hướng sửa `retry-backoff`; scope `resend-link`, `blocking-login`, `notify-only`; yêu cầu rõ: "Hãy đảm bảo hành vi của các component còn lại không bị ảnh hưởng, suy nghĩ thật kĩ trước khi edit".
+
+**Outcome:** Đã sửa xong và kiểm chứng. Thay đổi: (1) `SessionWatchdog` **không bao giờ tự tắt** sau một renew fail và **không** gọi `stop_gracefully` — giữ session cũ, đếm `failures`, chờ cooldown rồi thử lại; (2) ngưỡng renew nâng từ 1000s → `WATCHDOG_RENEW_THRESHOLD_SECONDS = 3600` để còn runway cho nhiều lần thử; (3) `PersonaWatcher` thêm `_alive()` (link chỉ sống 240s nên không gửi link chết) và `_retry_at` (mail bị SMTP từ chối thì gửi lại sau 30s); (4) `check_login` và `start_session` có `timeout` để không treo socket vô hạn; (5) bỏ hẳn `PROACTIVE_MAX_FAILURES` khỏi `main.py`, `bundle.py` và 3 file test.
+
+**Files touched:**
+- `Functions/constants.py`
+- `Functions/auth/login.py`
+- `Functions/notify/watchers.py`
+- `Functions/notify/bundle.py`
+- `main.py`
+- `Docs/notify.md`
+- `tests/test_notify_offline.py`
+- `tests/test_run_endings_offline.py`
+- `tests/test_mail_thread.py`
+- `tests/test_scenario_offline.py`
+- `tests/test_watchdog_regression.py` (mới)
+
+**Open questions:** Chưa restart `brain-trigger.service` — server đang chạy code cũ cho tới khi operator đồng ý.
+
+**Sentiment:** 9 — đây là fix làm thay đổi hành vi của vòng lặp giữ session; nó quyết định run dài có sống hay không, và test mới bắt được đúng bug (3/4 test fail khi revert về hành vi cũ).
+
+## 2026-11-18T15:12:00Z | chat-summary | score: 8
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions."
+
+**Outcome:** Restart `brain-trigger.service` (pid 696282, `/health` OK). Trong lúc đọc lại log run hôm nay để đối chiếu, phát hiện **hai lỗi trong chính bản fix lần trước** và đã sửa: (1) cooldown được đo từ **đầu** lần chờ persona (`_last_attempt = now` trước `force_login()` block tới 240s) trong khi comment nói tính từ **cuối** lần chờ → cooldown thực tế ngắn hơn 240s so với mức khai báo; đã đổi sang đo sau `force_login()` trả về và thêm test chặn regression. (2) Kiểm chứng lại bằng `git show HEAD` cho thấy `HEAD` có `PROACTIVE_MAX_FAILURES = 3` (không phải 1) và **không có** `_stop_the_run` — giá trị `1` và `_stop_the_run` là code **chưa commit** của phiên làm việc 2026-11-15 (diary entry 08:52Z). Chẩn đoán vẫn đúng cho code chạy lúc 11:14, nhưng nó thuộc working tree chứ không phải HEAD. Full suite: **492/492 pass**.
+
+**Files touched:**
+- `Functions/notify/watchers.py`
+- `tests/test_watchdog_regression.py`
+- `Diary/conversation-log.md`
+
+**Open questions:** `PROACTIVE_MAX_FAILURES = 1` + `_stop_the_run` chỉ tồn tại trong working tree chưa commit — nên xem lại toàn bộ diff chưa commit của repo trước lần commit tới.
+
+**Sentiment:** 8 — sửa được một lỗi logic thật trong fix của chính mình, và phân biệt được working tree với HEAD (bằng chứng mà log suông không cho).
+
+## 2026-11-18T15:13:00Z | chat-summary | score: 3
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions."
+
+**Outcome:** Xác nhận hai task nền đã xong (watchdog tests 85 pass; full suite **492/492 pass**) và server đã chạy code mới (`brain-trigger.service` active, pid 696282, `/health` → `{"ok":true,"state":"idle"}`). Không có follow-up action nào thêm: service đã restart sau lần sửa cuối cùng (cooldown tính từ cuối lần chờ persona) và test đã chạy trên đúng code đó.
+
+**Files touched:** `Diary/conversation-log.md` (chỉ)
+
+**Open questions:** diff chưa commit của repo vẫn lớn (refactor `main.py` → `Functions/`) — chờ user quyết có rà lại hay không.
+
+**Sentiment:** 3 — breadcrumb thường lệ, không có gì mới ngoài xác nhận.
+
+## 2026-11-18T17:05:00Z | chat-summary | score: 7
+
+**Request:** "có hãy thực hiện rà soát lại" — rà soát toàn bộ diff chưa commit (refactor `main.py` → `Functions/pipeline`, `Functions/trigger`, `Functions/notify`; thêm `cancel_simulation` + poll budget + drain trần; thêm `status_report.py`, `summary.py`).
+
+**Outcome:** Rà soát toàn diện, **492/492 test pass**. Tìm được 1 lỗi hành vi thật (không phải style): `SUBMIT_DRAIN_TIMEOUT_SECONDS` (900 s) **ngắn hơn** `SUBMIT_POLL_BUDGET_SECONDS` (5400 s) ⇒ khi run kết thúc trong lúc một simulation đang bị platform đẩy vào `progress: 0.1`, `drain_dispatcher` hết trần **trước khi** poll budget kịp hết hạn ⇒ `DELETE /simulations/{id}` **không bao giờ được gọi** ⇒ simulation vẫn nằm trên platform, giữ 1 trong 7 slot đồng thời của platform. Đã **chứng minh bằng script chạy thật** (`/tmp/drain_vs_budget.py`, mock platform): `drain finished cleanly: False`, `DELETE /simulations calls: 0`, `simulations still alive on the platform: 1`. Ngoài ra: 5 re-export chết trong `main.py`, hằng `MAIL_THREAD_ENV` bị định nghĩa 2 nơi, comment "poll_simulation has no budget of its own" đã lỗi thời, `RUN_LOCK_PATH` đóng băng lúc import, `SessionWatchdog.threshold` đóng băng lúc import, `Docs/notify.md` còn mô tả trạng thái trước refactor, `results_V0/` (3.3 MB) không được gitignore.
+
+**Files touched:**
+- `Diary/conversation-log.md` (chỉ)
+
+**Open questions:** (1) Có sửa lớp bảo vệ tầng drain (drain phải huỷ simulation còn treo trước khi hết trần) hay để nguyên và ghi nhận? (2) `results_V0/` có được commit hay thêm vào `.gitignore`? (3) `smtp_down` được mô tả trong `Docs/notify.md` + `RunState` nhưng không nơi nào raise — bỏ hay implement?
+
+**Sentiment:** 7 — lỗi tầng drain là lỗi thật, có bằng chứng chạy được, không phải suy đoán.
+
+## 2026-11-18T17:53:30Z | chat-summary | score: 8
+
+**Request:** "xử lý tất cả" — thực hiện toàn bộ 8 việc đã nêu ở lượt rà soát trước (lỗi tầng drain, comment lỗi thời, hằng trùng, re-export chết, đường dẫn đóng băng lúc import, tài liệu, gitignore, test).
+
+**Outcome:** Đã sửa xong tất cả, **494/494 test pass** (trước: 492; thêm 2 test mới). (1) `SubmitDispatcher.cancel_pending()` mới: khi drain hết trần mà slot vẫn kẹt, run **chủ động huỷ** các simulation còn treo trên platform (`DELETE /simulations/{id}`) và viết một row `submit_error` cho mỗi cái; claim của `registry` được gọi **trước** nên mỗi simulation chỉ có **một** row. (2) `poll_simulation` trả về ngay khi gặp HTTP 404 (simulation đã bị huỷ ⇒ GET sau đó là 404) thay vì quay vòng tới hết budget. (3) Comment "poll_simulation has no budget of its own" ở `main.py` + `constants.py` đã sửa thành mô tả đúng quan hệ 900 s < 5400 s. (4) `MAIL_THREAD_ENV` nay định nghĩa **một lần** ở `Functions/notify/state.py`; `bundle.py` và `trigger/process.py` import từ đó. (5) 5 re-export chết (`mark_mail_handled`, `read_handled_mails`, `restore_mail_thread`, `thread_of`, `write_mail_thread`) đã gỡ khỏi `main.py`; `main.os`/`main.subprocess` được ghi chú là seam của test. (6) `RUN_LOCK_PATH` (đóng băng lúc import) thay bằng `default_lock_path()` giải ở call time; `SessionWatchdog.threshold` cũng chuyển từ default-arg sang đọc `const` ở call time. (7) `Docs/notify.md` + `README.md` cập nhật bản đồ code, bỏ lý do `smtp_down` (không nơi nào raise — mailer nuốt lỗi SMTP), thêm §15.1.1 mô tả cơ chế huỷ khi drain hết trần. (8) `.gitignore` thêm `results*/` ⇒ `results_V0/` (3.3 MB) không còn lọt vào git.
+
+**Files touched:**
+- `main.py`
+- `Functions/constants.py`
+- `Functions/submit/dispatcher.py`
+- `Functions/submit/brain_api.py`
+- `Functions/notify/state.py`
+- `Functions/notify/bundle.py`
+- `Functions/notify/watchers.py`
+- `Functions/trigger/process.py`
+- `Functions/trigger/__init__.py`
+- `tests/test_anti_hang.py`
+- `tests/test_main_logic.py`
+- `tests/test_main_run.py`
+- `Docs/notify.md`
+- `README.md`
+- `.gitignore`
+
+**Open questions:** Không có yêu cầu mới nào. Diff chưa commit của repo vẫn lớn (refactor `main.py` → `Functions/`) — chưa commit theo yêu cầu nào.
+
+**Sentiment:** 8 — lỗi tầng drain đã được chứng minh là đã sửa bằng script chạy thật (DELETE calls 0 → 1, simulation alive 1 → 0), không chỉ bằng test.
+
+## 2026-11-18T17:59:11Z | chat-summary | score: 2
+
+**Request:** Thông báo kết quả các shell task nền đã hoàn tất (run `tests/test_anti_hang.py` và lệnh đọc output của nó).
+
+**Outcome:** Không có việc gì mới — hai task nền đó là của lượt trước và đã được xử lý: `test_anti_hang.py` **5/5 pass**, và suite đầy đủ **494/494 pass** sau khi sửa. Không cần hành động thêm.
+
+**Files touched:**
+- `Diary/conversation-log.md` (chỉ)
+
+**Open questions:** none
+
+**Sentiment:** 2 — breadcrumb thường lệ, không có gì mới ngoài xác nhận.

@@ -312,6 +312,8 @@ Cột **Platform category** là `category` do platform grade. Cột **Level** l�
 uv run main.py
 ```
 
+> Lệnh này chạy **pipeline** (đây là lệnh tái lập số liệu của dự án). Server chờ là lệnh khác: `uv run main.py --serve` — xem [notify.md](notify.md).
+
 - Lần đầu: `GET /operators` → phân loại → ghi `cache/operators.csv`.
 - Từ lần sau: file đã có trên đĩa → **không gọi platform, không tốn login**.
 - Xoá `cache/operators.csv` → lần chạy sau sẽ fetch lại (cần `LOGIN_ALLOW = True`).

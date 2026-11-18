@@ -409,6 +409,10 @@ def test_drain_dispatcher_waits_for_the_queue_and_stops_the_thread():
     class FakeDispatcher:
         def drain(self, timeout=None):
             calls.append(("drain", timeout))
+            return True
+
+        def cancel_pending(self):
+            calls.append(("cancel_pending", None))
 
     stop_event = threading.Event()
 
@@ -419,9 +423,50 @@ def test_drain_dispatcher_waits_for_the_queue_and_stops_the_thread():
 
     RunLogic.drain_dispatcher(FakeDispatcher(), FakeThread(), stop_event)
 
-    assert calls[0] == ("drain", 3600)
-    assert calls[1] == ("join", None)
+    # The wait is bounded: a simulation that the platform never finishes
+    # holds its slot for ever, and an unbounded join would keep the run
+    # from writing its CSVs.
+    assert calls[0][0] == "drain"
+    assert 0 < calls[0][1] <= const.SUBMIT_DRAIN_TIMEOUT_SECONDS
+    assert calls[1][0] == "join"
+    assert 0 < calls[1][1] <= const.SUBMIT_DRAIN_TIMEOUT_SECONDS
     assert stop_event.is_set()
+    # The drain finished: nothing was left behind on the platform, so
+    # nothing had to be cancelled.
+    assert ("cancel_pending", None) not in calls
+
+
+def test_drain_dispatcher_gives_up_when_the_slots_do_not_finish():
+    """A slot that never finishes must not keep the run alive for ever.
+
+    The run has to end and write its summary even when the platform keeps
+    a simulation at 10 % progress for ever (measured on a real run,
+    2026-11-17). The wait is bounded, so the drain returns on its own.
+    """
+    calls = []
+
+    class FakeDispatcher:
+        def drain(self, timeout=None):
+            # The wait is over: the slots are still stuck.
+            return False
+
+        def cancel_pending(self):
+            calls.append("cancel_pending")
+
+    class FakeThread:
+        def join(self, timeout=None):
+            # The thread is still alive: the slot is stuck.
+            return False
+
+    stop_event = threading.Event()
+
+    RunLogic.drain_dispatcher(FakeDispatcher(), FakeThread(), stop_event)
+
+    assert stop_event.is_set()
+    # The drain gave up: the simulations that are still on the platform
+    # are cancelled, or they keep one of its seven concurrency slots for
+    # the rest of the day.
+    assert calls == ["cancel_pending"]
 
 
 # -- the class boundary ----------------------------------------------------

@@ -19,7 +19,7 @@ repository root no matter where the package is imported from.
 
 import os
 import re
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # The repository root. Every path below is relative to it.
@@ -61,7 +61,13 @@ OPERATORS_CSV_PATH = CACHE_DIR / "operators.csv"
 SCOPES_PATH = REPO_ROOT / "config" / "scopes.yaml"
 
 # The runtime state of the login: the session cache and the persona link.
-STATE_DIR = REPO_ROOT / ".brain"
+#
+# BRAIN_STATE_DIR moves it somewhere else. A run that is tested offline
+# needs its own folder: the login log of the day is shared by every run
+# of the machine, so a test that used the folder of the project would
+# spend the budget of the day of the operator — and the run would stop
+# with "login_cap" before it produced a single alpha.
+STATE_DIR = Path(os.environ.get("BRAIN_STATE_DIR", REPO_ROOT / ".brain"))
 
 # Where the measurement of every alpha is stored. `results/` is gitignored.
 #
@@ -70,7 +76,27 @@ STATE_DIR = REPO_ROOT / ".brain"
 # of the same workspace deletes it, and with it the measurement of a run
 # that took hours to produce. The stress test points it outside the repo
 # for exactly that reason.
-RESULTS_DIR = Path(os.environ.get("BRAIN_RESULTS_DIR", REPO_ROOT / "results"))
+#
+# The tree is split by day: every run writes into `results/<YYYY-MM-DD>/`,
+# so the files of one day are read together and the alphas of yesterday
+# are not mistaken for the alphas of today. The day is the UTC+7 day
+# (the timezone every timestamp of the project is written in), taken at
+# the moment the module is imported — i.e. when the run starts.
+RESULTS_ROOT = Path(os.environ.get("BRAIN_RESULTS_DIR", REPO_ROOT / "results"))
+
+
+def daily_results_dir(now=None):
+    """The folder of the day `now` belongs to, inside the results tree.
+
+    `now` is a datetime; None means the moment of the call. The day is
+    the UTC+7 day, so a run that starts at 23:50 and ends at 00:10 writes
+    its alphas into the folder of the day it started on.
+    """
+    stamp = now if now is not None else datetime.now(TZ)
+    return RESULTS_ROOT / stamp.astimezone(TZ).strftime("%Y-%m-%d")
+
+
+RESULTS_DIR = daily_results_dir()
 ALPHA_DIR = RESULTS_DIR / "alphas"
 
 # The five result files, split by the decision branch taken once the alpha
@@ -107,7 +133,13 @@ SUBMIT_LOG_PATH = RESULTS_DIR / "submitted_alphas.jsonl"
 
 # History of the submissions that consumed quota, so tomorrow's quota can be
 # counted. Each line is the UTC+7 timestamp of a successful submission.
-SUBMIT_QUOTA_LOG_PATH = RESULTS_DIR / "submit_quota.log"
+#
+# This one file stays at the root of the tree, NOT in the folder of the day:
+# the quota window is 24 h anchored at 15:00 UTC+7, so it crosses midnight.
+# A file per day would let a run before 15:00 and a run after 15:00 both
+# count a full quota of 4 — 8 submissions a day against a platform limit
+# of 4.
+SUBMIT_QUOTA_LOG_PATH = RESULTS_ROOT / "submit_quota.log"
 
 # The trace of every alpha that reached a verdict, in the reading order of
 # the report: which alpha, how good it was, what was decided, where the
@@ -130,6 +162,27 @@ SUBMIT_TRACE_LOG_PATH = RESULTS_DIR / "submit_trace.log"
 # 25-logins/day limits.
 RELOGIN_THRESHOLD_SECONDS = 1000
 
+# The watchdog renews the session EARNEST, and it has its own deadline: the
+# one above is the margin of the token (16 min), and 16 min is not enough
+# for a persona click that the operator has to see, open and confirm — and
+# not enough for a SECOND attempt either. A watchdog that wakes up when the
+# token has 16 min left has exactly one chance; if the operator misses it,
+# the run has no session left.
+#
+# So the watchdog wakes up an hour early: it has room for several attempts,
+# each one a fresh link and a fresh mail, spread over the hour before the
+# token dies. The threshold is the watchdog's own — the margin of the token
+# above is untouched, so the reuse of a cached session (get_session) keeps
+# its own rule and the other components of the run behave as before.
+WATCHDOG_RENEW_THRESHOLD_SECONDS = 3600
+
+# How long a read-only call of the platform may take before it is given up
+# on. `check_login` asks the platform how much life the token has left, and
+# the watchdog calls it every WATCHDOG_INTERVAL: an answer that never comes
+# would block the watchdog thread for ever, and the run would lose its
+# renewal without a word.
+SESSION_CHECK_TIMEOUT_SECONDS = 30
+
 # Persona verification is completed in the browser; the script polls the
 # inquiry endpoint instead of waiting for a keypress.
 #
@@ -148,6 +201,13 @@ RELOGIN_THRESHOLD_SECONDS = 1000
 # know how to handle.
 PERSONA_POLL_INTERVAL_SECONDS = 5
 PERSONA_TIMEOUT_SECONDS = 240
+
+# How long the watcher waits before it tries to mail a persona link again
+# after the mail server refused it. It is well inside the life of the link
+# (PERSONA_TIMEOUT_SECONDS): a link that could not be mailed has to be
+# mailed while it can still be opened, or the run loses its session for a
+# reason that has nothing to do with the platform.
+RESEND_INTERVAL_SECONDS = 30
 
 # ---------------------------------------------------------------------------
 # Catalog
@@ -297,6 +357,24 @@ SUBMIT_CHECK_RETRY_WAIT_SECONDS = 5
 # long as the server keeps it open, and the run never finishes.
 SUBMIT_POLL_TIMEOUT_SECONDS = 120
 
+# How long the WHOLE poll of one simulation may last, from the POST to the
+# verdict. `SUBMIT_POLL_TIMEOUT_SECONDS` above bounds ONE request; this one
+# bounds the loop the request lives in.
+#
+# Measured on three real runs (2026-11-15 .. 2026-11-17, 394 simulations
+# that finished): p50 = 7 min, p90 = 16 min, p99 = 34 min, max = 67 min.
+# 90 min is above the slowest simulation ever measured, with a margin of
+# about a third — so the budget never truncates a simulation that the
+# platform is actually working on.
+#
+# The budget exists because the platform can park a simulation at
+# `progress: 0.1` for ever (measured 2026-11-17: two of them sat there for
+# three hours and never moved). Such a simulation holds its slot for ever:
+# the slot is inside the poll loop, the poll loop has no end, and the run
+# has no way to finish. With a budget the slot is given back after 90 min
+# and the simulation is cancelled on the platform, so the run keeps going.
+SUBMIT_POLL_BUDGET_SECONDS = 5400
+
 # How long the whole verdict of one submission may take. The platform
 # answers 503 while the submission is being processed, and it answers 503
 # for as long as it likes when the submit system is congested. Without a
@@ -309,6 +387,22 @@ SUBMIT_VERDICT_TIMEOUT_SECONDS = 900
 # Retry-After header, so the client has to wait on its own. Three slots sit
 # below the limit, but a slot stuck in a slow poll can push the total over.
 SUBMIT_429_WAIT_SECONDS = 60
+
+# How long the run waits for the submit slots to finish before it gives up
+# on them. The wait has to be bounded: a simulation that the platform keeps
+# at `progress: 0.1` for ever holds its slot for ever, and the run would
+# never write its CSVs and never mail its summary (measured on a real run,
+# 2026-11-17: two simulations stuck at 10 % held the drain open for three
+# hours after the operator had stopped the run).
+#
+# The budget covers the WHOLE wait, not one request: the poll loop of a
+# simulation has its own budget (`SUBMIT_POLL_BUDGET_SECONDS`), and it is
+# LONGER than this one (5400 s against 900 s). So the drain gives up
+# before the poll does, and the branch that cancels a stuck simulation
+# inside the poll never runs — the simulations that are still on the
+# platform are cancelled by the run itself when it gives up (see
+# `SubmitDispatcher.cancel_pending`).
+SUBMIT_DRAIN_TIMEOUT_SECONDS = 900
 
 # The check in a 403 body that means "no submission quota left today". Only
 # this one counts as a system error (tomorrow it can be submitted again);

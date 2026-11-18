@@ -136,7 +136,7 @@ Platform giới hạn **64 operator** trong một FASTEXPR (`OPERATOR_LIMIT` tro
 
 n lá cần ít nhất `n - 1` join, mỗi join tốn tối đa `JOIN_COST = 3`, và mỗi lá VECTOR tốn thêm đúng 1 `vec_*`. Sàn chính xác của level nghèo nhất (chỉ `add`, không wrapper) là `3 * (n - 1) + V` với V là số lá VECTOR. Nhưng V được draw ngẫu nhiên (n = 5 cho V từ 0 đến 5, trung bình 2.5), nên dùng V làm ngưỡng khiến cùng một `OPERATOR_LIMIT` lúc raise lúc không (n = 5, limit 14: raise 23/40 lần). Vì vậy ngưỡng dùng trường hợp xấu nhất V = n: `floor = JOIN_COST * (n - 1) + n = 4n - 3`, chỉ phụ thuộc n. Nếu `floor > operator_limit` thì `build` **raise `ValueError`** nêu `floor` và yêu cầu tăng `OPERATOR_LIMIT` hoặc draw ít field hơn. Trần cứng là `PLATFORM_OPERATOR_LIMIT = 64` (platform từ chối expression nhiều hơn): `OPERATOR_LIMIT > 64` làm constructor raise, và `floor > 64` làm `build` raise nêu số field tối đa `(64 + JOIN_COST) // (JOIN_COST + 1) = 16`. Đã kiểm worst case toàn VECTOR ở limit `4n - 3` với n = 1, 2, 3, 5, 8, 16: luôn vừa; n = 17 cho floor 65 nên raise. Nếu không level nào vừa (chỉ xảy ra khi `join_cost` thấp hơn chi phí thật của một join), `build` raise thay vì trả `None`. Đổi lại ngưỡng có thể cao hơn mức cần thiết khi draw ít VECTOR. Build không bao giờ bỏ field: mọi field truyền vào đều có trong expression. Công thức `POST_WRAPPERS * n` không đủ làm sàn (n = 22 cho 44, trong khi sàn thật có lúc 78). `POST_WRAPPERS` không nằm trong floor: `_post_wrap` bỏ wrapper làm vượt limit, nên post wrapper là best-effort (0/300 vi phạm ở mọi limit đã đo), và thay `JOIN_COST` bằng `POST_WRAPPERS + 1` chỉ khớp khi `POST_WRAPPERS = 2`.
 
-Mỗi lá được cấp `allowance = max(1, (64 - 3*(n-1)) // n)` operator. `build` thử lần lượt các **level pool**, từ giàu đến nghèo (`self.levels`):
+Mỗi lá được cấp `allowance = max(1, (operator_limit - join_cost * (n - 1)) // n)` operator — công thức dùng **hằng của run** (`operator_limit`, `join_cost`), không phải hằng cố định 64/3. Với cấu hình hiện tại (`OPERATOR_LIMIT = 14`, `JOIN_COST = 2`) và n = 2: `max(1, (14 - 2) // 2) = 6`. `build` thử lần lượt các **level pool**, từ giàu đến nghèo (`self.levels`):
 
 | Level | Binary | Unary | Group | Variadic |
 | --- | --- | --- | --- | --- |
@@ -146,7 +146,7 @@ Mỗi lá được cấp `allowance = max(1, (64 - 3*(n-1)) // n)` operator. `bu
 | 3 | chỉ `add` | `UNARY_POOL` | `GROUP_POOL` | không |
 | 4 | chỉ `add` | không | không | không |
 
-Với mỗi level: dựng cây; nếu `operator_count > 64` thì **chia đôi** `allowance` và dựng lại, đến khi `allowance == 1`; rồi sang level kế. Khi `operator_limit >= floor`, level 4 luôn vừa nên `build` luôn trả expression trong giới hạn với đủ n field.
+Với mỗi level: dựng cây; nếu `operator_count > operator_limit` thì **chia đôi** `allowance` và dựng lại, đến khi `allowance == 1`; rồi sang level kế. Khi `operator_limit >= floor`, level 4 luôn vừa nên `build` luôn trả expression trong giới hạn với đủ n field.
 
 ### 4.2 `JOIN_COST = 2` trong `main.py` là nhỏ hơn chi phí thật
 
@@ -308,23 +308,28 @@ Thay đổi (3) làm `config` của `Group` đổi hình dạng (thêm `bucket_r
 - Tái lập một expression cụ thể dùng **profile**, không dùng seed (mục 6).
 - `draw_fields` cũng dùng entropy mới (`theme` chỉ giới hạn pool, không cố định mẫu).
 
-## 8. Cấu hình hiện tại (hằng số trong `ExpressionBuilder`)
+## 8. Cấu hình hiện tại
 
-| Hằng số | Giá trị | Ý nghĩa |
-| --- | --- | --- |
-| `OPERATOR_LIMIT` | 14 | ngân sách operator của một expression; đặt ở module level trong `main.py`. Trần cứng của platform là `PLATFORM_OPERATOR_LIMIT = 64` (class constant) |
-| `JOIN_COST` | 2 | 1 binary + 1 `rank` cho mỗi join; đặt ở module level trong `main.py`. **Nhỏ hơn chi phí thật (3) — xem §4.2** |
-| `VARIADIC_MAX_OPERANDS` | 3 | số operand tối đa của một `max`/`min` (chọn theo ngân sách) |
-| `VARIADIC_PROBABILITY` | 0.3 | xác suất dùng variadic khi còn >= 3 node |
-| `POST_WRAPPERS` | 1 | số wrapper tối đa trên cây đã join; đặt ở module level trong `main.py` |
-| `MIN_POOL_SIZE` | MATRIX 1, VECTOR 3, GROUP 3 | pool nhỏ hơn mức này coi như rỗng |
-| `max_wrappers` (tham số `build`) | 2 | số wrapper tối đa mỗi lá |
+`OPERATOR_LIMIT`, `JOIN_COST`, `POST_WRAPPERS` **không** phải hằng số class — chúng là **knob của run** trong `main.py` (`config`), truyền vào `ExpressionBuilder(catalog, scope, theme, operator_limit, join_cost, post_wrappers)`. `VARIADIC_MAX_OPERANDS`, `VARIADIC_PROBABILITY`, `MIN_POOL_SIZE` và `max_wrappers` mới là hằng số của class.
+
+| Thông số | Giá trị | Ở đâu | Ý nghĩa |
+| --- | --- | --- | --- |
+| `OPERATOR_LIMIT` | 14 | knob run, `main.py` | ngân sách operator của một expression. Trần cứng của platform là `PLATFORM_OPERATOR_LIMIT = 64` (class constant) |
+| `JOIN_COST` | 2 | knob run, `main.py` | 1 binary + 1 `rank` cho mỗi join. **Nhỏ hơn chi phí thật (3) — xem §4.2** |
+| `POST_WRAPPERS` | 1 | knob run, `main.py` | số wrapper tối đa trên cây đã join |
+| `FIELD_COUNTS` | `(2, 3)` | knob run, `main.py` | số field mỗi expression, theo từng batch. n=2 và n=3 ⇒ 90 alpha một lần chạy (`ALPHA_COUNT = 45`) |
+| `VARIADIC_MAX_OPERANDS` | 3 | class constant | số operand tối đa của một `max`/`min` (chọn theo ngân sách) |
+| `VARIADIC_PROBABILITY` | 0.3 | class constant | xác suất dùng variadic khi còn >= 3 node |
+| `MIN_POOL_SIZE` | MATRIX 1, VECTOR 3, GROUP 3 | class constant | pool nhỏ hơn mức này coi như rỗng |
+| `max_wrappers` (tham số `build`) | 2 | tham số mặc định | số wrapper tối đa mỗi lá |
+
+**Vì sao `OPERATOR_LIMIT` là knob chứ không phải hằng class.** Nó là thứ **thay đổi số liệu** (một limit khác cho ra một tập expression khác), nên theo nguyên tắc của repo nó phải nằm cùng chỗ với các knob khác của run — để một người đọc thấy hết thông số ảnh hưởng kết quả trong một khối. `PLATFORM_OPERATOR_LIMIT = 64` thì **không** phải knob: nó là sự thật của platform, và constructor raise nếu `OPERATOR_LIMIT > 64`.
 
 Pool operator: `BINARY_POOL` (10), `UNARY_POOL` (41), `VECTOR_POOL` (7), `GROUP_POOL` (9), `VARIADIC_POOL` (4). `power` bị loại khỏi `BINARY_POOL` có chủ ý: cơ số âm với số mũ không nguyên làm simulation lỗi và tốn một slot. `divide` nằm trong `BINARY_POOL`, builder render `divide(x, y + x + 0.0001)`, tức giá trị `x / (x + y + 0.0001)`: tỷ trọng của x trong x + y, không phải x / y. Viết infix nên `OPERATOR_CALL` không đếm thêm call nào; chưa xác nhận platform có đếm `+` infix là một operator hay không. `x` được render hai lần nên `divide` nằm trong `REPEATING`. `divide` không giao hoán nên nằm trong `NON_COMMUTATIVE` và có thể bị đảo operand; chưa nằm trong `SCALE_SENSITIVE`, nên không được rank-wrap.
 
 `REPEATING` gồm 11 operator: `sqrt` (4 lần), `trade_when` (3), `if_else` (2), `divide` và 7 `group_*` (2).
 
-Các hằng `VARIADIC_MAX_OPERANDS`, `VARIADIC_PROBABILITY`, `POST_WRAPPERS`, `max_wrappers` là **lựa chọn thiết kế chưa được tối ưu theo kết quả platform**. Không có bằng chứng hiện tại rằng giá trị nào tốt hơn.
+Các hằng `VARIADIC_MAX_OPERANDS`, `VARIADIC_PROBABILITY`, `max_wrappers` là **lựa chọn thiết kế chưa được tối ưu theo kết quả platform**. Không có bằng chứng hiện tại rằng giá trị nào tốt hơn. `POST_WRAPPERS` cũng vậy, nhưng nó là knob của run nên đổi được mà không cần sửa code.
 
 ## 9. Việc còn mở
 

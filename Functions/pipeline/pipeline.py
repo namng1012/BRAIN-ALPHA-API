@@ -1,0 +1,267 @@
+"""The steps of a run, from the catalog to the summary.
+
+The pipeline is a class so the pieces it uses can be handed to it: the
+`RunLogic` and the `RunDisplay` of `main.py` stay there, and this module
+holds the ORDER of the steps, not the steps themselves. The dependency
+goes one way — the pipeline calls the logic and the display, never the
+other way round — so `main.py` can import the pipeline without a cycle.
+
+The collaborators the pipeline builds itself (the catalog builder, the
+expression builder, the session guard, the summary) are handed over as
+well. When they are not, the ones of this module are used, read at call
+time — so a caller that replaces one of them in its own namespace
+replaces it in the pipeline too. That is the seam the tests have always
+used, and it stays where it was.
+"""
+
+import signal
+
+from Functions.auth.session_guard import SessionGuard
+from Functions.catalog.data import CatalogBuilder
+from Functions.display.display import ProgressTracker
+from Functions.generation.expression_builder import ExpressionBuilder
+from Functions.notify.summary import RunSummary
+
+
+def _mail_summary_of(notify, dispatcher, guard, session_start):
+    """Mail the summary of the run: the numbers and the alphas of this run."""
+    RunSummary(notify, dispatcher, guard, session_start).mail()
+
+
+class StopHandler:
+    """Make SIGTERM stop the run instead of killing it.
+
+    Python's default answer to SIGTERM is to die at once: the `finally`
+    of `main()` does not run, so the notify threads are left behind and
+    the summary mail with the CSVs of the run never goes out. The server
+    stops a run with SIGTERM (see `RunTrigger.stop`), so this is exactly
+    the path of a run that was asked to stop.
+
+    The handler halts the run through the same mechanism the other
+    endings use (`run_state.stop_gracefully`), and then ends the
+    process, so the main thread unwinds at once — even when it is
+    blocked in the wait of the persona, which is the one place where
+    nothing else would notice the stop for minutes. The unwinding is
+    what lets the summary mail with the CSVs go out.
+
+    The signal arrives TWICE: once from the `killpg` of the server and
+    once from `uv`, which forwards it to the python it spawned. Only the
+    first one acts — the second one must not interrupt the unwinding,
+    because that is the moment the summary is written.
+
+    The signal is only catchable in the main thread, so a failure to
+    install it (a thread that is not the main one) leaves the default
+    behaviour alone.
+    """
+
+    def __init__(self, notify):
+        self.notify = notify
+
+    def install(self):
+        """Install the handler. The handler that was in place is returned."""
+        notify = self.notify
+        acted = []
+
+        def on_terminate(signum, frame):
+            if acted:
+                # The second signal: the run is already unwinding.
+                return
+            acted.append(True)
+            if notify is not None:
+                # The stop is the graceful one: the generation stops, but the
+                # simulations that are already on the platform are waited for.
+                # The signal itself ends the process, so the drain has to
+                # happen before the process leaves — the pipeline catches the
+                # SystemExit and drains the dispatcher before the summary.
+                notify.run_state.stop_gracefully("stopped")
+            raise SystemExit(143)
+
+        try:
+            return signal.signal(signal.SIGTERM, on_terminate)
+        except (ValueError, OSError):
+            # Not the main thread: the signal cannot be caught here.
+            return None
+
+
+class RunPipeline:
+    """The steps of a run, from the catalog to the summary.
+
+    It is a class of its own so that the threads of the notify feature
+    can be stopped in one place: `main()` opens the try/finally around it.
+
+    The SIGTERM handler raises `SystemExit`, and the exception unwinds the
+    run wherever the signal happened to arrive. Without the `except` below
+    the summary of the run would never be written — and the CSVs of the
+    run are exactly what the operator asked for when they stopped it. The
+    summary is therefore written on that path too, and the exception
+    continues its way out of the run.
+    """
+
+    def __init__(self, logic, display, builder_class=None,
+                 expression_class=None, guard_class=None, summary=None):
+        self.logic = logic
+        self.display = display
+        self.builder_class = builder_class
+        self.expression_class = expression_class
+        self.guard_class = guard_class
+        self.summary = summary
+
+    def run(self, config, login, notify, effective_submit_allow, session_start):
+        """The steps of a run, from the catalog to the summary."""
+        logic = self.logic
+        display = self.display
+        builder_class = self.builder_class or CatalogBuilder
+        expression_class = self.expression_class or ExpressionBuilder
+        guard_class = self.guard_class or SessionGuard
+        summary = self.summary or _mail_summary_of
+        dispatcher = None
+        dispatcher_thread = None
+        stop_event = None
+        guard = None
+        try:
+            # -- 1. The catalog of data fields --------------------------------------
+            # The builder knows which fields exist in which scope and which of them
+            # are worth drawing. Fetching is its job; this run only asks it to.
+            builder = builder_class(
+                config["MIN_COVERAGE"], refetch_stale=effective_submit_allow,
+                max_value_score=config["MAX_VALUE_SCORE"],
+                min_value_score=config["MIN_VALUE_SCORE"],
+            )
+
+            # The login the run uses: the plain one, or the one that counts the
+            # logins of the day and watches the persona.
+            login_for_run = notify.tracker if notify is not None else login
+            data = None
+            if effective_submit_allow:
+                s, data = logic.open_session(login_for_run)
+                if s is None:
+                    # The run never started, so there is no CSV to send. The
+                    # operator gets a notice in the thread of the trigger
+                    # instead — a reply of the same conversation, so the
+                    # mailbox stays readable.
+                    if notify is not None:
+                        reason = notify.run_state.reason or "login_failed"
+                        notify.mailer.send_notice([
+                            f"Run không bắt đầu được (lý do: {reason}).",
+                            "Simulation chưa tồn tại nên không có CSV đính kèm.",
+                        ])
+                    return
+                if notify is not None and getattr(login_for_run, "reused_session", False):
+                    # The session was ALREADY alive: the run needs no persona,
+                    # and the operator is told how much run time the token
+                    # still guarantees (the token lives four hours).
+                    notify.mailer.send_answer([
+                        "Đã đăng nhập sẵn (dùng lại session đang có), không cần xác minh persona.",
+                        f"Session còn sống: {getattr(login_for_run, 'session_expiry', 0)}s.",
+                    ])
+            else:
+                s, expiry = logic.cached_session_expiry(login)
+                if expiry is not None:
+                    display.session_countdown(expiry)
+
+            # -- 3. The operator table ----------------------------------------------
+            operators, source = logic.load_operators(data)
+            if source == "loaded":
+                display.operators_loaded(operators)
+            elif source == "written":
+                display.operators_written(operators)
+            else:
+                display.operators_unavailable()
+                return
+
+            # -- 4. The field catalog on disk ----------------------------------------
+            # run() fetches whatever it considers a miss, and with LOGIN_ALLOW off the
+            # only misses left are absent scopes. Completing that fetch would need a
+            # session this branch deliberately never opened.
+            if not effective_submit_allow and builder.needs_download():
+                display.cache_incomplete()
+                return
+
+            builder.run(data)
+
+            soonest = logic.soonest_cache_expiry(builder)
+            if soonest is not None:
+                display.cache_expiry(soonest, len(builder.scopes))
+
+            # -- 5. The scope this run draws from ------------------------------------
+            # Expression builder examples: two real MATRIX field ids from one cached
+            # scope, run through every builder so the printed FASTEXPR is exactly what
+            # the platform would receive. The snapshot id is printed because
+            # frame_id + scope is what pins the two field ids to one catalog snapshot.
+            scope = logic.draw_scope(builder, config["REGION"])
+
+            # -- 6. The builder -------------------------------------------------------
+            expressions = expression_class(
+                builder, scope, config["THEME"], config["OPERATOR_LIMIT"],
+                config["JOIN_COST"], config["POST_WRAPPERS"],
+            )
+            display.pool(builder.cache.key(scope), expressions.pools, config["THEME"])
+            if expressions.empty:
+                display.empty_pool(expressions.empty)
+
+            # -- 7. The submit pipeline -----------------------------------------------
+            progress = ProgressTracker()
+            result_offsets = logic.result_offsets()
+            if effective_submit_allow:
+                if s is None:
+                    display.no_session()
+                    return
+                # Two branches, two different lookups. The stock guard is read from
+                # the module globals at call time, so a test that replaces it still
+                # replaces it. The guard of the notify feature is the budgeted one,
+                # read from the module globals of its own name.
+                if notify is not None:
+                    guard = notify.guard_for(s)
+                    notify.run_state.attach(
+                        guard=guard, dispatcher=None, stop_event=None,
+                    )
+                else:
+                    guard = guard_class(login, s)
+                dispatcher, dispatcher_thread, stop_event = logic.start_dispatcher(
+                    guard, progress)
+                if notify is not None:
+                    notify.run_state.attach(dispatcher=dispatcher, stop_event=stop_event)
+
+            # -- 8. The alphas --------------------------------------------------------
+            if notify is not None:
+                # The operator is told that the simulation starts, and with
+                # which knobs: a run of forty-five alphas takes hours, and a
+                # silence of that length reads as a dead server.
+                notify.mailer.send_answer([
+                    "Bắt đầu simulate.",
+                    f"REGION={config['REGION']}, FIELD_COUNTS={config['FIELD_COUNTS']}, "
+                    f"ALPHA_COUNT={config['ALPHA_COUNT']}, WORKERS={config['WORKERS']}.",
+                ])
+            logic.generate_alphas(
+                expressions, operators, dispatcher, progress, effective_submit_allow,
+                config["FIELD_COUNTS"], config["ALPHA_COUNT"], config["WORKERS"],
+                run_state=notify.run_state if notify is not None else None,
+            )
+
+            # -- 9. The end of the submit pipeline ------------------------------------
+            if dispatcher is not None:
+                logic.drain_dispatcher(dispatcher, dispatcher_thread, stop_event)
+
+                # The session died during the run: the guard has tried one re-login.
+                # If that did not work either (the token was revoked, or the persona
+                # could not be verified within PERSONA_TIMEOUT_SECONDS), the run
+                # stops here.
+                if dispatcher.session_dead:
+                    display.session_lost()
+
+                display.run_summary(dispatcher, guard, result_offsets)
+
+            # -- 10. The summary of the run, by mail -----------------------------------
+            if notify is not None:
+                summary(notify, dispatcher, guard, session_start)
+        except SystemExit:
+            # The run was interrupted by the SIGTERM handler. The submit
+            # pipeline is drained FIRST: the simulations that are already on
+            # the platform keep running there, and their results are what the
+            # operator asked for when they stopped the run. Only after they
+            # are collected is the summary written.
+            if dispatcher is not None:
+                logic.drain_dispatcher(dispatcher, dispatcher_thread, stop_event)
+            if notify is not None:
+                summary(notify, dispatcher, guard, session_start)
+            raise

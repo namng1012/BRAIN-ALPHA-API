@@ -15,6 +15,7 @@ so the tests must never write into it.
 """
 
 import csv
+import socket
 import sys
 from pathlib import Path
 
@@ -167,3 +168,46 @@ def quota_log_lines(results_dir):
     if not path.exists():
         return 0
     return len([line for line in path.read_text().splitlines() if line.strip()])
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Fail at once when a test tries to reach the network.
+
+    The loopback interface is allowed — the fake platform and the fake
+    SMTP server listen there — and everything else is refused.
+
+    It is autouse in `conftest.py`, not in one test file: a test that
+    reaches the mail server for real sends a mail into the mailbox of
+    the operator. That is not a nuisance — it is a mail of the operator
+    that says something about a run that never happened (measured on the
+    mailbox, 2026-11-16: nine answer mails with `In-Reply-To: <m0@test>`
+    arrived from the test suite).
+    """
+    real_connect = socket.socket.connect
+
+    def guarded(self, address):
+        host = address[0] if isinstance(address, tuple) else address
+        if str(host) in ("127.0.0.1", "::1", "localhost"):
+            return real_connect(self, address)
+        raise AssertionError(f"the test must not reach the network: {address}")
+
+    monkeypatch.setattr(socket.socket, "connect", guarded)
+
+
+@pytest.fixture(autouse=True)
+def state_dir(tmp_path, monkeypatch):
+    """Point the state folder of the notify feature at a temporary one.
+
+    The state folder of the project holds the login log of the day, the
+    session cache, the thread of the conversation and the list of the
+    mails that were handled. A test that wrote into it would spend the
+    login budget of the operator and would make the watcher skip the
+    mails another test handled.
+
+    It is autouse: every test has to be isolated from the state of the
+    machine it runs on, whether it knows it needs the folder or not.
+    """
+    folder = tmp_path / ".brain"
+    monkeypatch.setattr(const, "STATE_DIR", folder)
+    return folder

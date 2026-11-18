@@ -134,6 +134,21 @@ Cuối cùng cả hai đều gọi `_delete_duplicates_from_result`, bỏ các a
 
 `check_session_and_relogin(s)` được gọi trước mỗi lần simulate: nếu session còn **dưới 2000 giây** thì đăng nhập lại, thất bại thì chờ 100s rồi thử lại. Việc này dùng `s.get_relogin_lock()` — một lock, vì nhiều thread có thể cùng phát hiện session hết hạn.
 
+## 7.1 Huỷ một simulation: `DELETE /simulations/{id}`
+
+Reference code (`ace_lib.py`) **không** có endpoint huỷ — `simulation_progress` chỉ có `while True:` với `Retry-After`, không có đường thoát ngoài `Retry-After == 0`. Đó là lý do một simulation bị platform đẩy vào `progress: 0.1` giữ slot của nó **vô hạn**.
+
+Endpoint huỷ có thật trên platform (đo 2026-11-17):
+
+| Bước | Kết quả |
+|---|---|
+| `DELETE https://api.worldquantbrain.com/simulations/<id>` | `HTTP 200`, body rỗng |
+| `GET https://api.worldquantbrain.com/simulations/<id>` (lại) | `HTTP 404 {"detail":"Not found."}` |
+
+**Vì sao phải huỷ chứ không bỏ đi.** Giới hạn đồng thời của platform là **7 simulation đang chạy** (§9.5), tính trên số simulation **còn nằm trong queue**. Một simulation bị bỏ đi vẫn chiếm 1 slot của platform cho tới khi nó xong hoặc bị đuổi ⇒ mọi simulation mới của run phải trả giá bằng `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED`.
+
+**Trong dự án này:** `BrainAPI.cancel_simulation(progress_url)` gọi `DELETE` qua `SessionGuard` (nên 401 vẫn re-login một lần như mọi request khác), và trả về HTTP status để ghi xuống trace. Chỉ được gọi khi ngân sách poll hết hạn — xem `Docs/notify.md` §15.2.
+
 ## 8. Dùng cho dự án này
 
 Project đã có `Functions/catalog/data.py` lấy scope hợp lệ từ `OPTIONS /simulations` (`config/scopes.yaml` là snapshot của nó). Khi nối phần simulation:
@@ -268,6 +283,8 @@ Code mới của dự án phải tự xử lý 429: nhận diện `detail == "CO
 
 `main.py` không gửi cả batch cùng lúc. `SubmitDispatcher` chạy `SUBMIT_SLOTS = 3` thread (slot). Mỗi slot lặp: lấy job → `POST /simulations` → poll → xử lý kết quả → lấy job tiếp. Slot nào xong trước thì nhận payload mới trước, nên số simulation đang chạy không bao giờ vượt 3.
 
+> **Cập nhật (2026-11):** phần "refill reactive" này mô tả `main()` ở thời điểm viết. `main.py` hiện đã tách: `RunLogic.generate_alphas()` (sinh + enqueue, trong `ProcessPoolExecutor`) và `RunLogic.drain_dispatcher()` (chờ cả ba hàng đợi rỗng rồi join thread dispatcher). Vòng chờ "sinh tiếp khi hàng đợi xuống dưới 3" vẫn là cơ chế của `enqueue_alpha` trong `RunLogic`.
+
 ### 10.1 Hai tầng giới hạn
 
 | Tầng | Giới hạn | Cơ chế |
@@ -309,6 +326,12 @@ Bộ đếm "đã simulate" tăng ở `_run_slot` ngay sau khi `POST /simulation
 
 Hành vi trên được kiểm tra bằng `tests/test_submit_smoke.py` (mock) và các lần stress test online với `ALPHA_COUNT = 20` và `30`. Tôi chưa đo số simulation đồng thời thực sự trên platform trong lúc chạy (chỉ suy ra từ số slot), nên "không vượt 3" là bảo đảm của client, chưa phải số đo.
 
+### 10.7 Nhánh submit **chưa** được chứng minh end-to-end trên platform
+
+Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đi tới nhánh submit thật. Lý do đã đo: phần lớn alpha có sharpe dưới ngưỡng `SUBMIT_SHARPE_THRESHOLD = 1.0`, và những alpha vượt ngưỡng thì **fail check của platform** (`LOW_FITNESS`, `IS_LADDER_SHARPE`, `LOW_GLB_AMER_SHARPE`…).
+
+Hệ quả cho tài liệu này: mọi mô tả về nhánh submit (payload `POST /alphas/<id>/submit`, xử lý 403 `REGULAR_SUBMISSION`, 429 `THROTTLED`) là **thiết kế theo tài liệu API và test mock**, chưa phải **hành vi quan sát trên platform**. Đây là ranh giới cần nói rõ khi trích dẫn tài liệu này.
+
 ## 11. Bản đồ module của submit pipeline
 
 Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`. Toàn bộ submit pipeline nằm trong `Functions/submit/`, mỗi module một concept:
@@ -326,6 +349,30 @@ Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`
 
 Quy ước: hằng số của dự án đọc lúc gọi qua `const.NAME` (không `from ... import NAME`), nên một test chỉ cần patch một giá trị trên `Functions.constants` là mọi nơi thấy giá trị đó.
 
+### 11.0 Cây kết quả: một folder cho mỗi ngày
+
+Mọi thứ run ghi ra nằm trong `results/<YYYY-MM-DD>/` — ngày UTC+7, tức ngày mà `const.TZ` dùng, lấy theo thời điểm process khởi động:
+
+```
+results/
+├── submit_quota.log          # file DUY NHẤT ở gốc
+└── 2026-11-15/
+    ├── success_submit.csv    # 5 CSV outcome, gộp theo nhánh quyết định
+    ├── submitable.csv
+    ├── passcheck_unsubmitable.csv
+    ├── potential_submit.csv
+    ├── failed_submit.csv
+    ├── alphas/<alpha_id>.json
+    ├── submit_trace.log
+    ├── submitted_alphas.jsonl
+    ├── session_alphas.csv
+    └── session_<outcome>.csv
+```
+
+**Vì sao chia theo ngày:** các file outcome được **append**, không truncate — một file chứa alpha của mọi run từ trước. Tách theo ngày cho phép đọc trọn vẹn file của một ngày mà không phải lọc theo timestamp, và alpha của hôm qua không bị đếm nhầm vào hôm nay.
+
+**Ngoại lệ duy nhất — `submit_quota.log` ở gốc:** cửa sổ quota là 24h neo 15:00 UTC+7, nên nó cắt qua nửa đêm. Nếu chia theo ngày, một run trước 15:00 và một run sau 15:00 sẽ cộng độc lập mỗi cửa sổ đủ 4 → **8 submit/ngày** trong khi platform chỉ cho 4.
+
 ### 11.1 Cây package của `Functions/`
 
 `Functions/` được chia theo concept, mỗi thư mục một pipeline:
@@ -340,3 +387,4 @@ Quy ước: hằng số của dự án đọc lúc gọi qua `const.NAME` (khôn
 | `Functions/display/` | `display.py` |
 | `Functions/utils/` | `random.py` (`IntegerSampler`, `FloatSampler`) |
 | `Functions/testing/` | `mock_brain.py` (fake platform cho test offline) |
+| `Functions/notify/` | feature notify: `bundle.py` (`build_notify`), `state.py` (`LoginCounter`, `RunState`), `login.py` (`LoginTracker`, `BudgetedSessionGuard`), `mailer.py` (`Mailer`), `watchers.py` (`PersonaWatcher`, `SessionWatchdog`), `session_report.py` (`SessionReport`) — xem [notify.md](notify.md) |

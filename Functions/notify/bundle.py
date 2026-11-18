@@ -1,10 +1,16 @@
 """The bundle of the notify feature: the pieces a run holds on to."""
 
+import json
 import os
 
 from Functions.notify.login import BudgetedSessionGuard, LoginTracker
 from Functions.notify.mailer import Mailer
-from Functions.notify.state import LoginCounter, RunState
+from Functions.notify.state import (
+    MAIL_THREAD_ENV,
+    LoginCounter,
+    RunState,
+    read_mail_thread,
+)
 from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
 
 
@@ -63,18 +69,50 @@ def build_notify(config, login, mailer_class=Mailer):
 
     from dotenv import load_dotenv
     load_dotenv()
+    # The recipient is the mailbox of the account the run sends FROM, unless
+    # `NOTIFY_EMAIL` says otherwise. The default matters: the persona link
+    # has to come back to the operator, and the mailbox the operator reads
+    # is the one the trigger mail goes to — the one of `SMTP_USER`. A
+    # `NOTIFY_EMAIL` that points somewhere else sends the link to a second
+    # inbox the operator has to open as well.
+    sender = os.environ.get("SMTP_USER")
+    # The thread of the conversation. When the run was started by a mail,
+    # the mails of the run are replies to that mail, so the operator reads
+    # one conversation instead of a dozen stray mails. When the run was
+    # started by `POST /run`, there is no thread and the mails go out as
+    # new mails, exactly as before.
+    #
+    # The thread arrives in the ENVIRONMENT, not only in the file of the
+    # state folder: the run is a child process, and the file can be gone
+    # by the time the run reads it. The file stays as the fallback for a
+    # run that was started some other way.
+    thread = {}
+    raw = os.environ.get(MAIL_THREAD_ENV)
+    if raw:
+        try:
+            thread = json.loads(raw)
+        except ValueError:
+            thread = {}
+    if not thread:
+        thread = read_mail_thread()
     mailer = mailer_class(
-        recipient=os.environ.get("NOTIFY_EMAIL"),
-        sender=os.environ.get("SMTP_USER"),
+        recipient=os.environ.get("NOTIFY_EMAIL") or sender,
+        sender=sender,
+        in_reply_to=thread.get("in_reply_to"),
+        references=thread.get("references"),
+        thread_subject=thread.get("subject"),
     )
     mailer.start()
 
     def stats():
         """What the mail says about the run: the numbers, never the model's."""
         session = tracker.session
-        expiry = tracker.check_login(session) if session is not None else 0
         return {
-            "expiry": expiry,
+            "expiry": tracker.check_login(session) if session is not None else 0,
+            # The first persona mail goes out while the login is still
+            # waiting for the confirmation, so there is no session yet.
+            # The mail must not show a countdown of zero in that case.
+            "has_session": session is not None,
             "logins_used": counter.used(),
             "login_limit": counter.limit,
         }
@@ -87,7 +125,6 @@ def build_notify(config, login, mailer_class=Mailer):
         tracker, run_state=run_state,
         interval=config["WATCHDOG_INTERVAL"],
         cooldown=config["PROACTIVE_REFRESH_COOLDOWN"],
-        max_failures=config["PROACTIVE_MAX_FAILURES"],
     )
     watcher.start()
     watchdog.start()

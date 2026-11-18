@@ -92,7 +92,33 @@ class BrainAPI:
                 time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
         return r
 
-    def poll_simulation(self, progress_url, once=False, timeout=None):
+    def cancel_simulation(self, progress_url):
+        """Cancel a simulation the platform is not going to finish.
+
+        Endpoint: DELETE /simulations/{id}. The platform answers 200 on
+        success and the simulation is gone: a GET of the same url answers
+        404 afterwards (measured on the platform, 2026-11-17, on the two
+        simulations that were parked at `progress: 0.1`).
+
+        Why cancel and not just walk away: a simulation that the platform
+        keeps in its queue occupies one of its concurrency slots (the limit
+        is 7, measured) until it finishes or is evicted. Walking away from
+        a stuck simulation therefore does not only lose that one alpha — it
+        also makes every NEW simulation of the run pay for it with a 429
+        CONCURRENT_SIMULATION_LIMIT_EXCEEDED.
+
+        The return value is the HTTP status: 200 = cancelled, 404 = it was
+        already gone (nothing to cancel), anything else = the platform did
+        not cancel it. The caller writes the status down either way: a
+        cancellation that failed is a fact the reader needs.
+        """
+        r = self.guard.request("DELETE", progress_url)
+        self._trace(f"       [CANCEL] {simulation_id(progress_url)} -> HTTP "
+                    f"{r.status_code}")
+        return r.status_code
+
+    def poll_simulation(self, progress_url, once=False, timeout=None,
+                        budget=None):
         """Poll a simulation until it is done, following the Retry-After header.
 
         The progress URL is the absolute URL the platform returned in the
@@ -114,8 +140,25 @@ class BrainAPI:
         open forever must not block a slot forever. It is NOT a budget for the
         whole loop — a simulation that takes minutes to run is polled again and
         again, and each poll gets its own timeout.
+
+        `budget` is how long the WHOLE loop may last. The platform can park a
+        simulation at `progress: 0.1` for ever (measured 2026-11-17), and
+        such a simulation holds the slot that is polling it for ever: the
+        loop has no end, so the slot has no end. The budget is the end of
+        the loop — when it is spent the poll gives up and says so, so the
+        caller can cancel the simulation and take the slot back.
         """
+        deadline = None
+        if budget is not None:
+            deadline = time.monotonic() + budget
         while True:
+            if deadline is not None and time.monotonic() > deadline:
+                # The platform has had the whole budget and the simulation is
+                # still not done. The poll gives up: it is not going to
+                # answer, and a slot that waits for it is a slot that is
+                # lost for the rest of the run.
+                return {"alpha_id": None, "error": "poll budget exceeded",
+                        "running": False}
             with self.guard._lock:
                 observed = self.guard.refresh_count
                 session = self.guard.session
@@ -141,6 +184,15 @@ class BrainAPI:
                 # poll has to give up rather than spin.
                 if r.status_code == 503 and not r.headers.get("Retry-After"):
                     return {"alpha_id": None, "error": "timeout", "running": False}
+                if r.status_code == 404:
+                    # The simulation is GONE: the platform deleted it (a
+                    # cancelled simulation answers 404 on every later poll —
+                    # measured on the platform, 2026-11-17). Polling it
+                    # again would spin until the budget is spent, on a
+                    # simulation that will never answer. The slot is given
+                    # back at once.
+                    return {"alpha_id": None, "error": "simulation gone (HTTP 404)",
+                            "running": False}
                 if once:
                     return {"alpha_id": None, "error": f"HTTP {r.status_code}",
                             "running": False}

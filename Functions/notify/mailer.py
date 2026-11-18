@@ -3,7 +3,9 @@
 import asyncio
 import os
 import threading
+from datetime import datetime
 from email.message import EmailMessage
+from email.utils import format_datetime
 
 import aiosmtplib
 from pydantic import BaseModel
@@ -12,28 +14,32 @@ from Functions import constants as const
 
 
 class _MailDraft(BaseModel):
-    """The two parts of the mail the model is allowed to write."""
+    """The one part of the mail the model is allowed to write."""
 
-    subject: str
     intro: str
 
 
 class Mailer:
     """Sends the persona link and the summary of the run by mail.
 
-    The model writes the subject and the opening paragraph; the link, the
-    counters and the file names come from the fixed template, so a model
-    that invents something cannot put a wrong link in the mail. What the
-    model writes is checked before it is used (fail-closed): a subject
-    that is too long or that carries a link, or an intro that carries a
-    code fence, is thrown away and the template is used instead.
+    The model writes the opening paragraph; the link, the counters and
+    the file names come from the fixed template, so a model that invents
+    something cannot put a wrong link in the mail. What the model writes
+    is checked before it is used (fail-closed): an intro that carries a
+    code fence is thrown away and the template is used instead.
+
+    The SUBJECT is never the model's: every mail of a run carries the
+    same subject — the subject of the mail that triggered the run, with
+    a "Re:" in front — so the whole run is one conversation in the
+    mailbox. A subject that changes from one mail to the next would
+    split the run into a stack of unrelated mails, which is exactly the
+    spam the operator does not want.
 
     The mail is sent from a thread of its own, with an event loop of its
     own: the SMTP conversation is asynchronous, and a run that spends
     hours in one thread must not have its event loop blocked by a mail.
     """
 
-    SUBJECT_MAX = 120
     INTRO_MAX = 1500
     LLM_TIMEOUT = 10.0
     SEND_TIMEOUT = 60.0
@@ -44,39 +50,81 @@ class Mailer:
         "trình duyệt và xác minh persona; run sẽ tiếp tục ngay sau đó."
     )
     SUMMARY_SUBJECT = "[BRAIN] Tổng kết run"
+    NOTICE_SUBJECT = "[BRAIN] Run không chạy được"
+    ANSWER_SUBJECT = "[BRAIN] Trả lời trigger"
+
+    # The first line of the body of each mail of a run. The subject is
+    # the same for all of them, so the body is what tells the operator
+    # which mail he is reading.
+    PERSONA_TAG = "xác minh persona"
+    SUMMARY_TAG = "tổng kết run"
+    NOTICE_TAG = "run không chạy được"
+    ANSWER_TAG = "trả lời trigger"
+
+    # The header that marks a mail as one of OURS. The watcher of the
+    # mailbox skips the mails that carry it: a reply of the server is in
+    # the same thread as the trigger, and the words of the operator in
+    # the body of a reply of the server must never be read as a command.
+    OWN_HEADER = "X-Brain-Trigger"
+    OWN_VALUE = "server"
 
     BODY_TEMPLATE = (
+        "[{tag}]\n"
         "{intro}\n"
         "\n"
         "Link xác minh persona (mở trong trình duyệt):\n"
         "{link}\n"
         "\n"
         "---\n"
-        "Session còn: {expiry}s\n"
+        "{expiry_line}"
         "Login đã dùng hôm nay: {logins_used}/{login_limit}\n"
         "Link chỉ dùng được trong: {link_ttl}s\n"
     )
 
+    # The line about the life left on the session. It is left out when the
+    # session does not exist yet: the first persona mail goes out while the
+    # login is still waiting for the confirmation, so there is no session
+    # to count down — a line that said "Session còn: 0s" would tell the
+    # operator the session was dead, when in fact it did not exist yet.
+    EXPIRY_LINE = "Session còn: {expiry}s\n"
+
     PROMPT = (
-        "Bạn viết subject và đoạn mở đầu của một email báo cho người vận "
-        "hành của một chương trình nghiên cứu định lượng rằng nền tảng "
-        "BRAIN đang chờ một xác nhận trình duyệt (xác minh persona).\n"
+        "Bạn viết đoạn mở đầu của một email báo cho người vận hành của một "
+        "chương trình nghiên cứu định lượng rằng nền tảng BRAIN đang chờ một "
+        "xác nhận trình duyệt (xác minh persona).\n"
         "Trả lời bằng tiếng Việt, văn xuôi, không markdown.\n"
-        "subject: một dòng, tối đa {subject_max} ký tự, không chứa đường dẫn.\n"
         "intro: tối đa {intro_max} ký tự, hai hoặc ba câu, nói rằng chương "
         "trình đang chờ xác nhận và sẽ tiếp tục ngay khi có. Không tự bịa "
         "số liệu, tên file hay đường dẫn — những thứ đó do chương trình "
         "tự thêm vào.\n"
     )
 
-    def __init__(self, transport=None, llm=None, recipient=None, sender=None):
+    def __init__(self, transport=None, llm=None, recipient=None, sender=None,
+                 in_reply_to=None, references=None, thread_subject=None):
         # `transport` is the seam the tests use: an awaitable that takes the
         # message. `llm` is the seam of the prose: a callable that takes the
         # prompt and returns (subject, intro).
+        #
+        # `in_reply_to` and `references` are the thread of the mail: the
+        # mails of a run are REPLIES to the mail that triggered it, so the
+        # whole conversation sits in one thread of the mailbox. Without
+        # them every persona link and every summary is a mail of its own,
+        # and a run that renews its session ten times leaves ten stray
+        # mails behind.
+        #
+        # `thread_subject` is the subject of the mail that triggered the
+        # run. Every reply of the run carries the SAME subject — the
+        # subject of the trigger with a "Re:" in front — so the mailbox
+        # shows one conversation and not a stack of unrelated mails. The
+        # kind of the mail (the persona link, the summary) is said in the
+        # body, not in the subject.
         self.transport = transport
         self.llm = llm
         self.recipient = recipient
         self.sender = sender
+        self.in_reply_to = in_reply_to
+        self.references = references
+        self.thread_subject = thread_subject
         self._model = None
         self._loop = None
         self._thread = None
@@ -127,36 +175,32 @@ class Mailer:
     # -- the prose -------------------------------------------------------------
 
     def _model_draft(self, prompt):
-        """Ask the local model for a subject and an intro (structured output)."""
+        """Ask the local model for the opening paragraph (structured output)."""
         if self._model is None:
             from langchain_ollama import ChatOllama
             self._model = ChatOllama(model="lfm3:latest").with_structured_output(_MailDraft)
-        draft = self._model.invoke(prompt)
-        return draft.subject, draft.intro
+        return self._model.invoke(prompt).intro
 
     def _draft(self, prompt):
-        """The (subject, intro) of the mail: the model's, or the template's."""
+        """The intro of the mail: the model's, or the template's."""
         if self.llm is None:
             writer = self._model_draft
         else:
             writer = self.llm
         try:
-            subject, intro = writer(prompt)
+            intro = writer(prompt)
         except Exception:
             # The model is not there, or it answered something that is not a
             # draft. The mail still goes out — with the template.
-            return self.SUBJECT_TEMPLATE, self.INTRO_TEMPLATE
-        subject = (subject or "").strip()
+            return self.INTRO_TEMPLATE
         intro = (intro or "").strip()
-        if not self._valid(subject, intro):
-            return self.SUBJECT_TEMPLATE, self.INTRO_TEMPLATE
-        return subject, intro
+        if not self._valid(intro):
+            return self.INTRO_TEMPLATE
+        return intro
 
-    def _valid(self, subject, intro):
+    def _valid(self, intro):
         """Is the draft of the model usable? Fail-closed: no, unless sure."""
-        if not subject or not intro:
-            return False
-        if len(subject) > self.SUBJECT_MAX or "http" in subject.lower():
+        if not intro:
             return False
         if len(intro) > self.INTRO_MAX or "```" in intro:
             return False
@@ -180,25 +224,90 @@ class Mailer:
         try:
             return await asyncio.wait_for(future, timeout=self.LLM_TIMEOUT)
         except Exception:
-            return self.SUBJECT_TEMPLATE, self.INTRO_TEMPLATE
+            return self.INTRO_TEMPLATE
 
     # -- the mails -------------------------------------------------------------
 
+    def _reply_subject(self, subject):
+        """The subject of a reply: the subject of the trigger, with "Re:".
+
+        Every mail of a run carries the SAME subject — the subject of the
+        mail that triggered it, with a "Re:" in front. That is what makes
+        the mailbox show ONE conversation: a run whose persona link, whose
+        notice and whose summary had three different subjects would be
+        three threads, and the operator would read them as three
+        unrelated mails.
+
+        The kind of the mail is said in the body, not in the subject: the
+        subject is the identity of the conversation, and it must not
+        change from one mail of the run to the next.
+
+        A run that was not started by a mail (POST /run) has no thread:
+        its mails go out with their own subject, as before.
+        """
+        if not self.in_reply_to:
+            return subject
+        # A subject that arrives folded (a long one is split over several
+        # lines by the sending server) carries a newline, and a header
+        # value with a newline in it is refused by `EmailMessage` — the
+        # reply of the server would die instead of going out (measured on
+        # the mailbox, 2026-11-17). Folding is whitespace, so the lines
+        # are joined with a single space.
+        base = " ".join((self.thread_subject or subject).split())
+        # The subject of a reply is the subject of the mail it answers,
+        # with "Re:" in front. The subject of that mail may carry a
+        # "Re:" of its own ("Re: BRAIN RUN" is the answer of the operator
+        # to the trigger): the prefix is taken away, or the answer would
+        # be titled "Re: Re: BRAIN RUN".
+        while True:
+            lowered = base.lower()
+            for prefix in ("re:", "fwd:", "fw:"):
+                if lowered.startswith(prefix):
+                    base = base[len(prefix):].strip()
+                    break
+            else:
+                return f"Re: {base}"
+
     def send_persona(self, link, stats=None):
-        """Mail the persona link. True when the server took the mail."""
+        """Mail the persona link. True when the server took the mail.
+
+        The subject of the mail is NOT the one the model writes: the model
+        writes the opening paragraph only. A subject that changes from one
+        mail of the run to the next splits the conversation into pieces.
+        """
         stats = stats or {}
-        subject, intro = self._run(self._draft_async(self.PROMPT.format(
-            subject_max=self.SUBJECT_MAX, intro_max=self.INTRO_MAX,
+        intro = self._run(self._draft_async(self.PROMPT.format(
+            intro_max=self.INTRO_MAX,
         )))
         body = self.BODY_TEMPLATE.format(
+            tag=self.PERSONA_TAG,
             intro=intro,
             link=link,
-            expiry=stats.get("expiry", 0),
+            expiry_line=self._expiry_line(stats),
             logins_used=stats.get("logins_used", 0),
             login_limit=stats.get("login_limit", 0),
             link_ttl=const.PERSONA_TIMEOUT_SECONDS,
         )
-        return self._send(subject, body)
+        return self._send(self._reply_subject(self.SUBJECT_TEMPLATE), body)
+
+    def _expiry_line(self, stats):
+        """The line about the life left on the session, or nothing.
+
+        The session of the run does not exist yet while the FIRST persona
+        mail goes out: the login is still waiting for the confirmation of
+        the persona. A line that said "Session còn: 0s" would be read as
+        "the session is dead", so the line is left out instead.
+
+        `has_session` says whether there is a session to count down. A
+        caller that does not say (an old caller, a test) is taken at its
+        word: a countdown of zero means there is no session.
+        """
+        has_session = stats.get("has_session")
+        if has_session is None:
+            has_session = stats.get("expiry", 0) > 0
+        if not has_session:
+            return ""
+        return self.EXPIRY_LINE.format(expiry=stats.get("expiry", 0))
 
     def send_summary(self, lines, attachments=None):
         """Mail the summary of the run. It carries no persona link.
@@ -207,12 +316,36 @@ class Mailer:
         run. A single pair is accepted too, so a caller that has one file
         does not have to wrap it in a list.
         """
-        body = "\n".join(lines)
+        body = "\n".join([f"[{self.SUMMARY_TAG}]", *lines])
         if attachments is None:
             attachments = []
         elif isinstance(attachments, tuple):
             attachments = [attachments]
-        return self._send(self.SUMMARY_SUBJECT, body, attachments=attachments)
+        return self._send(self._reply_subject(self.SUMMARY_SUBJECT), body,
+                          attachments=attachments)
+
+    def send_notice(self, lines):
+        """Mail a notice about the run: it could not start, or it stopped.
+
+        The notice carries no attachment: the run produced no alpha, so
+        there is no CSV to send. It is a reply of the same conversation as
+        the persona link and the summary, so the operator reads one thread
+        and not three stray mails.
+        """
+        body = "\n".join([f"[{self.NOTICE_TAG}]", *lines])
+        return self._send(self._reply_subject(self.NOTICE_SUBJECT), body)
+
+    def send_answer(self, lines):
+        """Mail the answer of the server to the mail that triggered it.
+
+        The server answers in the thread of the trigger: a mail that
+        could not start a run, a run that is already going, the order to
+        stop. The operator asked a question by mail, so the answer goes
+        back by mail — in the same conversation, or it is a mail he has
+        to find among the others.
+        """
+        body = "\n".join([f"[{self.ANSWER_TAG}]", *lines])
+        return self._send(self._reply_subject(self.ANSWER_SUBJECT), body)
 
     def _send(self, subject, body, attachments=None):
         """Hand one message to the mail server. It never raises."""
@@ -220,6 +353,27 @@ class Mailer:
         message["From"] = self.sender or "brain-alpha-api@localhost"
         message["To"] = self.recipient or ""
         message["Subject"] = subject
+        # `Date` is a mandatory header of a mail that goes through SMTP
+        # (RFC 5322 §3.6.1) and `EmailMessage` does not add one. Without
+        # it the receiving server stamps the mail with the time of ITS
+        # own clock, so a reply sent at 00:03 in Asia/Ho_Chi_Minh arrived
+        # dated 09:03 -0800 and landed on the previous day in the
+        # mailbox of the operator (measured 2026-11-17). The offset of the
+        # header is the time zone of the project, so the mailbox sorts
+        # the mail of the run next to the mail that triggered it.
+        message["Date"] = format_datetime(datetime.now(const.TZ))
+        # The mail is marked as ours: the watcher of the mailbox must
+        # never read our own reply as a command of the operator.
+        message[self.OWN_HEADER] = self.OWN_VALUE
+        if self.in_reply_to:
+            # The reply carries the thread: `In-Reply-To` names the mail it
+            # answers, `References` the whole chain. A mail client groups
+            # them into one conversation because of these two headers.
+            message["In-Reply-To"] = self.in_reply_to
+            message["References"] = (
+                f"{self.references} {self.in_reply_to}" if self.references
+                else self.in_reply_to
+            )
         message.set_content(body)
         for filename, text in (attachments or []):
             message.add_attachment(

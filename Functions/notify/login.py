@@ -27,6 +27,22 @@ class LoginTracker:
         self.max_persona_attempts = max_persona_attempts
         self.persona_failed = False
         self.session = None
+        # True when the session of the run was ALREADY alive and was
+        # reused: the run needs no persona, and the operator is told how
+        # much run time the session still guarantees.
+        self.reused_session = False
+        self.session_expiry = 0
+        # True while a login of the platform is being spent. `get_session`
+        # reads it to tell a NEW session from a REUSED one.
+        self._login_spent = False
+        # The persona link of the run BEFORE this one is still on disk when
+        # that run ended without a verification: the login deletes the file
+        # only when the persona is confirmed. The watcher would read that
+        # dead link and mail it as if it were the link of this run — a
+        # link that cannot be opened, and a login spent for nothing. The
+        # file belongs to the run that wrote it, so it goes before the
+        # watcher starts looking.
+        self.base.persona_url_path.unlink(missing_ok=True)
         # The last persona link the platform asked for. The login deletes
         # the file once the persona is verified, so the link is kept here:
         # a watcher that reads the file alone would miss a link that was
@@ -86,6 +102,7 @@ class LoginTracker:
                 self._halt("login_cap")
                 return None
             self.counter.record()
+            self._login_spent = True
             session = self._base_start_session(email, password)
             # The login writes the persona link into the file and waits for
             # the confirmation. The link is read after the call, because
@@ -103,9 +120,23 @@ class LoginTracker:
         return None
 
     def get_session(self):
-        """The session of the run: the cached one when it is alive, else a new login."""
+        """The session of the run: the cached one when it is alive, else a new login.
+
+        The wrapper knows whether the session it got is an OLD one or a
+        NEW one, and the run tells the operator: a session that was
+        already alive needs no persona, and the operator is told how much
+        run time it still guarantees.
+        """
+        self._login_spent = False
         session = self.base.get_session()
         self.session = session
+        if session is not None and not self._login_spent:
+            # No login was spent: `base.get_session()` handed back the
+            # session that was already cached. The flag is the witness —
+            # `start_session` (the only path that spends a login) goes
+            # through `_tracked_start_session`, which raises the flag.
+            self.reused_session = True
+            self.session_expiry = self.base.check_login(session)
         return session
 
     def force_login(self, fatal=True):

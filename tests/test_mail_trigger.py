@@ -1,0 +1,398 @@
+"""The trigger by mail: the run that a mail starts.
+
+The mailbox is never touched here: a fake IMAP client answers, so the
+test says nothing about the network and nothing about the account of
+the machine.
+
+What is checked:
+
+- which subject starts a run, and which does not;
+- that a trigger mail starts the run and is remembered by its
+  `Message-ID`, so the same mail does not start it twice;
+- that a mailbox that cannot be read does not stop the watcher.
+"""
+
+import email.message
+
+import pytest
+
+import main
+from Functions.notify.state import read_handled_mails
+
+
+# -- a fake mailbox ----------------------------------------------------------
+
+
+class FakeImap:
+    """The answer of a mailbox that holds a few mails.
+
+    The shape of the fetch answer is the one of `imaplib`: for each mail
+    a pair and then a closing parenthesis.
+    """
+
+    def __init__(self, subjects, bodies=None):
+        self.subjects = list(subjects)
+        self.bodies = list(bodies) if bodies else [""] * len(self.subjects)
+        self.stored = []
+        self.logged_out = False
+        # The uids of the mails the mailbox has already marked as read.
+        # The watcher must not care: Gmail marks the copy of a mail the
+        # operator sends to himself as read the moment it arrives.
+        self.seen = set()
+
+    def search(self, charset, *criteria):
+        """The mails whose subject matches, the way IMAP answers it.
+
+        The watcher asks by SUBJECT: the "\\Seen" flag cannot say that a
+        mail was already handled, because Gmail marks the copy of a mail
+        the operator sends to himself as read the moment it arrives.
+
+        IMAP matches the subject as a CONTAINS, so "Re: BRAIN RUN" is
+        found by the search of "BRAIN RUN".
+        """
+        if not criteria or criteria[0] != "SUBJECT":
+            return ("BAD", [b""])
+        wanted = criteria[1].strip('"').upper()
+        uids = [str(n + 1).encode() for n in range(len(self.subjects))
+                if wanted in self.subjects[n].upper()]
+        return ("OK", [b" ".join(uids)])
+    def fetch(self, message_set, parts):
+        wanted = [int(uid) for uid in message_set.split(b",")]
+        payload = []
+        for uid in wanted:
+            raw = email.message.EmailMessage()
+            raw["Subject"] = self.subjects[uid - 1]
+            raw["Message-ID"] = f"<m{uid}@test>"
+            raw.set_content(self.bodies[uid - 1])
+            payload.append((b"1 (BODY[] {1}", raw.as_bytes()))
+            payload.append(b")")
+        return ("OK", payload)
+
+    def store(self, uid, command, flags):
+        self.stored.append((uid, flags))
+        return ("OK", [b""])
+
+    def logout(self):
+        self.logged_out = True
+
+
+class FakeTrigger:
+    def __init__(self, result=True):
+        self.calls = 0
+        self.result = result
+        self.overrides = []
+        self.stops = 0
+
+    def start(self, overrides=None):
+        self.calls += 1
+        self.overrides.append(overrides)
+        return self.result
+
+    def stop(self):
+        self.stops += 1
+        return True
+
+    def status(self):
+        return {"state": "running", "started_at": "2026-11-16T07:17:37+07:00"}
+
+
+class FakeAnswerMailer:
+    """A mailer that records the answers of the server."""
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.answers = []
+
+    def send_answer(self, lines):
+        self.answers.append(lines)
+        return True
+
+    def stop(self):
+        pass
+
+
+def make_watcher(monkeypatch, subjects, trigger=None, bodies=None,
+                 mailer_factory=None):
+    """A watcher whose mailbox is the fake one."""
+    watcher = main.MailTrigger(trigger=trigger or FakeTrigger(),
+                               mailer_factory=mailer_factory)
+    client = FakeImap(subjects, bodies)
+    monkeypatch.setattr(watcher, "_connect", lambda: client)
+    return watcher, client
+
+
+# -- the subject -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("subject", [
+    "BRAIN RUN",
+    "brain run",
+    "  BRAIN RUN  ",
+    "Brain Run",
+])
+def test_the_subject_that_starts_a_run(subject):
+    assert main.mail_trigger_matches(subject) is True
+
+
+@pytest.mark.parametrize("subject", [
+    "Hello",
+    "BRAIN RUNNING",
+    "Re: BRAIN RUN",
+    "Fwd: BRAIN RUN",
+    "",
+    None,
+])
+def test_a_subject_that_does_not_start_a_run(subject):
+    assert main.mail_trigger_matches(subject) is False
+
+
+def test_the_host_of_the_mailbox_is_the_imap_one(monkeypatch):
+    """`smtp.gmail.com` is not `imap.gmail.com`.
+
+    The IMAP host is derived from the SMTP one instead of being a new
+    key of `.env`: the two belong to the same provider and only one of
+    them is written down.
+    """
+    monkeypatch.setenv("SMTP_HOST", "smtp.gmail.com")
+
+    assert main.imap_host() == "imap.gmail.com"
+
+
+def test_the_host_of_the_mailbox_of_another_provider(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.mail.yahoo.com")
+
+    assert main.imap_host() == "imap.mail.yahoo.com"
+
+
+# -- the poll ----------------------------------------------------------------
+
+
+def test_a_mail_that_asks_for_a_run_starts_it(monkeypatch):
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(monkeypatch, ["Hello", "BRAIN RUN"], trigger)
+
+    assert watcher.poll_once() is True
+    assert trigger.calls == 1
+
+
+def test_a_mail_that_arrives_already_read_still_starts_a_run(monkeypatch):
+    """A trigger the operator sent himself is "read" the moment it arrives.
+
+    Gmail marks the copy of a mail the operator sends to himself as read
+    right away — the mail was "read" by the client that sent it. A
+    watcher that searched `UNSEEN` therefore never saw the trigger the
+    operator wrote in his own webmail, which is exactly how the operator
+    writes it (measured on the mailbox, 2026-11-16).
+
+    The watcher asks by subject and remembers the mails it handled, so
+    the flag of the mailbox does not decide anything.
+    """
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(monkeypatch, ["BRAIN RUN"], trigger)
+    client.seen = {1}
+
+    assert watcher.poll_once() is True
+    assert trigger.calls == 1
+
+
+def test_the_trigger_mail_is_remembered(monkeypatch):
+    """One mail, one action.
+
+    The mail is remembered by its `Message-ID`, so the next poll does not
+    find it again and does not start a second run. The "\\Seen" flag
+    cannot say that: Gmail marks the copy of a mail the operator sends
+    to himself as read the moment it arrives.
+    """
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(monkeypatch, ["BRAIN RUN"], trigger)
+
+    watcher.poll_once()
+
+    assert read_handled_mails() == ["<m1@test>"]
+
+
+def test_a_mail_that_was_already_handled_starts_nothing(monkeypatch):
+    """The second poll finds the same mail and does not act on it again."""
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(monkeypatch, ["BRAIN RUN"], trigger)
+
+    watcher.poll_once()
+    watcher.poll_once()
+
+    assert trigger.calls == 1
+
+
+def test_a_mailbox_without_a_trigger_mail_starts_nothing(monkeypatch):
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(monkeypatch, ["Hello", "Newsletter"], trigger)
+
+    assert watcher.poll_once() is False
+    assert trigger.calls == 0
+    assert client.stored == []
+
+
+def test_a_mail_that_asks_for_a_run_but_a_run_is_going_starts_nothing(monkeypatch):
+    """The trigger is refused: one run at a time."""
+    trigger = FakeTrigger(result=False)
+    watcher, client = make_watcher(monkeypatch, ["BRAIN RUN"], trigger)
+
+    assert watcher.poll_once() is False
+    assert trigger.calls == 1
+
+
+# -- the answers of the server -----------------------------------------------
+
+
+def test_a_refused_trigger_is_answered_in_the_thread(monkeypatch):
+    """A trigger that starts no run says WHY.
+
+    Measured on the mailbox (2026-11-16): a `BRAIN RUN` with
+    `ALPHA_COUNT=90` was refused because of the cap of the knob, and the
+    operator heard nothing at all. The answer goes back into the thread
+    of the mail that asked.
+    """
+    mailers = []
+
+    def factory(**kwargs):
+        mailer = FakeAnswerMailer(**kwargs)
+        mailers.append(mailer)
+        return mailer
+
+    watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], bodies=["ALPHA_COUNT=9999"],
+                              mailer_factory=factory)
+
+    assert watcher.poll_once() is False
+    assert len(mailers) == 1
+    assert "ALPHA_COUNT" in " ".join(mailers[0].answers[0])
+
+
+def test_a_run_that_is_already_going_is_answered(monkeypatch):
+    """The operator is told that a run is going, not left waiting."""
+    mailers = []
+
+    def factory(**kwargs):
+        mailer = FakeAnswerMailer(**kwargs)
+        mailers.append(mailer)
+        return mailer
+
+    trigger = FakeTrigger(result=False)
+    watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], trigger=trigger,
+                              mailer_factory=factory)
+
+    assert watcher.poll_once() is False
+    assert len(mailers) == 1
+    assert "đang chạy" in " ".join(mailers[0].answers[0])
+
+
+def test_a_stop_is_answered(monkeypatch):
+    """The operator is told that his stop was heard."""
+    mailers = []
+
+    def factory(**kwargs):
+        mailer = FakeAnswerMailer(**kwargs)
+        mailers.append(mailer)
+        return mailer
+
+    trigger = FakeTrigger()
+    watcher, _ = make_watcher(monkeypatch, ["BRAIN STOP"], trigger=trigger,
+                              mailer_factory=factory)
+
+    assert watcher.poll_once() is True
+    assert trigger.stops == 1
+    assert "dừng" in " ".join(mailers[0].answers[0])
+
+
+def test_the_answer_carries_the_thread_of_the_mail_it_answers(monkeypatch):
+    """The answer is a REPLY: it belongs to the conversation of the trigger."""
+    mailers = []
+
+    def factory(**kwargs):
+        mailer = FakeAnswerMailer(**kwargs)
+        mailers.append(mailer)
+        return mailer
+
+    watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], bodies=["ALPHA_COUNT=9999"],
+                              mailer_factory=factory)
+
+    watcher.poll_once()
+
+    assert mailers[0].kwargs["in_reply_to"] == "<m1@test>"
+    assert mailers[0].kwargs["thread_subject"] == "BRAIN RUN"
+
+
+def test_the_newest_trigger_mail_wins(monkeypatch):
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(monkeypatch, ["BRAIN RUN", "Hello"], trigger)
+
+    assert watcher.poll_once() is True
+    assert read_handled_mails() == ["<m1@test>"]
+
+
+def test_only_the_newest_mails_are_read(monkeypatch):
+    """The mailbox holds tens of thousands of mails.
+
+    Reading the subject of each of them takes minutes — longer than the
+    poll interval — so only the newest ones are read.
+    """
+    watcher = main.MailTrigger(trigger=FakeTrigger())
+    client = FakeImap(["Hello"] * 500 + ["BRAIN RUN"] * 500)
+    monkeypatch.setattr(watcher, "_connect", lambda: client)
+    fetched = []
+    real_fetch = client.fetch
+
+    def counting_fetch(message_set, parts):
+        fetched.append(message_set)
+        return real_fetch(message_set, parts)
+
+    monkeypatch.setattr(client, "fetch", counting_fetch)
+
+    watcher.poll_once()
+
+    assert len(fetched[0].split(b",")) == main.MAIL_SCAN_LIMIT
+
+
+def test_the_mailbox_is_left_in_a_clean_state(monkeypatch):
+    watcher, client = make_watcher(monkeypatch, ["BRAIN RUN"])
+
+    watcher.poll_once()
+
+    assert client.logged_out is True
+
+
+# -- the watcher -------------------------------------------------------------
+
+
+def test_a_mailbox_that_cannot_be_read_does_not_stop_the_watcher(monkeypatch):
+    """The network comes back: the watcher keeps watching."""
+    watcher = main.MailTrigger(trigger=FakeTrigger(), poll_seconds=0.01)
+
+    def broken_connect():
+        raise OSError("no network")
+
+    monkeypatch.setattr(watcher, "_connect", broken_connect)
+
+    watcher.run_forever_in_background = None
+    # The watcher is stopped by the event, not by the error.
+    import threading
+
+    thread = threading.Thread(target=watcher.run_forever, daemon=True)
+    thread.start()
+    watcher.stop()
+    thread.join(timeout=2)
+
+    assert not thread.is_alive()
+
+
+def test_the_watcher_stops_when_it_is_told(monkeypatch):
+    watcher = main.MailTrigger(trigger=FakeTrigger(), poll_seconds=0.01)
+    watcher, client = make_watcher(monkeypatch, [])
+    watcher.poll_seconds = 0.01
+
+    import threading
+
+    thread = threading.Thread(target=watcher.run_forever, daemon=True)
+    thread.start()
+    watcher.stop()
+    thread.join(timeout=2)
+
+    assert not thread.is_alive()

@@ -107,20 +107,3 @@ class SessionReport:
             for row in self.rows():
                 writer.writerow({key: row.get(key, "") for key in fieldnames})
         return out_path
-
-
-# The three calls of the report, as plain functions: the seam the callers
-# and the tests use. They hold no state of their own.
-def session_rows(session_start):
-    """The rows of the run, in the order the alphas were simulated."""
-    return SessionReport(session_start).rows()
-
-
-def session_branch_csvs(rows):
-    """The rows of the run, one CSV per outcome branch, as (name, text)."""
-    return SessionReport.branch_files(rows)
-
-
-def session_csv(session_start, out_path):
-    """The rows of the run, in one CSV, numbered by simulation order."""
-    return SessionReport(session_start).write_csv(out_path)

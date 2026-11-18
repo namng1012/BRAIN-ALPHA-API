@@ -2631,3 +2631,673 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Impact on reported results:** Không có số liệu tài chính nào bị ảnh hưởng. Điểm đáng chú ý: alpha tốt nhất `mLa2wnV1` (sharpe 1.72) chỉ fail **3** check (`LOW_FITNESS;IS_LADDER_SHARPE;LOW_GLB_EMEA_SHARPE`) — gần đạt hơn bất kỳ alpha nào trước đó ⇒ hướng cải thiện là **fitness**, không phải sharpe.
 
 **Sentiment:** 6 — ghi nhận trung thực kèm cảnh báo chưa đủ bằng chứng.
+
+## 2026-11-14T18:44:25Z | methodology | score: 8
+
+**Decision:** Server trigger đặt **trong `main.py`**, kích hoạt bằng **cờ tường minh `--serve`**; `uv run main.py` (không cờ) **vẫn chạy pipeline y hệt trước**.
+
+**Alternatives considered:**
+- `uv run main.py` mặc định mở server, pipeline chạy qua `--run` — rejected: đảo ngược lệnh đã ghi trong `Diary/methodology.md:327` (`uv run python main.py` exit 0) ⇒ lệnh tái lập số liệu trong mọi entry cũ trở nên sai, và một lệnh nhầm tay sẽ **không** sinh alpha nào mà tưởng là có.
+- Tách `Functions/server/` + `serve.py` riêng — rejected theo yêu cầu "mọi thứ viết và kiểm soát trong `main.py`".
+- Server bind `0.0.0.0` — rejected: lộ cổng ra LAN `192.168.1.22`. Bind `127.0.0.1`; việc expose ra ngoài để dành Bước 5 (tunnel).
+- `POST /run` nhận `{"alpha_count": N}` ngay từ Bước 1 — rejected (user chọn "tối giản"): số tham số override của `main()` là `ALPHA_COUNT`, `FIELD_COUNTS`, `REGION`…; mở rộng 1 tham số sẽ là dỡ ở bước sau ⇒ để Bước 2/3.
+
+**Rationale:** Cờ tường minh giữ nguyên **hành vi** của lệnh đã sinh ra mọi số liệu trong diary, đồng thời vẫn cho server là một entry point duy nhất. `BRAIN_NOTIFY=1` được đặt trong **env của child process** (không phải `.env`) vì feature đọc `os.environ` một cách cố ý — `Functions/notify/bundle.py:53` — để `.env` của máy không bật được feature trong test.
+
+**Impact on reported results:** **Không đổi số liệu nào.** Mọi đường đi của pipeline (`main()` → `_run_the_pipeline`) giữ nguyên; phần mới nằm sau `__main__` và chỉ được chạy khi có `--serve`. Test suite: **235 passed, 1 failed** — fail là `test_every_generated_alpha_reaches_the_dispatcher` (assert 4 == 2), **có sẵn từ trước** do `FIELD_COUNTS=(2,3)` trong config, không liên quan tới thay đổi này.
+
+**Ràng buộc hạ tầng đã đo (ảnh hưởng Bước 5):** IP public của máy là `14.169.171.84` (VNPT) nhưng IP LAN là `192.168.1.22` ⇒ **CGNAT**. Probe TCP từ 3 node nước ngoài (Moldova/Sweden/USA) vào `14.169.171.84:7070` cho "Connection refused" ⇒ **không thể nhận inbound trực tiếp**. Máy có IPv6 global `2001:ee0:d784:4720::/64` có default route, nhưng DNS `AAAA` + mạng di động 4G không có IPv6 ⇒ đường expose tin cậy là **Cloudflare Tunnel** (không cần IP public, không cần mở port).
+
+**Sentiment:** 8 — quyết định entry point ảnh hưởng mọi lệnh tái lập số liệu trong diary; ràng buộc CGNAT được đo bằng probe thật nên Bước 5 không phải mò lại từ đầu.
+
+## 2026-11-14T18:58:23Z | methodology | score: 8
+
+**Decision:** `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` là **cấu hình hiện hành** của dự án — 2 batch (n=2 và n=3) × 45 alpha = **90 alpha** một lần chạy. Đây là giá trị user đặt, **không** phải giá trị mặc định của repo.
+
+**Alternatives considered:**
+- Sửa test để chấp nhận 4 alpha (nới assert): rejected — test sẽ không còn kiểm tra "một batch ⇒ `ALPHA_COUNT` alpha", tức mất đúng cái invariant mà nó sinh ra.
+- Đổi config của `main.py` về `(2,)` cho khớp test: rejected — làm mất cấu hình run mà user đang dùng để đo, và mọi số liệu trong diary gần đây là của cấu hình 90 alpha.
+- Pin `FIELD_COUNTS` trong `overrides` của test: **chọn** — test tự chứa tham số nó cần, không phụ thuộc knob toàn cục.
+
+**Rationale:** `FIELD_COUNTS = (2,3)` được đặt sau khi đo thấy `n=3` cho expression **phức tạp hơn** (thêm 2 join), đổi lại chất lượng alpha **giảm** — ở run 2026-11-14, 89/91 alpha có sharpe < 1.0, chỉ 2 alpha vượt ngưỡng và cả hai đều fail check của platform. Đây là một đánh đổi **đã đo**, không phải lựa chọn mặc định.
+
+**Impact on reported results:** Mọi số liệu "90 alpha" trong diary đều là của cấu hình này. Đổi `FIELD_COUNTS` là đổi **tập alpha** ⇒ so sánh giữa hai lần chạy chỉ hợp lệ khi `FIELD_COUNTS` và `ALPHA_COUNT` giống nhau. Bảng `Docs/data-field-sampling.md` §10 (câu hỏi mở #6) đã cập nhật theo.
+
+**Sentiment:** 8 — phân biệt "cấu hình của run" với "mặc định của repo" là thứ reviewer cần thấy rõ; test đỏ vì đọc config toàn cục là một lớp lỗi mà repo này còn nhiều chỗ khác dễ mắc.
+
+## 2026-11-14T18:58:23Z | methodology | score: 8 | tag: reference-bug-not-fixed
+
+**Tags:** reference-bug-not-fixed
+
+**Decision:** Ghi lại, **không sửa**, các lỗi đã phát hiện trong reference code `ACE_API__Gold_/` và trong `Docs/` cũ.
+
+**Alternatives considered:**
+- Vá reference code: bị cấm theo rule 16 (`ACE_API__Gold_/` thuộc danh mục reference, chỉ đọc).
+- Sửa `Docs/` cho khớp code: **đã làm** — `Docs/` là tài liệu của dự án, không phải reference.
+
+**Rationale:** Reference code (`ace_lib.py`) có hành vi khác dự án ở những chỗ đã ghi ở `Docs/Brain-Instruction-Code.md` (ví dụ: `start_session()` đệ quy không giới hạn khi sai password; `check_session_timeout()` trả **expiry của platform** chứ không phải số giây còn lại). Code dự án mới phải viết đúng từ đầu dựa trên paper/docs, không vá reference.
+
+**Impact on reported results:** không có — reference code không chạy trong pipeline.
+
+**Sentiment:** 8 — ranh giới "ghi nhận" và "vá" là thứ reviewer kiểm; `Docs/` cũ sai 6 chỗ (timeout 600 vs 240, cây `Functions/` thiếu `notify/`, số khối của `main()`, `OPERATOR_LIMIT` bị gọi nhầm là hằng class, `allowance` dùng hằng cứng 64/3, `FIELD_COUNTS` cũ) đã được sửa để tài liệu khớp code.
+
+## 2026-11-14T19:30:32Z | methodology | score: 8
+
+**Decision:** Cây kết quả chia theo ngày: `results/<YYYY-MM-DD>/` (ngày UTC+7) chứa 5 CSV outcome, `alphas/`, `submit_trace.log`, `submitted_alphas.jsonl`, `session_*.csv`. **Ngoại lệ duy nhất:** `submit_quota.log` ở gốc `results/`.
+
+**Alternatives considered:**
+- Chia `submit_quota.log` theo ngày như các file khác: rejected — cửa sổ quota là 24h neo 15:00 UTC+7 nên cắt qua nửa đêm; một run trước 15:00 và một run sau 15:00 sẽ cộng độc lập mỗi cửa sổ đủ 4 ⇒ **8 submit/ngày** trong khi platform chỉ cho 4. Đây là lỗi vượt quota thật, không phải lỗi hình thức.
+- Đặt folder theo ngày UTC (không UTC+7): rejected — mọi timestamp của dự án ghi ở UTC+7 (`const.TZ`); lệch ở đây tạo ra folder lệch ngày so với timestamp trong file. Test `test_a_moment_of_another_zone_is_put_into_its_utc_plus_seven_day` khoá hành vi này.
+- Dùng timestamp của từng alpha để gom file (mỗi alpha một folder): rejected — một run kéo dài qua nửa đêm sẽ tách alpha của cùng một run ra nhiều folder; ngày được lấy **một lần lúc process khởi động** (`daily_results_dir()` lúc import `constants`).
+- Giữ nguyên `RESULTS_DIR` là gốc và thêm hằng mới cho folder ngày: rejected — mọi chỗ đọc (`ResultStore`, `dispatcher`, `quota`, `SessionReport`, `main.py`) đều lấy từ `const.RESULTS_DIR`; đổi nghĩa của nó giữ nguyên **một** điểm patch cho test (`tests/conftest.py`).
+
+**Rationale:** Các file outcome được **append, không truncate** — một file chứa alpha của mọi run từ trước (đo được: `failed_submit.csv` hiện có dòng của 2026-11-13, 11-14 và 11-15). Folder theo ngày cho phép đọc trọn file của một ngày mà không phải lọc theo `simulated_at`, và alpha của hôm qua không bị đếm nhầm vào hôm nay. Ngày lấy theo UTC+7 vì đó là timezone của mọi timestamp trong dự án.
+
+**Impact on reported results:** `results/` cũ (file phẳng) **không** được migrate tự động — dữ liệu cũ vẫn nằm phẳng ở gốc và các run mới ghi vào `results/<ngày>/`. `main.py` đọc lại CSV qua `const.RESULTS_DIR`, nên một run mới **không** thấy alpha của các file phẳng cũ ⇒ `RunDisplay.run_summary` và `SessionReport` chỉ đếm alphas của ngày đang chạy. Đây là thay đổi có thật trên số liệu: **tổng alpha của một run giờ là số alpha của ngày đó**, không phải số alpha kể từ đầu lịch sử. Muốn giữ dữ liệu cũ thì copy file phẳng vào `results/<ngày>/` tương ứng (chia theo `simulated_at`).
+
+**Sentiment:** 8 — reviewer sẽ hỏi "vì sao `submit_quota.log` không theo ngày"; đó là câu hỏi đúng, và câu trả lời (cửa sổ 24h cắt qua nửa đêm ⇒ 8 submit/ngày) là lý do có giá trị nghiên cứu. Việc không migrate dữ liệu cũ cũng phải nói rõ, vì nó đổi cách đếm alpha.
+
+## 2026-11-14T19:47:52Z | methodology | score: 7
+
+**Decision:** Kế hoạch trigger từ xa chia thành **5 bước**, làm tuần tự, mỗi bước tự kiểm được mà không cần bước sau: (1) server local ✅ xong · (2) trạng thái thật · (3) token auth + lock file · (4) systemd unit · (5) Cloudflare Tunnel.
+
+**Alternatives considered:**
+- Làm cả 5 bước một lần: rejected — mỗi bước có bề mặt lỗi riêng; làm dồn thì lỗi của bước 2 lẫn vào lỗi của bước 3 và không biết chỗ nào hỏng.
+- Bỏ bước 2 (trạng thái thật) và vào thẳng auth: rejected — trước khi expose ra ngoài phải nhìn thấy run đang ở đâu; `poll()` trả `None` (đang chạy) **hay** exit code (đã xong) nên phải so sánh với `None`, không dùng truthiness.
+- Dùng lock file ngay từ bước 1: rejected — bảo vệ RAM hiện tại đã đủ cho local; lock file là câu hỏi "server restart giữa run thì sao", chỉ thành vấn đề khi server có thể bị restart từ xa (bước 3–4).
+- Trigger bằng email (IMAP) thay vì HTTP: rejected **cho bước 5** — không cần expose server ra ngoài (mail đi vào qua outbound port 993, không NAT nào chặn được), độ trễ 30–60 s không đáng kể với run kéo dài hàng giờ. Nhưng `aiosmtplib` **không** làm được: nó là client SMTP (gửi), nhận mail là IMAP (nhận); `imaplib` có sẵn trong stdlib.
+
+**Rationale:** Bước 5 **bắt buộc** phải là Cloudflare Tunnel chứ không phải mở port: IP public `14.169.171.84` bị CGNAT chặn inbound (đã probe từ 3 node nước ngoài ⇒ "Connection refused"). systemd có sẵn trên máy (`systemctl is-system-running` → `running`). Ràng buộc thời gian của vòng kín mail: `PERSONA_TIMEOUT_SECONDS = 240` ⇒ link persona phải bấm trong 4 phút sau khi trigger.
+
+**Impact on reported results:** không có — chưa thay đổi hành vi pipeline. Bước 4 (systemd `ProtectSystem=strict`) làm thư mục repo chỉ đọc ⇒ `results/` và `.brain/` phải được mở riêng bằng `ReadWritePaths`, nếu không run sẽ crash khi ghi file. Điều này sẽ được ghi vào Docs khi làm bước 4.
+
+**Sentiment:** 7 — kế hoạch 5 bước đã chốt từ lâu nhưng chỉ nằm trong chat, không nằm trong Docs ⇒ người đọc repo không thấy hướng đi tiếp theo.
+
+## 2026-11-15T03:12:03Z | methodology | score: 9
+
+**Decision:** Lock file của run giữ **PGID (process group id)**, không phải PID của tiến trình `uv`.
+
+**Alternatives considered:**
+- Lock giữ PID của `uv run`: rejected — `uv run main.py` spawn python thật là **con** của tiến trình `uv` (đã kiểm: PID 135050 = PGID 135050 cho `uv`, PID 135054 = PGID 135050 cho python). Nếu `uv` chết nhưng python còn sống, lock báo "run đã xong" ⇒ hai pipeline chạy song song.
+- Lock giữ PID của python cháu: rejected — phải tra cứu process tree để biết PID cháu, và điều đó không ổn định giữa các lần start.
+- Dùng `psutil`: rejected — dependency mới cho một việc mà `os.killpg(pgid, 0)` đã làm xong.
+
+**Rationale:** `start_new_session=True` làm cho child trở thành leader của session mới ⇒ PGID của nó = PID của nó ⇒ cả `uv` lẫn python nằm trong **một** group. `os.killpg(pgid, 0)` hỏi kernel mà không gửi tín hiệu nào: `ProcessLookupError` ⇒ group rỗng ⇒ run đã chết; `PermissionError` ⇒ group còn sống (thuộc user khác). Cùng logic đó dùng cho `stop()`: tín hiệu `SIGTERM` gửi tới group, không gửi tới `uv` — nếu chỉ kill `uv` thì pipeline vẫn chạy không ai đợi.
+
+**Impact on reported results:** không có — chỉ ảnh hưởng việc server có cho phép khởi động run thứ hai hay không. Đã kiểm thật: server bị kill giữa run, run con vẫn sống, server mới khởi động lại thì `/run` bị từ chối (`started: false`, `state: running`).
+
+**Sentiment:** 9 — reviewer sẽ hỏi "sao không dùng PID?"; câu trả lời nằm ở cây tiến trình, không nhìn thấy trong diff.
+
+## 2026-11-15T03:12:04Z | methodology | score: 8
+
+**Decision:** Server trigger **đóng** khi không có `BRAIN_TRIGGER_TOKEN` trong environment; và trigger bằng mail dùng `imaplib` (stdlib) chứ không thêm dependency.
+
+**Alternatives considered:**
+- Token đọc từ `.env` (như SMTP_*): rejected — cùng lý do đã dùng cho `BRAIN_NOTIFY`: file `.env` trên máy không được tay bật được auth. Ngoài ra token nằm trong `.env` sẽ bị commit nhầm.
+- Fail-open khi không có token (server mở cho mọi người): rejected — `/run` khởi động pipeline tiêu 1 login + 4 slot simulation của nền tảng; một lần gọi của người lạ là hỏng quota cả ngày.
+- `aiosmtplib` để nhận mail: rejected — nó là client SMTP (**gửi**). Nhận mail là IMAP/POP3 (`imaplib` có sẵn trong stdlib).
+- Thêm `imapclient`/`imap-tools`: rejected — dependency mới cho một việc stdlib làm được.
+
+**Rationale:** So sánh token bằng `hmac.compare_digest` (constant-time) vì so sánh byte-by-byte rò rỉ token theo thời gian. Mailbox là `SMTP_USER` — cùng account gửi mail thông báo; mail trigger là mail **gửi tới** account đó từ địa chỉ khác ⇒ không có vòng lặp gửi lại. Subject `BRAIN RUN` so khớp chính xác (không phân biệt hoa thường) để mail thường không kích hoạt nhầm.
+
+**Impact on reported results:** không có. Nhưng nó thay đổi cách chạy: `uv run main.py --serve` giờ cần `BRAIN_TRIGGER_TOKEN` thì mới trigger được. Cũng quyết định IMAP host được **suy ra** từ `SMTP_HOST` (`smtp.` → `imap.`) thay vì thêm key mới vào `.env` — hai host thuộc cùng một provider, chỉ một trong hai được viết xuống.
+
+**Sentiment:** 8 — quyết định "fail-closed" là điều reviewer sẽ hỏi, và lý do (quota nền tảng) là lý do thật.
+
+## 2026-11-15T03:12:05Z | methodology | score: 7
+
+**Decision:** Unit file của systemd được **sinh ra từ `main.py`** (`uv run main.py --install-service [--mail]`) thay vì viết tay trong repo; token nằm trong unit file với quyền `0600`.
+
+**Alternatives considered:**
+- Commit file `.service` vào repo: rejected — nó chứa đường dẫn tuyệt đối của máy và token của server; và nó có thể trôi lệch với code phục vụ nó.
+- `EnvironmentFile=` tách riêng: rejected — thêm một file nữa để quản lý; unit file đã ở `~/.config/systemd/user/` với `0600` là đủ.
+- Unit ở `/etc/systemd/system/` (system-wide): rejected — cần root, và máy đã chạy `systemctl --user` (user unit đủ cho trường hợp này).
+
+**Rationale:** Unit và code phục vụ nó nằm cùng chỗ nên không thể trôi lệch nhau: `ExecStart` luôn là `uv run main.py --serve`, `ReadWritePaths` luôn là `results` và `.brain` của chính repo này. `ProtectSystem=strict` làm toàn bộ hệ thống file chỉ đọc ⇒ phải mở riêng hai thư mục mà run ghi vào, nếu không run crash ngay lần ghi file đầu tiên.
+
+**Impact on reported results:** không có — pipeline chạy y hệt; chỉ môi trường ghi file bị thu hẹp đúng bằng hai thư mục nó cần.
+
+**Sentiment:** 7 — reviewer hỏi "sinh unit bằng code thì ai kiểm tra nó đúng?" — câu trả lời là `systemd-analyze verify`, đã chạy và pass.
+
+## 2026-11-15T03:12:06Z | methodology | score: 7
+
+**Decision:** Watcher mailbox chỉ đọc **20 mail mới nhất** và fetch trong **một lệnh** (`MAIL_SCAN_LIMIT = 20`).
+
+**Alternatives considered:**
+- Đọc toàn bộ mail chưa đọc: rejected — mailbox của account này có **15.157** mail chưa đọc; fetch từng mail một mất 7.9 s ⇒ vượt chu kỳ poll 60 s, watcher sẽ không kịp quét mail mới.
+- Tìm mail bằng `SEARCH SUBJECT "BRAIN RUN"`: rejected — `imaplib` search không lọc được subject một cách đáng tin (Gmail không hỗ trợ search theo subject qua IMAP).
+- Dùng Gmail API: rejected — cần OAuth token, dependency + console setup, không cần thiết khi IMAP đã đủ.
+
+**Rationale:** Mail trigger là mail **vừa gửi** nên luôn nằm trong 20 mail mới nhất. Một lệnh `FETCH uid1,uid2,...` thay vì 20 lệnh `FETCH` riêng: cùng dữ liệu, ít round-trip hơn ⇒ 1.2 s thay vì 7.9 s.
+
+**Impact on reported results:** không có. Nhưng nó quyết định độ trễ của trigger: nếu quá 60 s thì watcher quét lại và vẫn thấy mail (nó chưa bị đánh dấu read), nên độ trễ không làm mất trigger.
+
+**Sentiment:** 7 — con số 15.157 mail chưa đọc là điều không ai đoán được, và nó quyết định thiết kế.
+## 2026-11-15T03:42:00Z | methodology | score: 7
+
+**Decision:** Mail trigger chỉ được set **5 knob** (`REGION`, `THEME`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS`), và **giá trị sai bị từ chối trước khi chạy**.
+
+**Alternatives considered:**
+- Cho mail set bất kỳ knob nào của `config`: rejected — `LOGIN_ALLOW=False` qua mail là một backdoor tắt submit; danh sách 5 knob là toàn bộ bề mặt mail chạm tới.
+- Không validate, để run tự lộ lỗi: rejected — lỗi sẽ nổ ra hàng giờ sau bên trong platform, ở chỗ không ai đọc log; validate ở server là lỗi rẻ và rõ.
+- Validate bằng try/except im lặng rồi bỏ qua giá trị: rejected — mail nhìn thành chạy nhưng chạy sai; im lặng là loại lỗi tệ nhất ở đây.
+
+**Rationale:** Nguồn giá trị hợp lệ lấy từ chính repo, không hard-code: region từ `config/scopes.yaml` (11 region), theme từ `Docs/categoryid.md` (16 categoryid). Trần của `ALPHA_COUNT` (60) và `FIELD_COUNTS` (3) có lý do đo: mỗi alpha tốn 1 slot simulate của platform, và n lá cần n-1 join trong budget operator 14.
+
+**Impact on reported results:** không có — `config` mặc định không đổi. Một mail không set knob nào thì run y hệt lần chạy tay.
+
+**Sentiment:** 7 — "mail là input không tin được" là quyết định thiết kế, reviewer sẽ hỏi vì sao không cho set `LOGIN_ALLOW`.
+
+## 2026-11-15T03:52:00Z | methodology | score: 8
+
+**Decision:** `THEME` lọc **pool theo scope**, nên theme chỉ dùng được khi **region × theme** có chung field. Đã đo ma trận region × theme trên 41 scope trong cache.
+
+**Alternatives considered:**
+- Cảnh báo khi pool rỗng (đã có sẵn trong code, `RunDisplay.empty_pool`): rejected như là biện pháp duy nhất — run vẫn chạy và ra **0 alpha**, không phải lỗi.
+- Chặn mail có theme không hợp lệ với region: chưa làm — cần quyết định của user.
+
+**Rationale:** `draw_scope` bốc **một** scope cho cả run, và `drawable_positions` lọc theo `categoryid`. Điều kiện có alpha là MATRIX ≥ 1 **và** VECTOR ≥ 3 (`MIN_POOL_SIZE`). Đo trên cache:
+- `option` chỉ có ở **USA** (MATRIX 465 ở delay 1, VECTOR **0** ⇒ chỉ lá MATRIX, không có lá VECTOR, không có group operator).
+- `imbalance` có ở ASI/KOR/TWN (MATRIX 2, VECTOR 0) và USA (2) ⇒ cũng chỉ lá MATRIX.
+- `sentiment` có ở USA/EUR/ASI/HKG/IND/KOR/TWN/GLB nhưng **không** ở CHN/DEU/GBR.
+- `macro` chỉ có ở GLB, MỌI vùng khác đều rỗng.
+- `pv` có ở hầu hết, nhưng `pv` ở DEU/GBR là 0.
+- `earnings`, `socialmedia`, `shortinterest`, `institutions` chỉ có ở USA (vài trăm field).
+
+**Impact on reported results:** nếu `REGION` gồm nhiều region và `THEME` không phải của mọi region, `draw_scope` bốc region **đều** ⇒ xác suất pool rỗng = tỉ lệ region không có theme. Ví dụ `REGION=GLB,USA` + `THEME=option` ⇒ **50%** số run ra 0 alpha. Run không crash, không tốn quota, nhưng mất thời gian.
+
+**Sentiment:** 8 — đây là cái bẫy ngầm của feature mail knob: người dùng set theme hợp lệ *về danh sách* nhưng không hợp lệ *với region đã set*, và run im lặng ra 0 alpha.
+
+## 2026-11-15T04:10:00Z | methodology | score: 9
+
+**Decision:** Red-team kịch bản vận hành mà user mô tả (mail trigger → persona → mine → STOP mail / tự trả CSV). Kết luận: kịch bản **đúng về ý**, nhưng **3 phần chưa có trong code** và **1 phần có bug thật**.
+
+**Rationale (từng điểm đã kiểm chứng bằng code, không suy đoán):**
+
+**(1) "Persona phản hồi lại email đó" — CÓ, nhưng gửi tới mailbox KHÁC.**
+`PersonaWatcher` (`Functions/notify/watchers.py`) mail link khi `.brain/persona_url.txt` xuất hiện. `Mailer` gửi tới `NOTIFY_EMAIL` (`namduytw2020@gmail.com`), còn watcher IMAP theo dõi `SMTP_USER` (`namduy1012@gmail.com`). ⇒ link persona **không** quay lại hộp thư mà user gửi trigger; nó tới hộp thư kia. User phải mở mailbox thứ hai.
+
+**(2) "STOP bằng email dừng toàn bộ tiến trình" — CHƯA CÓ.**
+`MailTrigger` chỉ nhận subject `BRAIN RUN` (`mail_trigger_matches`). Không có nhánh `STOP`. `RunTrigger.stop()` tồn tại nhưng chỉ gọi từ `POST /stop` (HTTP + token), không từ mail.
+
+**(3) "Trả lại toàn bộ CSV kết quả" — CÓ, nhưng KHÔNG chạy khi bị SIGTERM.**
+`_mail_summary()` gửi CSV đính kèm. Nhưng `RunTrigger.stop()` gửi `SIGTERM` (killpg 15) ⇒ Python **không** chạy `finally` ⇒ `notify.stop()` và `_mail_summary()` không chạy ⇒ **không có mail CSV**. Đã kiểm chứng: script có `try/finally`, bị SIGTERM → `finally` không in, exit 143.
+⇒ Cần: `signal.signal(SIGTERM, handler)` trong `main()` để halt sạch rồi gửi CSV, hoặc server tự đọc CSV và gửi mail sau khi tiến trình chết.
+
+**(4) "Re-login thì gửi mail" — CÓ (và đúng).**
+`BudgetedSessionGuard.refresh()` → `force_login()` → `LoginTracker._tracked_start_session()` → ghi `.brain/persona_url.txt` → `PersonaWatcher` mail link. Watcher poll 2 s (`PERSONA_POLL_INTERVAL`). Không có "relogin mail" riêng, nhưng link persona là thứ user cần.
+
+**(5) "Re-login thất bại → quay lại chờ và trả CSV" — CÓ.**
+`LoginTracker._tracked_start_session()` với `fatal=True` → `run_state.halt("persona_timeout")` → `stop_event.set()` → dispatcher dừng → `main()` đi tới `_mail_summary()` ⇒ mail CSV có `Lý do dừng: persona_timeout`. Nhưng vẫn **chưa** quay lại trạng thái chờ nếu bị SIGTERM.
+
+**(6) "Trigger tới hết ALPHA_COUNT × len(FIELD_COUNTS)" — ĐÚNG.**
+`generate_alphas` submit `len(field_counts) * alpha_count` future. Nhưng **quota submit 4/ngày** ⇒ phần lớn alpha rơi vào `submitable.csv`/`potential_submit.csv`, không phải `success_submit.csv`. User nói "hết alpha_count" nhưng thực tế là hết *sinh alpha*, còn submit bị chặn bởi quota.
+
+**Impact on reported results:** không đổi số nào; đây là phân tích hành vi của hệ thống.
+
+**Sentiment:** 9 — phát hiện bug SIGTERM làm mất toàn bộ CSV trong đúng nhánh "STOP" mà user đã mô tả là cần.
+
+## 2026-11-15T05:16:13Z | methodology | score: 8
+
+**Decision:** Test trọn kịch bản vận hành (mail trigger → mine → STOP → CSV) với **platform BRAIN giả** (`MockBrain`) và **SMTP giả**, thay vì login platform thật.
+
+**Alternatives considered:**
+- Login platform thật — mỗi run tốn 1 login trong 25/ngày, cộng 240 s chờ persona; không chạy lại được nhiều lần.
+- Patch `BrainLogin`/`SessionGuard` bằng mock — chỉ chứng minh hành vi của lớp giả, không phải của pipeline thật.
+
+**Rationale:** `MockBrain` nói **đúng protocol BRAIN qua HTTP trên loopback** ⇒ client code là code thật (cùng `BrainLogin`, `SessionGuard`, `SubmitDispatcher`, `Mailer`). Chỉ "phía bên kia socket" là giả. Đây là ranh giới đúng: test chứng minh hành vi của pipeline, không phải của một bản rút gọn.
+
+**Impact on reported results:** Không đổi số liệu nào. Không có login thật, không có slot simulate thật nào bị tiêu. Hệ quả bắt buộc: `BRAIN_STATE_DIR` phải cô lập, vì `login_log.txt` đếm theo ngày UTC và dùng chung cho mọi run của máy.
+
+**Sentiment:** 8 — cho phép test lặp lại không giới hạn, và là điều kiện để kiểm chứng được nhánh STOP mà không tốn quota.
+
+## 2026-11-15T05:16:14Z | methodology | score: 8
+
+**Decision:** Mail cảnh báo của pipeline (link persona, tổng kết run) mặc định về `SMTP_USER` — cùng hộp thư mà watcher IMAP theo dõi và mà mail trigger gửi tới. `NOTIFY_EMAIL` chỉ ghi đè khi được đặt.
+
+**Alternatives considered:**
+- Giữ `NOTIFY_EMAIL` trỏ hộp thư thứ hai — người vận hành phải mở thêm một inbox mỗi lần cần xác minh persona.
+- Bắt buộc `NOTIFY_EMAIL` — thêm một biến bắt buộc cho một hộp thư mà 99% trường hợp là một.
+
+**Rationale:** Kịch bản vận hành là "gửi mail từ browser → system phản hồi lại cùng email đó". Hộp thư của `SMTP_USER` là hộp thư duy nhất trong vòng đó; link persona về hộp thư khác phá vỡ chính kịch bản đó.
+
+**Impact on reported results:** Không đổi số liệu nào. Đổi hộp thư nhận mail cảnh báo; `NOTIFY_EMAIL` vẫn ghi đè được nếu thật sự muốn hai hộp thư.
+
+**Sentiment:** 8 — sửa một điểm mà kịch bản người dùng mô tả đã đòi từ đầu.
+
+## 2026-11-15T07:05:00Z | methodology | score: 7
+
+**Decision:** Mail của một run (link persona, re-login, tổng kết) là REPLY của mail trigger theo RFC 5322 (`In-Reply-To` + `References` + tiền tố `Re:`), thay vì mail độc lập. Hand-over giữa tiến trình server (đọc mailbox) và tiến trình run là file JSON `.brain/mail_thread.json`.
+
+**Alternatives considered:**
+- Gộp mọi thông báo vào **một** mail tổng kết duy nhất — bỏ được mail trung gian nhưng operator không nhận link persona kịp: session chết trước khi mail tổng kết gửi, run chết.
+- Gửi từ một địa chỉ `reply-to` riêng — mail client vẫn không gom thread, phải phụ thuộc cấu hình filter của operator.
+- Thread qua header đọc từ mailbox (server giữ state trong RAM) — server restart là mất thread; file JSON giữ được qua restart.
+
+**Rationale:** Threading chuẩn RFC 5322 là cơ chế duy nhất mà Gmail/Outlook/Apple Mail gom tự động mà không cần operator cấu hình gì. File JSON là hand-over tối thiểu giữa hai tiến trình, và nó bị xóa khi run khởi động qua HTTP (`POST /run`) vì lúc đó không có mail nào để reply.
+
+**Impact on reported results:** Không đổi số alpha, sharpe hay tỉ lệ submit. Đổi hành vi vận hành: một run = một cuộc hội thoại mail thay vì N mail rời. Ngoài ra có một hệ quả an toàn: watcher bỏ qua mọi mail có header `In-Reply-To`, nên hệ thống không thể tự kích hoạt run bằng mail của chính nó (chống reply loop) — nhưng điều này phụ thuộc việc mọi mail hệ thống gửi đều mang `In-Reply-To`, nên **mail gửi từ đường khác với `NOTIFY_EMAIL` khác `SMTP_USER` cũng phải giữ header** hoặc có thể vô tình kích hoạt run.
+
+**Sentiment:** 7 — quyết định ảnh hưởng trực tiếp vận hành hằng ngày, có hệ quả bảo mật (reply loop) cần nêu rõ khi báo cáo.
+
+## 2026-11-15T07:23:30Z | methodology | score: 6
+
+**Decision:** `BRAIN STOP` qua mail được xác minh là đường dừng run chính thức, và được kiểm chứng bằng integration test (run con thật + SIGTERM thật tới process group), không chỉ bằng test với `trigger` giả.
+
+**Alternatives considered:**
+- Chỉ giữ test unit với `trigger` giả (`trigger.stopped == 1`) — nhanh nhưng không chứng minh tín hiệu tới được process group thật, mà đó mới là chỗ dễ hỏng.
+- Test chỉ `POST /stop` (đã có) — bỏ qua đúng đường mà operator dùng khi không ở cạnh máy.
+
+**Rationale:** Đường STOP dài và mỗi mắt xích có thể hỏng mà không lộ: mailbox → watcher → `RunTrigger.stop()` → `killpg` → handler SIGTERM → CSV → mail tổng kết. Test integration với run con thật là cách duy nhất chứng minh cả chuỗi.
+
+**Impact on reported results:** Không đổi số alpha. Thay đổi: giờ đã biết `BRAIN STOP` qua mail dừng run thật (exit 143) và run vẫn gửi mail tổng kết có `Lý do dừng: stopped`.
+
+**Sentiment:** 6 — không đổi kết luận khoa học, nhưng xoá được một nghi vấn vận hành mà operator sẽ gặp khi cần dừng run từ xa.
+
+## 2026-11-15T08:52:23Z | methodology | score: 8
+
+**Decision:** Tách hai loại dừng run: **hard halt** (`RunState.halt`) và **graceful stop** (`RunState.stop_gracefully`). Hard halt kill guard + dispatcher (đúng khi session chết — không còn gì để poll). Graceful stop chỉ đóng cửa generate: dispatcher bỏ các payload chưa POST, giữ các poll đang chạy, và run kết thúc khi platform trả hết kết quả.
+
+**Alternatives considered:**
+- Dùng `halt` cho cả STOP lẫn re-login fail — rejected: `halt` set `guard.dead = True` và `dispatcher.session_dead = True`, khiến các submit slot từ chối poll ⇒ **mất đúng những kết quả mà operator muốn lấy**. Đây là lý do phải có đường dừng mềm.
+- Giữ `halt` nhưng chỉ dừng generation (không chạm dispatcher) — rejected: simulation đã POST vẫn chạy trên platform, nhưng client bỏ nó ⇒ alpha bị mất im lặng.
+- Kill process group ngay (SIGKILL) khi STOP — rejected: mất CSV và mất mail summary; user yêu cầu "chờ cho simulation hoàn thành xong".
+
+**Rationale:** Nền tảng BRAIN không bị ta kiểm soát: một `POST /simulations` đã trả 201 thì alpha đó **đang chạy trên server** và sẽ sinh ra `alpha_id` dù ta có dừng hay không. Do đó "dừng" đúng nghĩa là *ngừng sinh việc mới*, không phải *bỏ việc đang chạy*. Đây cũng là lý do `PROACTIVE_MAX_FAILURES` = 1: platform cho 25 login/ngày và persona phải được operator xác nhận trong browser, nên một lần thất bại thì phải dừng chờ người, không phải thử lại.
+
+**Impact on reported results:** Ảnh hưởng **giá trị** của `session_alphas.csv` trong các run bị dừng giữa chừng: giờ run đó có thể chứa alpha của các simulation vốn đang bay (trước đây bị bỏ). Đây là **thay đổi theo hướng không mất dữ liệu**, nhưng nếu so sánh số alpha của một run giữa hai phiên bản code thì phải tính cả alpha được thu thập sau thời điểm dừng. `Lý do dừng` trong summary mail giờ có thể là `stopped` (graceful) *hoặc* `session_dead` (hard) — hai nguyên nhân khác nhau về mặt kỹ thuật, phải phân biệt khi đọc kết quả.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp tới số alpha của các run bị dừng, và reviewer sẽ hỏi vì sao một run "stopped" vẫn có alpha.
+
+## 2026-11-15T11:00:08Z | methodology | score: 7
+
+**Decision:** Một run = **một cuộc hội thoại email**. Mọi mail của run (link persona, notice login-fail, tổng kết) là reply của mail trigger: header `In-Reply-To` + `References` trỏ về mail trigger, và **subject giống nhau** (`Re: ` + subject của mail trigger).
+
+**Alternatives considered:**
+- Mỗi loại mail một subject riêng — bị loại: mỗi subject là một thread trong Gmail ⇒ hộp thoại vỡ.
+- Subject do LLM sinh — bị loại: không kiểm soát được ⇒ mỗi lần gửi một subject khác.
+- Thread qua `Message-ID` thuần, không `Re:` — bị loại: một số client không gom mail không có tiền tố `Re:`.
+
+**Rationale:** Quy tắc RFC 5322 cho phép client gom thread theo `References`/`In-Reply-To` **và** subject. Để bảo đảm "mọi thứ trong 1 hội thoại", cả hai phải khớp. Loại mail được phân biệt bằng dòng đầu của body (tag), không phải bằng subject.
+
+**Impact on reported results:** Không đổi số liệu alpha. Nó đổi **số mail người vận hành phải đọc**: trước, một run có thể để lại mail rời cho mỗi lần renew session; sau, một run = một thread duy nhất. Đây là tiêu chí vận hành, không phải tiêu chí thống kê — nên không đưa vào bảng số liệu của paper.
+
+**Sentiment:** 7 — ảnh hộp thoại đầy mail rời là bằng chứng, và tiêu chí "một run = một thread" là điều có thể kiểm tra bằng test offline.
+
+## 2026-11-15T16:25:41Z | methodology | score: 8
+
+**Decision:** Một run = **một** conversation của mailbox. Mọi mail của run (link persona, re-login, tổng kết, notice) là reply của mail trigger, với `In-Reply-To` + `References` trỏ về mail trigger và subject `Re: {subject của trigger}`. Không có mail nào của run được gửi như mail độc lập — kể cả mail STOP.
+
+**Alternatives considered:**
+- Subject riêng cho từng loại mail (`[BRAIN] Tổng kết run`) — bị loại: tách run thành nhiều thread, đúng thứ user muốn tránh.
+- `Re:` dựng từ subject của mail **reply** (`Re: Re: BRAIN RUN`) — bị loại: subject phải là **identity của conversation**, không phải của từng message.
+- Thread truyền qua **file** `.brain/mail_thread.json` — giữ làm fallback, nhưng thêm env `BRAIN_MAIL_THREAD` vì file có thể biến mất giữa hai process (run là child process, `POST /run` xóa thread của run trước).
+- STOP nhận qua subject **hoặc** body — giữ cả hai: subject cho mail standalone (`BRAIN STOP`), body cho mail reply (Gmail giữ subject gốc khi reply ⇒ subject là `Re: BRAIN RUN`).
+
+**Rationale:** Quy tắc của email client là gom thread theo `In-Reply-To`/`References`; subject chỉ là tiêu đề hiển thị. Bắt buộc cả hai để client nào cũng gom đúng. Thread là **run-scoped**: run mới (trigger mới) = conversation mới, run cũ không bị gộp vào.
+
+**Impact on reported results:** Không đổi số alpha, không đổi CSV. Đổi **số mail** và **cách operator đọc**: trước 1 run có thể để lại 3-4 mail rác ở nhiều thread; nay 1 thread duy nhất. Nếu reviewer hỏi "vì sao subject mọi mail đều giống nhau" — trả lời bằng quy tắc 1 run = 1 conversation.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp tới cách operator vận hành hệ thống (nó là cách user đã yêu cầu và đã chụp ảnh để báo).
+
+## 2026-11-15T16:25:41Z | methodology | score: 7
+
+**Decision:** Link persona thuộc sở hữu của **run đã viết nó**. Run mới xóa file cũ ở đầu; run cũ xóa file khi timeout/fail.
+
+**Alternatives considered:**
+- Giữ file và đánh dấu timestamp — bị loại: watcher vẫn phải phân biệt link nào là của run nào, thêm state phức tạp hơn giải pháp xóa.
+- Dùng file riêng theo run (`persona_url_<pid>.txt`) — bị loại: watcher phải biết pid của run, và file cũ vẫn tích tụ.
+
+**Rationale:** Link persona chỉ sống trong `PERSONA_TIMEOUT_SECONDS`. Sau thời điểm đó nó là rác. Xóa ở **cả hai** đầu (đầu run mới, cuối run cũ) là đủ: nếu một trong hai bên chết bất thường, phía còn lại vẫn dọn.
+
+**Impact on reported results:** Không đổi số alpha. Đổi **số mail persona** (2 → 1 mỗi run) và **số login** (mỗi link chết tốn 1 login của 25/ngày — hôm nay đã dùng 21).
+
+**Sentiment:** 7 — reviewer sẽ hỏi về ownership của file state; ngăn được 1 login phí + 1 email rác mỗi run.
+
+## 2026-11-15T17:26:09Z.2 | methodology | score: 7
+
+**Decision:** Một mail trigger chỉ sinh **một** run; các mail action cũ hơn bị supersede, và thread của run đang chạy không bị trigger mới ghi đè.
+
+**Alternatives considered:**
+- Giữ mail cũ unseen để poll sau xử lý — bị loại: một `BRAIN RUN` cũ sẽ khởi động run ngay sau khi `BRAIN STOP` dừng run (đúng cái operator không muốn).
+- Queue mail trigger cũ lại để chạy tuần tự — bị loại: operator gõ `BRAIN RUN` hai lần khi mail đầu chưa phản hồi, không phải để xin 2 run.
+- Chỉ dựa vào lock "một run tại một lúc" — bị loại: lock chặn run thứ 2 nhưng **không** chặn mail cũ hành động lại ở poll kế tiếp (vẫn 1 login phí).
+
+**Rationale:** "Một mail = một hành động" là quy ước mail-trigger: mail mới nhất là lời cuối của operator, mail cũ là bản nháp bị thay thế. Ngân sách login của platform (25/ngày) là hàng rào cứng ⇒ mọi hành động thừa đều tốn login thật.
+
+**Impact on reported results:** Run dài sẽ không tự khởi động lại sau STOP (mất "auto-restart" nếu operator mong đợi). Người vận hành muốn chạy lại phải gửi mail **mới**.
+
+**Sentiment:** 7 — ảnh hưởng hành vi vận hành, phải nói rõ với operator.
+
+## 2026-11-15T18:35:38Z.1 | methodology | score: 7
+
+**Decision:** Watcher mail tìm ứng viên theo **subject** (`BRAIN RUN` / `BRAIN STOP`), không theo cờ `UNSEEN`; idempotency do ledger `Message-ID` tự quản lý đảm nhiệm.
+
+**Alternatives considered:**
+- `SEARCH UNSEEN` — bị loại: Gmail set `\Seen` ngay khi bản copy của mail tự-gửi tới chính nó tới hộp thư ⇒ trigger do operator viết trong webmail bị bỏ qua hoàn toàn, không log, không error (đo trên mailbox thật 2026-11-16).
+- `SEARCH SUBJECT` + đánh dấu `\Seen` sau khi xử lý — bị loại: `\Seen` là **một** chiều (không có "đã đọc" ⇒ "chưa đọc"), nên vẫn hành động lại trên mail cũ đã đọc.
+- Ledger `Message-ID` trong file — chọn: khóa idempotent thật, sống sót restart, chi phí 1 file JSON nhỏ.
+
+**Rationale:** Mail là kênh lệnh của operator — nó phải chạy đúng trên chính client mà operator dùng (webmail/mail app điện thoại), không phải chỉ trên client SMTP thuần. Vì vậy watcher không được phụ thuộc vào cờ mà client tự đặt.
+
+**Impact on reported results:** Không đổi số alpha. Đổi **hành vi kích hoạt**: trigger mail đã đọc giờ chạy (trước đây bị bỏ qua). Một mail có thể hành động **đúng một lần** — nếu ledger bị xoá, mail đó có thể chạy lại (an toàn: single-flight lock chặn run thứ 2, chỉ tốn 1 lần login).
+
+**Sentiment:** 7 — ảnh hưởng trực tiếp việc operator có kích hoạt được run hay không; đo được trên mailbox thật.
+
+## 2026-11-16T17:01:30Z | methodology | score: 8
+
+**Decision:** Mọi mail trigger đều được server **trả lời lại trong đúng thread của nó** (`In-Reply-To` + `References` + subject `Re: {subject của trigger}`), tag `[trả lời trigger]` — cho 3 ca: knob bị từ chối, đã có run đang chạy, và lệnh dừng.
+
+**Alternatives considered:**
+- Chỉ ghi vào journal của server (cách cũ) — bị loại: người vận hành không đọc journal của server, và mail chết trong im lặng là mail mà operator chờ hàng giờ (đo trên mailbox thật 2026-11-16).
+- Gửi mail **mới** (không phải reply) — bị loại: mỗi lần từ chối là một mail rời trong mailbox ⇒ đúng cái spam mà operator đã phàn.
+- Không trả lời, chỉ nới cap `ALPHA_COUNT` — bị loại: cap chỉ là một trong nhiều nguyên nhân refuse; lỗi khác (region lạ, `FIELD_COUNTS` quá lớn) vẫn im lặng.
+
+**Rationale:** Operator giao tiếp qua mail ⇒ lời trả lời cũng phải qua mail, trong cùng một cuộc hội thoại. Đây là cùng nguyên tắc đã dùng cho mail persona và mail tổng kết (mọi mail của một run mang **cùng** subject `Re: BRAIN RUN`).
+
+**Impact on reported results:** Không đổi số liệu alpha. Đổi **hành vi vận hành**: một mail trigger bị từ chối giờ sinh ra 1 mail trả lời trong thread ⇒ mailbox có thêm 1 mail cho mỗi lần refuse. Đây là đánh đổi có chủ ý: im lặng tốn nhiều thời gian của operator hơn một mail.
+
+**Quyết định đi kèm:** mail của server mang header `X-Brain-Trigger: server`, watcher bỏ qua mọi mail mang header đó. Lý do: câu trả lời của server nằm trong cùng thread với trigger, và thân của nó chứa chữ "dừng" — nếu đọc như lệnh thì server **tự dừng** run mà nó vừa khởi động. Đây là cơ chế tự bảo vệ, không phải tuỳ chọn.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp tới hành vi mà operator quan sát hằng ngày, và có một cái bẫy tự-dừng đã được chặn.
+
+## 2026-11-16T17:13:20Z | methodology | score: 7
+
+**Decision:** Mọi phản hồi của server về mail trigger gửi **in-thread** (`In-Reply-To` + `References` trỏ về Message-ID của mail trigger, subject `Re: <subject gốc>`), và mọi mail của server mang header `X-Brain-Trigger: server` để watcher bỏ qua chính nó.
+
+**Alternatives considered:**
+- Gửi mail mới, không reply vào thread — loại bỏ, tạo nhiều mail rời rạc, operator nói rõ không muốn bị spam.
+- Không gửi phản hồi khi parse lỗi — loại bỏ, operator không biết vì sao mail bị từ chối (đã xảy ra: mail `ALPHA_COUNT=90` bị báo từ chối im lặng, Message-ID vẫn bị đánh dấu đã xử lý).
+
+**Rationale:** Một run = một luồng hội thoại trong mailbox. Header `X-Brain-Trigger` chặn vòng lặp: reply của server nằm trong thread của mail trigger, nếu watcher đọc cả hai chiều thì lệnh trong body của reply sẽ ra lệnh cho chính nó.
+
+**Impact on reported results:** Không ảnh hưởng số liệu alpha; ảnh hưởng hành vi vận hành. Nếu reviewer muốn mỗi loại mail một subject riêng thì phải đổi `_reply_subject` và bỏ header `X-Brain-Trigger` cùng lúc (nếu không, server tự ra lệnh cho mình).
+
+**Sentiment:** 7 — quyết định vận hành có ảnh hưởng rõ, giải thích được bằng yêu cầu trực tiếp của operator.
+
+## 2026-11-16T17:30:12Z | methodology | score: 6
+
+**Decision:** Mail reply của operator được phân loại là lệnh dừng khi **một dòng** của body, sau khi bỏ dấu câu và so không phân biệt hoa thường, trùng một trong `STOP_PHRASES` — kể cả khi subject của reply là `Re: BRAIN RUN`.
+
+**Alternatives considered:**
+- So khớp toàn bộ body bằng `in` — loại bỏ, sẽ khớp nhầm khi body có câu hỏi nhắc tới việc dừng (ví dụ trích dẫn lại lệnh cũ).
+- Yêu cầu subject chứa `STOP` — loại bỏ, reply trong thread luôn mang subject của mail gốc.
+
+**Rationale:** Subject của reply là subject của mail được reply, nên lệnh dừng **luôn** nằm ở body. So khớp theo cả dòng giữ đúng ngữ nghĩa "một dòng là một mệnh lệnh" và loại được mail có nhắc tới mà không ra lệnh.
+
+**Impact on reported results:** Không ảnh hưởng số liệu alpha. Rủi ro còn lại: một reply có body chứa đúng dòng "STOP" nhưng ý là hỏi lại → sẽ dừng run. Chấp nhận, vì thiếu lệnh dừng còn tệ hơn.
+
+**Sentiment:** 6 — quyết định hợp lý và có dữ liệu thật để dựa, nhưng chưa có ca lệnh dừng sai để đo.
+
+## 2026-11-16T17:45:00Z | methodology | score: 7
+
+**Decision:** Header `Date` của mọi mail server gửi đi dùng **múi giờ của project** (`const.TZ`, +07), không dùng múi giờ UTC và không để server nhận tự đặt.
+
+**Alternatives considered:**
+- Để server nhận đóng dấu — loại bỏ, đo 2026-11-17: mail server nhận đóng dấu `-0800` và mail rơi sang hôm trước trong hộp thư của operator.
+- Dùng UTC — loại bỏ, mail sẽ lệch 7 giờ so với mail của operator trong cùng thread, vẫn không nằm cạnh nhau trong danh sách theo ngày.
+
+**Rationale:** Một luồng hội thoại email chỉ đọc được khi các mail trong đó **cùng ngày** theo múi giờ của người đọc. Offset cố định của project giữ được điều đó mà không phụ thuộc cấu hình máy.
+
+**Impact on reported results:** Không ảnh hưởng số liệu alpha. Ảnh hưởng khả năng quan sát của operator: một mail bị lệch ngày là một mail mà operator không tìm thấy — với hệ thống không có log trung tâm, đó là lỗi vận hành nghiêm trọng.
+
+**Sentiment:** 7 — quyết định nhỏ nhưng ảnh hưởng trực tiếp khả năng vận hành từ xa, có bằng chứng đo được.
+
+## 2026-11-16T18:52:53Z | methodology | score: 8
+
+**Decision:** Vòng đời của run được báo cho operator **qua đúng một luồng hội thoại email** (`In-Reply-To` + `References` trỏ về mail trigger, subject `Re: <subject của trigger>`), và mỗi mốc của vòng đời là **một reply** trong luồng đó:
+
+1. Session đã sống → reply "Đã đăng nhập sẵn … Session còn sống: {TTL}s" (TTL của token BRAIN = 4 giờ).
+2. Session mới → persona link (qua `PersonaWatcher`), không có reply "đã đăng nhập".
+3. Bắt đầu simulate → reply "Bắt đầu simulate." kèm `REGION / FIELD_COUNTS / ALPHA_COUNT / WORKERS`.
+4. `BRAIN RUN` khi đang chạy → reply "Một run đang chạy, nên lệnh này không tạo run mới." **trong thread của mail mới** (không ghi đè thread của run đang chạy).
+5. "Stop the run" trong thread → dừng graceful, rồi summary + CSV.
+6. Persona timeout → **notice text, không CSV** (simulation chưa tồn tại nên không có gì để đính kèm).
+
+**Alternatives considered:**
+- Gộp mọi thông báo vào **một** mail duy nhất cuối run — loại bỏ: operator không biết run đã bắt đầu chưa, và phải chờ hàng giờ trong im lặng (run 45 alpha × 2 field count mất hàng giờ).
+- Gửi mỗi mốc thành mail mới (không reply) — loại bỏ: đó là spam, đúng thứ operator phản đối.
+- Reply "đã đăng nhập" kể cả khi session vừa login mới — loại bỏ: sai thông tin; khi đó persona **đã** được gửi, nói thêm "không cần xác minh persona" là sai.
+
+**Rationale:** Operator vận hành hệ thống từ xa, chỉ có email làm kênh điều khiển. Với kênh duy nhất đó, "một luồng hội thoại" là điều kiện để điều khiển được: mọi phản hồi phải nằm ngay dưới lệnh đã gửi. Nội dung của từng mail được phân biệt bằng **tag ở đầu body** (`[trả lời trigger]`, `[tổng kết run]`, `[run không chạy được]`, `[xác minh persona]`), vì subject phải giữ nguyên để không tách luồng.
+
+**Impact on reported results:** Không ảnh hưởng số liệu alpha. Ảnh hưởng **số lượng mail**: mỗi run giờ sinh tối đa 4–5 mail trong **một** luồng (đăng nhập + bắt đầu simulate + persona nếu có + tổng kết), thay vì nhiều mail rời rạc. Đây là thay đổi hành vi vận hành, cần xác nhận trực quan bằng mail thật sau khi operator ngủ dậy.
+
+**Sentiment:** 8 — đây là hợp đồng vận hành của hệ thống, reviewer của bài báo sẽ hỏi vì sao "email là kênh điều khiển" mà không mô tả được vòng đời.
+
+## 2026-11-16T18:52:53Z | methodology | score: 7
+
+**Decision:** Khi `BRAIN RUN` mới đến trong lúc một run đang chạy, reply "đang có run" được gửi trong **thread của mail mới**, và thread của conversation của run **đang chạy được khôi phục lại** (`restore_mail_thread`).
+
+**Alternatives considered:**
+- Trả lời trong thread của run đang chạy — loại bỏ: reply sẽ nằm dưới lệnh của run cũ, và STOP gửi sau đó cũng phải trả lời đúng thread đó (đã có sẵn cơ chế).
+- Ghi thread mới và không khôi phục — loại bỏ: mail của run đang chạy (persona, tổng kết) rơi vào thread của một run không tồn tại ⇒ nhiều luồng ⇒ spam.
+
+**Rationale:** Thread là **thuộc tính của lệnh**, không phải của server. Lệnh mới bị từ chối thì lệnh mới không được chiếm thread của lệnh đang có hiệu lực.
+
+**Impact on reported results:** Không ảnh hưởng số liệu alpha. Rủi ro còn lại: nếu `trigger.start()` thất bại vì lý do khác (không phải vì đang chạy), reply "đang có run" vẫn được gửi — chấp nhận, vì `RunTrigger.start()` chỉ trả False khi đã có run.
+
+**Sentiment:** 7 — chi tiết nhỏ nhưng là thứ quyết định luồng hội thoại nào chứa mail nào; đã có sẵn cơ chế `restore_mail_thread` nên chi phí thấp.
+
+## 2026-11-17T01:28:47Z | methodology | score: 8
+
+**Decision:** Chuỗi vận hành "BRAIN RUN → verify persona → chạy 5 phút → Stop the run → 10 phút sau BRAIN RUN nữa" được chấp nhận là **hợp lệ**, với hai điều kiện vận hành mà operator phải biết:
+
+1. **Mail thứ hai phải là mail MỚI (subject `BRAIN RUN`, không có `In-Reply-To`), không phải reply trong luồng cũ.** Watcher bỏ qua mọi mail có `In-Reply-To` (chống vòng lặp tự-trả-lời) ⇒ mail gửi bằng nút Reply của webmail sẽ **không** kích hoạt run thứ hai, và cũng **không** có mail nào báo lỗi.
+2. **"10 phút sau" là đủ, nhưng "1 phút sau" thì không.** Lệnh stop là *graceful*: run ngừng sinh expression nhưng chờ các simulation đang chạy trên platform trả kết quả (một slot có thể bị giữ tới `SUBMIT_POLL_TIMEOUT_SECONDS` = 120 s cho một request, và `drain` chờ tới 3600 s). Trong lúc đó run vẫn "sống" ⇒ `RunTrigger.start()` từ chối run mới với lý do "một run đang chạy" và **reply trong thread của mail mới** (đúng như kịch bản).
+
+**Alternatives considered:**
+- Cho phép reply trong luồng cũ kích hoạt run — loại bỏ: không phân biệt được "operator muốn chạy lại" với "server trả lời" ⇒ vòng lặp tự kích hoạt. Giữ nguyên nguyên tắc "reply không bao giờ trigger".
+- Kill cứng run khi stop (SIGKILL) để lock nhả ngay — loại bỏ: mất CSV của run, đúng thứ operator đã yêu cầu khi stop.
+- Báo "còn run đang chạy" bằng mail **không** reply (mail rời) — loại bỏ: phá vỡ quy tắc một luồng hội thoại.
+
+**Rationale:** Cả hai điều kiện đều là hệ quả của hai quyết định đã có (chống loop bằng `In-Reply-To`; stop graceful để giữ CSV), không phải quyết định mới. Chúng chỉ **chưa được nói ra** với operator, và một quyết định vận hành im lặng là một quyết định vận hành sai.
+
+**Impact on reported results:** Không ảnh hưởng số liệu alpha. Rủi ro còn lại: operator gửi mail thứ hai sai cách (reply trong luồng cũ) ⇒ **không có phản hồi nào cả**, và hệ thống trông như đã chết. Đã đo và ghi lại trong `tests/test_second_run_traps.py`.
+
+**Sentiment:** 8 — đây là hợp đồng vận hành của hệ thống; hai cạm bẫy đều im lặng, nên phải nói ra và có test.
+
+## 2026-11-17T01:28:47Z | methodology | score: 7
+
+**Decision:** Chứng minh chuỗi hai-run bằng **integration test với tiến trình con thật** (`tests/test_two_runs_integration.py`), không chỉ bằng test với trigger giả.
+
+**Alternatives considered:**
+- Chỉ test với trigger giả — loại bỏ: trigger giả không chứng minh được SIGTERM tới process group làm run kết thúc với exit 143 và lock được nhả, đó là hai điều mà chuỗi của operator phụ thuộc vào.
+- Test online với platform thật — loại bỏ: tốn login của ngày và simulation slot của platform cho một câu hỏi về điều khiển.
+
+**Rationale:** Fake platform (`MockBrain`) giữ nguyên toàn bộ client code thật (`BrainLogin`, `SessionGuard`, `SubmitDispatcher`) và chỉ thay phía bên kia socket, nên câu hỏi "run có chết đúng cách không" được trả lời với chi phí bằng 0 login. Exit code 143 là bằng chứng rằng run chết **do bị yêu cầu dừng**, không phải do crash.
+
+**Impact on reported results:** Không ảnh hưởng số liệu alpha. Thời gian của suite tăng khoảng 40 s (2 run thật × ~20 s settle + unwind).
+
+**Sentiment:** 7 — chi phí thấp, bằng chứng mạnh hơn nhiều so với test giả.
+
+## 2026-11-17T10:14:12Z | methodology | score: 6
+
+**Decision:** Câu hỏi `"simulation process"` trong thread được trả lời bằng **snapshot đọc lại từ file**, và câu hỏi **không** huỷ các mail action cũ hơn.
+
+**Alternatives considered:**
+- Gửi tín hiệu IPC tới process con để nó tự trả lời — process con không có listener, và thêm socket là thay đổi kiến trúc chỉ để trả lời 1 câu.
+- Đếm bằng `ProgressTracker` trong RAM của run — chạy ở process khác, server không đọc được.
+- Đọc CSV outcome (`results/<ngày>/*.csv`) — chỉ có alpha đã có verdict, **không** thấy alpha đang bay; trace là nguồn đầy đủ hơn.
+
+**Rationale:** File trace là nguồn duy nhất vừa chứa "đã POST" vừa chứa "đã có kết quả", nên nó cho cả hai số cần thiết. Câu hỏi là **read-only**: nó không thay thế mail action nào, nên `superseded` trả `[]` (nếu không, một "BRAIN RUN" chờ sẽ bị huỷ vì một câu hỏi — mất trigger). STOP vẫn được kiểm **trước** câu hỏi: một mail nói "stop the run" là lệnh dừng, không phải câu hỏi.
+
+**Impact on reported results:** Số liệu trả về là **snapshot của file tại thời điểm reply**, không phải counter thời gian thực của process con — sai số tối đa bằng số alpha ghi trong thời gian giữa lần flush cuối và lúc đọc (vài giây, do flush từng dòng).
+
+**Sentiment:** 6 — lựa chọn có lý do, ảnh hưởng nhỏ đến độ chính xác của con số báo cáo.
+
+## 2026-11-17T13:58:35Z | methodology | score: 7
+
+**Decision:** Log của run (`results/<ngày>/triggered_run.log`) giữ **một dòng progress phẳng mỗi alpha** (`Generating [...]: N/M`) thay vì bar tqdm vẽ lại liên tục; bar tqdm thật chỉ dùng khi stderr là terminal.
+
+**Alternatives considered:**
+- `tqdm(disable=not isatty)`: rejected — `disable=True` **không in gì cả**, nên `status_report` mất số "Expression đã sinh: N/M" trong reply "simulation process" (tính năng đã giao ở turn trước).
+- `mininterval`/`miniters` lớn để giảm số lần vẽ: rejected — `set_description()` và `pbar.write()` vẫn refresh **không điều kiện**, và padding `\r` vẫn còn.
+- Ghi bar vào file riêng (`progress.log`): rejected — thêm một file và một đường đọc, trong khi dòng phẳng đã đủ cho status report.
+
+**Rationale:** Carriage return là **cơ chế của terminal**: nó ghi đè dòng cũ. Khi output bị redirect vào file, cơ chế đó biến thành append ⇒ log phình theo bậc thang. Log là **bản ghi bền** của một run kéo dài vài giờ, nên nó phải đọc được bởi người và bởi máy: một dòng progress mỗi alpha vừa đủ cho cả hai, và giữ **backward compatible** với log format cũ (đọc được cả hai) để run đang chạy lúc deploy không bị đọc sai.
+
+**Impact on reported results:** Không ảnh hưởng số liệu khoa học — chỉ là **định dạng log**. Số "đã sinh" đọc được từ log không đổi (54/90 trước và sau khi deploy, đã verify). Ảnh hưởng duy nhất: dung lượng `triggered_run.log` giảm khoảng 70%, và `status_report` có thêm một nhánh parse (đã có test cho cả hai dạng).
+
+**Sentiment:** 7 — ảnh hưởng cách lưu trữ bằng chứng của run nhưng không đổi số liệu; reviewer sẽ hỏi vì sao log format đổi giữa chừng.
+
+## 2026-11-17T14:30:00Z | methodology | score: 9
+
+**Decision:** Chẩn đoán "STOP nửa tiếng rồi chưa trả CSV" bằng **bằng chứng từ mailbox + trace + platform**. Kết luận: STOP **đã tới và đã có hiệu lực**; run **đang chờ drain** 2 simulation mà platform **không bao giờ cho kết quả**. Đây là **kẹt logic**, không phải "STOP chưa tới".
+
+**Alternatives considered:**
+- "STOP chưa tới watcher" — **bị loại trừ bằng chứng**: đọc trực tiếp mailbox (IMAP, 25 mail gần nhất) cho thấy mail `stop the run` (uid 22662, 20:44:23) **có** và server **đã trả lời** (uid 22663, 20:44:55): *"Đã nhận lệnh dừng. Run đang dừng dần"*. `mail_handled.json` sửa đúng lúc 20:44:55 ⇒ watcher đã nhận và đốt mail. (Chẩn đoán đầu tiên của tôi đoán "mail đó không phải STOP" — **sai**, vì lúc đó tôi chỉ nhìn mtime của file chứ không đọc mailbox.)
+- "Run bị treo vì `tqdm` spam log" — rejected: log chỉ là output, không điều khiển luồng.
+- "Session chết" — rejected: probe trực tiếp `GET /simulations/<id>` bằng token trong `.brain/session.json` trả **HTTP 200** ⇒ session còn sống.
+- "Slot kẹt ở `poll_simulation` vô hạn" — **xác nhận**: `poll_simulation()` lặp `while True:` và `timeout` chỉ giới hạn **một** HTTP request, không giới hạn **vòng lặp**.
+
+**Rationale:** Chuỗi bằng chứng đầy đủ:
+1. Mailbox: STOP (uid 22662, 20:44:23) → server trả lời (uid 22663, 20:44:55).
+2. Mtime `triggered_run.log` = **20:44:55** ⇒ đây là lần ghi cuối của run ⇒ **generation dừng đúng lúc STOP tới** ⇒ SIGTERM **đã** được giao.
+3. `submit_trace.log`: 51 POST / 49 POLL done ⇒ **2 sim không bao giờ kết thúc**: `1kbGSa3DX584bi5jdmc4xGA` (POST 18:32:54) và `1nNTGA2oe50ta5tZ1K0idBS` (POST 18:49:36).
+4. Probe trực tiếp 2 sim đó (lúc 21:26 và 21:31) trả **HTTP 200 `{"progress":0.1}`** + `Retry-After: 5.0` ⇒ platform **vẫn giữ chúng ở 10%**, không phải client quên.
+5. `ps`: 3 thread `_slot` ở `hrtimer_nanosleep` ⇒ 2 slot bị chiếm vô hạn bởi 2 sim kẹt (`poll_simulation` với `timeout=None` ở `_run_slot`, tức `while True`), slot thứ 3 vẫn xử lý việc khác.
+6. `SigPnd=0` **không** mâu thuẫn với (2): SIGTERM đã tới và **đã được bắt** (`_install_stop_handler`), nên không còn tín hiệu chờ ⇒ tiến trình đã ở trạng thái unwinding.
+
+**Impact on reported results:** Run **đã dừng đúng** (generation dừng lúc 20:44:55). `session_alphas.csv` của run này **chưa được viết** vì nó chỉ được ghi ở bước summary, **sau** khi drain xong — đúng hành vi thiết kế. Vấn đề thật là **drain không có lối thoát**: `drain_dispatcher` gọi `dispatcher.drain(timeout=3600)` rồi `dispatcher_thread.join()` — `join()` **không có timeout** ⇒ kể cả khi `drain` hết trần (21:44:55) thì `join()` vẫn chờ slot kẹt ⇒ **run không bao giờ thoát**, và `except SystemExit` (đường thoát của SIGTERM) cũng gọi chính `drain_dispatcher` đó ⇒ **tín hiệu dừng không thoát được khỏi chỗ đang chờ**. Đây là **deadlock logic** có thể lặp lại ở mọi run mà platform để lại một simulation treo.
+
+**Sentiment:** 9 — lỗi vận hành thật, lặp lại được, và nằm đúng ở ranh giới giữa "tôn trọng kết quả platform" và "run phải kết thúc". Chưa sửa vì Rule 04/13: đổi hành vi drain là quyết định khoa học/vận hành, phải hỏi operator.
+
+## 2026-11-17T14:50:00Z | methodology | score: 9
+
+**Decision:** Drain của run có **trần thời gian thật**: `SUBMIT_DRAIN_TIMEOUT_SECONDS = 900` (15 phút) dùng cho **cả** `dispatcher.drain(timeout=…)` **và** `dispatcher_thread.join(timeout=…)`. Run luôn kết thúc và luôn viết CSV + gửi mail tổng kết, kể cả khi platform giữ một simulation ở `progress: 0.1` mãi.
+
+**Alternatives considered:**
+- `join()` không timeout (bản cũ): rejected — đây chính là lỗi; `drain` có trần nhưng **giá trị trả về bị bỏ qua** nên `join()` vẫn chờ slot kẹt vô hạn.
+- SIGKILL sau N giây (bản cũ của `RunTrigger.stop()`): rejected — ném mất CSV của run và mail tổng kết, đúng thứ operator đòi khi họ dừng run.
+- Coi một simulation quá hạn là **đã chết** và ghi `submit_error`: rejected theo lựa chọn của operator — giữ nguyên hành vi "tôn trọng kết quả platform"; chỉ thêm trần thời gian.
+- Chờ platform mãi (không trần): rejected — run không bao giờ kết thúc.
+
+**Rationale:** Ba tầng lỗi xếp chồng đã được đo trên run thật (2026-11-17): (1) `poll_simulation()` lặp `while True:` — `timeout` chỉ giới hạn **một** HTTP request, không giới hạn **vòng lặp**; (2) `dispatcher.drain(timeout=3600)` có trần nhưng `drain_dispatcher` **bỏ qua** giá trị trả về; (3) `dispatcher_thread.join()` **không có timeout**. Hệ quả: SIGTERM → `except SystemExit` → `drain_dispatcher` → chờ đúng những slot bị kẹt ⇒ **tín hiệu dừng không thoát được khỏi chỗ đang chờ**. Sửa bằng cách cho `join()` **cùng** một ngân sách với `drain`: deadline tính một lần rồi chia cho cả hai, nên tổng thời gian chờ vẫn ≤ 900 s.
+
+**Impact on reported results:** (1) Run **đã dừng đúng** vẫn dừng đúng (generation dừng ngay khi SIGTERM tới) — không đổi. (2) Thay đổi duy nhất: sau STOP, mail tổng kết + CSV về **muộn nhất 15 phút** thay vì **không bao giờ**. (3) Alpha của các simulation treo **không** có trong CSV của run — chúng không sinh ra alpha, và chúng vẫn còn trên platform ⇒ người đọc CSV phải biết rằng "thiếu" có thể do platform treo, không phải do run bỏ sót. (4) Slot là daemon thread ⇒ slot còn kẹt chết cùng tiến trình, không treo tiến trình.
+
+**Sentiment:** 9 — sửa một deadlock logic có thể lặp lại ở mọi run; đổi duy nhất là một trần thời gian, không đổi hành vi khoa học nào.
+
+## 2026-11-17T15:08:30Z | methodology | score: 9
+
+**Decision:** Vòng poll của **một** simulation có trần: `SUBMIT_POLL_BUDGET_SECONDS = 5400` (90 phút) cho **cả vòng lặp**, không chỉ cho một HTTP request. Khi hết trần, slot được trả lại, simulation bị **huỷ trên platform** bằng `DELETE /simulations/{id}`, và alpha được ghi với `outcome=submit_error` (⇒ `submitable.csv`, "thử lại ngày mai") — **không** phải `failed_submit.csv`.
+
+**Alternatives considered:**
+- Không thêm trần cho vòng poll (chỉ giữ trần của drain): rejected — drain chỉ cứu được lúc **dừng**; khi run đang chạy, một simulation ở `progress: 0.1` vẫn giữ slot vô hạn và năng suất của run tụt về 1/3 mà không có tín hiệu nào.
+- Đặt trần thấp hơn (ví dụ 30 phút): rejected — 30 phút **cắt ngang** những simulation thật (p90 = 16 phút, p99 = 34 phút) ⇒ mất alpha hợp lệ.
+- Đặt trần cao hơn (ví dụ 4 giờ): rejected — trần phải ngắn hơn đáng kể so với thời gian treo quan sát được (3 giờ) để còn tác dụng.
+- Bỏ đi simulation thay vì huỷ: rejected — một simulation còn nằm trong queue của platform **chiếm 1 slot đồng thời** (trần đo được: 7), nên mọi simulation mới của run phải trả giá bằng `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED` (đúng như log 2026-11-17 09:31→09:42).
+- Ghi `failed_submit.csv` (alpha bị xem là hỏng): rejected — đây là lỗi **hệ thống** của platform, biểu thức của alpha không sai; `failed_submit.csv` là "alpha không đủ tốt", còn `submitable.csv` là "lỗi hệ thống, thử lại".
+
+**Rationale:** Ngân sách 90 phút được chọn từ **đo thật**: 394 simulation đã hoàn tất trên 3 run (2026-11-15..17) có p50 = 7 phút, p90 = 16, p99 = 34, **max = 67 phút**. 90 phút cao hơn simulation chậm nhất từng đo khoảng 1/3 ⇒ **không bao giờ cắt ngang một simulation platform đang thực sự làm việc**. Ranh giới vận hành: đo được `DELETE /simulations/<id>` → `HTTP 200`, `GET` lại → `404` ⇒ huỷ là **thật**, không phải bỏ rơi.
+
+**Impact on reported results:** (1) Alpha của một simulation vượt trần **không** có trong CSV của run ⇒ người đọc phải biết "thiếu" có thể do platform treo. (2) Row của nó là `submit_error` ⇒ `submitable.csv`, tức **được thử lại ngày mai**; nó không đếm vào `failed_submit.csv` (alpha hỏng) nên **không** làm sai thống kê "alpha không đủ tốt". (3) Các simulation bị huỷ **không** còn chiếm slot của platform ⇒ năng suất của các run sau không còn bị 429 do tàn dư của run trước. (4) Không đổi gì ở hành vi khoa học: alpha nào có đủ điều kiện thì vẫn được đo, check và submit như cũ.
+
+**Sentiment:** 9 — sửa tầng gốc của lỗi treo (thay vì chỉ chặn hậu quả lúc dừng), và con số 90 phút có căn cứ đo 394 simulation thật chứ không phải chọn cảm tính.
+
+## 2026-11-17T16:06:31Z | methodology | score: 7
+
+**Decision:** Gỡ toàn bộ code Cloudflare Tunnel khỏi `main.py` và coi là dead code. Cụ thể: xóa `import re`, `CLOUDFLARED`, `tunnel_command()`, `tunnel_url_from_log()`, `start_tunnel()`, tham số `tunnel=` của `serve()`, cờ `--tunnel`; đổi `tests/test_tunnel_and_service.py` → `tests/test_service.py` (chỉ còn test systemd unit); xóa 3 test tunnel trong `tests/test_trigger_server.py`.
+
+**Alternatives considered:**
+- Giữ code, chỉ không bật — bị loại: dead code vẫn được test, còn test thì vẫn cảm giác "tính năng có sẵn", và `import re` + subprocess management vẫn nằm trong đường chính.
+- Dùng tunnel làm đường trigger chính — bị loại: trigger thật đã chạy ổn qua mail (IMAP outbound, port 993), CGNAT không chặn outbound nên không cần đường vào nào cả.
+
+**Rationale:** Máy sau VNPT CGNAT ⇒ không nhận inbound được. Nhưng trigger qua mail là kết nối **outbound** ra IMAP server nên NAT không chặn được ⇒ toàn bộ giá trị của tunnel (một đường inbound) không dùng tới trong vòng kín thực tế. Đây là điều kiện hạ tầng đã đo (probe từ 3 node nước ngoài ⇒ "Connection refused") và giờ đã được đổi bằng một cơ chế khác không cần inbound.
+
+**Impact on reported results:** Không đổi gì về khoa học — `Functions/` và pipeline không bị đụng tới, chỉ tầng trigger. Hệ quả duy nhất là mất khả năng gọi `POST /run` bằng `curl` từ ngoài; hiện vẫn gọi được qua `127.0.0.1` và qua mail. Nếu sau này cần lại đường vào từ xa thì phải dựng lại từ đầu (và cân nhắc tunnel có tên + domain thay vì URL ngẫu nhiên `trycloudflare.com`).
+
+**Sentiment:** 7 — quyết định xóa dead code đúng hướng và có lý do hạ tầng đo được, nhưng nó là quyết định về khả năng vận hành (operational), không ảnh hưởng số liệu báo cáo.
+
+## 2026-11-17T19:02:07Z | methodology | score: 7
+
+**Decision:** `main.py` giữ vai trò **composition root + API facade**, không phải "file rỗng". Các tên mà test đã dùng (`main.parse_mail_knobs`, `main._run_the_pipeline`, `main.CatalogBuilder`, `main.os`) được giữ lại bằng alias tới đúng object trong `Functions/`, không phải bằng bản sao.
+
+**Alternatives considered:**
+- Sửa hết test cho khớp cấu trúc mới — bị loại: 114 test fail, thay đổi lớn không liên quan tới mục tiêu refactor, và làm mất tín hiệu "hành vi có đổi không".
+- Copy logic vào `main.py` (vi phạm yêu cầu) — bị loại: tạo hai nguồn sự thật.
+- Alias + wrapper + DI như đã làm — được chọn: một nguồn sự thật, seam của test giữ nguyên.
+
+**Rationale:** "Không đổi hành vi" trong một codebase có test nghĩa là **contract của test không đổi**, không chỉ output giống nhau. Run thật có random draw (scope, operator, tham số) nên không deterministic — kiểm chứng hành vi phải dựa vào test suite, không phải diff stdout.
+
+**Impact on reported results:** không đổi số nào. Lỗi 2 test integration có sẵn là do selector của test (`results.glob("*/")` khớp folder state `.brain` trước folder ngày) — đã sửa selector, không sửa code production.
+
+**Sentiment:** 7 — nguyên tắc "seam của test là hợp đồng" đáng ghi vào tài liệu vì nó quyết định toàn bộ hình dạng của refactor.
+
+
+## 2026-11-18T13:58:42Z | methodology | score: 8
+
+**Decision:** Không sửa gì — chẩn đoán và báo cáo trước, chờ user chọn hướng sửa.
+
+**Alternatives considered:**
+- Sửa `PROACTIVE_MAX_FAILURES` 1 → 3: chữa triệu chứng, không chữa "operator không kịp bấm link trong 240s".
+- Gửi lại link persona khi file bị xoá sau timeout: giữ `tracker.persona_url` (đã có sẵn trong `LoginTracker._remember_persona_url`) và cho `PersonaWatcher` gửi lại link cũ — nhưng link đó đã chết (platform hết hạn sau ~4 phút, đo 2026-11-11).
+- Tách `disabled` (watchdog ngừng renew) khỏi `halt` (run dừng) + backoff hồi lại: giữ đúng ý nghĩa "một lần fail thì đừng spam login" mà vẫn cho watchdog cơ hội sống.
+
+**Rationale:** `PERSONA_TIMEOUT_SECONDS = 240` là **lifetime của link** (đo trên platform 2026-11-11: trang Persona trả "Session expired" sau ~4 phút), không phải ngân sách kiên nhẫn. Nên "chờ lâu hơn" không cứu được; chỉ "gửi link mới" mới cứu được, và link mới tốn một login.
+
+**Impact on reported results:** Run 2026-11-18 11:14→15:10 đã sinh đủ 90/90 expression, 87/90 alpha đưa lên platform, 86 có kết quả, 1 alpha eligible (sharpe 1.0) nhưng **0 được submit** vì quota/điều kiện. Nếu watchdog sống sót qua lần click-miss, run này đã có thể submit được alpha đó.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp tới số alpha submit được; quyết định cần defensible bằng số đo trên platform, không phải bằng suy đoán.
+
+## 2026-11-18T14:50:00Z | methodology | score: 9
+
+**Decision:** Hạn ngạch của cơ chế renew session đổi từ **"số lần fail liên tiếp"** sang **"số login trong ngày"** (`LOGIN_DAILY_LIMIT = 15`), và ngưỡng renew nâng từ 1000s lên 3600s.
+
+**Alternatives considered:**
+- Tăng `PROACTIVE_MAX_FAILURES` 1 → 3: vẫn giữ "một chuỗi fail đủ dài thì chết", vẫn mất trạng thái sau một chuỗi tốt, và không giải quyết việc không đủ runway.
+- Hạ `PERSONA_TIMEOUT_SECONDS` (chờ lâu hơn để operator kịp bấm): sai — 240s là **lifetime của link** trên platform (đo 2026-11-11), chờ lâu hơn không tạo ra link sống.
+- Gửi lại link cũ sau khi file bị xoá: link đó đã chết trên server.
+- **Chọn:** watchdog luôn hồi sinh sau cooldown + ngưỡng 3600s để mỗi lần thử có đủ thời gian cho operator phản ứng, và budget ngày là giới hạn duy nhất.
+
+**Rationale:** `LOGIN_DAILY_LIMIT = 15` đã có sẵn trong `LoginCounter` — nó bảo vệ đúng tài nguyên bị tiêu (số lần đăng nhập platform), còn `PROACTIVE_MAX_FAILURES` bảo vệ cái không cần bảo vệ (một lần click chậm) bằng cách giết watchdog. Ngưỡng 3600s = 1h: token sống 4h, nên vẫn còn ≥3h cho run sau mỗi lần renew, và một lần click-miss vẫn còn thời gian cho lần thứ hai.
+
+**Impact on reported results:** Run 2026-11-18 11:14→15:10 sinh 90/90 expression, 87/90 alpha lên platform, 86 có kết quả, 1 alpha eligible (sharpe 1.0) nhưng **0 submit** được do quota/điều kiện. Với watchdog sống sót qua lần click-miss, run này có thể đã submit được alpha đó — nên con số submit của các run sau **không so sánh được** với run này. Số liệu alpha sinh ra / evaluation không đổi.
+
+**Sentiment:** 9 — thay đổi này quyết định trực tiếp có submit được alpha hay không; và nó làm lộ ra một caveat khi đọc lại kết quả cũ.
+
+## 2026-11-18T15:12:00Z | methodology | score: 7
+
+**Decision:** Khi đối chiếu một sự cố với lịch sử git, phải phân biệt **HEAD** (đã commit) với **working tree** (chưa commit) trước khi kết luận "code đã chạy là phiên bản nào".
+
+**Alternatives considered:**
+- Chỉ tin `git show HEAD` — bị loại: `HEAD` có `PROACTIVE_MAX_FAILURES = 3` và **không** có `_stop_the_run`, trong khi code chạy lúc 11:14 có `= 1` và `_stop_the_run` (theo diary 2026-11-15 08:52Z, và transcript trích dẫn `main.py:620`).
+- Chỉ tin diary/transcript — bị loại: diary là ghi chép, không phải bằng chứng cấp hành vi.
+
+**Rationale:** Repo này có một working tree lớn chưa commit (refactor `main.py` → `Functions/`, ~178 dòng thêm / 185 dòng xoá ở `main.py`). Chẩn đoán dựa trên HEAD sẽ trỏ nhầm vào một phiên bản đã bị thay. Cách đúng: đối chiếu **cả hai** — `git show HEAD:<file>` cho phiên bản đã commit, và transcript/diary cho phiên bản thực thi.
+
+**Impact on reported results:** không đổi kết luận về run 2026-11-18 (chẩn đoán vẫn đúng cho code chạy lúc 11:14), nhưng **thay đổi** lý do tại sao diff chưa commit phải được xem lại: chứa cơ chế `PROACTIVE_MAX_FAILURES = 1` + `_stop_the_run` đã bị gỡ trong bản fix này.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "phiên bản code nào thực sự chạy?"; câu trả lời phải có bằng chứng ở cả hai phía.
+
+## 2026-11-18T17:05:00Z | methodology | score: 8
+
+**Decision:** Cây kết quả (`results/<YYYY-MM-DD>/`) được tách theo **ngày UTC+7 lúc import** của tiến trình, còn **file quota submit** ở gốc cây (`results/submit_quota.log`), và **state dir** (`BRAIN_STATE_DIR`) là đường dẫn đọc từ môi trường tại import.
+
+**Alternatives considered:**
+- Một file CSV cho tất cả các ngày — bị loại: `SessionReport.rows()` lọc theo `simulated_at >= session_start` nên file chung vẫn cho kết quả đúng, nhưng file phình theo thời gian và đọc lại toàn bộ lịch sử mỗi lần gửi mail tổng kết.
+- Folder theo ngày cho cả quota log — bị loại: cửa sổ quota 24 h neo ở 15:00 UTC+7 **cắt qua nửa đêm**, nên một file/ngày cho phép một run trước 15:00 và một run sau 15:00 cùng thấy quota đầy ⇒ 8 submit/ngày với trần 4.
+- `STATE_DIR` đọc lại ở mỗi lần gọi hàm — bị loại cho hằng số: phần lớn nơi dùng đã đọc `const.STATE_DIR` tại call time (`Functions/notify/state.py::_thread_path`), nhưng `RUN_LOCK_PATH` (`Functions/trigger/process.py`) lại đóng băng lúc import ⇒ hai bên của cùng một state dir có thể trỏ vào hai chỗ khác nhau sau khi test monkeypatch. Đã ghi nhận, chưa sửa (cần quyết định của user).
+
+**Rationale:** Quy ước ngày của dự án là UTC+7 (`const.TZ`), và `daily_results_dir()` lấy ngày theo `datetime.now(TZ)` ⇒ một run bắt đầu 23:50 và kết thúc 00:10 ghi vào folder của ngày nó **bắt đầu**, không phải ngày nó kết thúc. Việc import `constants` xảy ra đúng lúc tiến trình run khởi động ⇒ mốc ngày = mốc bắt đầu run, đúng như tài liệu. Hệ quả bất tiện: `RUN_LOCK_PATH` và `SessionWatchdog.threshold` (default-arg) đóng băng giá trị lúc import ⇒ monkeypatch `const` **không** đổi chúng; test phải truyền tham số tường minh.
+
+**Impact on reported results:** không đổi số liệu alpha nào. Nhưng nó đổi **cách đọc lại kết quả**: `status_report.run_metrics()` lọc trace của ngày bằng mốc `started_at`, và `SessionReport.rows()` lọc CSV của ngày bằng `simulated_at` — nếu một file kết quả bị đọc từ folder sai ngày, báo cáo tổng kết sẽ **rỗng** mà không báo lỗi.
+
+**Sentiment:** 8 — câu hỏi "file kết quả của ngày nào?" không có câu trả lời duy nhất trong codebase (folder theo ngày cho CSV, gốc cây cho quota, import-time cho lock path); reviewer sẽ hỏi ngay.
+
+## 2026-11-18T17:53:30Z | methodology | score: 8
+
+**Decision:** Khi drain của run hết trần mà vẫn còn simulation treo trên platform, run **huỷ chúng** (`DELETE /simulations/{id}`) và ghi mỗi cái thành một row `outcome=submit_error` (⇒ `submitable.csv`, "thử lại ngày mai").
+
+**Alternatives considered:**
+- Nâng `SUBMIT_DRAIN_TIMEOUT_SECONDS` lên ≥ 5400 s để poll budget kịp hết hạn trước — bị loại: đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
+- Để nguyên, chỉ ghi nhận — bị loại: cơ chế "chống treo" (`cancel_simulation`) tồn tại nhưng **không bao giờ được gọi** trong đúng kịch bản nó sinh ra; simulation treo giữ 1 trong 7 slot đồng thời của platform ⇒ mọi simulation mới của run sau trả giá bằng 429.
+- Huỷ nhưng **không** viết row — bị loại: bất định (slot có thể hoặc không viết row trước lúc tiến trình thoài) ⇒ CSV của run không tái lập được. Viết row trong `cancel_pending()` làm kết quả **tất định**.
+- Huỷ và ghi row vào `failed_submit.csv` — bị loại: đây là lỗi **hệ thống** (biểu thức của alpha không sai), cùng phân loại với nhánh "poll budget hết hạn".
+
+**Rationale:** Bất biến của dự án là "mỗi alpha một dòng, và một lỗi hệ thống không bao giờ nằm trong `failed_submit.csv`". `submit_error` ⇒ `submitable.csv` là phân loại đúng, và cho phép run hôm sau thử lại mà không mất dấu vết. Claim của `registry` được lấy **trước** khi huỷ nên mỗi simulation có **đúng một** dòng, kể cả khi slot đang poll nó đúng lúc đó.
+
+**Impact on reported results:** Số alpha **được đo** (có metrics, có sharpe) của một run không đổi. Số **dòng trong CSV** của run bị dừng với simulation treo **tăng** (trước: 0 dòng cho các alpha treo; sau: 1 dòng `submit_error` cho mỗi cái). Tức là "alphas processed" trong `run summary` của một run bị dừng sẽ **cao hơn** trước đây, dù số alpha thực sự sinh ra không đổi ⇒ **không so sánh được** giữa hai nhóm run (run bị dừng với treo vs run tự nhiên kết thúc). Ngoài ra: sau khi huỷ, platform **không còn** giữ slot đồng thời cho các simulation treo đó ⇒ run kế tiếp không còn trả giá bằng 429 vì lý do này.
+
+**Sentiment:** 8 — thay đổi này ảnh hưởng trực tiếp một số liệu báo cáo (số dòng CSV của run bị dừng) và thay đổi hành vi quan sát được của platform (slot đồng thời được giải phóng sớm hơn).

@@ -2132,3 +2132,628 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 **Reusable in:** mọi hàng đợi bất đồng bộ (submit, poll, job queue): **mã của lệnh gửi** và **lý do của kết quả cuối** là hai nguồn bằng chứng độc lập; dùng cả hai để phán đoán ai có lỗi.
 
 **Sentiment:** 6 — hữu ích khi chẩn đoán, nhưng chỉ là kỹ thuật đọc trace.
+
+## 2026-11-14T18:44:25Z | code-technique | score: 7
+
+**Where:** `main.py` — `class RunTrigger`, `_build_trigger_app()`, `serve()`
+
+**Pattern:** **Trigger server in-process, run as child process** — FastAPI app định nghĩa ngay trong `main.py`, nhưng pipeline chạy bằng `subprocess.Popen(["uv","run","main.py"])`, **không** gọi `main.main()` in-process.
+
+**Why:** 3 lý do cụ thể — (1) `main()` của repo có thread riêng (notify feature: `PersonaWatcher`, `SessionWatchdog`, `Mailer` loop) và `ProcessPoolExecutor`; gọi in-process sẽ để lại thread mồ côi khi server restart; (2) `start_new_session=True` cắt run khỏi session của terminal ⇒ run sống tiếp sau khi server tắt; (3) `uv run main.py` tái dùng đúng lệnh đã ghi trong `Diary/methodology.md` (`uv run python main.py` exit 0) ⇒ đường tái lập số liệu không đổi.
+
+**Reusable in:** mọi pipeline Python dài hạn cần trigger từ xa; cũng là cách test endpoint mà **không** spawn job thật: monkeypatch `main.subprocess.Popen` bằng một stub có `poll()` → `None` (đang chạy) hoặc `0` (đã xong), rồi gọi route qua `fastapi.testclient.TestClient` (chạy được vì `httpx` đã có sẵn trong env). Cần `PYTHONPATH=<repo>` khi script scratch chạy ngoài repo root.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "sao không gọi `main()` trực tiếp cho đỡ spawn process"; câu trả lời là cô lập thread + tái lập số liệu, đáng ghi lại.
+
+## 2026-11-14T18:58:23Z | code-technique | score: 8
+
+**Where:** `tests/test_main_run.py` — `test_every_generated_alpha_reaches_the_dispatcher`, `test_the_batch_size_of_the_run_is_the_number_of_alphas`
+
+**Pattern:** **Test đo cái gì thì pin cái đó trong `overrides`, đừng đọc config toàn cục.**
+
+**Why:** Hai test này override `ALPHA_COUNT` nhưng **không** override `FIELD_COUNTS`, nên số alpha thực tế là `len(FIELD_COUNTS) * ALPHA_COUNT`. Khi user đổi config của run từ `(2,)` → `(2,3)`, test đỏ (`assert 4 == 2`) — nhưng test **không** hỏng, test đang đo **2 batch** trong khi tưởng đo 1 batch. Pin `FIELD_COUNTS: (2,)` trong `overrides` làm test đo đúng phạm vi của nó, và thay đổi config của run không còn làm đỏ suite.
+
+**Reusable in:** Mọi test đếm output của một lần chạy (`generate_alphas` nhân với `len(field_counts)`, `ALPHA_COUNT`, `WORKERS`, `OPERATOR_LIMIT`…). Nguyên tắc: **test không được phụ thuộc vào knob mà run đang dùng**, trừ khi test cố ý kiểm tra knob đó.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "vì sao lại đổi test thay vì sửa config"; câu trả lời là test đang đo 2 batch trong khi tưởng đo 1, và đó là lỗi của test chứ không phải của config.
+
+## 2026-11-14T19:30:32Z | code-technique | score: 7
+
+**Where:** `Functions/constants.py` — `RESULTS_ROOT`, `daily_results_dir()`, `RESULTS_DIR`, `ALPHA_DIR`; `main.py` — `RunTrigger.start()`
+
+**Pattern:** **Đổi nghĩa của một hằng `RESULTS_DIR` (gốc → folder của ngày) thay vì thêm hằng mới**, và để hằng gốc là `RESULTS_ROOT`.
+
+**Why:** Cả cây kết quả được đọc qua `const.RESULTS_DIR` ở 6 chỗ (`ResultStore`, `dispatcher`, `quota`, `SessionReport`, `main.py` ×3). Nếu thêm `DAILY_RESULTS_DIR` và đổi từng chỗ, mỗi chỗ lại một cách gọi khác nhau và test phải patch nhiều hằng. Đổi nghĩa của `RESULTS_DIR` giữ **một** điểm patch duy nhất (`tests/conftest.py` monkeypatch `RESULTS_DIR` ⇒ mọi thứ bên dưới đi theo). Hằng được đọc lúc **import** (`RESULTS_DIR = daily_results_dir()`) ⇒ ngày của run là ngày process khởi động, không phải ngày của từng lần ghi file.
+
+**Reusable in:** mọi pipeline ghi output theo ngày. Kinh nghiệm cụ thể: **hằng nào phụ thuộc một cửa sổ thời gian cắt qua ranh giới ngày thì phải nằm ngoài folder ngày** — ở đây `SUBMIT_QUOTA_LOG_PATH = RESULTS_ROOT / "submit_quota.log"` (cửa sổ 24h neo 15:00 UTC+7), còn mọi thứ khác theo ngày. `RunTrigger` cũng phải gọi `const.daily_results_dir()` **tại lúc trigger**, không dùng `const.RESULTS_DIR` đã import: server có thể sống qua nửa đêm.
+
+**Sentiment:** 7 — không hiển nhiên từ diff: reviewer thấy `RESULTS_DIR` đổi nghĩa mà không thấy lý do, và dễ "sửa" ngược lại về phẳng rồi làm vỡ quota.
+
+## 2026-11-15T03:12:10Z | code-technique | score: 8
+
+**Where:** `main.py` — `RunTrigger.start()`, `RunTrigger.stop()`
+
+**Pattern:** Signal và trạng thái của một cây tiến trình dùng **process group**, không dùng PID.
+
+**Why:** `uv run main.py` không chạy python trực tiếp — nó spawn python thật là con. Kiểm chứng trên máy: `uv` có PID=PGID=135050, python con có PID=135054, PGID=135050. Nếu lock/kill chỉ dùng PID của `uv` thì (a) một run mà `uv` đã chết nhưng python còn sống sẽ không bị phát hiện, và (b) `kill` vào `uv` sẽ để lại pipeline chạy không ai đợi. `os.getpgid(pid)` lấy PGID (bằng PID vì `start_new_session=True` làm child thành session leader), `os.killpg(pgid, 0)` hỏi kernel mà không gửi tín hiệu, `os.killpg(pgid, sig)` dừng cả cây.
+
+**Reusable in:** mọi chỗ spawn tiến trình con rồi cần biết "nó còn sống không" hoặc "dừng cả cây" — watcher, worker pool, supervisor.
+
+**Sentiment:** 8 — không thấy được trong diff; phải đọc cây tiến trình mới hiểu.
+
+## 2026-11-15T03:12:11Z | code-technique | score: 7
+
+**Where:** `main.py` — `RunTrigger.status()`
+
+**Pattern:** `poll()` trả hai kiểu dữ liệu khác nhau trong cùng một lệnh.
+
+**Why:** `poll()` trả `None` khi process còn sống, và **giá trị exit** khi đã xong. Exit code `0` là falsy, nên đọc bằng truthiness sẽ báo "đang chạy" mãi mãi — và không bao giờ tự hết, vì exit code của một process đã chết không đổi. Phải so sánh với `None` (`process.poll() is None`), và exit code phải được so với `None` chứ không phải với `0`.
+
+**Reusable in:** mọi wrapper của `subprocess`/`multiprocessing`; cũng là lý do `subprocess.run(...).returncode` không được dùng như boolean.
+
+**Sentiment:** 7 — cặp bẫy kinh điển, reviewer sẽ hỏi nếu thấy test không cover exit code 0.
+
+## 2026-11-15T03:12:12Z | code-technique | score: 8
+
+**Where:** `main.py` — `MailTrigger._find_trigger_mail()`
+
+**Pattern:** Payload của `imaplib.fetch` xen kẽ tuple và bytes; phải lọc trước khi `zip` với danh sách uid.
+
+**Why:** Với nhiều uid, `imaplib` trả về `[tuple, b')', tuple, b')', ...]` — mỗi mail một tuple `(envelope, bytes)` rồi một dấu ngoặc đóng. `zip(wanted_uids, payload)` thẳng sẽ lệch chỉ số ⇒ đọc subject của mail khác ⇒ trigger nhầm hoặc không trigger. Lọc `isinstance(part, tuple)` trước rồi mới `zip`.
+
+**Reusable in:** mọi code đọc mail qua `imaplib`; cũng là lý do không nên `zip` payload của `imaplib` với danh sách uid mà không lọc.
+
+**Sentiment:** 8 — lỗi này im lặng: subject đúng vẫn có thể match nhầm mail khác, và chỉ lộ ra khi mailbox có nhiều mail.
+
+## 2026-11-15T03:12:13Z | code-technique | score: 7
+
+**Where:** `main.py` — `imap_host()`
+
+**Pattern:** Suy ra host của một protocol khác từ host của protocol đã có, thay vì thêm key mới vào `.env`.
+
+**Why:** `.env` đã có `SMTP_HOST=smtp.gmail.com`. Host IMAP là `imap.gmail.com` — **không phải** cùng chuỗi. Thêm `IMAP_HOST` vào `.env` là một chỗ nữa phải đồng bộ, và hai chỗ có thể lệch nhau. Suy ra bằng tiền tố (`smtp.` → `imap.`) giữ đúng quan hệ "cùng provider" mà không thêm key nào. Kiểm tra live: login IMAP bằng app password 16 ký tự đã có ⇒ OK.
+
+**Reusable in:** mọi cặp protocol cùng provider (smtp/imap, smtp/pop3, api/v1).
+
+**Sentiment:** 7 — reviewer sẽ hỏi "sao không đặt IMAP_HOST trong .env cho rõ?"; câu trả lời là tránh hai nơi phải đồng bộ.
+
+## 2026-11-15T03:12:14Z | code-technique | score: 6
+
+**Where:** `main.py` — `_build_trigger_app(trigger=None)`
+
+**Pattern:** Factory nhận sẵn dependency qua tham số, thay vì tự tạo bên trong.
+
+**Why:** Test cần thay thế `RunTrigger` bằng một bản giả (log và lock file tạm). Monkeypatch `main.RunTrigger` sẽ **đệ quy vô hạn** vì lambda thay thế lại gọi `main.RunTrigger` — chính là lambda đó. Truyền dependency qua tham số làm chỗ tiêm thành điểm cắm rõ ràng, không cần monkeypatch module.
+
+**Reusable in:** mọi factory app (`_build_*_app`) trong dự án.
+
+**Sentiment:** 6 — lỗi recursion này rất dễ gặp và rất tốn thời gian nếu không biết nguyên nhân.
+
+## 2026-11-15T03:18:00Z | code-technique | score: 6
+
+**Where:** `scripts/send_trigger.py`
+
+**Pattern:** `argparse` không nhận được tên đối số `--from` — `from` là từ khoá Python nên `args.from` là SyntaxError.
+
+**Why:** Viết `--from` theo thói quen của CLI khác (git, curl) sẽ hỏng ngay lúc parse. Tên khác: `--sender`.
+
+**Reusable in:** mọi script CLI trong dự án; và cũng là lý do nên chạy script ngay sau khi viết thay vì tin rằng nó đúng.
+
+**Sentiment:** 6 — lỗi syntax lộ ra ngay, nhưng lãng phí một vòng chạy nếu không test.
+## 2026-11-15T03:42:00Z | code-technique | score: 7
+
+**Where:** `main.py` — `run_overrides_from_env()`, `MailTrigger._body_of()`
+
+**Pattern:** JSON trong environment + đặt lại tuple sau khi parse.
+
+**Why:** Knob của mail phải qua hàng rào `execve` (biến môi trường của tiến trình con) nên không truyền được object Python. JSON giữ được list, nhưng **không có tuple**: `FIELD_COUNTS=(2,3)` thành `[2,3]`, và run sẽ thấy list ở nơi mặc định là tuple. Sửa: đặt lại thành tuple ngay khi đọc từ môi trường.
+
+**Reusable in:** mọi kênh truyền tham số xuyên tiến trình (cron, systemd `Environment=`, subprocess env).
+
+**Pattern 2:** `message.get_body()` chỉ có trên `EmailMessage`; `email.message_from_bytes` trả về `Message` thường khi header không có MIME. Dùng `get_payload(decode=True)` + `get_content_charset()` — chạy được với cả hai loại.
+
+**Sentiment:** 7 — bug tuple/list này im lặng, chỉ lộ ra ở test so sánh shape.
+
+## 2026-11-15T03:52:00Z | code-technique | score: 7
+
+**Where:** `Functions/catalog/data.py::drawable_positions()`, `Functions/generation/expression_builder.py::MIN_POOL_SIZE`
+
+**Pattern:** Đo pool của theme trực tiếp trên cache thay vì suy đoán.
+
+**Why:** `THEME` không phải cờ "bật/tắt" mà là **bộ lọc `categoryid`** áp trên từng snapshot của scope. Vì `draw_scope` bốc scope ngẫu nhiên, pool rỗng chỉ xuất hiện ở một số lần chạy ⇒ rất khó tái hiện bằng cách đọc code.
+
+**Reusable in:** mọi knob lọc catalog (`MAX_VALUE_SCORE`, `MIN_VALUE_SCORE` cũng lọc theo snapshot, tương tự).
+
+**Mẹo đo:** `np.unique(snapshot.column("categoryid"), return_counts=True)` cho số field của mỗi category trong một scope, rồi so với `MIN_POOL_SIZE` để biết scope nào đủ dùng.
+
+**Sentiment:** 7 — ma trận region × theme là thứ không ai đoán được, và nó quyết định feature có dùng được hay không.
+
+## 2026-11-15T04:10:00Z | code-technique | score: 8
+
+**Where:** `main.py::RunTrigger.stop()`, `main.py::_mail_summary()`
+
+**Pattern:** SIGTERM giết tiến trình ⇒ `finally` KHÔNG chạy ⇒ mất phần dọn dẹp cuối.
+
+**Why:** `RunTrigger.stop()` gửi `os.killpg(pgid, 15)` cho **cả nhóm** tiến trình. Python xử lý SIGTERM bằng cách **chết ngay**, không phải bằng exception ⇒ `try/finally` trong `main()` không chạy ⇒ `notify.stop()` (dừng thread mailer/watcher) và `_mail_summary()` (gửi CSV) đều bị bỏ qua. Đã kiểm chứng bằng script tối giản: `finally` không in, exit code 143.
+
+**Reusable in:** mọi child process mà parent kill bằng signal: cần `signal.signal(SIGTERM, handler)` để chuyển signal thành cơ chế dừng sạch, hoặc parent phải tự làm phần "gửi kết quả" sau khi tiến trình chết.
+
+**Sentiment:** 8 — lỗi này âm thầm: run kết thúc, exit code có vẻ bình thường, chỉ thiếu mail CSV.
+
+## 2026-11-15T05:16:10Z | code-technique | score: 8
+
+**Where:** `main.py::_install_stop_handler()`, `main.py::_run_the_pipeline()`, `main.py::RunLogic.generate_alphas()`
+
+**Pattern:** Bắt SIGTERM thành `SystemExit` + bắt lại `SystemExit` để ghi tổng kết trước khi exception thoát ra.
+
+**Why:** Handler của SIGTERM gọi `run_state.halt("stopped")` rồi `raise SystemExit(143)`. Nhưng `SystemExit` bay khỏi `_run_the_pipeline` **trước** bước 10 (`_mail_summary`) ⇒ CSV của run không bao giờ được mail. Vì vậy thân của `_run_the_pipeline` được bọc trong `try/except SystemExit` và gọi lại `_mail_summary` trên đường đó.
+
+**Reusable in:** mọi pipeline có bước "gửi kết quả" ở cuối mà phải chạy cả khi bị signal.
+
+**Sentiment:** 8 — lỗi này im lặng: run dừng, exit code có vẻ bình thường, chỉ thiếu mail CSV.
+
+## 2026-11-15T05:16:11Z | code-technique | score: 9
+
+**Where:** `tests/test_run_signals.py`, `tests/fake_smtp_server.py`, `tests/fake_persona_platform.py`, `Functions/testing/mock_brain.py`
+
+**Pattern:** Test end-to-end với **child process thật** + signal thật, chỉ thay "phía bên kia socket".
+
+**Why:** Đo được 3 hành vi mà đọc code không biết: (1) `uv` **không** chết ngay khi nhóm nhận SIGTERM — nó sống tiếp chờ con; (2) con python nhận SIGTERM **hai lần** (một lần từ `killpg`, một lần nữa từ `uv` chuyển tiếp) ⇒ handler phải idempotent; (3) worker của `ProcessPoolExecutor` **không** kế thừa handler (`SIG_DFL`) ⇒ chết theo và `future.result()` ném `BrokenProcessPool`. Mỗi điều đo bằng script tối giản trước khi viết code.
+
+**Reusable in:** mọi tính năng liên quan signal, subprocess, process group.
+
+**Sentiment:** 9 — không có cách nào khác để biết `uv` chuyển tiếp tín hiệu thế nào; đo thật là bắt buộc.
+
+## 2026-11-15T05:16:12Z | code-technique | score: 8
+
+**Where:** `Functions/constants.py::STATE_DIR`, `tests/test_run_signals.py::_child_env()`
+
+**Pattern:** State dir của run phải cô lập được bằng biến môi trường (`BRAIN_STATE_DIR`).
+
+**Why:** `login_log.txt` đếm login của **ngày UTC**, dùng chung cho mọi run của máy. Test E2E dùng chung `.brain/` của project đã **tiêu 10 login** trong hạn mức 15/ngày của người vận hành ⇒ các test sau đó dừng với `login_cap` trước khi sinh alpha nào. `BRAIN_STATE_DIR` tách state dir của test ra khỏi state dir của project.
+
+**Reusable in:** bất kỳ test nào chạy pipeline thật (có login, có quota, có state trên đĩa).
+
+**Sentiment:** 8 — test âm thầm ăn hạn mức của người vận hành; phải cô lập state, không chỉ output.
+
+## 2026-11-15T05:35:00Z | code-technique | score: 6
+
+**Where:** `scripts/start_server.sh` (dòng 60–75), `scripts/install_autostart.sh`
+
+**Pattern:** `setsid nohup ... &` + health-check loop để khởi động daemon tách khỏi terminal.
+
+**Why:** `uv run main.py --serve` spawn thêm một tiến trình python con (pid khác, cùng process group). Nếu kill theo pid thì python con sống lại và giữ port 8770 ⇒ script `stop` phải kill **cả group** (`kill -TERM -$(ps -o pgid=)`), và `start` phải dùng `setsid` để group của server không dính vào group của shell — đóng shell không được giết server, và một `killpg` nhắm vào shell không vô tình giết server.
+
+**Reusable in:** mọi daemon của project (tunnel `cloudflared` cũng là child trong group riêng).
+
+**Sentiment:** 6 — mẫu quen thuộc nhưng dễ sai ở chi tiết process group, đáng ghi lại.
+
+## 2026-11-15T07:05:00Z | code-technique | score: 7
+
+**Where:** `Functions/notify/state.py` (`_thread_path`), `tests/test_mail_thread.py` (fixture `mailer`)
+
+**Pattern:** Đường dẫn state resolve lúc gọi, không phải lúc import.
+
+**Why:** `MAIL_THREAD_PATH = const.STATE_DIR / "mail_thread.json"` ở module-level bị "đóng băng" lúc import. Test override `const.STATE_DIR = tmp_path` (pattern chuẩn của repo) nhưng hằng số đã tính rồi nên test vẫn ghi/xóa file thật trong `.brain/` — trong lúc server thật đang chạy, điều này phá luồng mail của run đang chạy (triệu chứng: server đánh dấu mail `\Seen` nhưng `.brain/mail_thread.json` biến mất). Sửa: `_thread_path(path=None)` gọi `const.STATE_DIR` mỗi lần, giống `LoginCounter` với `login_log.txt`.
+
+**Reusable in:** mọi state file của `Functions/notify/` và `Functions/constants.py` (`STATE_DIR`, `RESULTS_ROOT`) — bất kỳ hằng số nào dẫn `STATE_DIR`/`RESULTS_ROOT` và được đọc ở module-level.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "sao không dùng `BRAIN_STATE_DIR` cho test"; lỗi hiện âm thầm phá state thật.
+
+## 2026-11-15T07:05:00Z | code-technique | score: 6
+
+**Where:** `tests/test_mail_thread.py` — fixture `mailer`
+
+**Pattern:** Fixture dọn thread nền của đối tượng có event loop riêng.
+
+**Why:** `Mailer.start()` tạo thread tên `MailerLoop`; test không `stop()` thì tên thread còn lại trong `threading.enumerate()` và làm test khác (check danh sách thread của một run) fail trong full suite nhưng pass khi chạy riêng — dấu hiệu test pollution. Fixture `mailer` build + `stop()` mọi instance khi test kết thúc.
+
+**Reusable in:** mọi test tạo `Mailer`, `Notifier`, hay đối tượng có thread nền.
+
+**Sentiment:** 6 — pattern quen thuộc nhưng dễ quên, và triệu chứng (fail chỉ khi chạy cả suite) tốn thời gian chẩn đoán.
+
+## 2026-11-15T07:23:30Z | code-technique | score: 7
+
+**Where:** `tests/test_mail_stop_integration.py`
+
+**Pattern:** Test "mail → hành vi" với tiến trình con thật, chỉ giả phần biên (platform, SMTP).
+
+**Why:** `MailTrigger.poll_once()` với `trigger` giả chỉ chứng minh "watcher gọi `stop()`" — không chứng minh tín hiệu tới được process group của run thật, và đó mới là chỗ dễ hỏng (`killpg` tới group đã chết ⇒ im lặng). Test integration: spawn `main.py` thật với `start_new_session=True`, cho nó chạy vài giây, rồi để watcher với mail `BRAIN STOP` gọi `RunTrigger.stop()` (truyền `trigger._process` / `trigger._pgid` của tiến trình con) — rồi assert run kết thúc, CSV có trên đĩa, và mail tổng kết có `Lý do dừng: stopped`.
+
+**Reusable in:** mọi đường "tín hiệu từ ngoài vào một tiến trình đang chạy" (HTTP stop, mail stop, systemd stop).
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao test lại chạy process thật"; câu trả lời là hai lần lỗi thật trong đời thực đều nằm ngoài tầm test với `trigger` giả.
+
+## 2026-11-15T07:23:30Z | code-technique | score: 6
+
+**Where:** `main.py` (`RunTrigger.start` / `_recover_running`)
+
+**Pattern:** Lock file của run là trạng thái bền của "một run tại một thời điểm", và phải được kiểm tra bằng kernel chứ không chỉ bằng việc file tồn tại.
+
+**Why:** `run.lock` của một run đã chết vẫn nằm trên đĩa. Nếu chỉ kiểm "file có tồn tại" thì một run mới sẽ bị từ chối vô lý. `_group_alive()` hỏi kernel (`os.killpg(pgid, 0)`) để biết group còn sống hay không — và đây chính là nguyên nhân lần test online đầu tiên tưởng "STOP không dừng được run": lock trỏ tới group đã chết.
+
+**Reusable in:** mọi lock file bền trong `Functions/` (`run.lock`, `login_log.txt`).
+
+**Sentiment:** 6 — dễ quên mắt xích "file còn ⇒ không có run", và hậu quả là im lặng.
+
+## 2026-11-15T08:52:23Z | code-technique | score: 7
+
+**Where:** `Functions/notify/state.py::RunState.stop_gracefully()`, `Functions/submit/dispatcher.py::SubmitDispatcher.begin_drain()` / `_take()`
+
+**Pattern:** "Graceful drain" — tách cờ *dừng việc mới* khỏi cờ *giết session*, và để dispatcher biết chế độ nào bằng một state riêng (`_draining`).
+
+**Why:** `RunState.halt()` gộp 3 việc vào 1: set event, `guard.dead = True`, `dispatcher.session_dead = True`. `dispatcher.session_dead = True` là thứ **giết** các simulation đang bay: `_take()` trả `None` ngay khi `session_dead`, và `_run_slot` thoát vòng lặp. Nên với một STOP bình thường (session còn sống), dùng `halt` ⇒ mất đúng những alpha operator muốn. Giải pháp: `begin_drain()` set `_draining` + clear 2 queue payload; `_take()` khi `_draining` **chỉ** lấy job từ `poll_queue`; `enqueue()` từ chối payload mới. Run kết thúc khi `poll_queue` rỗng và `_active == 0` ⇒ `drain()` trả True ⇒ summary viết ra.
+
+**Reusable in:** bất kỳ pipeline nào có bước "post ra hệ thống ngoài rồi poll kết quả" — nguyên tắc chung: **job đã được hệ thống ngoài nhận thì phải thu thập, không được bỏ**; chỉ job chưa gửi mới được bỏ.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao STOP vẫn có alpha trong CSV", và câu trả lời nằm ở chỗ tách này.
+
+## 2026-11-15T11:00:08Z | code-technique | score: 7
+
+**Where:** `Functions/notify/mailer.py::Mailer._reply_subject()`, `Functions/notify/mailer.py::Mailer.__init__` (`thread_subject`)
+
+**Pattern:** Subject của reply lấy từ **subject của mail trigger** (`Re: {thread_subject}`), không phải từ loại mail và không phải từ model.
+
+**Why:** Mail client gom thread theo **subject** + `In-Reply-To`. Nếu mỗi loại mail mang subject riêng (`Re: [BRAIN] Cần xác minh persona` vs `Re: [BRAIN] Tổng kết run`), mỗi mail là một thread riêng ⇒ hộp thoại vỡ thành nhiều mảnh rời — đúng cái spam người vận hành không muốn. Trước đây subject còn do LLM sinh ⇒ mỗi lần gửi một subject khác nhau. Sửa: `_MailDraft` chỉ còn field `intro`; loại mail nói ở dòng đầu body (`PERSONA_TAG`/`SUMMARY_TAG`/`NOTICE_TAG`).
+
+**Reusable in:** mọi hệ thống gửi mail nhiều loại cho một sự kiện (alert, deploy, incident): **một sự kiện = một subject**, phân biệt loại ở body.
+
+**Sentiment:** 7 — thuộc loại bug mà người dùng phải chụp ảnh mailbox mới báo, nhưng nguyên nhân thì nằm ở RFC 5322.
+
+## 2026-11-15T11:00:08Z.1 | code-technique | score: 8
+
+**Where:** `main.py::RunTrigger.start()` (env `BRAIN_MAIL_THREAD`), `Functions/notify/bundle.py::build_notify()`
+
+**Pattern:** Hand-over trạng thái giữa tiến trình cha (server) và tiến trình con (run) bằng **environment**, file chỉ là fallback.
+
+**Why:** Run là `subprocess.Popen(..., env=...)` ⇒ env là bản sao **riêng của run**, không ai ghi đè được giữa lúc server spawn và lúc run đọc. File `.brain/mail_thread.json` thì yếu: `POST /run` của run trước gọi `clear_mail_thread()`, test dời state folder, `git clean` — bất kỳ cái nào cũng lấy mất thread ⇒ mail của run rơi thành **mail rời** ngoài thread ⇒ spam. Env loại bỏ cửa sổ tranh chấp đó.
+
+**Reusable in:** mọi hand-over server→worker (token, config, tenant id, correlation id). Nguyên tắc: **trạng thái thuộc về run thì đi cùng run**, không đi qua đường dẫn dùng chung.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "sao không dùng file?" và đây là câu trả lời có bằng chứng (file đã bị xoá giữa chừng trong lúc run online).
+
+## 2026-11-15T16:25:41Z | code-technique | score: 8
+
+**Where:** `main.py::MailTrigger._find_action_mail`, `main.py::mail_body_stop_matches`
+
+**Pattern:** Kiểm tra STOP **trước** filter `In-Reply-To`, và nhận STOP trong **body** của mail reply.
+
+**Why:** Subject của một reply là subject của mail nó trả lời. Operator reply vào thread `BRAIN RUN` bằng chữ "BRAIN STOP" ⇒ mail có subject `Re: BRAIN RUN` + header `In-Reply-To`. Logic cũ bỏ qua mọi mail có `In-Reply-To` (để chống reply loop) ⇒ STOP bị nuốt, run chạy tiếp hàng giờ. Sửa: STOP check trước, và `mail_body_stop_matches` chỉ match khi một **dòng** của body strip() rồi upper() == "BRAIN STOP" (không match câu có chứa từ đó).
+
+**Reusable in:** Mọi watcher đọc mailbox: quy tắc "action signal phải được kiểm tra trước khi filter reply-loop" và "reply mang signal trong body vì subject bị client giữ nguyên".
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao STOP trong thread không dừng được run?"; non-obvious; pattern áp dụng lại được cho mọi hệ thống email-trigger.
+
+## 2026-11-15T16:25:41Z | code-technique | score: 7
+
+**Where:** `Functions/notify/login.py::LoginTracker.__init__`, `Functions/auth/login.py::BrainLogin.start_session`
+
+**Pattern:** Xóa file "state của run" (`.brain/persona_url.txt`) ở **đầu** run và khi run **thất bại**, chứ không chỉ khi thành công.
+
+**Why:** File được xóa bởi login khi persona được verify. Khi timeout, file còn lại ⇒ watcher của run sau đọc file đó và mail một link **chết** ⇒ 2 mail persona cho 1 run, 1 trong 2 vô dụng. Đây là loại bug chỉ lộ ra khi run trước crash/timeout — loại rất khó tái hiện trong test.
+
+**Reusable in:** Mọi file "cờ trạng thái" ghi bởi một actor và đọc bởi actor khác (cache, lock, handoff file) — phải có owner rõ ràng và phải được dọn khi owner chết.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "link persona của run trước là của run nào?"; ngăn được 1 email rác + 1 login phí.
+
+## 2026-11-15T16:25:41Z | code-technique | score: 6
+
+**Where:** `Functions/notify/mailer.py::Mailer._expiry_line`, `Functions/notify/bundle.py::build_notify.stats`
+
+**Pattern:** Truyền `has_session` riêng, thay vì suy ra từ `expiry == 0`.
+
+**Why:** `expiry == 0` là mơ hồ: có thể là "chưa có session" (login đang chờ verify persona) hoặc "session chết". Dòng `Session còn: 0s` trong mail persona đầu đọc ra như "session của bạn đã chết". Tách thành 2 trạng thái rõ ràng. `expiry == 0` vẫn là fallback khi caller cũ không nói `has_session`.
+
+**Reusable in:** Mọi chỗ hiển thị "còn bao lâu" cho một tài nguyên mà có thể chưa tồn tại.
+
+**Sentiment:** 6 — solid choice, một dòng diff trong diff.
+
+## 2026-11-15T17:26:09Z.1 | code-technique | score: 7
+
+**Where:** `main.py::MailTrigger._superseded` + `poll_once`, `Functions/notify/state.py::restore_mail_thread`
+
+**Pattern:** Supersede theo **thứ tự thời gian** (mail cũ hơn bị đánh dấu `\Seen`), kèm **rollback** side-effect khi hành động bị từ chối.
+
+**Why:** Một trigger có thể tới khi run đã chạy. Lúc đó `trigger.start()` trả `False` — nhưng file thread đã bị ghi đè ⇒ mail của run đang chạy (và STOP trả lời nó) rơi vào thread của một run không tồn tại. Rollback bằng cách đọc thread cũ **trước** khi ghi và khôi phục nếu start thất bại.
+
+**Reusable in:** Mọi hành động có side-effect ghi ra ngoài (file state, thread, lock) và có thể bị từ chối — phải là transaction: prepare → act → rollback.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao file thread vẫn còn đúng khi run bị từ chối?"; non-obvious từ diff.
+
+## 2026-11-15T18:35:38Z.1 | code-technique | score: 7
+
+**Where:** `main.py::MailTrigger._candidate_uids` / `_find_action_mail` / `poll_once`, `Functions/notify/state.py::mark_mail_handled`
+
+**Pattern:** Dedupe mail trigger bằng **ledger `Message-ID` trên đĩa** thay vì bằng cờ `\Seen` của IMAP.
+
+**Why:** Gmail đánh dấu `\Seen` ngay khi bản copy của mail tự-gửi tới chính nó tới hộp thư — mail mà operator viết trong webmail của chính mình. `SEARCH UNSEEN` ⇒ watcher không bao giờ thấy mail đó, và im lặng (không log, không error). Đổi sang `SEARCH SUBJECT "BRAIN RUN"` / `"BRAIN STOP"` thì tìm được cả mail đã đọc, nhưng phải tự nhớ đã xử lý: `.brain/mail_handled.json` giữ tối đa 200 `Message-ID`. File trên đĩa (không phải RAM) vì server hay bị restart — RAM ⇒ mọi mail lại thành "mail mới" sau restart.
+
+**Reusable in:** Mọi watcher đọc hộp thư mà hành vi client có thể tự set flag (read receipt, auto-mark-read) — không dùng cờ của protocol làm khóa idempotency.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao không dùng `\Seen`?"; non-obvious, ngăn được mail trigger im lặng.
+
+## 2026-11-16T17:01:30Z | code-technique | score: 7
+
+**Where:** `main.py::RunTrigger._clear_lock`, `main.py::RunTrigger.stop`
+
+**Pattern:** Hỏi **kernel** về trạng thái của một process group (`os.killpg(pgid, 0)`), không hỏi RAM của process hiện tại.
+
+**Why:** Bản cũ dùng `self._pgid` — mà nó là `None` khi server chưa từng start run ⇒ nhánh `if pgid is None and self._group_alive(...)` có điều kiện ⇒ lock của một run **đang unwind** bị xoá ⇒ run thứ hai khởi động chạy song song với run thứ nhất. Điều kiện trên RAM *tự thay đổi* theo vòng đời của server, còn câu hỏi về group thì không.
+
+**Reusable in:** Mọi lock file đặt theo process group; `Functions/notify/state.py` (`thread_of`, `read_handled_mails`) cũng theo nguyên tắc "trạng thái thật nằm ở nơi không mất theo RAM".
+
+**Sentiment:** 7 — reviewer sẽ hỏi "sao không dùng `self._pgid` cho gọn?", và câu trả lời (group có thể sống lâu hơn process) không hiển nhiên.
+
+## 2026-11-16T17:01:30Z | code-technique | score: 7
+
+**Where:** `main.py::RunTrigger.stop`, `main.py::_install_stop_handler`
+
+**Pattern:** `stop()` gửi SIGTERM và **không đợi, không SIGKILL**.
+
+**Why:** Bản cũ đợi 10 s rồi `os.killpg(pgid, 9)`. Mười giây đó rơi vào **giữa lúc drain**: run cần chờ các simulation đang nằm trên platform (tới 3600 s, `RunLogic.drain_dispatcher`). SIGKILL giữa chừng ném mất CSV của run + mail tổng kết — đúng thứ operator đòi khi họ dừng run. Run tự tháo ra qua `except SystemExit` trong `_run_the_pipeline`, nên `stop()` không cần đợi; nó chỉ cần **không giết**.
+
+**Reusable in:** Mọi chỗ gửi tín hiệu cho một tiến trình đang có công việc dở dang cần bàn giao.
+
+**Sentiment:** 7 — "kill cứng sau timeout" là mặc định rất dễ rơi vào, và ở đây nó phá đúng thứ operator cần.
+
+## 2026-11-16T17:01:30Z | code-technique | score: 6
+
+**Where:** `main.py::mail_body_stop_matches`, `main.py::STOP_PHRASES`
+
+**Pattern:** Tập **đóng** các cách nói lệnh dừng, so khớp theo **cả dòng** sau khi bỏ dấu câu cuối.
+
+**Why:** So khớp đúng một chuỗi (`"BRAIN STOP"`) không nhận ra `"Stop the run"` — câu mà operator thật sự viết (đo trên mailbox 2026-11-16). Dấu câu cuối dòng phải bị bỏ trước khi so, vì operator viết `"Stop the run."`. Tập đóng (không phải regex "có chứa stop") là để một dòng chỉ *nhắc* tới việc dừng mà còn hỏi thêm thì không phải lệnh dừng.
+
+**Reusable in:** Mọi lệnh tự nhiên từ người dùng; nguyên tắc "so cả dòng, tập đóng, bỏ dấu câu" áp dụng cho cả subject lẫn body.
+
+**Sentiment:** 6 — mẫu hữu dụng, đo được trên dữ liệu thật, nhưng không có gì mới lắm.
+
+## 2026-11-16T17:13:20Z | code-technique | score: 8
+
+**Where:** `tests/conftest.py::no_network`, `tests/test_notify_offline.py` (guard đã gỡ)
+
+**Pattern:** **Guard chặn network phải nằm ở `conftest.py` (autouse), không nằm trong một file test.**
+
+**Why:** `MailTrigger._answer` tạo `Mailer` thật khi `mailer_factory` là None, và `Mailer` gọi SMTP thật. Guard `socket.socket.connect` trước đây nằm trong `tests/test_notify_offline.py` nên `tests/test_scenario_offline.py` (dựng `MailTrigger` không có factory) đã gửi mail thật vào mailbox của operator — 9 mail có `In-Reply-To: <m0@test>` (đo 2026-11-16). Đưa guard vào `conftest.py` với `autouse=True` biến nó thành bất biến của **mọi** test file, kể cả file viết sau này.
+
+**Reusable in:** Mọi repo có side effect ra ngoài (mail, HTTP, file ngoài tmp_path). Loopback vẫn được cho phép vì fake platform nghe ở `127.0.0.1`.
+
+**Sentiment:** 8 — guard ở đúng chỗ loại bỏ hẳn lớp lỗi "test gửi mail thật", reviewer sẽ hỏi ngay.
+
+## 2026-11-16T17:45:00Z | code-technique | score: 8
+
+**Where:** `Functions/notify/mailer.py::_send`
+
+**Pattern:** Mail gửi đi **phải tự đặt header `Date`** bằng `format_datetime(datetime.now(const.TZ))`.
+
+**Why:** `email.message.EmailMessage` **không** tự thêm `Date`, và `Mailer._send` cũng không đặt — nên RFC 5322 §3.6.1 bị vi phạm và **server nhận tự đóng dấu bằng đồng hồ của nó**. Đo trên mailbox 2026-11-17: mail của operator có `Date: Tue, 17 Nov 2026 00:02:46 +0700`, còn mail trả lời của server có `Date: Mon, 16 Nov 2026 09:03:36 -0800 (PST)` — cùng một thời điểm nhưng Gmail xếp theo offset nên mail của server rơi vào **hôm trước** trong hộp thư, và operator tưởng không có mail nào tới. Đặt `Date` với offset của project (+07) làm mail của run nằm cạnh mail kích hoạt nó.
+
+**Reusable in:** Mọi mail gửi bằng Python `EmailMessage` + `aiosmtplib`. Bất kỳ chỗ nào `EmailMessage()` được dựng mà không có `Date` là bug cùng loại.
+
+**Sentiment:** 8 — reviewer sẽ hỏi ngay "mail của server mà thiếu Date header"; lỗi đã đo được trên dữ liệu thật.
+
+## 2026-11-16T18:52:53Z | code-technique | score: 8
+
+**Where:** `Functions/notify/state.py::unfolded`, `Functions/notify/mailer.py::Mailer._reply_subject`
+
+**Pattern:** **Mọi header lấy từ mail phải được "unfold" (gộp whitespace) trước khi đưa vào `EmailMessage`.**
+
+**Why:** Header dài bị sending server **gấp dòng** (RFC 5322 §2.2.3): giá trị đến tay Python vẫn chứa `\n`. `EmailMessage` từ chối giá trị header có newline ⇒ `ValueError: Header values may not contain linefeed or carriage return characters` ⇒ **reply của server chết ngay**, và `MailTrigger.run_forever` chỉ log `poll failed` rồi thử lại — trigger vẫn "chạy" nhưng không bao giờ trả lời được. Đo trên log server 2026-11-17. Gấp dòng là whitespace ⇒ gộp bằng `" ".join(v.split())`.
+
+**Reusable in:** Mọi chỗ đọc header của mail rồi đặt lại vào message mới (`In-Reply-To`, `References`, `Subject`, `Message-ID`). Áp dụng ở **hai** đầu: nơi đọc (`thread_of`) và nơi đặt (`_reply_subject`) — vì subject có thể đến từ cả hai đường.
+
+**Sentiment:** 8 — lỗi âm thầm (server vẫn "sống" nhưng chết ngầm mỗi lần có header dài); reviewer sẽ hỏi vì sao có `poll failed` không dẫn tới dừng server.
+
+## 2026-11-16T18:52:53Z | code-technique | score: 7
+
+**Where:** `Functions/notify/login.py::LoginTracker.get_session` + `_tracked_start_session`
+
+**Pattern:** **Phân biệt "session mới" và "session tái sử dụng" bằng một cờ do chính đường chi tiêu login bật lên (`self._login_spent`).**
+
+**Why:** `base.get_session()` trả về session cache khi token còn sống, ngược lại mới login mới — nhưng cả hai đường trả về "một session", nên run không biết có cần persona hay không. Cờ `_login_spent` được bật **trong** `_tracked_start_session` (nơi duy nhất `counter.record()` chạy) ⇒ đúng bằng chứng "đã tốn 1 login". Không dùng `counter.used()` trước/sau: đọc lại file log là đọc trạng thái ngoài, và một login của run khác sẽ làm sai phép so sánh.
+
+**Reusable in:** Bất kỳ wrapper nào cần biết "thao tác này có tốn quota không" — quota login, quota API call, quota GPU.
+
+**Sentiment:** 7 — non-obvious (đọc diff không thấy), reviewer hỏi "làm sao biết session cũ hay mới".
+
+## 2026-11-17T01:28:47Z | code-technique | score: 7
+
+**Where:** `tests/test_two_runs_integration.py`, `tests/test_two_runs_chain.py`, `tests/test_second_run_traps.py`
+
+**Pattern:** **Chứng minh "run có chết đúng cách không" bằng exit code, không bằng "process còn sống hay không".**
+
+**Why:** `RunTrigger.stop()` gửi SIGTERM tới **process group**. Bằng chứng rằng run chết *đúng cách* là exit code **143** (128+SIGTERM) — một crash cũng làm process chết, nhưng với code khác (1, 139, -11…). Test dùng `assert first.returncode == 143` ⇒ phân biệt được "bị dừng" với "chết vì lỗi". Kèm theo: lock của run chết phải **không** còn chặn (`_recover_running()` trả None).
+
+**Reusable in:** Mọi hệ thống có "dừng có kiểm soát" bằng signal: server, worker pool, batch job.
+
+**Sentiment:** 7 — non-obvious (exit code là bằng chứng duy nhất phân biệt stop với crash), tái dùng được rộng.
+
+## 2026-11-17T10:14:12Z | code-technique | score: 7
+
+**Where:** `Functions/notify/status_report.py`, `main.py` (`MailTrigger._find_action_mail`)
+
+**Pattern:** **Đếm trạng thái tiến trình con từ file trace của nó, không từ IPC.**
+
+**Why:** Run là **process con** (`uv run main.py`), server là process cha — chúng không chia sẻ memory. Nhưng run **flush từng dòng** vào `submit_trace.log`, nên server đọc lại file đó để biết: `[POST] ... HTTP 201` = đã đưa alpha lên platform, `[POLL] done` = đã có kết quả, `-> <id> sharpe=... outcome=...` = verdict theo nhánh. Chênh lệch `posted - finished` = số simulation **đang bay**. Trace của ngày chứa mọi run ⇒ phải lọc theo `started_at` (timestamp đầu dòng, so sánh bằng `datetime`, không so sánh chuỗi).
+
+**Reusable in:** Mọi hệ thống "cha theo dõi con bằng file log" — CI, worker, ETL. Kèm mẹo: thanh `tqdm` ghi bằng `\r` nên **một dòng file chứa mọi lần vẽ**, phải lấy match **cuối cùng** trong dòng, và cắt file tại banner `LOGIN_ALLOW =` cuối để chỉ lấy run đang chạy.
+
+**Sentiment:** 7 — non-obvious (phải biết log chứa nhiều run và tqdm dùng `\r`), tái dùng được cho bất kỳ watcher nào.
+
+## 2026-11-17T13:58:35Z | code-technique | score: 8
+
+**Where:** `Functions/display/display.py::ProgressBar`, `main.py::RunLogic.generate_alphas`, `Functions/notify/status_report.py::generation_progress`
+
+**Pattern:** **Progress bar phải vẽ theo khả năng hiển thị của đích, không theo thư viện.**
+
+**Why:** `tqdm` vẽ bar bằng **carriage return (`\r`)** để **ghi đè** trên terminal. File log không có terminal để ghi đè ⇒ mỗi lần redraw đều bị **append**. Ba nguồn redraw: `update(1)`, `set_description()` (gọi `refresh()` không điều kiện), `pbar.write()` (`external_write_mode` → `clear()` + `refresh()`). Đo thực tế trên `triggered_run.log`: **71% dung lượng log là bar rác + padding** (279 KB bar + 85 KB padding trên 505 KB). Fix: `ProgressBar` kiểm tra `sys.stderr.isatty()` — tty ⇒ bar tqdm thật; file ⇒ **không vẽ bar**, progress thành **một dòng phẳng mỗi alpha** (`Generating [...]: 12/90`) và `flush()` ngay (stdout bị block-buffer khi redirect, không flush thì status report đọc count cũ).
+
+**Reusable in:** Mọi progress bar / spinner / rich console khi output có thể là TTY **hoặc** file. Hai điểm dễ sai: (1) `set_description` phải gọi **trước** `update` và với `refresh=False`, nếu không bar sẽ hiện status của alpha N+1 với count của alpha N; (2) `status_report` phải đọc **cả hai** dạng log (`\r`-bar cũ và dòng phẳng mới) để log của run đang chạy không bị đọc sai.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao không dùng `tqdm(disable=not isatty)`"; câu trả lời là `disable=True` **xoá mất count** mà status report cần đọc lại từ log.
+
+## 2026-11-17T14:30:00Z | code-technique | score: 9
+
+**Where:** `Functions/submit/dispatcher.py::SubmitDispatcher.drain` + `_slot_loop`, `main.py::RunLogic.drain_dispatcher`, `Functions/submit/brain_api.py::BrainAPI.poll_simulation`
+
+**Pattern:** **`timeout` của một request ≠ ngân sách của một vòng lặp; và `drain()` có trần không cứu được `join()` không trần.**
+
+**Why:** Ba tầng lỗi xếp chồng:
+1. `poll_simulation()` lặp `while True:`; `timeout` chỉ giới hạn **một** HTTP request. Platform trả `Retry-After: 5.0` mãi (một simulation kẹt ở `progress: 0.1`) ⇒ vòng lặp không bao giờ kết thúc ⇒ **slot submit bị chiếm vô hạn**.
+2. `dispatcher.drain(timeout=3600)` **có** trần và trả `False` khi hết trần — nhưng `main.py::drain_dispatcher` **bỏ qua giá trị trả về** và gọi `dispatcher_thread.join()` **không có timeout** ⇒ kể cả khi drain hết trần thì `join()` vẫn chờ slot kẹt.
+3. Cả hai đường thoát (`return` thường và `except SystemExit` của SIGTERM) đều gọi **cùng** `drain_dispatcher` ⇒ **tín hiệu dừng không thoát được khỏi chỗ đang chờ kết quả**.
+
+**Reusable in:** Mọi hệ thống "chờ việc bên ngoài rồi mới kết thúc". Ba mẹo chẩn đoán Linux **không cần py-spy**: `ps -eo pid,stat,wchan` cho biết thread nào ngủ (`hrtimer_nanosleep` = đang chờ `Retry-After`, `futex_do_wait` = đang chờ lock); `/proc/<pid>/status` cho biết `SigPnd` (**tín hiệu đã tới chưa** — nhưng `SigPnd=0` **không** có nghĩa là tín hiệu chưa tới: tín hiệu đã bắt thì không còn chờ); và **đọc mailbox thật qua IMAP** thay vì suy từ mtime của file state.
+
+**Sentiment:** 9 — dạng bug này rất dễ tái diễn, rất khó đoán từ log, và bài học lớn nhất là **đừng suy luận từ artefact của state** (mtime của `mail_handled.json`) mà **đọc nguồn thật** (mailbox).
+
+## 2026-11-17T14:50:00Z | code-technique | score: 8
+
+**Where:** `main.py::RunLogic.drain_dispatcher`, `Functions/constants.py::SUBMIT_DRAIN_TIMEOUT_SECONDS`, `tests/test_main_logic.py`
+
+**Pattern:** **Một deadline, nhiều lần chờ — `join(timeout=)` phải dùng CHUNG ngân sách với `drain(timeout=)`.**
+
+**Why:** `dispatcher.drain(timeout=…)` có trần nhưng trả `False` khi hết trần, và code bỏ qua giá trị trả về; `dispatcher_thread.join()` không có timeout nên chờ slot kẹt vô hạn. Sửa: tính `deadline = time.monotonic() + SUBMIT_DRAIN_TIMEOUT_SECONDS` **một lần**, rồi mỗi lần chờ dùng `max(0, deadline - time.monotonic())` ⇒ tổng thời gian chờ ≤ ngân sách, không phải 2× ngân sách.
+
+**Reusable in:** Mọi chỗ có hai lần chờ nối tiếp (`drain` rồi `join`, `condition.wait` rồi `wait_for`, `poll` rồi `sleep`). Mẹo: dùng **deadline tuyệt đối** (`monotonic() + budget`) chứ không dùng **budget cho mỗi lần** — nếu không, mỗi lần chờ lại bắt đầu từ đầu và tổng vượt trần.
+
+**Sentiment:** 8 — mẹo "deadline tuyệt đối" nhỏ nhưng chính là thứ phân biệt một trần thật với một trần giả.
+
+## 2026-11-17T15:09:30Z | code-technique | score: 8
+
+**Where:** `Functions/submit/brain_api.py::BrainAPI.poll_simulation` / `BrainAPI.cancel_simulation`, `Functions/submit/dispatcher.py::SubmitDispatcher._run_slot`, `Functions/testing/mock_brain.py` (`do_DELETE`, mode `stuck`)
+
+**Pattern:** **Trần cho CẢ vòng lặp, không chỉ cho một request — và khi hết trần thì huỷ việc bên ngoài, đừng chỉ bỏ rơi.**
+
+**Why:** `timeout=` của một HTTP request không giới hạn được vòng `while True:` bao quanh nó: platform trả `Retry-After: 5.0` mãi ⇒ mỗi request đều "thành công" trong 5 s ⇒ request timeout không bao giờ kích hoạt ⇒ slot kẹt vô hạn. Sửa: thêm `budget=` tính deadline tuyệt đối (`time.monotonic() + budget`) kiểm tra **đầu** mỗi vòng ⇒ trả về lỗi riêng (`"poll budget exceeded"`) thay vì lặp mãi. Bước thứ hai quan trọng không kém: khi bỏ rơi một việc bên ngoài còn **đang chiếm tài nguyên của bên đó** (ở đây: 1 slot đồng thời của platform, trần 7), thì phải **huỷ** nó (`DELETE /simulations/{id}` → 200, GET lại → 404), không phải chỉ quên nó.
+
+**Reusable in:** Mọi lặp `while True` quanh một lời gọi mạng có thể trả "vẫn đang chạy" mãi (poll của provider, đọc queue, chờ job). Mẹo chẩn đoán: hỏi "nếu câu trả lời là **'chưa xong'** vô hạn, thì có gì đang bị giữ?" — ở đây là **slot của provider**, và câu trả lời (huỷ) là thứ làm cho trần có ý nghĩa thật.
+
+**Reusable in (test):** `MockBrain` cần `do_DELETE` + một mode `stuck` trả `{"progress": 0.1}` + `Retry-After` mãi, đúng như platform thật — nếu không, test không dựng được kịch bản treo. Lưu ý khi viết test: poll một id **không tồn tại** là 404 ⇒ client đi vào nhánh retry 30 s ⇒ test chậm bất thường; phải POST trước để mock biết id.
+
+**Sentiment:** 8 — mẫu lỗi "timeout mà không có budget" rất phổ biến, và việc thêm bước huỷ làm cơ chế chống treo có tác dụng thật thay vì chỉ dời vấn đề.
+
+## 2026-11-17T16:06:31Z | code-technique | score: 5
+
+**Where:** `main.py` (khối trước `# Bước 5 — mail`), `tests/test_service.py`, `tests/test_trigger_server.py`
+
+**Pattern:** Dọn feature theo "đường vào" — xoá cả tầng code lẫn tầng test cùng lúc.
+
+**Why:** Feature Cloudflare Tunnel có 3 hàm production + 10 test. Xoá hàm mà giữ test thì test chết; xoá test mà giữ hàm thì hàm thành dead code. Xoá cả hai và đổi tên file test cho khớp nội dung (`test_tunnel_and_service.py` → `test_service.py`) để tên file không còn trỏ tới feature đã chết.
+
+**Reusable in:** mọi lần bỏ một feature khỏi hệ thống đã chạy thật — luôn kiểm tra 4 nơi: code production, test, tài liệu (`Docs/`), và CLI flag.
+
+**Sentiment:** 5 — mẫu quen thuộc nhưng đáng nhớ vì dễ sót (tên file, docstring, cờ CLI).
+
+## 2026-11-17T16:22:55Z | code-technique | score: 6
+
+**Where:** `scripts/start_server.sh` (hàm `restart()` và `case` ở cuối file)
+
+**Pattern:** Lệnh `restart` phải nhận ra *ai* đang giữ port trước khi dừng.
+
+**Why:** Server có hai "chủ": `systemd` (unit `brain-trigger.service`) và chính script này (`setsid nohup` + `.brain/server.pid`). Chúng tranh cùng port 8770. Nếu `restart` chỉ gọi `stop` (đọc pid file) rồi `start`, thì khi systemd đang giữ port: `stop` không tìm thấy pid file của mình ⇒ không dừng được, `start` thấy server đã up ⇒ no-op ⇒ **code cũ vẫn chạy** và người dùng tưởng đã restart. Vì vậy `restart` kiểm tra `systemctl --user is-active` trước: nếu unit đang active thì `systemctl --user restart` và chờ `/health` trả lời; nếu không thì rơi về `stop` + `start` của script.
+
+**Reusable in:** mọi script quản lý daemon mà tồn tại hai cơ chế giám sát cùng lúc (systemd vs. supervisor nội bộ, Docker vs. host).
+
+**Sentiment:** 6 — lỗi "restart im lặng không làm gì" là loại bug nguy hiểm vì trông như đã thành công.
+
+## 2026-11-17T19:02:07Z | code-technique | score: 8
+
+**Where:** `main.py` (khối alias + wrapper) và `Functions/pipeline/pipeline.py` (`RunPipeline.__init__`)
+
+**Pattern:** Chuyển code sang package khác mà **giữ nguyên seam của test** bằng alias (cùng object, không phải copy) + wrapper mỏng, kèm dependency injection cho các collaborator.
+
+**Why:** Test suite dùng `main` như namespace API: nó patch `main.CatalogBuilder`, `main.SessionGuard`, `main.os`, `main.subprocess`, và gọi `main.parse_mail_knobs`, `main._run_the_pipeline`, `main._mail_summary`. Nếu code biến mất khỏi `main.py` mà không có alias, 114 test fail với `AttributeError`. Ba kỹ thuật giữ được tất cả:
+1. **Alias của staticmethod**: `parse_mail_knobs = TriggerKnobs.parse` — cùng object, nên patch `main.parse_mail_knobs` hay patch trong package đều hiệu lực như nhau.
+2. **Wrapper mỏng**: `_run_the_pipeline` gọi `RunPipeline(...)` — tên vẫn nằm ở `main` để test patch được.
+3. **Constructor injection**: `RunPipeline(builder_class=..., expression_class=..., guard_class=..., summary=...)` — `main.py` truyền `CatalogBuilder`/`ExpressionBuilder`/`SessionGuard`/`_mail_summary` (chính là object mà test patch) tại call time, nên monkeypatch `main.CatalogBuilder` lan xuống package.
+
+**Reusable in:** mọi lần tách `main.py` (entry point) ra package mà test đã viết theo kiểu "import main rồi dùng tên". Đặc biệt: stdlib monkeypatch (`main.os`, `main.subprocess`) patch object module toàn cục nên import vào `main.py` là đủ — không cần wrapper.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao còn giữ alias trong khi đã tách package"; câu trả lời là test contract, và nó đã được ghi vào docstring của `main.py`.
+
+
+## 2026-11-18T01:42:00Z | code-technique | score: 4
+
+**Where:** `main.py` (nhánh `--install-service`), `README.md`, `Docs/notify.md`
+
+**Pattern:** Hướng dẫn dạng lệnh shell chỉ nên có **một nguồn sinh**; nơi khác chỉ dẫn tới nguồn đó.
+
+**Why:** `main.py --install-service` in ra 3 dòng lệnh tiếp theo, nhưng cùng 3 dòng đó lại bị chép lại trong `README.md` và `Docs/notify.md` — ba bản có thể trôi lệch nhau khi unit đổi. Giữ `print` trong `main.py` (nơi sinh ra unit) làm nguồn duy nhất; hai tài liệu chỉ còn lệnh cài và một câu "lệnh này in ra 3 dòng hướng dẫn".
+
+**Reusable in:** mọi lần một CLI tự in hướng dẫn tiếp theo (cài service, khởi tạo config, tạo token) — tài liệu không nên chép lại lệnh mà code đã in.
+
+**Sentiment:** 4 — quy tắc dễ thấy nhưng dễ phạt; ba bản của cùng một lệnh là loại trôi lệch âm thầm.
+
+
+## 2026-11-18T13:58:42Z | code-technique | score: 7
+
+**Where:** `Functions/notify/watchers.py` (`SessionWatchdog._tick`, `_stop_the_run`), `main.py` (`PROACTIVE_MAX_FAILURES = 1`)
+
+**Pattern:** Watchdog tự tắt vĩnh viễn sau M lần renew fail liên tiếp
+
+**Why:** `_tick` gọi `force_login(fatal=False)` (block tới 240s chờ persona). Khi trả `None`, `failures += 1`; khi `failures >= max_failures` thì `self._disabled = True` + `_stop_the_run()` → `run_state.stop_gracefully("persona_timeout")`. Với `PROACTIVE_MAX_FAILURES = 1`, **một** lần click-miss là watchdog không bao giờ thử lại nữa — kể cả khi operator đã mở mail. Đây là cơ chế "fail-closed" được cài để tiết kiệm 25 login/ngày, nhưng hậu quả là một nhấp chuột chậm 5 phút giết luôn watchdog.
+
+**Reusable in:** Mọi cơ chế retry có hạn mức budget nên tách "ngừng thử" (disabled) khỏi "dừng run" (halt) — và budget nên là *ngày* (đếm login), không phải *số lần liên tiếp* (mất trạng thái sau một nhịp tốt).
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao 1 lần thất bại là tắt luôn, trong khi budget 15 login/ngày dư rất nhiều?".
+
+## 2026-11-18T14:50:00Z | code-technique | score: 8
+
+**Where:** `Functions/notify/watchers.py` (`SessionWatchdog._tick`, `PersonaWatcher._alive`, `PersonaWatcher._may_send`), `Functions/auth/login.py` (`check_login`, `start_session`)
+
+**Pattern:** Retry có backoff phải tách "mất một lần" khỏi "mất trạng thái"; và một link có vòng đời phải được kiểm tra sống/chết trước khi gửi lại.
+
+**Why:** (a) Watchdog cũ tự `_disabled` sau 1 fail → không bao giờ thử lại. Mới: `failures += 1; return` — session cũ vẫn sống, watchdog ngủ `cooldown` rồi thử lại, không bao giờ halt run. (b) `PersonaWatcher` đánh dấu link đã gửi vào `self._sent` **chỉ khi SMTP nhận**; bị từ chối thì `_retry_at = now + RESEND_INTERVAL_SECONDS` để gửi lại, vì link chết sau 240s — mail server sập 4 phút sẽ giết run nếu không retry. (c) `_alive()` giữ mốc `time.monotonic()` đầu tiên thấy link; link già hơn `PERSONA_TIMEOUT_SECONDS` thì bỏ qua, tránh gửi link chết làm operator mất thời gian.
+
+**Reusable in:** mọi watcher dựa trên file trung gian (`*.tmp`, `*.url`) — nên có cả "đã gửi", "gửi lại sau", và "còn sống không" thay vì một cờ `sent`.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao watchdog không dừng run khi renew fail?"; câu trả lời nằm ở việc session cũ vẫn còn hiệu lực, và budget 15 login/ngày mới là thứ thực sự giới hạn.
+
+## 2026-11-18T15:12:00Z | code-technique | score: 7
+
+**Where:** `Functions/notify/watchers.py` (`SessionWatchdog._tick`), `tests/test_watchdog_regression.py`
+
+**Pattern:** Mốc thời gian của một backoff phải đặt **sau** thao tác có thời lượng biến thiên, không phải trước.
+
+**Why:** `_last_attempt = now` được set **trước** `force_login()`, mà `force_login()` block tới `PERSONA_TIMEOUT_SECONDS` (240s) chờ operator xác nhận persona. Cooldown 1800s vì thế bị ăn mất 240s: lần thử kế tới đến sớm hơn 240s so với mức khai báo, và comment trong file lại mô tả ngược lại (nói tính từ cuối lần chờ). Đã chuyển `self._last_attempt = time.monotonic()` xuống **sau** `force_login()`.
+
+**Reusable in:** mọi retry có backoff quanh một lời gọi không trả về ngay (HTTP timeout, subprocess, human-in-the-loop). Nguyên tắc: backoff tính từ lúc lời gọi **xong**, vì đó là lúc "đã thử xong một lần" có ý nghĩa.
+
+**Sentiment:** 7 — lỗi kiểu này không bao giờ lộ ra khi test dùng mock trả về tức thì; chỉ lộ khi thao tác thật có độ trễ.
+
+## 2026-11-18T17:05:00Z | code-technique | score: 8
+
+**Where:** `main.py::RunLogic.drain_dispatcher`, `Functions/constants.py` (`SUBMIT_DRAIN_TIMEOUT_SECONDS`, `SUBMIT_POLL_BUDGET_SECONDS`), `Functions/submit/dispatcher.py::_run_slot`, `Functions/submit/brain_api.py::poll_simulation`
+
+**Pattern:** Hai tầng trần thời gian lồng nhau phải **thỏa mãn thứ tự**, nếu không tầng ngoài sẽ hết trần trước tầng trong và làm tầng trong **vô hiệu**.
+
+**Why:** `poll_simulation` có budget 5400 s; khi hết, `dispatcher._run_slot` gọi `cancel_simulation` (DELETE /simulations/{id}) để giải phóng slot đồng thời của platform. Nhưng `drain_dispatcher` chỉ chờ `SUBMIT_DRAIN_TIMEOUT_SECONDS` = 900 s rồi bỏ các slot (daemon thread) và thoát. Với 900 < 5400, tầng drain luôn **hết trần trước** khi poll budget kịp hết hạn ⇒ nhánh cancel không bao giờ chạy ⇒ simulation treo vẫn nằm trên platform. Chứng minh bằng script thật với mock platform (`stuck` mode): `DELETE /simulations calls: 0`, `simulations still alive on the platform: 1`. Điều kiện để tầng ngoài hữu ích: **trần của tầng ngoài ≥ trần của tầng trong** (theo cùng đơn vị, cùng mốc thời gian), hoặc tầng ngoài phải chủ động huỷ phần việc còn treo của tầng trong.
+
+**Reusable in:** mọi chuỗi "trần ngoài bao trùn trần trong": timeout của HTTP client vs timeout của hàng đợi; deadline của job vs deadline của cụm; drain của worker pool vs timeout của từng task. Nguyên tắc: **trước khi tuyên bố một cơ chế "chống treo" là có hiệu lực, phải kiểm tra nó có thật sự được gọi trong điều kiện mà nó sinh ra** — ở đây nhánh cancel chỉ chạy khi budget hết hạn, mà budget không bao giờ kịp hết hạn.
+
+**Sentiment:** 8 — cơ chế chống treo tồn tại, có test riêng (`tests/test_anti_hang.py`), và vẫn **không hoạt động** trong đúng kịch bản nó sinh ra; reviewer sẽ hỏi ngay khi đọc luồng drain.
+
+## 2026-11-18T17:53:30Z | code-technique | score: 8
+
+**Where:** `Functions/submit/dispatcher.py::cancel_pending`, `main.py::RunLogic.drain_dispatcher`, `Functions/submit/brain_api.py::poll_simulation`, `Functions/submit/dispatcher.py::_run_slot`
+
+**Pattern:** Khi một tầng bảo vệ bên ngoài hết trần **trước** tầng trong, tầng ngoài phải **chủ động dọn** phần việc còn treo của tầng trong — và phải **giữ claim** để mỗi đối tượng chỉ được ghi một lần.
+
+**Why:** `SUBMIT_DRAIN_TIMEOUT_SECONDS` (900 s) < `SUBMIT_POLL_BUDGET_SECONDS` (5400 s) ⇒ nhánh huỷ nằm trong poll không bao giờ chạy. Cách sửa: `drain()` trả `False` ⇒ `cancel_pending()` lấy claim (`registry.complete()`) **trước**, rồi mới `DELETE`; slot đang poll cùng lúc thua claim ⇒ không viết row thứ hai. `poll_simulation` cũng phải trả về ngay khi gặp 404 (simulation đã bị huỷ ⇒ GET sau là 404), nếu không nó quay vòng tới hết budget trên một simulation vĩnh viễn không trả lời.
+
+**Reusable in:** mọi cặp "trần ngoài bao trùn trần trong" — timeout HTTP client vs timeout hàng đợi, deadline job vs deadline cụm, drain worker pool vs timeout từng task. Nguyên tắc: **tầng ngoài không được bỏ rơi tài nguyên của tầng trong** (ở đây là slot đồng thời của platform), và **claim phải được lấy trước khi hành động** để không có hai row cho một alpha.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "nếu drain hết trần và slot vẫn đang poll, ai viết row?"; câu trả lời nằm ở thứ tự claim → cancel → write.
+
+## 2026-11-18T17:53:30Z | code-technique | score: 7
+
+**Where:** `Functions/trigger/process.py::default_lock_path`, `Functions/notify/watchers.py::SessionWatchdog.__init__`
+
+**Pattern:** Default argument của hàm được **đánh giá một lần, lúc import** — nên một hằng số cấu hình đặt trong default-arg bị **đóng băng** và không còn phản ánh giá trị đang chạy.
+
+**Why:** `RUN_LOCK_PATH = const.STATE_DIR / "run.lock"` ở cấp module ⇒ đường dẫn đóng băng lúc import; test monkeypatch `const.STATE_DIR` sẽ không đổi nó ⇒ lock ghi vào `.brain/` thật. Tương tự `threshold=const.WATCHDOG_RENEW_THRESHOLD_SECONDS` trong `SessionWatchdog.__init__`. Cả hai đã chuyển sang giải ở **call time** (`default_lock_path()`; `threshold=None` → đọc `const` trong `__init__`).
+
+**Reusable in:** mọi hằng số cấu hình (`const.*`, env var, path) dùng làm default-arg — đặc biệt trong codebase có test monkeypatch hằng số. Nguyên tắc: **default-arg chỉ nên chứa hằng số thật sự bất biến**; hằng số cấu hình phải đọc ở call time.
+
+**Sentiment:** 7 — loại lỗi này không bao giờ lộ ra khi test truyền tham số tường minh, và hậu quả là **ghi vào thư mục thật của máy** giữa lúc test.
