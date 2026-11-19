@@ -570,18 +570,18 @@ Cap của `ALPHA_COUNT` cũng bị nâng từ 60 lên 200: batch mặc định c
 | Tầng | Trước | Sau |
 |---|---|---|
 | `poll_simulation()` | `while True:` — không có ngân sách cho vòng lặp (chỉ có `timeout` cho **một** request) | `budget=SUBMIT_POLL_BUDGET_SECONDS` (5400 s) — xem §15.2 |
-| `dispatcher.drain(timeout=…)` | `3600` — có trần nhưng **giá trị trả về bị bỏ qua** | `SUBMIT_DRAIN_TIMEOUT_SECONDS` (900 s), và **giá trị trả về được dùng** |
+| `dispatcher.drain(timeout=…)` | `3600` — có trần nhưng **giá trị trả về bị bỏ qua** | `SUBMIT_DRAIN_TIMEOUT_SECONDS` (3600 s), và **giá trị trả về được dùng** |
 | `dispatcher_thread.join()` | **không có timeout** ⇒ chờ slot kẹt vô hạn, kể cả khi `drain` đã hết trần | `join(timeout=…)` với **cùng** ngân sách |
 
 **Đo trên run thật (2026-11-17):** operator gửi STOP lúc 20:44:23, server nhận và trả lời lúc 20:44:55, generation dừng đúng lúc đó. Nhưng **3 giờ sau** vẫn chưa có CSV: hai simulation (`1kbGSa3DX584bi5jdmc4xGA` POST 18:32:54, `1nNTGA2oe50ta5tZ1K0idBS` POST 18:49:36) vẫn ở `progress: 0.1` trên platform — probe trực tiếp trả `HTTP 200 {"progress":0.1}` + `Retry-After: 5.0`. Hai slot bị chiếm vô hạn, `join()` không trần nên run không thoát được, và `except SystemExit` (đường thoát của SIGTERM) gọi **cùng** `drain_dispatcher` ⇒ **tín hiệu dừng không thoát được khỏi chỗ đang chờ**.
 
-**Hệ quả với người vận hành:** sau khi STOP, mail tổng kết và CSV về **muộn nhất `SUBMIT_DRAIN_TIMEOUT_SECONDS`** (15 phút) kể từ lúc dừng, thay vì không bao giờ. Alpha của các simulation treo **không** có trong CSV của run — chúng không sinh ra alpha nào, và chúng vẫn nằm trên platform.
+**Hệ quả với người vận hành:** sau khi STOP, mail tổng kết và CSV về **muộn nhất `SUBMIT_DRAIN_TIMEOUT_SECONDS`** (60 phút) kể từ lúc dừng, thay vì không bao giờ. Trong thực tế nó về **sớm hơn nhiều**: mỗi simulation có deadline riêng của nó (§15.3), nên một simulation treo bị huỷ trong vài phút. Alpha của các simulation treo **không** có trong CSV của run — chúng không sinh ra alpha nào, và chúng vẫn nằm trên platform.
 
 Slot là **daemon thread** ⇒ những slot còn kẹt chết cùng tiến trình khi run kết thúc; run không bị treo vì chúng.
 
 #### 15.1.1 Drain hết trần thì **huỷ** simulation còn treo (2026-11-19)
 
-Trần drain (900 s) **ngắn hơn** trần poll (5400 s) ⇒ nhánh huỷ nằm trong poll (`_run_slot`, khi hết `SUBMIT_POLL_BUDGET_SECONDS`) **không bao giờ kịp chạy** trong đúng kịch bản nó sinh ra: run dừng lúc một simulation đang bị platform đẩy vào `progress: 0.1`.
+Trần drain **ngắn hơn** trần poll ⇒ nhánh huỷ nằm trong poll (`_run_slot`, khi hết `SUBMIT_POLL_BUDGET_SECONDS`) **không bao giờ kịp chạy** trong đúng kịch bản nó sinh ra: run dừng lúc một simulation đang bị platform đẩy vào `progress: 0.1`.
 
 Đo lại bằng mock platform (`stuck` mode): `drain finished cleanly: False`, `DELETE /simulations calls: 0`, `simulations still alive on the platform: 1`. Simulation treo **giữ 1 trong 7 slot đồng thời của platform** ⇒ mọi simulation mới của run sau đó trả giá bằng `429`.
 
@@ -589,7 +589,7 @@ Cách sửa: khi drain **hết trần** mà vẫn còn slot đang làm việc, r
 
 | | |
 |---|---|
-| Row | `outcome=submit_error` ⇒ `submitable.csv` ("thử lại ngày mai") — lỗi **hệ thống**, biểu thức của alpha không sai |
+| Row | `outcome=simulation_cancelled` ⇒ `failed_submit.csv` — simulation đã bị **xoá** trên platform nên **không có alpha_id**, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này (sửa 2026-11-19, xem §15.3) |
 | Claim | `registry.complete()` được gọi **trước** ⇒ một simulation chỉ có **một** row, kể cả khi slot đang poll nó đúng lúc đó (slot thua claim ⇒ không viết row thứ hai) |
 | Poll sau khi huỷ | `GET` trả `404` ⇒ `poll_simulation` trả về `simulation gone (HTTP 404)` **ngay**, thay vì quay vòng tới hết budget trên một simulation vĩnh viễn không trả lời |
 
@@ -609,19 +609,64 @@ Cách sửa: khi drain **hết trần** mà vẫn còn slot đang làm việc, r
 
 **Vì sao phải `DELETE` chứ không chỉ bỏ đi.** Một simulation còn nằm trong queue của platform thì **chiếm 1 slot đồng thời của platform** (trần đo được: 7). Bỏ đi không chỉ mất alpha đó — nó còn làm **mọi simulation mới của run** phải trả giá bằng `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED` (đúng như log 2026-11-17: hai simulation kẹt đã làm run phải chờ 429 liên tục 09:31→09:42).
 
-**Phân loại kết quả.** Hết ngân sách ⇒ row `outcome=submit_error` ⇒ `submitable.csv` ("thử lại ngày mai"), **không** phải `failed_submit.csv`: đây là lỗi **hệ thống**, biểu thức của alpha không sai.
+**Phân loại kết quả.** Hết ngân sách ⇒ row `outcome=simulation_cancelled` ⇒ `failed_submit.csv`, **không** phải `submitable.csv`: simulation đã bị **xoá** trên platform, nó **không có alpha**, và ngày mai run sinh expression **khác** chứ không thử lại alpha này. (Trước 2026-11-19 dòng này là `outcome=submit_error` ⇒ `submitable.csv` — sai, xem §15.3.)
 
 **Đo trên platform (2026-11-17):** `DELETE /simulations/1kbGSa3DX584bi5jdmc4xGA` → HTTP 200; `GET` lại → `404 {"detail":"Not found."}`. Tương tự với `1nNTGA2oe50ta5tZ1K0idBS`. Cả hai simulation treo đã **bị huỷ thật**, không còn chiếm slot của platform.
 
-**Ba tầng bảo vệ, từ trong ra ngoài:**
+**Bốn tầng bảo vệ, từ trong ra ngoài:**
 
 | # | Tầng | Hết hạn thì | Chặn được cái gì |
 |---|---|---|---|
-| 1 | `SUBMIT_POLL_BUDGET_SECONDS` (90 phút) | slot được trả lại, simulation bị huỷ | run mất slot khi platform đẩy simulation vào `progress: 0.1` |
-| 2 | `SUBMIT_VERDICT_TIMEOUT_SECONDS` (15 phút) | submit slot được trả lại | platform trả 503 vô hạn lúc submit |
-| 3 | `SUBMIT_DRAIN_TIMEOUT_SECONDS` (15 phút) | run kết thúc, **simulation còn treo bị huỷ** (§15.1.1), CSV + mail về | run treo lúc dừng; simulation treo giữ slot của platform |
+| 1 | `SUBMIT_SIMULATION_DEADLINE_SECONDS` (45 phút, **từ lúc POST**) | slot được trả lại, simulation bị huỷ | simulation bị cắt oan vì deadline của drain tới trước (§15.3) |
+| 2 | `SUBMIT_POLL_BUDGET_SECONDS` (90 phút) | slot được trả lại, simulation bị huỷ | run mất slot khi platform đẩy simulation vào `progress: 0.1` |
+| 3 | `SUBMIT_VERDICT_TIMEOUT_SECONDS` (15 phút) | submit slot được trả lại | platform trả 503 vô hạn lúc submit |
+| 4 | `SUBMIT_DRAIN_TIMEOUT_SECONDS` (60 phút) | run kết thúc, **simulation còn treo bị huỷ** (§15.1.1), CSV + mail về | run treo lúc dừng; simulation treo giữ slot của platform |
 
-Test: `tests/test_anti_hang.py` (4 test) — poll hết ngân sách, simulation bị huỷ + row là lỗi hệ thống, run vẫn đi tiếp sau một simulation treo, và **drain hết trần thì huỷ simulation còn treo**.
+Test: `tests/test_anti_hang.py` (8 test) — poll hết ngân sách, simulation bị huỷ + row không có alpha, run vẫn đi tiếp sau một simulation treo, **drain hết trần thì huỷ simulation còn treo**, **deadline tính từ POST của chính nó** (simulation POST muộn không bị cắt), **simulation quá deadline riêng bị drain huỷ ngay**, và **trần cứng của drain dài hơn deadline riêng**.
+
+### 15.3 Một simulation bị huỷ **không** phải alpha để submit lại (2026-11-19)
+
+**Phát hiện.** Run 2026-11-19 ghi 2 dòng vào `submitable.csv` với `outcome=submit_error`, `alpha_id` **rỗng**, sharpe rỗng — cùng lý do *"Run kết thúc trước khi simulation xong — simulation đã bị huỷ trên platform (HTTP 200) … Thử lại ngày mai."*
+
+**Vì sao sai.** `submitable.csv` có một contract rõ ràng: **mọi dòng trong đó đều là một alpha đã TỒN TẠI trên platform** (có `alpha_id`), chỉ đang chờ quota hoặc hệ thống submit. Đó là lý do tên file là "submitable" — thứ sẽ được submit. Một simulation bị huỷ thì **không có alpha**: nó đã bị `DELETE /simulations/{id}` (HTTP 200) trước khi sinh ra thứ gì. Ngày mai pipeline **sinh expression ngẫu nhiên mới**, nó **không** thử lại alpha đã xoá. Vậy nên câu *"Thử lại ngày mai"* là **sai thực tế**: ngày mai không có gì để thử lại.
+
+Đòi hỏi contract cũng đúng: một dòng trong `submitable.csv` mà không có `alpha_id` thì không submit được — người vận hành mở file ra thấy một dòng trống mọi chỗ, không biết phải làm gì với nó.
+
+**Sửa.** Outcome mới `simulation_cancelled` ⇒ `failed_submit.csv` (cùng nhánh với `simulation_error`: không có alpha, không có metrics). Ba chỗ ghi nó: `cancel_pending()` (drain hết trần), nhánh `poll budget exceeded`, và nhánh `simulation gone (HTTP 404)`.
+
+Nhánh `timeout` (poll request timeout / 503) **giữ nguyên** là `submit_error` ⇒ `submitable.csv`: ở đó simulation **còn sống** trên platform, alpha **có thể** còn được sinh ra, nên "thử lại ngày mai" là đúng.
+
+**Root cause tầng 2 — drain huỷ quá sớm.** Trần drain (900 s) được đo từ lúc drain **bắt đầu**, không phải từ lúc mỗi simulation được POST. Timeline thật của run 2026-11-19:
+
+| Giờ | Việc |
+|---|---|
+| 10:16:26–10:16:37 | 3 simulation đầu được POST (3 slot) |
+| ~10:16:47 | generation xong (6/6) ⇒ drain bắt đầu ⇒ deadline = **10:31:47** |
+| 10:22:16 | slot 1 rảnh ⇒ POST alpha #4 |
+| 10:25:08 | slot 2 rảnh ⇒ POST alpha #5 |
+| 10:26:08 | slot 3 rảnh ⇒ POST alpha #6 |
+| 10:31:47 | drain hết trần ⇒ huỷ alpha #4 (**9.5 phút** trên platform) và #5 (**6.6 phút**) |
+
+Đo trên 394 simulation đã hoàn tất (2026-11-15..17): **p50 = 7 phút, p90 = 16, p99 = 34, max = 67**. Alpha #4 bị huỷ ở 9.5 phút (p50–p90), alpha #5 ở 6.6 phút (dưới p50). Cả hai **còn đang chạy bình thường** và đã bị giết vì deadline chung của drain tới trước. Đây là mất alpha thật, không phải lỗi phân loại.
+
+**Sửa tầng 2 — hai tầng deadline thay vì một.** Mỗi simulation có **deadline riêng của nó**, đếm từ lúc **chính nó** được POST (`SUBMIT_SIMULATION_DEADLINE_SECONDS` = **45 phút**); drain giữ một **trần cứng** (`SUBMIT_DRAIN_TIMEOUT_SECONDS` = **60 phút**) là trần tuyệt đối cho mọi thứ.
+
+| | Trước (sai) | Sau |
+|---|---|---|
+| Deadline của một simulation | deadline **chung** của drain, đo từ lúc drain bắt đầu | deadline **riêng**, đo từ lúc simulation được POST |
+| Simulation treo (`progress: 0.1`, 2026-11-17: nằm đó 3 tiếng) | chờ hết deadline chung rồi mới bị huỷ | quá deadline riêng ngay khi drain bắt đầu ⇒ **bị huỷ trong vài phút** |
+| Simulation được POST muộn (hôm nay: 9.5 và 6.6 phút) | bị huỷ dưới p50 của platform | được chờ tới hết deadline riêng của nó |
+| Trần cứng (operator chờ tối đa) | 15 phút | 60 phút |
+
+**Vì sao 45 phút cho deadline riêng.** Trên 394 simulation đã hoàn tất: p99 = 34 phút, max = 67. 45 phút nằm **trên p99** ⇒ không cắt ngang một simulation mà platform đang thực sự làm việc. (67 phút của max là ngoại lệ đơn lẻ, và nó vẫn nằm dưới trần cứng 60 phút của drain.)
+
+**Vì sao trần cứng 60 phút.** Đây là câu trả lời cho *"operator bấm STOP thì chờ tối đa bao lâu?"*. Nó phải **lớn hơn** deadline riêng, nếu không thì drain hết trần trước khi deadline riêng kịp quyết định ⇒ cơ chế bảo vệ alpha biến mất. 60 > 45 là đúng thứ tự, và test `test_the_hard_cap_of_the_drain_is_longer_than_the_deadline_of_a_simulation` chốt thứ tự đó.
+
+**Vì sao cơ chế chống treo không bị chậm lại.** Simulation treo đã POST từ lâu ⇒ `posted_at` cũ ⇒ vượt deadline riêng ngay khi drain bắt đầu ⇒ bị huỷ trong vài phút, **không** phải chờ 45 phút. `dispatcher.drain()` gọi `_cancel_expired()` mỗi vòng, và `_cancel_expired()` lấy **claim** của registry **trước** khi `DELETE` ⇒ một simulation chỉ có **một** row, kể cả khi slot đang poll nó đúng lúc đó.
+
+**Trần của vòng poll cũng được tính lại.** `poll_simulation(budget=…)` nhận **phần đời còn lại** của riêng simulation đó (`posted_at + 45 phút − giờ hiện tại`), thay vì một ngân sách chung. Nhánh "poll budget exceeded" do đó **là** deadline riêng hết hạn, và `SUBMIT_POLL_BUDGET_SECONDS` (90 phút) chỉ còn là lưới an toàn tuyệt đối của vòng lặp.
+
+**Một thay đổi phụ đáng kể trong `poll_simulation`.** Trần được kiểm **sau** mỗi lần poll trả về "đang chạy", không phải **trước** request. Lý do: một simulation vừa xong khi hết hạn thì phải được **đọc ra** — nếu kiểm trước request, alpha đã tồn tại trên platform mà vẫn bị vứt đi.
 
 ## 16. Test offline: không login platform thật
 

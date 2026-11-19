@@ -2757,3 +2757,51 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 **Reusable in:** mọi hằng số cấu hình (`const.*`, env var, path) dùng làm default-arg — đặc biệt trong codebase có test monkeypatch hằng số. Nguyên tắc: **default-arg chỉ nên chứa hằng số thật sự bất biến**; hằng số cấu hình phải đọc ở call time.
 
 **Sentiment:** 7 — loại lỗi này không bao giờ lộ ra khi test truyền tham số tường minh, và hậu quả là **ghi vào thư mục thật của máy** giữa lúc test.
+
+## 2026-11-19T09:56:00Z | code-technique | score: 7
+
+**Where:** `Functions/constants.py::OUTCOME_CSV_PATH`, `Functions/submit/dispatcher.py::_run_slot` / `cancel_pending`
+
+**Pattern:** Phân loại kết quả theo **câu hỏi "ngày mai có gì để submit không"**, không theo "lỗi hệ thống hay lỗi alpha".
+
+**Why:** `outcome` trong project này gộp 2 trục: *ai sai* (hệ thống / chính sách / alpha) và *còn gì để làm tiếp*. `submitable.csv` là file của trục thứ hai: mọi dòng trong đó là một alpha **đã tồn tại** với `alpha_id`, chỉ đang chờ quota hoặc hệ thống submit. Gộp "simulation bị xoá" (không có alpha) vào cùng outcome `submit_error` đã vi phạm contract đó ⇒ 2 dòng rỗng mọi chỗ nằm trong file mà người vận hành sẽ mở ra để submit.
+
+**Reusable in:** Mọi taxonomy kết quả có file đầu ra theo "trạng thái hành động". Quy tắc: **một dòng trong file "để làm tiếp" phải mang đủ thông tin để làm tiếp** (ở đây là `alpha_id`). Dòng nào không mang được ⇒ sang nhánh "hết việc". Và **câu trong `reason` phải kiểm được bằng dữ kiệu**: "Thử lại ngày mai" chỉ đúng nếu ngày mai có cái gì đó để thử lại.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao dòng này không có `alpha_id` mà lại nằm trong file submitable"; câu trả lời là outcome taxonomy gộp hai trục.
+
+## 2026-11-19T09:56:00Z | code-technique | score: 8
+
+**Where:** `Functions/submit/dispatcher.py` (3 nhánh ghi row), `Functions/constants.py::OUTCOME_REASON` / `OUTCOME_CSV_PATH`
+
+**Pattern:** Outcome mới phải được thêm vào **cả ba** chỗ cùng lúc: `OUTCOME_REASON` (reason mặc định), `OUTCOME_CSV_PATH` (file đích), và **map trong test** (`tests/conftest.py`, `tests/test_submit_smoke.py::CSVS`, `tests/test_scenario_offline.py`).
+
+**Why:** `OUTCOME_CSV_PATH` được monkeypatch trong fixture của test (map được build lúc import), nên thêm outcome mới vào `constants.py` mà quên test map ⇒ `KeyError` trong `result_store.save_results` (`self.outcome_csv_path[outcome]`). Ba map này phải khớp nhau, và không có test nào bắt được sự lệch đó nếu outcome mới không xuất hiện trong test nào.
+
+**Reusable in:** Mọi taxonomy có "key → file" và được dựng lại ở nhiều nơi (hằng, fixture, mock). Mẹo: khi thêm một key mới, grep chính xác tên key đó trong toàn repo trước khi chạy test — 3 map phải cùng lúc.
+
+**Sentiment:** 8 — lỗi "thêm key thiếu ở map thứ hai" là loại lỗi mà test suite xanh vẫn không bắt được.
+
+## 2026-11-19T16:30:00Z | code-technique | score: 9
+
+**Where:** `Functions/submit/dispatcher.py` (`_run_slot`, `drain`, `_cancel_expired`), `Functions/submit/brain_api.py::poll_simulation`, `Functions/constants.py`
+
+**Pattern:** **Deadline phải trỏ về đúng vật thể nó bảo vệ — dùng `posted_at` (monotonic) làm mốc riêng cho từng simulation, không dùng mốc chung của drain.**
+
+**Why:** Deadline chung của drain là deadline **tương đối** với từng simulation: càng được POST muộn thì càng bị cắt sớm. Run thật 2026-11-19: drain bắt đầu 10:16:47 với trần 900 s ⇒ deadline 10:31:47; alpha POST lúc 10:22:16 (9.5 phút) và 10:25:08 (6.6 phút) bị huỷ, trong khi p50 của platform là 7 phút ⇒ **2 alpha khoẻ bị giết**. Sửa: `item["posted_at"] = time.monotonic()` lúc POST; `poll_simulation(budget=…)` nhận **phần đời còn lại** của chính simulation đó; `drain()` gọi `_cancel_expired()` mỗi vòng để huỷ đúng cái nào quá hạn.
+
+**Reusable in:** Mọi hàng đợi có deadline: job queue, connection pool, retry loop, worker slot. Nguyên tắc: **deadline tính từ mốc riêng của đối tượng** (`enqueued_at`, `opened_at`), không từ mốc của hàng đợi — trừ khi bạn *cố ý* muốn "dưới tải cao thì bỏ việc mới" (đó là một chính sách khác, phải nói rõ). Mẹo phụ: trần của một vòng lặp nên kiểm **sau** khi nhận kết quả "đang chạy", không phải trước request — nếu không, kết quả đã có sẽ bị bỏ qua.
+
+**Sentiment:** 9 — đây là loại lỗi mà không thấy được trong diff: code đúng, test xanh, nhưng **deadline của người này bị áp cho người khác**. Reviewer sẽ hỏi "tại sao alpha 6 phút bị huỷ" và phải đào tới timeline mới hiểu.
+
+## 2026-11-19T16:30:00Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py::_cancel_expired`
+
+**Pattern:** **Lấy claim TRƯỚC, hành động SAU** — và hành động bên ngoài (HTTP DELETE) không được nằm trong critical section.
+
+**Why:** `_cancel_expired()` chạy trong vòng `drain()` — cùng lúc với các slot đang poll. Nếu nó `DELETE` trước rồi mới lấy claim, thì slot đang poll simulation đó sẽ thấy 404 và tự viết row ⇒ **hai row cho một simulation**. Thứ tự đúng: `registry.complete()` (claim) → `cancel_simulation()` (DELETE) → `save_failure()` (row). Claim đảm bảo chỉ một bên viết row.
+
+**Reusable in:** Mọi cơ chế "thu hồi tài nguyên mà người khác đang giữ": lease hết hạn, retry sau timeout, failover. Nguyên tắc: **claim phải là thao tác đầu tiên**, và phần I/O chậm (HTTP, ghi đĩa) nên nằm **ngoài** lock nếu có thể — ở đây `save_failure` vẫn giữ `self._lock` vì nó ghi file CSV dùng chung.
+
+**Sentiment:** 7 — "claim trước, hành động sau" là mẹo nhỏ nhưng cứu khỏi double-write; đã có tiền lệ ở `cancel_pending` (2026-11-18) nênnay áp lại cho deadline riêng.

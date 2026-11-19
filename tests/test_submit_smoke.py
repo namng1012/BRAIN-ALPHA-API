@@ -44,6 +44,7 @@ CSVS = {
     "sharpe_below_threshold": "failed_submit.csv",
     "sharpe_negative": "failed_submit.csv",
     "simulation_error": "failed_submit.csv",
+    "simulation_cancelled": "failed_submit.csv",
 }
 
 

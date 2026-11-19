@@ -3301,3 +3301,65 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Impact on reported results:** Số alpha **được đo** (có metrics, có sharpe) của một run không đổi. Số **dòng trong CSV** của run bị dừng với simulation treo **tăng** (trước: 0 dòng cho các alpha treo; sau: 1 dòng `submit_error` cho mỗi cái). Tức là "alphas processed" trong `run summary` của một run bị dừng sẽ **cao hơn** trước đây, dù số alpha thực sự sinh ra không đổi ⇒ **không so sánh được** giữa hai nhóm run (run bị dừng với treo vs run tự nhiên kết thúc). Ngoài ra: sau khi huỷ, platform **không còn** giữ slot đồng thời cho các simulation treo đó ⇒ run kế tiếp không còn trả giá bằng 429 vì lý do này.
 
 **Sentiment:** 8 — thay đổi này ảnh hưởng trực tiếp một số liệu báo cáo (số dòng CSV của run bị dừng) và thay đổi hành vi quan sát được của platform (slot đồng thời được giải phóng sớm hơn).
+
+## 2026-11-19T09:56:00Z | methodology | score: 9
+
+**Decision:** Một simulation bị **huỷ** trên platform (`DELETE /simulations/{id}` → HTTP 200) được ghi với outcome mới `simulation_cancelled` ⇒ **`failed_submit.csv`**, không phải `submitable.csv`.
+
+**Alternatives considered:**
+- Giữ `submit_error` ⇒ `submitable.csv` (bản cũ): rejected — `submitable.csv` có contract là **mọi dòng đều là một alpha đã tồn tại** (có `alpha_id`) và chỉ đang chờ quota/submit. Một simulation đã bị xoá **không có alpha**, và ngày mai pipeline sinh expression **ngẫu nhiên mới** chứ không thử lại alpha đã xoá ⇒ lý do "Thử lại ngày mai" là sai thực tế.
+- Dùng lại `simulation_error`: rejected — `simulation_error` là lỗi **POST** thất bại (platform không nhận payload); `simulation_cancelled` là simulation **đã chạy** rồi bị xoá. Hai sự kiện khác nhau, reviewer sẽ hỏi vì sao log gộp.
+- Để nguyên `submit_error` nhưng sửa câu reason: rejected — sửa câu chữ mà giữ sai **file** thì vẫn sai; file là thứ máy đọc để quyết định, và một dòng không có `alpha_id` trong `submitable.csv` thì không submit được.
+
+**Rationale:** Ranh giới của `submitable.csv` là "alpha tồn tại, chờ submit"; ranh giới của `failed_submit.csv` là "không có alpha". Câu hỏi quyết định không phải "lỗi hệ thống hay lỗi alpha" (cả hai là lỗi hệ thống ở đây) mà là **"ngày mai có gì để submit không"** — câu trả lời là không ⇒ row thuộc `failed_submit.csv`. Nhánh `timeout` (poll request timeout / 503) giữ nguyên `submit_error` ⇒ `submitable.csv`, vì ở đó simulation **còn sống** trên platform và alpha **có thể** còn được sinh ra.
+
+**Impact on reported results:** Run 2026-11-19: `session_submitable.csv` (2 dòng) → xoá; 2 dòng chuyển vào `session_failed_submit.csv` với `outcome=simulation_cancelled` (tổng `failed_submit.csv`: 4 → 6 dòng). Tổng số alpha của run **không đổi** (6), quota **không đổi** (0/4). Chỉ có **phân nhánh** thay đổi. Nếu sau này trả `SUBMIT_DRAIN_TIMEOUT_SECONDS` về 900 s thì đây là hàng mẫu để đối chiếu.
+
+**Sentiment:** 9 — sửa một contract bị vi phạm ngầm trong 2 file kết quả; câu hỏi "ngày mai có gì để submit không" là câu hỏi đúng, và nó áp dụng cho mọi outcome không có `alpha_id`.
+
+## 2026-11-19T09:56:00Z | methodology | score: 8
+
+**Decision:** Trần drain (`SUBMIT_DRAIN_TIMEOUT_SECONDS` = 900 s) được đo từ lúc drain **bắt đầu** (mốc chung cho mọi simulation), không phải từ lúc từng simulation được POST.
+
+**Alternatives considered:**
+- Trừ riêng thời gian đã chạy của từng simulation (deadline cá nhân = POST time + 900 s): đúng hơn về mặt mất alpha, nhưng làm trần drain **không còn là trần** — một simulation được POST sau khi drain bắt đầu sẽ có deadline riêng chưa tới, nên `drain()` không bao giờ hết trần ⇒ mất chính cái cơ chế chống treo của §15.1.
+- Nâng trần drain lên ≥ trần poll (5400 s): rejected — đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
+- Giữ nguyên 900 s: giữ được cơ chế chống treo, nhưng vẫn giết simulation đang chạy bình thường ⇒ **mất alpha thật** (2 alpha ngày 2026-11-19).
+
+**Rationale:** Đo trên 394 simulation đã hoàn tất (2026-11-15..17): p50 = 7 phút, p90 = 16, p99 = 34, max = 67. Run 2026-11-19: deadline chung của drain = 10:31:47; alpha #4 bị huỷ ở 9.5 phút, alpha #5 ở 6.6 phút — cả hai **dưới p90**, tức là cả hai còn đang chạy bình thường và bị giết oan. Một trần chung theo thời điểm drain bắt đầu là trần **tương đối** với từng simulation: càng được POST muộn thì càng bị cắt sớm.
+
+**Impact on reported results:** Chưa thay đổi hành vi — đây là **phát hiện**, chưa phải quyết định đã áp dụng. Cần operator chọn giữa (a) trần chung 900 s, (b) trần cá nhân theo POST time nhưng có trần tổng, (c) trần drain dài hơn.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "vì sao 2 simulation mới 6 phút bị giết trong khi p50 là 7 phút"; câu trả lời nằm ở việc deadline là **chung**, không phải **riêng**.
+
+## 2026-11-19T16:30:00Z | methodology | score: 9
+
+**Decision:** Deadline của một simulation được tính từ **lúc chính nó được POST** (`SUBMIT_SIMULATION_DEADLINE_SECONDS` = 2700 s = 45 phút), tách khỏi trần cứng của drain (`SUBMIT_DRAIN_TIMEOUT_SECONDS` = 3600 s = 60 phút). Deadline riêng quyết định trong hầu hết các ca; trần cứng chỉ cắt cái đuôi.
+
+**Alternatives considered:**
+- Deadline chung của drain (bản cũ, 900 s): rejected — đã chứng minh hỏng trên run thật: 2 alpha khoẻ (9.5 và 6.6 phút, dưới p50 = 7 phút của platform) bị huỷ vì deadline của drain tới trước.
+- Deadline riêng nhưng **không** có trần cứng: rejected — một run có nhiều alpha sẽ kéo drain ra không xác định; operator không có con số để chờ.
+- Deadline riêng = 3600 s, trần cứng = 5400 s: rejected — trần cứng 90 phút là trả lại đúng cái đã xảy ra ngày 2026-11-17 (operator dừng run rồi chờ 90 phút).
+- Deadline riêng = 3600 s, trần cứng = 3600 s: rejected — bằng nhau thì trần cứng không bao giờ là "cứng hơn", và test thứ tự sẽ fail.
+- Deadline riêng = 1800 s (30 phút): rejected — dưới p99 = 34 phút của runtime đo được ⇒ cắt ngang simulation thật.
+- Deadline riêng = 2700 s (45 phút): **chọn** — trên p99 = 34 phút ⇒ không cắt ngang simulation platform đang làm việc; max = 67 phút là ngoại lệ đơn lẻ, được trần cứng 60 phút bảo vệ.
+
+**Rationale:** Nguyên tắc: **mọi deadline phải trỏ về đúng thứ nó bảo vệ**. Deadline của một simulation phải trỏ về *thời gian sống của simulation đó* (đo từ POST), không phải *thời gian của drain* — nếu không, thứ bị cắt oan là cái được POST muộn nhất, tức là cái vừa mới bắt đầu. Trần cứng của drain trả lời câu hỏi khác: "operator chờ tối đa bao lâu", nên nó là trần **tuyệt đối** cho mọi thứ.
+
+**Impact on reported results:** Run 2026-11-19 chạy lại với code này sẽ: alpha #4 (POST 10:22:16) và #5 (POST 10:25:08) được chờ tới 11:07:16 và 11:10:08 thay vì bị huỷ lúc 10:31:47 ⇒ 2 alpha có thể lọt qua p50. Trần cứng 60 phút thay cho 15 ⇒ operator chờ tối đa 60 phút thay vì 15, nhưng thực tế run kết thúc sớm hơn vì deadline riêng quyết định. **Đây là thay đổi thời gian, không phải thay đổi số liệu** — không có alpha nào được thêm/bớt khỏi tập kết quả, chỉ là 2 alpha bị mất sẽ không còn bị mất.
+
+**Sentiment:** 9 — reviewer sẽ hỏi "deadline của ai?"; câu trả lời ("của chính simulation đó, đo từ lúc nó được POST") là thứ phân biệt một deadline thật với một deadline chung.
+
+## 2026-11-19T16:30:00Z | methodology | score: 7
+
+**Decision:** Trần của vòng poll được kiểm **sau** mỗi lần poll trả về "đang chạy", không phải **trước** request.
+
+**Alternatives considered:**
+- Kiểm trước request (bản cũ): rejected — một simulation vừa xong đúng lúc hết hạn sẽ bị vứt đi mà alpha của nó **đã tồn tại** trên platform ⇒ mất alpha một cách im lặng, và alpha đó không ai lấy measurement.
+- Kiểm sau khi nhận "đang chạy": **chọn** — alpha đã xong luôn được đọc ra; chỉ khi platform còn nói "đang chạy" mới tính là hết hạn.
+
+**Rationale:** Thứ tự "kiểm deadline" và "đọc kết quả" quyết định có mất alpha hay không. Deadline là điều kiện để **tiếp tục chờ**, không phải điều kiện để **bỏ qua kết quả đã có**.
+
+**Impact on reported results:** Không ảnh hưởng số đã báo. Nó chỉ ảnh hưởng biên: một alpha xong trong khoảnh 1 giây quanh mốc hạn.
+
+**Sentiment:** 7 — thứ tự kiểm tra trong một vòng poll, nhỏ nhưng quyết định có mất alpha hay không.

@@ -588,28 +588,34 @@ class RunLogic:
     def drain_dispatcher(dispatcher, dispatcher_thread, stop_event):
         """Wait until the queues are empty and every slot is done.
 
-        The wait is BOUNDED. A simulation that the platform keeps at
-        `progress: 0.1` holds its slot for ever — the poll of one
-        simulation has its own budget (`SUBMIT_POLL_BUDGET_SECONDS`), but
-        that budget is LONGER than this drain (`SUBMIT_DRAIN_TIMEOUT_SECONDS`
-        is 900 s, the poll budget is 5400 s) — so a run that waits for the
-        slots without a deadline never writes its CSVs and never mails its
-        summary. That is exactly what happened to a real run on 2026-11-17:
-        the operator stopped the run and waited three hours for a summary
-        that could not come, because two simulations never finished.
+        The wait is BOUNDED, on two levels:
 
-        `join(timeout=...)` is what makes the deadline real: a `join()`
+        - Each simulation has its OWN deadline
+          (`SUBMIT_SIMULATION_DEADLINE_SECONDS`), counted from the moment
+          it was POSTed. `dispatcher.drain()` enforces it while it waits: a
+          simulation over its deadline is cancelled on the platform and
+          written down, and the slot polling it is freed. A deadline shared
+          by the whole drain would be a deadline RELATIVE to the drain, so a
+          simulation posted late would be cut early — measured on the real
+          run of 2026-11-19, where two healthy alphas of 9.5 and 6.6 min
+          were cancelled by a 900 s budget that belonged to the drain and
+          not to them.
+        - The drain itself has a HARD cap (`SUBMIT_DRAIN_TIMEOUT_SECONDS`),
+          which is the answer to "the operator asked to stop — how long may
+          they wait?". It is larger than the per-simulation deadline, so the
+          per-simulation deadline normally decides and this cap only cuts
+          the tail.
+
+        `join(timeout=...)` is what makes the hard cap real: a `join()`
         without a timeout waits for the slot for ever, even after `drain`
         gave up. The slots are daemon threads, so the ones that are still
         working die with the process — the run does not hang on them.
 
         When the drain gives up, the simulations that are still on the
-        platform are CANCELLED: the drain timeout is shorter than the poll
-        budget, so the poll never reaches the branch that cancels them, and
-        a simulation left in the platform's queue keeps one of its seven
-        concurrency slots for the rest of the day. Every new simulation of
-        the next run pays for it with a 429. Walking away is what the
-        drain must not do.
+        platform are CANCELLED: a simulation left in the platform's queue
+        keeps one of its seven concurrency slots for the rest of the day.
+        Every new simulation of the next run pays for it with a 429.
+        Walking away is what the drain must not do.
         """
         deadline = time.monotonic() + const.SUBMIT_DRAIN_TIMEOUT_SECONDS
         finished = dispatcher.drain(timeout=max(0, deadline - time.monotonic()))

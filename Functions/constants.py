@@ -104,7 +104,12 @@ ALPHA_DIR = RESULTS_DIR / "alphas"
 # change on the platform, or the alpha itself.
 #   success_submit.csv   — submitted to the platform successfully
 #   submitable.csv       — passed the check, blocked by a system error
-#                          (no quota / 429): submit again tomorrow
+#                          (no quota / 429): submit again tomorrow.
+#                          EVERY row here carries an alpha_id: it is an
+#                          alpha that EXISTS on the platform and is only
+#                          waiting to be submitted. A simulation that was
+#                          cancelled never produced an alpha, so it goes to
+#                          failed_submit.csv (outcome simulation_cancelled).
 #   passcheck_unsubmitable.csv — passed the check but blocked by a platform
 #                          policy that has changed since: kept so no alpha
 #                          ever goes missing
@@ -395,14 +400,36 @@ SUBMIT_429_WAIT_SECONDS = 60
 # 2026-11-17: two simulations stuck at 10 % held the drain open for three
 # hours after the operator had stopped the run).
 #
-# The budget covers the WHOLE wait, not one request: the poll loop of a
-# simulation has its own budget (`SUBMIT_POLL_BUDGET_SECONDS`), and it is
-# LONGER than this one (5400 s against 900 s). So the drain gives up
-# before the poll does, and the branch that cancels a stuck simulation
-# inside the poll never runs — the simulations that are still on the
-# platform are cancelled by the run itself when it gives up (see
-# `SubmitDispatcher.cancel_pending`).
-SUBMIT_DRAIN_TIMEOUT_SECONDS = 900
+# This is the HARD cap of the whole drain: no simulation may live longer
+# than this inside the drain, whatever its own deadline says. It is the
+# answer to "the operator asked to stop — how long may they wait?" and it
+# is deliberately larger than `SUBMIT_SIMULATION_DEADLINE_SECONDS`, so the
+# per-simulation deadline is what normally decides, and this cap only ever
+# cuts the tail.
+SUBMIT_DRAIN_TIMEOUT_SECONDS = 3600
+
+# How long ONE simulation may live, counted from the moment it was POSTed
+# (not from the moment the drain started).
+#
+# Why it has to be counted from the POST: a deadline shared by every
+# simulation of the drain is a deadline RELATIVE to the drain, so a
+# simulation posted late is cut early. Measured on the real run of
+# 2026-11-19: the drain started at 10:16:47 with a 900 s budget, so its
+# deadline was 10:31:47; the alpha posted at 10:22:16 (9.5 min old) and
+# the one posted at 10:25:08 (6.6 min old) were both cancelled while
+# they were still running normally — the platform's own p50 is 7 min and
+# its p90 is 16 min. Two healthy alphas were killed by a clock that had
+# nothing to do with them.
+#
+# 45 min is above the p99 of the measured runtimes (34 min, over 394
+# finished simulations), so a simulation the platform is really working
+# on is never truncated by it. The slowest simulation ever measured (67
+# min) is above it, but that one is a single outlier — and the hard cap
+# of the drain (60 min) is what bounds it. A simulation parked at
+# `progress: 0.1` (2026-11-17: two of them sat there for three hours) is
+# over this budget within minutes of the drain starting, and is cancelled
+# at once — the anti-hang mechanism keeps its speed.
+SUBMIT_SIMULATION_DEADLINE_SECONDS = 2700
 
 # The check in a 403 body that means "no submission quota left today". Only
 # this one counts as a system error (tomorrow it can be submitted again);
@@ -443,6 +470,7 @@ OUTCOME_REASON = {
     "sharpe_below_threshold": "Sharpe không vượt ngưỡng 1.0 nên không đủ điều kiện submit.",
     "sharpe_negative": "Sharpe âm (< -1.0) — sai dấu; đã nạp bản reverse vào hàng đợi ưu tiên cho lượt simulate sau.",
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
+    "simulation_cancelled": "Simulation đã bị huỷ trên platform (DELETE /simulations) trước khi sinh ra alpha — không có alpha_id, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này.",
     "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại và check lại, chưa có kết luận nào về alpha.",
 }
 
@@ -461,6 +489,7 @@ OUTCOME_CSV_PATH = {
     "sharpe_below_threshold": FAILED_CSV_PATH,
     "sharpe_negative": FAILED_CSV_PATH,
     "simulation_error": FAILED_CSV_PATH,
+    "simulation_cancelled": FAILED_CSV_PATH,
     "measurement_error": SUBMITABLE_CSV_PATH,
 }
 

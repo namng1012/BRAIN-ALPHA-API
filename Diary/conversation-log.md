@@ -5498,3 +5498,41 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** none
 
 **Sentiment:** 2 — breadcrumb thường lệ, không có gì mới ngoài xác nhận.
+
+## 2026-11-19T09:56:00Z | chat-summary | score: 9
+
+**Request:** "`results/2026-11-19/session_submitable.csv` bạn thấy lỗi không ?? đây là kết quả hôm nay đáng lẽ nó phải được đưa vào `results/2026-11-19/session_failed_submit.csv`"
+
+**Outcome:** Người dùng đúng. 2 dòng trong `session_submitable.csv` có `alpha_id` **rỗng** và sharpe rỗng — lý do là "simulation đã bị huỷ trên platform (HTTP 200) … Thử lại ngày mai". Simulation bị xoá thì **không có alpha**, và ngày mai pipeline sinh expression ngẫu nhiên mới chứ không thử lại ⇒ "Thử lại ngày mai" sai thực tế, và `submitable.csv` (mọi dòng đều là alpha đã tồn tại) bị vi phạm contract. Sửa: outcome mới `simulation_cancelled` ⇒ `failed_submit.csv`, dùng ở 3 nhánh (`cancel_pending`, `poll budget exceeded`, `simulation gone 404`); nhánh `timeout` giữ nguyên `submit_error` (simulation còn sống). Phát hiện thêm **root cause tầng 2**: trần drain 900 s đo từ lúc drain bắt đầu (deadline chung 10:31:47) nên huỷ alpha #4 ở 9.5 phút và #5 ở 6.6 phút — dưới p50 = 7 phút của platform, tức cả hai còn chạy bình thường và bị giết oan. **494/494 test pass.** File kết quả hôm nay đã sửa lại: `session_submitable.csv` xoá, 2 dòng vào `session_failed_submit.csv`, `submitable.csv` xoá.
+
+**Files touched:**
+- `Functions/constants.py` (`simulation_cancelled` trong `OUTCOME_REASON` + `OUTCOME_CSV_PATH`, comment contract `submitable.csv`)
+- `Functions/submit/dispatcher.py` (3 nhánh → `simulation_cancelled`, reason mới)
+- `tests/conftest.py`, `tests/test_submit_smoke.py`, `tests/test_scenario_offline.py` (map outcome)
+- `tests/test_anti_hang.py` (3 test: file đích + outcome + `alpha_id` rỗng + `submitable.csv` rỗng)
+- `Docs/notify.md` (§15.1.1, §15.2, §15.3 mới)
+- `results/2026-11-19/failed_submit.csv`, `session_failed_submit.csv`, `session_alphas.csv` (2 dòng chuyển nhánh; `submitable.csv` + `session_submitable.csv` xoá)
+- `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** (1) Tầng 2 — giữ trần drain chung 900 s, hay đổi sang deadline cá nhân theo POST time (cần trần tổng để không mất cơ chế chống treo §15.1)? (2) Các file `results/` có được commit hay `.gitignore`?
+
+**Sentiment:** 9 — người dùng bắt được lỗi bằng mắt thường đọc CSV; lỗi này là **vi phạm contract**, không phải lỗi style, và nó đã nằm trong 2 file kết quả thật.
+
+## 2026-11-19T16:35:00Z | chat-summary | score: 9
+
+**Request:** Tiếp tục từ khảo sát — chọn **deadline cá nhân** cho tầng 2, và "tự quyết trần tổng cho tối ưu".
+
+**Outcome:** Đã implement tầng 2 đầy đủ. **Deadline cá nhân**: mỗi simulation lưu `posted_at` (monotonic) lúc POST; `poll_simulation(budget=…)` nhận **phần đời còn lại** của chính nó; `drain()` gọi `_cancel_expired()` mỗi vòng để huỷ đúng cái nào quá hạn (claim trước, DELETE sau ⇒ không double-row). **Trần tổng** tôi tự quyết: `SUBMIT_DRAIN_TIMEOUT_SECONDS` 900 → **3600 s (60 phút)**, `SUBMIT_SIMULATION_DEADLINE_SECONDS` = **2700 s (45 phút, từ lúc POST)**. Lý do: 45 phút > p99 = 34 phút của runtime đo được (394 simulation) ⇒ không cắt ngang simulation thật; trần cứng 60 phút > 45 ⇒ thứ tự đúng (có test chốt: `test_the_hard_cap_of_the_drain_is_longer_than_the_deadline_of_a_simulation`). **Thay đổi phụ trong `poll_simulation`**: trần kiểm **sau** mỗi poll "đang chạy", không phải trước request — nếu không, một alpha vừa xong đúng lúc hết hạn bị vứt đi mà alpha đó đã tồn tại trên platform. **497/497 test pass** (3 test mới trong `test_anti_hang.py`).
+
+**Files touched:**
+- `Functions/constants.py` (`SUBMIT_SIMULATION_DEADLINE_SECONDS` mới, `SUBMIT_DRAIN_TIMEOUT_SECONDS` 900→3600, comment giải thích)
+- `Functions/submit/dispatcher.py` (`item["posted_at"]`, `_cancel_expired()`, `drain()` gọi nó, budget của poll = phần đời còn lại, `expired_by` để reason nói đúng hạn nào hết)
+- `Functions/submit/brain_api.py` (`poll_simulation`: trần kiểm sau poll "đang chạy")
+- `main.py` (docstring `drain_dispatcher` mô tả 2 tầng deadline)
+- `tests/test_anti_hang.py` (3 test mới + cập nhật 2 test cũ)
+- `Docs/notify.md` (§15.1, §15.1.1, §15.2 bảng "bốn tầng", §15.3 phần "Sửa tầng 2")
+- `Diary/methodology.md` (2 entry), `Diary/code-technique.md` (2 entry), `Diary/conversation-log.md`
+
+**Open questions:** (1) Chưa chạy lại online để xác nhận deadline 45 phút không cắt ngang alpha nào — cần một run thật có alpha > 20 phút. (2) `results/` có được commit hay `.gitignore`?
+
+**Sentiment:** 9 — hai lỗi (phân loại + deadline) tìm ra từ một quan sát bằng mắt của operator; lỗi thứ hai là loại **code đúng, test xanh, nhưng deadline của người này bị áp cho người khác** — loại lỗi mà reviewer phải đào timeline mới thấy.

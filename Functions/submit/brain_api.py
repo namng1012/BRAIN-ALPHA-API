@@ -147,18 +147,17 @@ class BrainAPI:
         loop has no end, so the slot has no end. The budget is the end of
         the loop — when it is spent the poll gives up and says so, so the
         caller can cancel the simulation and take the slot back.
+
+        The budget is checked AFTER a poll that says "still running", not
+        before the request: a simulation that is already done must be read
+        out even when its budget is spent. Otherwise a simulation that
+        finished just after its deadline would be thrown away with its
+        alpha still on the platform.
         """
         deadline = None
         if budget is not None:
             deadline = time.monotonic() + budget
         while True:
-            if deadline is not None and time.monotonic() > deadline:
-                # The platform has had the whole budget and the simulation is
-                # still not done. The poll gives up: it is not going to
-                # answer, and a slot that waits for it is a slot that is
-                # lost for the rest of the run.
-                return {"alpha_id": None, "error": "poll budget exceeded",
-                        "running": False}
             with self.guard._lock:
                 observed = self.guard.refresh_count
                 session = self.guard.session
@@ -230,6 +229,13 @@ class BrainAPI:
                 # Retry-After above 0: still running. No `alpha` in the body yet.
                 return {"alpha_id": None, "running": True, "retry_after": retry_after}
             time.sleep(retry_after)
+            if deadline is not None and time.monotonic() > deadline:
+                # The platform has had the whole budget and the simulation is
+                # still not done. The poll gives up: it is not going to
+                # answer, and a slot that waits for it is a slot that is
+                # lost for the rest of the run.
+                return {"alpha_id": None, "error": "poll budget exceeded",
+                        "running": False}
 
     # -- 2. Measurement ------------------------------------------------------
 

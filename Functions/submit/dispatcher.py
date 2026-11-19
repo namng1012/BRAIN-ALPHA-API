@@ -264,6 +264,14 @@ class SubmitDispatcher:
             # sweep takes the simulation over, the row it writes carries the
             # time of the POST, not the time of the recovery.
             item["simulated_at"] = simulated_at
+            # The moment of the POST on the monotonic clock: the deadline of
+            # THIS simulation is counted from here, not from the moment the
+            # drain started. A deadline shared by the whole drain is a
+            # deadline relative to the drain, so a simulation posted late is
+            # cut early (measured 2026-11-19: two healthy alphas of 9.5 and
+            # 6.6 min were cancelled by a 900 s budget that belonged to
+            # nobody in particular).
+            item["posted_at"] = time.monotonic()
             self.registry.track(progress_url, item)
             # Count the alpha as simulated ONLY after POST succeeds (HTTP 2xx),
             # not when generate produces the expression.
@@ -273,9 +281,29 @@ class SubmitDispatcher:
             # polling, the guard re-logins once and polls the same URL, so
             # the alpha_id of the interrupted simulation is still recovered
             # instead of simulating it again.
-            result = self.api.poll_simulation(progress_url,
-                                              timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
-                                              budget=const.SUBMIT_POLL_BUDGET_SECONDS)
+            #
+            # The budget of the poll is the REST of the life of THIS
+            # simulation, counted from its own POST — not a budget shared by
+            # the whole run. A shared budget is a budget relative to whoever
+            # started the poll, so a simulation posted late is cut early
+            # (measured 2026-11-19: two healthy alphas of 9.5 and 6.6 min
+            # were cancelled by a deadline that belonged to the drain and not
+            # to them). `SUBMIT_POLL_BUDGET_SECONDS` stays as the absolute
+            # backstop of the loop itself.
+            remaining = (item["posted_at"]
+                         + const.SUBMIT_SIMULATION_DEADLINE_SECONDS
+                         - time.monotonic())
+            # Which deadline ended the poll: the life of this simulation, or
+            # the backstop of the loop. The reason has to say it, or the
+            # reader cannot tell a simulation that ran out of time from one
+            # that the platform stopped answering.
+            expired_by = ("thời hạn của riêng nó"
+                          if remaining < const.SUBMIT_POLL_BUDGET_SECONDS
+                          else "ngân sách poll")
+            result = self.api.poll_simulation(
+                progress_url,
+                timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
+                budget=min(const.SUBMIT_POLL_BUDGET_SECONDS, max(remaining, 0.01)))
             if self.guard.dead:
                 self.session_dead = True
                 self._log({"alpha_id": None, "source": item["source"],
@@ -302,13 +330,19 @@ class SubmitDispatcher:
                     # occupies one of its concurrency slots (the limit is 7)
                     # and makes every new simulation of the run pay for it
                     # with a 429. This is a SYSTEM error, not a verdict on
-                    # the alpha — the expression is not what is wrong.
+                    # the alpha — the expression is not what is wrong. But the
+                    # simulation is GONE: it was deleted, it never produced
+                    # an alpha, and tomorrow the run draws a NEW expression
+                    # instead of retrying this one. So the row goes to
+                    # failed_submit.csv, not to submitable.csv.
                     status = self.api.cancel_simulation(progress_url)
-                    reason = ("Poll budget hết hạn — nền tảng không hoàn tất "
-                              "simulation trong thời hạn, simulation đã bị huỷ "
-                              f"(HTTP {status}). Đây là lỗi hệ thống, không phải lỗi "
-                              "của alpha. Thử lại ngày mai.")
-                    outcome = "submit_error"
+                    reason = (f"Simulation {expired_by} đã hết hạn "
+                              f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc "
+                              f"POST) — nền tảng không hoàn tất trong thời hạn, "
+                              f"simulation đã bị huỷ (HTTP {status}). Không có alpha "
+                              "nào được tạo ra, ngày mai sẽ sinh expression khác chứ "
+                              "không thử lại alpha này.")
+                    outcome = "simulation_cancelled"
                 elif result.get("error") == "timeout":
                     # The platform stopped answering the poll. The
                     # simulation keeps running on its side, so the alpha
@@ -324,13 +358,15 @@ class SubmitDispatcher:
                 elif result.get("error") == "simulation gone (HTTP 404)":
                     # The simulation is gone from the platform: it was
                     # deleted (by the run that cancelled it, or by the
-                    # platform itself). The expression is not what is
-                    # wrong — the SYSTEM is — so it goes to submitable.csv
-                    # with the other system errors.
+                    # platform itself). It never produced an alpha, so
+                    # there is nothing to submit tomorrow — the row goes to
+                    # failed_submit.csv, like every other row without an
+                    # alpha_id.
                     reason = ("Simulation không còn trên nền tảng (HTTP 404) — đã bị "
-                              "huỷ hoặc bị nền tảng dọn. Đây là lỗi hệ thống, không phải "
-                              "lỗi của alpha. Thử lại ngày mai.")
-                    outcome = "submit_error"
+                              "huỷ hoặc bị nền tảng dọn. Không có alpha nào được tạo "
+                              "ra, ngày mai sẽ sinh expression khác chứ không thử lại "
+                              "alpha này.")
+                    outcome = "simulation_cancelled"
                 else:
                     reason = f"Simulation không sinh ra alpha: {result.get('error')}"
                     outcome = "simulation_error"
@@ -943,11 +979,22 @@ class SubmitDispatcher:
         A dead session ends the run by itself: the payloads that are still
         in the queue will never be processed, so waiting for the queue to
         empty would only burn the whole timeout.
+
+        While it waits, it also enforces the deadline of EACH simulation
+        (`SUBMIT_SIMULATION_DEADLINE_SECONDS`, counted from its own POST):
+        a simulation that is over its deadline is cancelled on the platform
+        and written down, and the slot polling it is freed by the 404 that
+        follows. Without that, the only deadline a simulation had was the
+        deadline of the WHOLE drain — a deadline relative to the drain, so a
+        simulation posted late was cut early (measured 2026-11-19: two
+        healthy alphas of 9.5 and 6.6 min were cancelled by a 900 s budget
+        that belonged to the drain, not to them).
         """
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.session_dead:
                 return True
+            self._cancel_expired()
             with self._lock:
                 idle = (
                     self._active == 0
@@ -960,10 +1007,50 @@ class SubmitDispatcher:
             time.sleep(0.05)
         return False
 
+    def _cancel_expired(self):
+        """Cancel the simulations that are over their own deadline.
+
+        The deadline of a simulation is counted from the moment it was
+        POSTed, so it means the same thing for a simulation posted at the
+        beginning of the run and for one posted at the end. A simulation
+        parked at `progress: 0.1` (measured 2026-11-17: two of them sat
+        there for three hours) is over its deadline within minutes of the
+        drain starting and is cancelled at once, so the anti-hang mechanism
+        keeps its speed.
+
+        The claim of the registry is taken FIRST, so a slot that is polling
+        the same simulation at this very moment loses the claim and does not
+        write a second row for it.
+        """
+        now = time.monotonic()
+        for item in self.registry.pending_items():
+            posted_at = item.get("posted_at")
+            if posted_at is None:
+                continue
+            if now - posted_at <= const.SUBMIT_SIMULATION_DEADLINE_SECONDS:
+                continue
+            progress_url = item.get("progress_url")
+            if progress_url is None:
+                continue
+            if not self.registry.complete(progress_url):
+                # A slot owns this simulation: it is polling it right now
+                # and it will write the row itself.
+                continue
+            status = self.api.cancel_simulation(progress_url)
+            reason = ("Simulation vượt quá thời hạn của riêng nó "
+                      f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc POST) "
+                      f"— đã bị huỷ trên platform (HTTP {status}). Không có alpha "
+                      "nào được tạo ra, ngày mai sẽ sinh expression khác chứ không "
+                      "thử lại alpha này.")
+            self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
+            with self._lock:
+                self.store.save_failure(item, item.get("simulated_at"), reason,
+                                        outcome="simulation_cancelled")
+
     def cancel_pending(self):
         """Cancel the simulations that are still on the platform.
 
-        Called when the drain gave up: the drain timeout
+        Called when the drain gave up: the hard cap of the drain
         (`SUBMIT_DRAIN_TIMEOUT_SECONDS`) is shorter than the poll budget
         (`SUBMIT_POLL_BUDGET_SECONDS`), so the poll never reaches the
         branch that cancels a stuck simulation on its own. Walking away
@@ -972,11 +1059,13 @@ class SubmitDispatcher:
         concurrency slots for the rest of the day — and every new
         simulation of the next run pays for it with a 429.
 
-        Every simulation that is cancelled here also gets its row: it is a
-        SYSTEM error (the expression is not what is wrong), so it goes to
-        submitable.csv — "try again tomorrow". The claim of the registry
-        is taken first, so a slot that is polling the same simulation at
-        the same moment does not write a second row for it.
+        Every simulation that is cancelled here also gets its row: it never
+        produced an alpha, so there is nothing to submit tomorrow — the row
+        goes to failed_submit.csv (outcome `simulation_cancelled`), NOT to
+        submitable.csv, whose every row is an alpha that exists on the
+        platform. The claim of the registry is taken first, so a slot that is
+        polling the same simulation at the same moment does not write a
+        second row for it.
 
         Returns the number of simulations that were cancelled.
         """
@@ -991,11 +1080,12 @@ class SubmitDispatcher:
                 continue
             status = self.api.cancel_simulation(progress_url)
             reason = ("Run kết thúc trước khi simulation xong — simulation đã bị "
-                      f"huỷ trên platform (HTTP {status}). Đây là lỗi hệ thống, "
-                      "không phải lỗi của alpha. Thử lại ngày mai.")
+                      f"huỷ trên platform (HTTP {status}). Không có alpha nào được "
+                      "tạo ra, ngày mai sẽ sinh expression khác chứ không thử lại "
+                      "alpha này.")
             self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
             with self._lock:
                 self.store.save_failure(item, item.get("simulated_at"), reason,
-                                        outcome="submit_error")
+                                        outcome="simulation_cancelled")
             cancelled += 1
         return cancelled

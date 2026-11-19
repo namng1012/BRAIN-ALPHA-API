@@ -85,6 +85,7 @@ def results_dir(tmp_path, monkeypatch):
         "sharpe_below_threshold": root / "failed_submit.csv",
         "sharpe_negative": root / "failed_submit.csv",
         "simulation_error": root / "failed_submit.csv",
+        "simulation_cancelled": root / "failed_submit.csv",
         "measurement_error": root / "submitable.csv",
     })
     # The retry waits are 30 s and 60 s in production; a test must not

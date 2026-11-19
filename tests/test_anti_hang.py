@@ -13,14 +13,18 @@ These tests pin the three layers of the defence:
    a simulation left in the platform's queue occupies one of its
    concurrency slots (the limit is 7) and makes every new simulation of
    the run pay for it with a 429;
-3. the alpha is written down as a SYSTEM error (`submit_error`), not as a
-   broken alpha: the expression is not what is wrong.
+3. the alpha is written down as `simulation_cancelled` — the simulation
+   was DELETED on the platform, so it never produced an alpha and there is
+   nothing to submit tomorrow. The row goes to failed_submit.csv, next to
+   the other rows without an alpha_id; it does NOT go to submitable.csv,
+   whose every row is an alpha that exists on the platform.
 
-And the layer that sits BELOW them: the drain of the run has a timeout
-(`SUBMIT_DRAIN_TIMEOUT_SECONDS`) that is SHORTER than the poll budget, so
-the budget of the poll never runs out in the very scenario it was written
-for. The run that gives up cancels the simulations that are still on the
-platform itself.
+And the layer that sits BELOW them: the drain of the run has a hard cap
+(`SUBMIT_DRAIN_TIMEOUT_SECONDS`), and each simulation has its OWN deadline
+(`SUBMIT_SIMULATION_DEADLINE_SECONDS`) counted from its own POST. The
+per-simulation deadline is what normally decides; the hard cap only cuts
+the tail. The drain that gives up cancels the simulations that are still
+on the platform itself.
 """
 
 import threading
@@ -82,7 +86,7 @@ def test_poll_gives_up_when_the_budget_is_spent(mock_brain):
 def test_a_stuck_simulation_is_cancelled_and_the_slot_is_taken_back(
     mock_brain, results_dir, monkeypatch
 ):
-    """The slot comes back, the simulation is cancelled, the alpha is a system error.
+    """The slot comes back, the simulation is cancelled, the row has no alpha.
 
     This is the scenario of the real run of 2026-11-17: the platform parked
     two simulations at 10 % and the run lost two of its three slots.
@@ -94,13 +98,17 @@ def test_a_stuck_simulation_is_cancelled_and_the_slot_is_taken_back(
 
     run_dispatcher(dispatcher, items=1, timeout=30)
 
-    rows = read_rows(results_dir / "submitable.csv")
+    # The simulation was cancelled on the platform, so it never produced an
+    # alpha: the row belongs to failed_submit.csv, next to the other rows
+    # without an alpha_id. It is NOT in submitable.csv, whose every row is
+    # an alpha that exists on the platform and is waiting to be submitted.
+    rows = read_rows(results_dir / "failed_submit.csv")
     assert len(rows) == 1
     row = rows[0]
-    # A system error, not a verdict on the alpha: the expression is not
-    # what is wrong, the platform is.
-    assert row["outcome"] == "submit_error"
-    assert "budget" in row["reason"].lower()
+    assert row["outcome"] == "simulation_cancelled"
+    assert "hạn" in row["reason"].lower()
+    assert row["alpha_id"] == ""
+    assert read_rows(results_dir / "submitable.csv") == []
     # The simulation was cancelled on the platform, so it does not keep
     # one of the platform's concurrency slots for the rest of the day.
     assert mock_brain.count("DELETE", "/simulations/") == 1
@@ -143,9 +151,10 @@ def test_the_run_keeps_going_after_a_stuck_simulation(mock_brain, results_dir, m
     stop_event.set()
     thread.join(timeout=30)
 
-    rows = read_rows(results_dir / "submitable.csv")
+    rows = read_rows(results_dir / "failed_submit.csv")
     assert len(rows) == 3
-    assert all(row["outcome"] == "submit_error" for row in rows)
+    assert all(row["outcome"] == "simulation_cancelled" for row in rows)
+    assert read_rows(results_dir / "submitable.csv") == []
     assert mock_brain.count("DELETE", "/simulations/") == 3
 
 
@@ -154,8 +163,8 @@ def test_the_drain_cancels_the_simulations_it_gives_up_on(
 ):
     """A run that gives up on its slots must not leave them on the platform.
 
-    The drain timeout (900 s) is SHORTER than the poll budget (5400 s), so
-    the branch that cancels a stuck simulation inside the poll never runs
+    The hard cap of the drain is SHORTER than the poll budget, so the
+    branch that cancels a stuck simulation inside the poll never runs
     in the scenario it was written for: the run stops while a simulation
     is still at `progress: 0.1`. A simulation left on the platform holds
     one of its seven concurrency slots for the rest of the day, and every
@@ -164,8 +173,10 @@ def test_the_drain_cancels_the_simulations_it_gives_up_on(
     So the run that gives up cancels the simulations itself.
     """
     # The poll budget is long: the drain is what gives up first, exactly
-    # as in production (900 s against 5400 s).
+    # as in production. The per-simulation deadline is long too, so it is
+    # the hard cap that decides here.
     monkeypatch.setattr(const, "SUBMIT_POLL_BUDGET_SECONDS", 3600)
+    monkeypatch.setattr(const, "SUBMIT_SIMULATION_DEADLINE_SECONDS", 3600)
     monkeypatch.setattr(const, "SUBMIT_DRAIN_TIMEOUT_SECONDS", 1)
     mock_brain.plan = {"simulate": "stuck", "stuck_retry_after": 0.2}
     dispatcher = _dispatcher(mock_brain, results_dir, slots=2)
@@ -209,11 +220,12 @@ def test_the_drain_cancels_the_simulations_it_gives_up_on(
         r = requests.get(f"{mock_brain.base_url}{path}", timeout=5)
         assert r.status_code == 404
 
-    # And each of them is written down: a SYSTEM error, not a verdict on
-    # the alpha.
-    rows = read_rows(results_dir / "submitable.csv")
+    # And each of them is written down: it never produced an alpha, so it
+    # is a row of failed_submit.csv, not of submitable.csv.
+    rows = read_rows(results_dir / "failed_submit.csv")
     assert len(rows) == 2
-    assert all(row["outcome"] == "submit_error" for row in rows)
+    assert all(row["outcome"] == "simulation_cancelled" for row in rows)
+    assert read_rows(results_dir / "submitable.csv") == []
 
 
 def test_a_simulation_cancelled_on_the_platform_ends_its_poll(
@@ -242,3 +254,117 @@ def test_a_simulation_cancelled_on_the_platform_ends_its_poll(
     assert result["alpha_id"] is None
     assert result["error"] == "simulation gone (HTTP 404)"
     assert not result["running"]
+
+
+# -- the deadline of ONE simulation -----------------------------------------
+
+def test_the_deadline_of_a_simulation_is_counted_from_its_own_post(
+    mock_brain, results_dir, monkeypatch
+):
+    """A simulation posted LATE must not be cut by an early deadline.
+
+    This is the defect of the real run of 2026-11-19: the drain started at
+    10:16:47 with a 900 s budget, so its deadline was 10:31:47. The alpha
+    posted at 10:22:16 was 9.5 min old and the one posted at 10:25:08 was
+    6.6 min old when they were cancelled — both below the platform's own
+    p50 of 7 min, both still running normally. The deadline belonged to
+    the DRAIN, not to them.
+
+    Here the drain starts long after the simulation was posted, and the
+    simulation is still alive: the per-simulation deadline has not passed,
+    so the drain must NOT cancel it.
+    """
+    monkeypatch.setattr(const, "SUBMIT_SIMULATION_DEADLINE_SECONDS", 60)
+    monkeypatch.setattr(const, "SUBMIT_POLL_BUDGET_SECONDS", 3600)
+    mock_brain.plan = {"simulate": "stuck", "stuck_retry_after": 0.2}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    item = {
+        "payload": {"type": "REGULAR", "settings": {},
+                    "regular": {"code": "add(field_0, b)"}},
+        "description": "alpha 0",
+        "expression": "add(field_0, b)",
+        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
+        "source": "original",
+        "reverse": None,
+    }
+    dispatcher.enqueue(item)
+
+    stop_event = threading.Event()
+    thread = threading.Thread(target=dispatcher.run, args=(stop_event,), daemon=True)
+    thread.start()
+
+    deadline = time.monotonic() + 30
+    while mock_brain.count("POST", "/simulations") < 1 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert mock_brain.count("POST", "/simulations") == 1
+
+    # The drain waits. The simulation is 60 s from its own deadline, and
+    # the drain does not touch it.
+    assert not dispatcher.drain(timeout=2)
+    assert mock_brain.count("DELETE", "/simulations/") == 0
+
+    stop_event.set()
+    dispatcher.cancel_pending()
+    thread.join(timeout=30)
+
+
+def test_a_simulation_over_its_own_deadline_is_cancelled_by_the_drain(
+    mock_brain, results_dir, monkeypatch
+):
+    """The deadline is per simulation, so the drain cancels it on its own.
+
+    A simulation parked at `progress: 0.1` (measured on the platform
+    2026-11-17: two of them sat there for three hours) is over its own
+    deadline within minutes of the drain starting. It must be cancelled
+    without waiting for the hard cap of the whole drain — that is what
+    keeps the anti-hang mechanism fast.
+    """
+    monkeypatch.setattr(const, "SUBMIT_SIMULATION_DEADLINE_SECONDS", 1)
+    monkeypatch.setattr(const, "SUBMIT_POLL_BUDGET_SECONDS", 3600)
+    mock_brain.plan = {"simulate": "stuck", "stuck_retry_after": 0.2}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    item = {
+        "payload": {"type": "REGULAR", "settings": {},
+                    "regular": {"code": "add(field_0, b)"}},
+        "description": "alpha 0",
+        "expression": "add(field_0, b)",
+        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
+        "source": "original",
+        "reverse": None,
+    }
+    dispatcher.enqueue(item)
+
+    stop_event = threading.Event()
+    thread = threading.Thread(target=dispatcher.run, args=(stop_event,), daemon=True)
+    thread.start()
+
+    # The drain waits long enough for the deadline of the simulation to
+    # pass — and the drain is still far from its own hard cap.
+    deadline = time.monotonic() + 30
+    while (mock_brain.count("DELETE", "/simulations/") < 1
+           and time.monotonic() < deadline):
+        time.sleep(0.05)
+
+    assert mock_brain.count("DELETE", "/simulations/") == 1
+    rows = read_rows(results_dir / "failed_submit.csv")
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "simulation_cancelled"
+    assert rows[0]["alpha_id"] == ""
+
+    stop_event.set()
+    dispatcher.cancel_pending()
+    thread.join(timeout=30)
+
+
+def test_the_hard_cap_of_the_drain_is_longer_than_the_deadline_of_a_simulation():
+    """The two levels of the drain are ordered, or the fast one is useless.
+
+    If the hard cap of the drain were SHORTER than the deadline of one
+    simulation, the drain would give up before the per-simulation deadline
+    could ever decide anything — and the whole point of the per-simulation
+    deadline (do not cut a simulation that was posted late) would be lost.
+    """
+    assert (const.SUBMIT_DRAIN_TIMEOUT_SECONDS
+            > const.SUBMIT_SIMULATION_DEADLINE_SECONDS)
