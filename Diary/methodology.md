@@ -3363,3 +3363,18 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Impact on reported results:** Không ảnh hưởng số đã báo. Nó chỉ ảnh hưởng biên: một alpha xong trong khoảnh 1 giây quanh mốc hạn.
 
 **Sentiment:** 7 — thứ tự kiểm tra trong một vòng poll, nhỏ nhưng quyết định có mất alpha hay không.
+
+## 2026-11-19T17:26:30Z | methodology | score: 8
+
+**Decision:** Một submission chỉ được coi là thành công khi **record của chính alpha** xác nhận: `status == "ACTIVE"`, `dateSubmitted != null`, `stage == "OS"`. HTTP 200/201/202/303/503 của `POST /alphas/{id}/submit` và của long poll `GET /alphas/{id}/submit` **không** phải verdict.
+
+**Alternatives considered:**
+- Tin HTTP 200 của long poll ⇒ rejected: 200 chỉ nghĩa là platform **nhận** request; 202 nghĩa là còn đang xử lý; 503 nghĩa là còn trong queue. Ba trạng thái này bị gộp làm một trong code cũ, và cả ba đều có thể đi kèm alpha **chưa** ACTIVE.
+- Chỉ dùng `GET /alphas/{id}` mà không poll `/submit` ⇒ rejected: `SELF_CORRELATION` chỉ có verdict trong long poll của `/submit` (`GET /alphas/{id}` giữ PENDING vĩnh viễn — đã quan sát trên alpha thật `results/2026-11-19/alphas/78YjmLP8.json`). Cần cả hai.
+- Không xác minh, chỉ ghi log 3 field ⇒ rejected: khi đó `success_submit.csv` vẫn ghi "submitted" cho một alpha chưa lên platform, và **quota bị commit oan** — quota 4/ngày là tài nguyên hữu hạn.
+
+**Rationale:** Quota 4/ngày là tài nguyên hữu hạn và không thể hoàn tác. Một alpha chưa được xác minh thì **không có bằng chứng** rằng nó đã lên platform ⇒ không được commit quota. Ba field lấy từ SDK cộng đồng (2026-08-30), **không** phải spec chính thức; nhưng chúng là trạng thái mà chính record của alpha đọc ra, nên client **tự kiểm chứng** được thay vì tin lời của endpoint.
+
+**Impact on reported results:** `success_submit.csv` giờ chỉ chứa alpha **thật sự** ACTIVE/OS. Alpha mà platform nhận nhưng không xác minh được rơi vào `submitable.csv` với `outcome=submit_indeterminate` — có `alpha_id` nên vẫn submit lại được, và **không** tốn quota. Số "submitted" trong mail tổng kết có thể **thấp hơn** trước đây trong các run mà platform trả 200 sớm: đó là số đúng, không phải số giảm.
+
+**Sentiment:** 8 — đổi trực tiếp định nghĩa "đã submit" và cách quota bị tiêu; đây là ranh giới quyền lực giữa "client tin platform" và "client tự xác minh".

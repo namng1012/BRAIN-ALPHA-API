@@ -714,13 +714,33 @@ class SubmitDispatcher:
             self.quota.release()
             raise
         if verdict["ok"]:
-            # Only now is quota consumed: the alpha is really on the
-            # platform.
-            outcome = "submitted"
-            reason = None
-            self.quota.commit()
-            if self.progress_tracker:
-                self.progress_tracker.update_submitted(1)
+            # The HTTP answer of the submit endpoint is NOT the verdict: the
+            # platform answers 201/202/303/503 when the submission is only
+            # QUEUED, and the long poll answers 200 as soon as it takes the
+            # request. The alpha's OWN record is what says it is really on
+            # the platform: status == ACTIVE, dateSubmitted set, stage == OS.
+            #
+            # The quota is committed only on that proof. An alpha the
+            # platform has not confirmed does not consume a quota slot, and
+            # it keeps its id, so it can be submitted again another day.
+            verified = self.api.verify_submitted(alpha_id)
+            if verified["verified"]:
+                outcome = "submitted"
+                reason = None
+                self.quota.commit()
+                if self.progress_tracker:
+                    self.progress_tracker.update_submitted(1)
+            else:
+                outcome = "submit_indeterminate"
+                reason = (f"BRAIN nhận lệnh submit nhưng alpha chưa được xác minh "
+                          f"trên platform (status={verified['status']}, "
+                          f"stage={verified['stage']}, "
+                          f"dateSubmitted={'có' if verified['date_submitted'] else 'chưa'}). "
+                          "Chưa rõ alpha đã lên platform hay chưa, nên KHÔNG tốn quota "
+                          "và không ghi là đã submit. Alpha vẫn tốt, thử lại ngày mai.")
+                self.quota.release()
+                self._event(f"       [INDETERMINATE] {alpha_id} accepted but not "
+                            f"verified — no quota consumed")
         elif verdict["error"] == "throttled":
             # 429: the submit system of BRAIN is congested. A system error,
             # not an error of the alpha — this alpha is still good and can
@@ -746,7 +766,20 @@ class SubmitDispatcher:
             # other name is a policy that changed since the check.
             self._event(f"       [403] {alpha_id} refused by check: "
                         + ("; ".join(failed) or "không rõ"))
-            if is_quota_rejection(failed):
+            if verdict.get("permission_denied"):
+                # `{"detail": "permission_denied"}`: the endpoint refused
+                # the ACCOUNT, not the alpha. Django REST Framework uses
+                # this body for "you may not do this here" — it is not a
+                # policy that changed and it is not a verdict on the
+                # alpha. Filing it as policy drift would blame the platform
+                # for a rule change that did not happen, and would hide a
+                # perfectly good alpha in the pile nobody has to look at.
+                outcome = "submit_error"
+                reason = ("BRAIN trả 403 permission_denied — endpoint không cho "
+                          "tài khoản này submit, KHÔNG phải lỗi của alpha và không "
+                          "phải chính sách đã đổi. Chưa có kết luận nào về alpha; "
+                          "lần này không tốn quota.")
+            elif is_quota_rejection(failed):
                 outcome = "no_quota"
                 # The platform says there is no quota left ⇒ the local
                 # counter disagrees with the platform. Stop trying, do not

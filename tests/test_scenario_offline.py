@@ -437,6 +437,7 @@ def test_a_run_against_the_fake_platform_produces_alphas(
         "sharpe_negative": tmp_path / "failed_submit.csv",
         "simulation_error": tmp_path / "failed_submit.csv",
         "simulation_cancelled": tmp_path / "failed_submit.csv",
+        "submit_indeterminate": tmp_path / "submitable.csv",
         "measurement_error": tmp_path / "submitable.csv",
     })
     monkeypatch.setenv("BRAIN_API_URL", fake_platform.base_url)

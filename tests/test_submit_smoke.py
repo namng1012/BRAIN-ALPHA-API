@@ -38,6 +38,7 @@ CSVS = {
     "no_quota": "submitable.csv",
     "submit_throttled": "submitable.csv",
     "submit_error": "submitable.csv",
+    "submit_indeterminate": "submitable.csv",
     "measurement_error": "submitable.csv",
     "policy_drift": "passcheck_unsubmitable.csv",
     "check_failed": "potential_submit.csv",

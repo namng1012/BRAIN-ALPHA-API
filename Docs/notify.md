@@ -689,3 +689,76 @@ uv run pytest tests/test_scenario_offline.py tests/test_run_signals.py -q
 
 **Hệ quả cho `NOTIFY_EMAIL`**: mail của pipeline về mặc định tới `SMTP_USER` — cùng hộp thư mà watcher IMAP theo dõi và mà mail trigger gửi tới. `NOTIFY_EMAIL` vẫn ghi đè được nếu thật sự muốn hai hộp thư khác nhau.
 
+## 17. HTTP answer ≠ verdict: 5 khoảng trống giữa câu trả lời của platform và sự thật (2026-11-20)
+
+Nguồn tham khảo: `Ex_Docs/WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md` và `Ex_Docs/WQ_BRAIN_API_2026_LATEST_TIPS_ADDENDUM.md` — **tài liệu tổng hợp từ nguồn ngoài, KHÔNG phải OpenAPI chính thức của BRAIN**. Mỗi thay đổi dưới đây đều được **đo trên mock platform hoặc bằng một server cục bộ**, không phải chỉ đọc tài liệu.
+
+### 17.1 Redirect của POST /submit (F1) — bug thật, nhánh xử lý chết
+
+`requests` **tự follow redirect** (mặc định `allow_redirects=True`). Với `POST /alphas/{id}/submit` trả `303`, client **không bao giờ nhìn thấy 303** — nó đi theo `Location` và biến POST thành GET.
+
+Đo (server cục bộ trả 303 với `Location` khác): `POST` → `GET` trên đích redirect, `history=[303]`. `Location` của một 303 thật đã được quan sát với scheme/port không thuộc API (`http://` trên port 443), và redirect sang host khác **mang theo cookie session**.
+
+⇒ Sửa: `POST` submit dùng `allow_redirects=False`. 303 đọc đúng nghĩa ("đang xử lý"), verdict lấy từ poll **cùng URL**.
+
+Test: `tests/test_submit_contract.py::test_the_submit_post_does_not_follow_the_redirect` — bỏ fix thì test **fail** với `Connection refused` tới `127.0.0.1:443` (chứng minh client đã đi theo redirect).
+
+### 17.2 403 `permission_denied` ≠ policy drift (F2)
+
+DRF trả 403 với `{"detail": "permission_denied"}` khi **endpoint** không cho account quyền — **không** phải verdict về alpha, **không** phải chính sách đã đổi. Body đó **không có** `is.checks` ⇒ `failed_checks()` trả `[]` ⇒ code cũ rơi vào nhánh `policy_drift` ⇒ alpha tốt bị ghi vào `passcheck_unsubmitable.csv` với lý do *"chính sách đã đổi"* — **sai**.
+
+⇒ Sửa: `is_permission_denied()` phân biệt. Phân loại mới: `outcome=submit_error` ⇒ `submitable.csv` (alpha còn tốt, chưa có kết luận nào), **không** tốn quota.
+
+### 17.3 `Retry-After` không phải lúc nào cũng là số (F3)
+
+Header là số giây dạng **string**, và string có thể là **float** (`"5.0"`, `"0.5"` — đo trên platform). RFC 9110 còn cho phép dạng **HTTP-date** ⇒ `float()` ném `ValueError` ⇒ **slot chết giữa run**.
+
+⇒ Sửa: helper `retry_after_seconds(headers, default)` — parse float, không parse được thì dùng `default` (**không bao giờ 0**, vì 0 nghĩa là "không chờ" ⇒ biến platform chậm thành hot loop).
+
+### 17.4 Mọi HTTP call cần timeout (F4)
+
+`SessionGuard.request()` không truyền `timeout` ⇒ socket platform không đóng giữ slot **vô hạn**. Các vòng lặp quanh request có ngân sách riêng, nhưng một request không bao giờ trả về thì không bao giờ tới được chúng.
+
+⇒ Sửa: `SESSION_REQUEST_TIMEOUT_SECONDS = 120` (bằng trần của một request trong `poll_simulation`).
+
+### 17.5 Xác minh submission bằng chính record của alpha (F5) — thay đổi lớn nhất
+
+**Câu trả lời HTTP của endpoint submit KHÔNG phải verdict.** Platform trả `201`/`202`/`303`/`503` khi submission mới **vào queue**; long poll `GET /alphas/{id}/submit` trả `200` ngay khi platform **nhận** request.
+
+Bằng chứng trên chính alpha thật của project (`results/2026-11-19/alphas/78YjmLP8.json`): alpha **chưa submit** đọc `status=UNSUBMITTED`, `stage=IS`, `dateSubmitted=null`, với `SELF_CORRELATION`/`PROD_CORRELATION`/`REGULAR_SUBMISSION` vẫn `PENDING`.
+
+**Ba field là bằng chứng** (SDK cộng đồng, 2026-08-30): `status == "ACTIVE"`, `dateSubmitted != null`, `stage == "OS"`.
+
+⇒ Sửa: `verify_submitted()` đọc `GET /alphas/{id}` sau khi poll. **Quota chỉ commit khi xác minh được.**
+
+| Tình huống | Trước | Sau |
+|---|---|---|
+| Submit thành công (alpha ACTIVE/OS) | `submitted`, tốn quota | `submitted`, tốn quota — **không đổi** |
+| Platform nhận nhưng alpha chưa ACTIVE | `submitted`, **tốn quota oan** | `submit_indeterminate` ⇒ `submitable.csv`, **không tốn quota**, giữ `alpha_id` |
+| Poll trả `202` (đang xử lý) | coi là **thành công** | **tiếp poll**, verdict lấy từ record của alpha |
+
+Outcome mới `submit_indeterminate` ⇒ `submitable.csv`: alpha **có** `alpha_id` (đã tồn tại trên platform), nên nó vẫn submit lại được ngày mai — đúng contract của file.
+
+### 17.6 Phần tài liệu xác nhận hệ thống **đã** làm đúng (không sửa)
+
+| Điều trong tài liệu | Code của project |
+|---|---|
+| `POST /alphas/{id}/submit` (no body) rồi poll `GET` cùng URL | đúng |
+| `GET /alphas/{id}/check` (POST trả 405) | đúng — dùng GET |
+| 503 ở POST submit = queued, poll tiếp | đúng |
+| 429 `{"detail":"THROTTLED"}` = nghẽn hạ tầng | đúng — `submit_throttled` |
+| Quota reset lúc **3 AM US/Eastern** | đúng — `SUBMIT_QUOTA_HOUR_UTC7 = 15` (UTC+7) |
+| `PENDING` ≠ `PASS` | đúng — `_pending_at_check_time()` phân biệt check vừa tính xong với policy drift |
+
+### 17.7 Chưa làm (cần quyết định riêng của operator)
+
+| Đề xuất trong tài liệu | Vì sao chưa làm |
+|---|---|
+| `GET /alphas/{id}/correlations/self` làm pre-submit gate | `/check` đã gộp correlation; thêm endpoint = thêm 1 request/alpha mà chưa chứng minh giá trị |
+| Multi-Simulation batch ≤10 (sequential) | đổi kiến trúc của pipeline; batch ≠ song song, trần đồng thời là account-specific |
+| `GET /users/self/messages` phát hiện dataset mới | chưa có nhu cầu rõ ràng trong project |
+| Dedupe theo hash của expression + **mọi** settings | pipeline hiện sinh expression mới mỗi ngày, chưa có alpha trùng để dedupe |
+| Multi-sim/MCP (`mcp-server-worldquantbrain` 0.2.2) | chưa live-tested, tài liệu khuyên "không assume fully live-tested" |
+
+Test: `tests/test_submit_contract.py` (11 test).
+

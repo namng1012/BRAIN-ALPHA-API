@@ -25,8 +25,9 @@ scenario is one dict literal:
                                # | session_401_once | session_401_always
         "check": "pass",         # pass | fail_correlation | fail_ladder
         "submit": "ok",          # ok | quota_403 | policy_403
-                               # | throttled_429 | async_201 | redirect_303
-                               # | queued_503 | http_500 | never_verdict
+                               # | permission_403 | throttled_429 | async_201
+                               # | redirect_303 | queued_503 | http_500
+                               # | never_verdict | no_verification
         "sharpe": 1.8,           # the sharpe the alpha reports
         "retry_after": 0,        # the Retry-After of the simulation poll
     }
@@ -162,6 +163,23 @@ class MockBrain:
     def events_of(self, event):
         with self._lock:
             return [e for e in self.events if e["event"] == event]
+
+    def _mark_submitted(self, alpha_id):
+        """Turn the alpha's own record into a submitted one.
+
+        The three fields a submitted alpha reads: `status == "ACTIVE"`,
+        `dateSubmitted` set and `stage == "OS"`. The client verifies them
+        with its own GET /alphas/{id} before it calls a submission a
+        success, so the mock has to produce them — otherwise every alpha of
+        every test would come out as "accepted but not verified".
+        """
+        with self._lock:
+            alpha = self._alphas.get(alpha_id)
+            if alpha is None:
+                return
+            alpha["status"] = "ACTIVE"
+            alpha["stage"] = "OS"
+            alpha["dateSubmitted"] = _now()
 
     # -- the scenario -------------------------------------------------------
 
@@ -709,6 +727,12 @@ def _make_handler(mock):
                     for name in names
                 ]}})
                 return
+            if mode == "permission_403":
+                # The endpoint refuses the ACCOUNT, not the alpha: Django
+                # REST Framework answers 403 with `detail:
+                # permission_denied` and NO check names.
+                self._send(403, {"detail": "permission_denied"})
+                return
             if mode == "throttled_429":
                 self._send(429, {"detail": "THROTTLED"})
                 return
@@ -719,8 +743,13 @@ def _make_handler(mock):
                 self._send(201, {"status": "queued"})
                 return
             if mode == "redirect_303":
+                # The Location of a 303 has been observed with a scheme and
+                # a port that do not belong to the API (`http://` on port
+                # 443). The client must NOT follow it: a redirect to
+                # another host takes the session cookie with it.
                 self._send(303, {"status": "processing"},
-                           headers={"Location": f"{mock.base_url}/alphas/{alpha_id}/submit"})
+                           headers={"Location": "http://127.0.0.1:443/alphas/"
+                                                    + alpha_id + "/submit"})
                 return
             if mode == "queued_503":
                 self._send(503, {"status": "queued"})
@@ -730,7 +759,14 @@ def _make_handler(mock):
                 # verdict: the poll answers 503 for ever.
                 self._send(503, {"status": "queued"})
                 return
+            if mode == "no_verification":
+                # The platform accepts the submission and the poll answers
+                # 200, but the alpha's OWN record never changes: it stays
+                # UNSUBMITTED / IS. The HTTP answer was not the verdict.
+                self._send(200, {"status": "submitted"})
+                return
             self._send(200, {"status": "submitted"})
+            mock._mark_submitted(alpha_id)
 
         def _get_submit(self, alpha_id):
             index = mock._index_of(alpha_id)
@@ -752,6 +788,13 @@ def _make_handler(mock):
                 self._send(503, {"status": "queued"},
                            headers={"Retry-After": mock.plan.get("submit_retry_after", 1)})
                 return
+            if mode == "no_verification":
+                # The poll says "submitted" but the alpha's own record
+                # never changes — the client must not take the poll for a
+                # proof.
+                self._send(200, {"status": "submitted"})
+                return
             self._send(200, {"status": "submitted"})
+            mock._mark_submitted(alpha_id)
 
     return Handler

@@ -188,6 +188,17 @@ WATCHDOG_RENEW_THRESHOLD_SECONDS = 3600
 # renewal without a word.
 SESSION_CHECK_TIMEOUT_SECONDS = 30
 
+# The socket-level bound of ONE HTTP call of the submit pipeline. Without a
+# timeout on the request itself, a socket the platform never closes holds a
+# slot for ever: the loops around the request (the poll of a simulation, the
+# verdict of a submit) have their own, larger budgets, but a request that
+# never returns never reaches them.
+#
+# 120 s is the same bound the simulation poll already uses for its request
+# (`SUBMIT_POLL_TIMEOUT_SECONDS`): it is long enough for a slow answer and
+# short enough that a stuck socket does not eat a slot of the run.
+SESSION_REQUEST_TIMEOUT_SECONDS = 120
+
 # Persona verification is completed in the browser; the script polls the
 # inquiry endpoint instead of waiting for a keypress.
 #
@@ -461,7 +472,8 @@ METRICS_CSV_COLUMNS = [
 # the CSV comes from here; the finer detail (name of the failing check, its
 # value/limit) lives in the `failed_checks` column.
 OUTCOME_REASON = {
-    "submitted": "Đã submit thành công lên platform (HTTP 200).",
+    "submitted": "Đã submit thành công lên platform (HTTP 200), và alpha đã được xác minh trên platform (status=ACTIVE, stage=OS, dateSubmitted đã có).",
+    "submit_indeterminate": "BRAIN nhận lệnh submit nhưng chưa xác minh được alpha đã lên platform — chưa rõ có submit thành công hay không, nên không tốn quota và không ghi là đã submit.",
     "no_quota": "Đã pass check nhưng hết quota submit 4/ngày (quota chỉ trừ khi submit thành công, nên lần này không tốn quota).",
     "submit_throttled": "Hệ thống submit của BRAIN đang nghẽn (HTTP 429 THROTTLED) — lỗi hạ tầng, không phải lỗi của alpha.",
     "submit_error": "Lỗi HTTP khác khi gọi POST /alphas/<alpha_id>/submit — lỗi hệ thống, alpha vẫn tốt.",
@@ -481,6 +493,11 @@ OUTCOME_REASON = {
 # failed_submit.csv.
 OUTCOME_CSV_PATH = {
     "submitted": SUCCESS_CSV_PATH,
+    # The alpha exists and is still good, but the platform never confirmed
+    # that the submission went through. It goes back into the pile of
+    # alphas waiting to be submitted — with its id, so it can be submitted
+    # another day. It does NOT consume quota: nothing was confirmed.
+    "submit_indeterminate": SUBMITABLE_CSV_PATH,
     "no_quota": SUBMITABLE_CSV_PATH,
     "submit_throttled": SUBMITABLE_CSV_PATH,
     "submit_error": SUBMITABLE_CSV_PATH,

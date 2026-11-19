@@ -2805,3 +2805,27 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 **Reusable in:** Mọi cơ chế "thu hồi tài nguyên mà người khác đang giữ": lease hết hạn, retry sau timeout, failover. Nguyên tắc: **claim phải là thao tác đầu tiên**, và phần I/O chậm (HTTP, ghi đĩa) nên nằm **ngoài** lock nếu có thể — ở đây `save_failure` vẫn giữ `self._lock` vì nó ghi file CSV dùng chung.
 
 **Sentiment:** 7 — "claim trước, hành động sau" là mẹo nhỏ nhưng cứu khỏi double-write; đã có tiền lệ ở `cancel_pending` (2026-11-18) nênnay áp lại cho deadline riêng.
+
+## 2026-11-19T17:26:30Z | code-technique | score: 8
+
+**Where:** `Functions/submit/brain_api.py` — `submit_alpha()`, helper `retry_after_seconds()`, `is_permission_denied()`, `verify_submitted()`
+
+**Pattern:** `allow_redirects=False` trên mọi POST có side-effect, và một lớp xác minh độc lập sau khi HTTP báo "ok".
+
+**Why:** `requests` mặc định `allow_redirects=True`. Với `POST /alphas/{id}/submit` trả `303`, client **không bao giờ nhìn thấy 303** — nó đi theo `Location` và biến POST thành GET. Đo trên server cục bộ: `POST` → `GET` trên đích, `history=[303]`. Nhánh xử lý 303 trong code cũ là **dead code**. Tệ hơn: `Location` thật đã được quan sát với `http://` trên port 443, và redirect sang host khác mang theo cookie session.
+
+**Reusable in:** Mọi POST không idempotent (submit, POST /simulations, POST /authentication). Quy tắc chung: **HTTP status là gợi ý, không phải verdict** — nếu endpoint có một cách đọc trạng thái độc lập (ở đây là `GET /alphas/{id}` → `status`/`stage`/`dateSubmitted`), hãy dùng nó để quyết định, đừng dùng status code.
+
+**Sentiment:** 8 — "status code ≠ verdict" là mẹo tổng quát, và ở đây nó còn bảo vệ quota 4/ngày; bug 303 đã được chứng minh bằng test fail khi bỏ fix.
+
+## 2026-11-19T17:26:30Z | code-technique | score: 6
+
+**Where:** `tests/test_submit_contract.py::test_every_http_call_carries_a_timeout`
+
+**Pattern:** Test timeout bằng cách chặn `session.request` và đọc `kwargs["timeout"]`, thay vì assert trên hằng số.
+
+**Why:** Assert `const.SESSION_REQUEST_TIMEOUT_SECONDS > 0` là test **rỗng** — nó xanh cả khi fix bị bỏ. Test thật phải chứng minh **request đi ra** có mang timeout: một session giả ghi lại `kwargs` rồi ném, và test kiểm tra giá trị đã ghi.
+
+**Reusable in:** Mọi thay đổi về cách một HTTP request được tạo ra (headers, timeout, allow_redirects). Kỹ thuật chung: **test hành vi của lớp trung gian**, không test hằng số mà nó dùng.
+
+**Sentiment:** 6 — kỹ thuật test nhỏ, nhưng nó bắt được loại test rỗng tự dễ tạo ra.

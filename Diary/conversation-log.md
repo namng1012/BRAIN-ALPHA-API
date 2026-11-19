@@ -5536,3 +5536,22 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** (1) Chưa chạy lại online để xác nhận deadline 45 phút không cắt ngang alpha nào — cần một run thật có alpha > 20 phút. (2) `results/` có được commit hay `.gitignore`?
 
 **Sentiment:** 9 — hai lỗi (phân loại + deadline) tìm ra từ một quan sát bằng mắt của operator; lỗi thứ hai là loại **code đúng, test xanh, nhưng deadline của người này bị áp cho người khác** — loại lỗi mà reviewer phải đào timeline mới thấy.
+
+## 2026-11-19T17:26:30Z | chat-summary | score: 8
+
+**Request:** "đọc toàn bộ file này, đây do 1 agent tổng tức các nguồn ngoài không phải chính thức từ Brain NHƯNG TÔI MUỐN BẠN THAM KHẢO ĐỂ CẢI THIỆN HỆ THỐNG" — `Ex_Docs/WQ_BRAIN_API_2026_LATEST_TIPS_ADDENDUM.md` + `Ex_Docs/WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md`
+
+**Outcome:** Audit 2 tài liệu (chúng là **tổng hợp từ nguồn ngoài, không phải spec chính thức**) đối chiếu code thật. 6/6 claim quan trọng đã được hệ thống làm đúng (submit endpoint, GET /check, 503=queued, 429 THROTTLED, quota reset 3AM US/Eastern, PENDING≠PASS). Phát hiện và sửa **5 khoảng trống**, mỗi cái đều **đo được** chứ không chỉ đọc tài liệu: (F1) `requests` tự follow 303 của POST /submit ⇒ nhánh xử lý 303 là dead code, redirect mang cookie đi khác host; (F2) 403 `permission_denied` bị đọc thành policy drift ⇒ alpha tốt bị ghi vào file không ai mở; (F3) `float(Retry-After)` ném ValueError với dạng HTTP-date ⇒ slot chết giữa run; (F4) mọi HTTP call không có timeout ⇒ socket treo giữ slot vô hạn; (F5) HTTP 200 của submit **không phải verdict** ⇒ quota bị commit oan. Thêm outcome `submit_indeterminate` ⇒ `submitable.csv` (giữ `alpha_id`, không tốn quota). Sửa kèm theo: `GET /submit` trả `202` (đang xử lý) bị coi là thành công ⇒ nay phải poll tiếp.
+
+**Files touched:**
+- `Functions/submit/brain_api.py` — `allow_redirects=False`, `retry_after_seconds()`, `is_permission_denied()`, `verify_submitted()`, `202` không còn là verdict
+- `Functions/submit/dispatcher.py` — commit quota chỉ khi xác minh được; nhánh `permission_denied`
+- `Functions/auth/session_guard.py` — timeout cho mọi request
+- `Functions/constants.py` — `SESSION_REQUEST_TIMEOUT_SECONDS`, `submit_indeterminate`, `OUTCOME_REASON`, `OUTCOME_CSV_PATH`
+- `Functions/testing/mock_brain.py` — mode `permission_403`, `no_verification`; `_mark_submitted()` (ACTIVE/OS/dateSubmitted); Location của 303 trỏ sang host khác
+- `tests/test_submit_contract.py` (mới, 11 test), `tests/conftest.py`, `tests/test_submit_smoke.py`, `tests/test_scenario_offline.py`
+- `Docs/notify.md` — §17
+
+**Open questions:** (1) Chưa chạy online để xác nhận platform thật trả `status=ACTIVE`/`stage=OS` sau submit — ngày 2026-11-19 **chưa có alpha nào submit thành công** trong toàn bộ lịch sử, nên nhánh `submitted` chưa từng chạy trên platform thật; cần một alpha thật pass check để xác nhận shape 3 field. (2) `GET /alphas/{id}/correlations/self` làm pre-submit gate: chưa làm vì `/check` đã gộp correlation. (3) Multi-Simulation batch ≤10: đổi kiến trúc, cần operator quyết.
+
+**Sentiment:** 8 — 5 lỗi, trong đó 3 lỗi (F1, F2, F5) là lỗi **phân loại sự thật**: hệ thống xanh test vẫn ghi sai vào file và commit quota oan. Toàn bộ sửa đều có test bắt được (bỏ fix ⇒ test fail).

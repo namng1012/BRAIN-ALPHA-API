@@ -197,7 +197,7 @@ class BrainAPI:
                             "running": False}
                 time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
                 continue
-            retry_after = float(r.headers.get("Retry-After", 0))
+            retry_after = retry_after_seconds(r.headers)
             if retry_after == 0:
                 if not r.text.strip():
                     # The platform answered 200 with an empty body: the poll
@@ -267,7 +267,8 @@ class BrainAPI:
                     # The alpha is still being written. The wait is capped
                     # for the same reason as the one below: a Retry-After
                     # of 3191 seconds would hold the slot for 53 minutes.
-                    wait = min(float(r.headers["Retry-After"]),
+                    wait = min(retry_after_seconds(r.headers,
+                                                   const.SUBMIT_FETCH_MAX_WAIT_SECONDS),
                                const.SUBMIT_FETCH_MAX_WAIT_SECONDS)
                     time.sleep(wait)
                     continue
@@ -282,8 +283,8 @@ class BrainAPI:
             # The wait is capped: the platform has answered 429 with a
             # Retry-After of 3191 seconds (53 minutes), and a slot that
             # slept that long would block the whole run on one request.
-            wait = r.headers.get("Retry-After")
-            wait = float(wait) if wait else const.SUBMIT_RETRY_WAIT_SECONDS
+            wait = retry_after_seconds(r.headers,
+                                       const.SUBMIT_RETRY_WAIT_SECONDS)
             wait = min(wait, const.SUBMIT_FETCH_MAX_WAIT_SECONDS)
             self._trace(f"       [FETCH] {alpha_id} -> HTTP {r.status_code} "
                         f"(attempt {attempt + 1}/{const.SUBMIT_RETRY_ATTEMPTS + 1}) "
@@ -377,8 +378,8 @@ class BrainAPI:
             if r.text.strip():
                 break
             # The body is empty: the platform asks to be asked again.
-            wait = r.headers.get("Retry-After")
-            wait = float(wait) if wait else const.SUBMIT_CHECK_RETRY_WAIT_SECONDS
+            wait = retry_after_seconds(r.headers,
+                                       const.SUBMIT_CHECK_RETRY_WAIT_SECONDS)
             self._trace(f"       [CHECK] empty body for {alpha_id} "
                         f"(attempt {attempt + 1}/{const.SUBMIT_CHECK_RETRY_ATTEMPTS}) "
                         f"— waiting {wait}s")
@@ -402,6 +403,53 @@ class BrainAPI:
 
     # -- 3. Submission -------------------------------------------------------
 
+    def verify_submitted(self, alpha_id):
+        """Check the platform's OWN metadata that the alpha is really submitted.
+
+        Endpoint: GET /alphas/{alpha_id}. Returns:
+          {"verified": bool, "status": str|None, "stage": str|None,
+           "date_submitted": str|None}
+
+        Why this is a separate call: the HTTP answer of the submit endpoint
+        is NOT the verdict. `POST /alphas/{id}/submit` answers 201, 202, 303
+        and even 503 when the submission is only QUEUED, and the long poll
+        `GET /alphas/{id}/submit` answers 200 as soon as the platform takes
+        the request — none of that says the alpha is on the platform. The
+        alpha's own record does: an alpha that was really submitted reads
+        `status == "ACTIVE"`, `dateSubmitted` set and `stage == "OS"` (the
+        three fields the community reports of 2026-08-30 name).
+
+        `stage` moves from "IS" to "OS" because an alpha that is not
+        submitted has only its in-sample side; the out-of-sample side exists
+        once it is submitted.
+
+        A body that cannot be read is NOT a verification: `verified` is then
+        False, and the caller keeps the alpha for another day rather than
+        writing down a success nobody checked.
+        """
+        r = self.guard.request("GET", "/alphas/" + alpha_id)
+        if r.status_code // 100 != 2 or not r.text.strip():
+            self._trace(f"       [VERIFY] {alpha_id} -> HTTP {r.status_code} "
+                        f"— alpha chưa xác minh được")
+            return {"verified": False, "status": None, "stage": None,
+                    "date_submitted": None}
+        try:
+            body = r.json()
+        except ValueError:
+            return {"verified": False, "status": None, "stage": None,
+                    "date_submitted": None}
+        status = body.get("status")
+        stage = body.get("stage")
+        date_submitted = body.get("dateSubmitted")
+        verified = (status == "ACTIVE"
+                    and date_submitted is not None
+                    and stage == "OS")
+        self._trace(f"       [VERIFY] {alpha_id} -> status={status} "
+                    f"stage={stage} dateSubmitted={'yes' if date_submitted else 'no'}"
+                    f"{' — ACTIVE/OS' if verified else ''}")
+        return {"verified": verified, "status": status, "stage": stage,
+                "date_submitted": date_submitted}
+
     def submit_alpha(self, alpha_id, timeout=None):
         """Submit an alpha to the platform and wait for the verdict.
 
@@ -411,6 +459,18 @@ class BrainAPI:
         403 means the platform refused: the body carries `is.checks` with the
         reason. 201/202/503/303 mean it has been accepted and is being
         processed: keep polling. 200 means success.
+
+        The POST does NOT follow redirects. `requests` follows them by
+        default, and that breaks the submit in two ways: it turns the POST
+        into a GET (so the second request is not a submit at all), and the
+        `Location` of a 303 has been observed with a scheme and a port that
+        do not belong to the API (`http://` on port 443) — a redirect to
+        another host also takes the session cookie with it. Measured on a
+        local server that answers 303: with the default the client made a
+        second GET on the redirect target and never saw the 303 at all, so
+        the branch that handles it was dead code. The redirect is therefore
+        NOT followed: the 303 is read as what it is — "the submission is in
+        flight" — and the verdict comes from polling the SAME url.
 
         Returns {"ok": bool, "error": str|None, "failed": [names of failed checks]}.
         The list `failed` comes from the 403 body, to know WHY the alpha was
@@ -426,16 +486,19 @@ class BrainAPI:
         deadline = time.monotonic() + (timeout if timeout is not None
                                        else const.SUBMIT_VERDICT_TIMEOUT_SECONDS)
         url = "/alphas/" + alpha_id + "/submit"
-        r = self.guard.request("POST", url)
+        r = self.guard.request("POST", url, allow_redirects=False)
         if r.status_code == 403:
             return {"ok": False, "error": "rejected",
-                    "failed": failed_checks(r), "body": r.text}
+                    "failed": failed_checks(r), "body": r.text,
+                    "permission_denied": is_permission_denied(r)}
         if r.status_code == 429:
             return {"ok": False, "error": "throttled",
-                    "failed": [], "body": r.text}
+                    "failed": [], "body": r.text,
+                    "permission_denied": False}
         if r.status_code not in (200, 201, 202, 303, 503):
             return {"ok": False, "error": f"HTTP {r.status_code}",
-                    "failed": [], "body": r.text}
+                    "failed": [], "body": r.text,
+                    "permission_denied": False}
 
         while True:
             if time.monotonic() > deadline:
@@ -443,24 +506,31 @@ class BrainAPI:
                 # been submitted — the quota is NOT consumed here, because
                 # that is decided by the caller on a confirmed success.
                 return {"ok": False, "error": "submit verdict timeout",
-                        "failed": [], "body": ""}
+                        "failed": [], "body": "", "permission_denied": False}
             p = self.guard.request("GET", url)
             if p.status_code == 200:
                 body = p.json() if p.text.strip() else {}
                 # An empty body with 200 is still a success: the platform took
                 # the alpha and gives no detail.
-                return {"ok": True, "error": None, "failed": [], "body": body}
+                return {"ok": True, "error": None, "failed": [], "body": body,
+                        "permission_denied": False}
             if p.status_code == 403:
                 return {"ok": False, "error": "rejected",
-                        "failed": failed_checks(p), "body": p.text}
+                        "failed": failed_checks(p), "body": p.text,
+                        "permission_denied": is_permission_denied(p)}
             if p.status_code == 429:
                 return {"ok": False, "error": "throttled",
-                        "failed": [], "body": p.text}
-            retry_after = float(p.headers.get("Retry-After", 0))
+                        "failed": [], "body": p.text,
+                        "permission_denied": False}
+            retry_after = retry_after_seconds(p.headers)
             if retry_after == 0 and p.status_code // 100 == 2:
-                # 2xx without a clear verdict: treat it as accepted.
-                return {"ok": True, "error": None, "failed": [],
-                        "body": p.json() if p.text.strip() else {}}
+                # A 2xx that is NOT 200 is not a verdict: 202 means "accepted,
+                # still processing". The absence of a Retry-After does not
+                # make it terminal either — the platform simply did not say
+                # how long to wait. The alpha's OWN record decides when the
+                # submission is done, so the poll keeps asking.
+                time.sleep(const.SUBMIT_CHECK_RETRY_WAIT_SECONDS)
+                continue
             # The wait never crosses the deadline: the platform's own
             # Retry-After can be far longer than the budget (3191 seconds
             # was measured on the measurement endpoint), and a sleep that
@@ -483,6 +553,55 @@ def failed_checks(response):
     except ValueError:
         return []
     return [c.get("name") for c in checks if c.get("result") == "FAIL"]
+
+
+def retry_after_seconds(headers, default=0.0):
+    """The number of seconds the `Retry-After` header asks the client to wait.
+
+    The header is a number of seconds as a STRING, and the string may be a
+    float ("5.0", "0.5") — the platform sends it that way (measured on the
+    simulation poll). It may also be an HTTP-date, which RFC 9110 allows
+    and which is NOT a number: `float()` on it raises ValueError, and a
+    slot that dies on a header it did not expect is a slot that is lost for
+    the rest of the run.
+
+    So the header is parsed as a float and, when that fails, the fallback
+    (`default`) is used. The fallback is a real interval, never zero: zero
+    means "do not wait", and a client that reads an unreadable header as
+    "do not wait" turns a slow platform into a hot loop.
+    """
+    raw = headers.get("Retry-After")
+    if raw is None:
+        return default
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return default
+
+
+def is_permission_denied(response):
+    """Is this 403 the platform saying "this account may not do this"?
+
+    Django REST Framework answers a 403 without the permission with a
+    `detail` of `permission_denied` — that is NOT the platform refusing the
+    alpha, and NOT a policy that changed. It is the endpoint refusing the
+    account (observed 2026-06 by the SDK whose notes this follows).
+
+    The distinction matters because of what the run writes down. A 403 that
+    names no failed check reads as "the platform changed the rules" — and an
+    alpha that is perfectly good gets filed as policy drift, which is the
+    one pile nobody has to look at. A permission error is neither: the
+    alpha is unknown, so it has to go back into the pile of alphas that are
+    still waiting.
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    if not isinstance(body, dict):
+        return False
+    detail = body.get("detail")
+    return detail == "permission_denied"
 
 
 def simulation_id(progress_url):

@@ -2,6 +2,8 @@
 
 import threading
 
+from Functions import constants as const
+
 
 class SessionGuard:
     """One BRAIN session, re-logged in exactly once when it dies.
@@ -152,8 +154,15 @@ class SessionGuard:
         Returns the response. When the re-login failed (persona not
         verified) `self.dead` is set and the 401 response is returned — the
         caller checks `guard.dead` to stop.
+
+        Every request carries a timeout: without one a socket the platform
+        never closes holds the slot for ever, and the run never finishes.
+        The timeout is the socket-level bound of ONE request — the loops
+        around it (the poll of a simulation, the verdict of a submit) have
+        their own, larger budgets.
         """
         url = path if path.startswith("http") else self.login.base_url + path
+        kwargs.setdefault("timeout", const.SESSION_REQUEST_TIMEOUT_SECONDS)
         # The session and the count are taken together, under the lock: a
         # refresh that happens between the two reads would leave the count
         # describing a session that is not the one the request goes out with.
