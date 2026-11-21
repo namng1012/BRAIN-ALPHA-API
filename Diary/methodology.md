@@ -3378,3 +3378,369 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Impact on reported results:** `success_submit.csv` giờ chỉ chứa alpha **thật sự** ACTIVE/OS. Alpha mà platform nhận nhưng không xác minh được rơi vào `submitable.csv` với `outcome=submit_indeterminate` — có `alpha_id` nên vẫn submit lại được, và **không** tốn quota. Số "submitted" trong mail tổng kết có thể **thấp hơn** trước đây trong các run mà platform trả 200 sớm: đó là số đúng, không phải số giảm.
 
 **Sentiment:** 8 — đổi trực tiếp định nghĩa "đã submit" và cách quota bị tiêu; đây là ranh giới quyền lực giữa "client tin platform" và "client tự xác minh".
+
+## 2026-11-19T19:20:37Z | methodology | score: 9
+
+**Decision:** Xác lập ngưỡng pass thật của account (GLB/delay1) bằng dữ liệu 493 alpha đã lưu, thay vì dùng ngưỡng cộng đồng: `LOW_SHARPE` = **1.58**, `IS_LADDER_SHARPE` = **1.58**, `LOW_FITNESS` = **1.0**, `LOW_GLB_*_SHARPE` = **1.0** (mỗi khu vực AMER/EMEA/APAC), `LOW_TURNOVER` = 0.01, `HIGH_TURNOVER` = 0.7, `CONCENTRATED_WEIGHT` = 0.1. `LOW_SUB_UNIVERSE_SHARPE` không cố định: limit = **0.592 × sharpe** (hệ số 0.998, resid std 0.019 trên n=478) — tức ngưỡng scale theo sharpe, nên một alpha sharpe thấp vẫn có thể qua được check này.
+
+**Alternatives considered:**
+- Dùng ngưỡng cộng đồng 1.25 (SKILL.md của QuantML) — tương đương, nhưng không giải thích vì sao alpha sharpe 1.32 vẫn FAIL.
+- Hardcode 1.58 vào code — sai về mặt phương pháp: ngưỡng là thuộc tính của account/region, đọc được từ payload check của chính platform (`limit` trong `is.checks[]`), không phải hằng số nghiệp vụ.
+
+**Rationale:** `is.checks[]` của platform trả về `limit` cho từng check; đọc trực tiếp giá trị này là nguồn chân lý (đúng tinh thần "BRAIN là thẩm phán" của tài liệu cộng đồng). Ba hệ quả định lượng từ 992 alpha đã đo:
+1. Chỉ **3/493** alpha (0.6%) qua được toàn bộ hard check.
+2. **99.2%** alpha bị loại ở local gate `SUBMIT_SHARPE_THRESHOLD = 1.0` mà không bao giờ tới check — trong khi `LOW_SHARPE` thật là 1.58, nên 23 alpha có sharpe trong [1.0, 1.58) đã tốn 1 slot rồi chết chắc chắn.
+3. Fitness là **không độc lập với turnover** khi TO ≥ 12.5%: vì `returns = 500 × turnover × margin` (R² = 1.000, n=493), nên `fitness = sharpe × sqrt(500 × |margin|)`. Muốn fitness ≥ 1.0 ở sharpe 1.58 cần `|margin| ≥ 8.0e-4`; ở sharpe 2.0 cần `|margin| ≥ 5.0e-4`. Trung vị |margin| của các alpha đã đo chỉ là 1.9e-4 → đây là nút thắt thật, không phải turnover.
+
+**Impact on reported results:** Mọi con số "yield" của dự án hiện tại (1/992 submit thành công) bị undercount và đồng thời bị lãng phí slot. Đổi ngưỡng local gate lên 1.58 + dùng `|margin|` làm tín hiệu định hướng sẽ thay đổi cả tỷ lệ pass lẫn phân bổ quota.
+
+**Sentiment:** 9 — đây là số liệu đo trên account thật của chính dự án, thay thế một giả định sai đang tốn ~99% slot simulation.
+
+## 2026-11-19T19:21:00Z | methodology | score: 8
+
+**Decision:** `divide` trong generator phải được coi là **phép chia phần sở hữu** (`x / (x + y + eps)`), không phải phép chia tỷ lệ (`x / y`), và cách thứ hai **không được sinh ra** nếu muốn expression có ý nghĩa kinh tế.
+
+**Alternatives considered:**
+- Giữ `divide(a, b + a + 0.0001)` vì builder đã ghi chú "platform raise khi mẫu bằng 0" — giữ nguyên nhưng ghi nhận là **không phải** ratio idiom của cộng đồng.
+- Sửa thành `divide(a, b + 0.0001)` — chưa làm vì Rule 04/09: thay đổi semantics của operator đã có là thay đổi hành vi khoa học, phải nói trước với user.
+
+**Rationale:** Đo trên 992 expression đã sinh: **126** dùng dạng "share", **0** dùng dạng ratio thật. Trong khi `divide(a, b + a + eps)` luôn nằm trong (0,1) và bị nghẽn khi `a` và `b` cùng dấu, `divide(a, b)` là idiom "Pattern A — RATIO" mà cộng đồng (Khdeng/Alpha_Construction_Methodology §Pattern A) xếp là nền tảng: `rank(earnings/cap)`, `rank(sales/assets)`, `rank(cashflow_op/enterprise_value)`. Mất idiom này là mất một nhóm họ alpha hoàn toàn khác cơ chế.
+
+**Impact on reported results:** Đây là một trong những lý do generator hiện tại sinh ra ít signal có Sharpe cao: mọi phép "so sánh hai đại lượng" đều bị biến thành "so sánh tỷ trọng", vốn bị mất cả tín hiệu lẫn nghĩa.
+
+**Sentiment:** 8 — reviewer sẽ hỏi ngay "ratio idiom của cộng đồng ở đâu trong corpus của bạn", và câu trả lời là "ở đây, 0/992".
+
+## 2026-11-19T19:22:00Z | methodology | score: 7
+
+**Decision:** Không dùng `MIN_VALUE_SCORE`/`MAX_VALUE_SCORE` như bộ lọc chất lượng field nữa; thay bằng **phân tầng theo `categoryid`** khi vẽ field.
+
+**Alternatives considered:**
+- Giữ `MIN_VALUE_SCORE=1, MAX_VALUE_SCORE=4` — đo được trên GLB MATRIX: 92.5% field nằm trong [1,4), nên bộ lọc gần như không lọc gì cả; đây là bộ lọc giả.
+- Lọc theo `dataset_valueScore` cao hơn — tương tự, score phân bố chỉ 1..4.
+
+**Rationale:** Đo trên 992 alpha đã sinh, phân bố category: model 37.0%, analyst 30.8%, other 21.7%, news 3.2%, pv 3.2%, fundamental **2.7%**. Nhưng SKILL.md của QuantML (nguồn cộng đồng được cite trong tài liệu dự án) báo cáo tỉ lệ pass theo loại dữ liệu: **fundamental 40% > mixed 12.7% > pure technical 5.3% > khác 0%**. Generator hiện tại đang rút ngẫu nhiên đều theo dòng → mảng lớn chiếm ưu thế → đúng vào vùng tỉ lệ pass thấp nhất. Đây là nguyên nhân gốc của yield 0.6%, không phải thiếu "phong phú".
+
+**Impact on reported results:** Phân tầng category có thể tăng yield mà không đổi bất kỳ operator nào; nó đổi *phân phối field* của các expression đã có.
+
+**Sentiment:** 7 — sửa một bộ lọc đang làm giả (92.5% pass-through) bằng một điều kiện có bằng chứng đo được trên chính account.
+
+## 2026-11-19T19:23:00Z | methodology | score: 8
+
+**Decision:** `OPERATOR_LIMIT` phải được đếm trên **platform operatorCount** (`regular.operatorCount`), không phải trên regex `name(` của text đã render.
+
+**Alternatives considered:**
+- Giữ `OPERATOR_CALL` regex + bảng `REPEATING` — đo được: 28/493 alpha có `operatorCount` của platform > 14 (giới hạn ta tự đặt), max = 22; và 8 alpha có text-render count = 14 nhưng platform count = 16–20. Tức bộ đếm hiện tại **vừa thiếu vừa thừa**.
+
+**Rationale:** Platform trả `regular.operatorCount` cho mỗi alpha — đó là thẩm phán. Bộ đếm regex của ta chỉ là xấp xỉ, và xấp xỉ sai theo hai hướng: (a) bỏ qua operator infix (BOOLEAN chưa dùng), (b) đếm sai với operator render lại argument (`trade_when`, `sqrt`, `group_*` mode 3/4/5). Chấp nhận nhịn: vòng lặp generation phải đóng trước khi biết operatorCount → cần một **vòng kiểm tra sau** hoặc giữ đếm 2 lớp (ước lượng + xác nhận sau khi có alpha_id).
+
+**Impact on reported results:** Nếu không sửa, ~6% alpha vượt ngân sách operator mà ta tưởng đã kiểm soát; ngân sách operator ảnh hưởng trực tiếp tới overfitting và tới `LOW_SHARPE`.
+
+**Sentiment:** 8 — reviewer hỏi "bạn đếm operator bằng gì?" và câu trả lời duy nhất chấp nhận được là "bằng chính con số platform trả về".
+
+## 2026-11-19T20:36:40Z | methodology | score: 9
+
+**Decision:** Bộ đếm operator của generator phải bằng **platform `operatorCount`**: `operator_count(expr) = số lời gọi hàm + số toán tử infix`, đo trên text đã render (bỏ comment `/* */`, chuỗi, và tên keyword-argument / assignment). Toán tử infix tính: `+ * / > < <= >= !=`.
+
+**Alternatives considered:**
+- Giữ bộ đếm cũ chỉ đếm `name(` — đo được: 28/493 alpha có `operatorCount` của platform > 14 (giới hạn ta tự đặt), max = 22; 8 alpha có count của ta = 14 nhưng platform = 16–20. Bộ đếm cũ vừa thiếu (bỏ qua infix) vừa thừa (đếm sai operator render lại argument).
+- Đếm trên raw expression thay vì text đã render — không dùng vì platform chấm trên payload gửi đi (readable form), và đó là bản đã được hiệu chỉnh residual = 0.
+
+**Rationale:** Kiểm chứng lại trên toàn bộ 493 alpha đã lưu trong `results/*/alphas/*.json`: `operator_count(code) == regular.operatorCount` với **residual = 0/493**. Đây là quy tắc của platform, đọc ra từ chính câu trả lời của server chứ không phải suy đoán. Hệ quả: ngân sách operator trước đây được đo trên một thứ khác với cái platform thật sự chấm — nay ngân sách là số thật.
+
+**Impact on reported results:** Cùng `OPERATOR_LIMIT = 14`, expression sinh ra nay *nhỏ hơn* về cấu trúc (một `divide(a, b + a + eps)` nay tốn 3 operator thay vì 1) và **vượt limit** được loại trước khi tốn slot. Số alpha sinh ra không đổi; độ phức tạp và tỷ lệ vượt limit đổi.
+
+**Sentiment:** 9 — con số chấm điểm của platform là thẩm phán; bộ đếm phải khớp nó từng cái một.
+
+## 2026-11-19T20:37:10Z | methodology | score: 8
+
+**Decision:** GROUP field phải được rút **mỗi expression**, không rút một lần ở `__init__` của builder.
+
+**Alternatives considered:**
+- Giữ rút một lần ở `__init__` — đo trên CSV lịch sử: tới **48%** alpha trong một session dùng chung đúng một GROUP field; 39/87 alpha của một session đó trùng nhau hoàn toàn. Builder được pickle theo worker nên mọi alpha của worker đó dùng chung field.
+- Rút ở tầng pipeline (ngoài builder) — phức tạp hơn và vẫn phải truyền `group_frame` xuống builder; `build` là nơi duy nhất biết expression nào đang dựng.
+
+**Rationale:** `build` vốn đã vẽ `scope`, `theme`… theo expression; GROUP field là một draw như các draw khác. Rút trong `build` giữ nguyên khả năng replay: `profile["data"]["group"]` vẫn ghi đúng field đã dùng, nên `replicate()` tái dựng nguyên văn.
+
+**Impact on reported results:** Phân bổ GROUP field giữa các alpha của một run trở nên độc lập → giảm tương quan cấu trúc giữa các alpha, tăng độ đa dạng của thí nghiệm. Đo sau khi sửa: 349 group field khác nhau trong 400 alpha liên tiếp.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp độ đa dạng của run, có số liệu đo trước/sau.
+
+## 2026-11-19T20:37:40Z | methodology | score: 7
+
+**Decision:** Bỏ mode 5 của 9 hàm `group_*` khỏi tập rút ngẫu nhiên (chỉ rút mode trong `(1, 4)`), vì mode 4 và mode 5 render ra **cùng một chuỗi FASTEXPR** (`group_op(x, densify(group_cartesian_product(bucket(rank(x)...), group)))`).
+
+**Alternatives considered:**
+- Sửa để mode 5 khác mode 4 — cần hiểu định nghĩa `group_cartesian_product` của platform; không có tài liệu chính thức đủ tin cậy trong repo, và việc sửa semantics của operator nằm ngoài phạm vi user cho phép.
+- Giữ mode 5 trong rút ngẫu nhiên — giữ nguyên hành vi nhưng 1/5 số lần rút là lãng phí: hai chuỗi giống hệt nhau.
+
+**Rationale:** Nhánh `mode == 5` trong `Group.replicate()` **giữ nguyên** để tương thích ngược với profile đã lưu. Đây là lỗi *sinh ra trùng lặp*, không phải lỗi *render sai*, nên cách vá đúng là bỏ khỏi phân phối rút chứ không sửa builder.
+
+**Impact on reported results:** 20% số lần rút group operator trước đây tạo ra hai alpha giống hệt nhau về hình dạng; nay mỗi lần rút cho một hình dạng khác nhau. Không đổi số lượng alpha, chỉ đổi độ đa dạng.
+
+**Sentiment:** 7 — reviewer có thể hỏi "mode 5 đi đâu rồi", câu trả lời nằm ở chỗ hai mode cho ra cùng chuỗi.
+
+## 2026-11-19T20:38:10Z | methodology | score: 8
+
+**Decision:** Chia 41 unary operator thành **5 family phục vụ câu hỏi** (`CROSS_SECTIONAL`, `MOMENTUM`, `MEAN_REVERSION`, `LEVEL_SMOOTH`, `VOLATILITY`) và cho phép một expression đọc **cùng một field ở hai lá** (xác suất 0.3), với điều kiện hai lá đó phải thuộc **hai family khác nhau** và được join bằng toán tử tương phản (`subtract`, `divide`) với xác suất 0.7.
+
+**Alternatives considered:**
+- Không cho dùng lại field (giữ như cũ) — mỗi lá là một field khác nhau, nên expression chỉ hỏi mỗi field một câu; không có mối tương phản nào trong một expression.
+- Cho dùng lại field tự do (không ràng buộc family) — hai lá có thể trùng transform, tạo ra expression lặp (`f + f + 0.0001`) — đã thử và thấy sinh ra hằng số.
+
+**Rationale:** Family là các tập rời nhau: hai family khác nhau ⟹ hai transform khác loại, nên cùng một field được hỏi hai câu khác nhau (động lượng vs hồi quy về trung bình). Toán tử tương phản biến hai transform thành một *spread* hay một *ratio*, là hai cách đọc duy nhất có nghĩa khi so hai cách đọc của cùng một đại lượng. Ràng buộc bằng family + join tương phản làm cho cơ chế tái sử dụng field **sinh ra thông tin**, không lặp thông tin.
+
+**Quyết định phụ (sửa lỗi của chính cơ chế trên):** quyết định "lá nào lặp field" **không** được rút ở `draw_fields` mà rút **lúc dựng cây** (`_leaves`), vì nó phụ thuộc ngân sách operator. Lý do: bản đầu rút ở `draw_fields` và gán family ở `_leaf` — nhưng khi ngân sách chặt, lá lặp **không lấy được** transform family, nên nó render **giống hệt** lá gốc và expression sụp thành hằng số. Đo được 2/120 alpha lỗi ở `OPERATOR_LIMIT = 9` (ví dụ `divide(vec_stddev(f), vec_stddev(f) + vec_stddev(f) + 0.0001)`). Cơ chế mới: lá lặp phải mang transform của family **khác family mà lá gốc đang dùng**, và phải render khác lá gốc; nếu không được thì lá đó đọc field riêng. Sau khi sửa: 0/128 cặp lá lặp render giống nhau và 0/128 cặp trùng family, ở các limit 9/12/14/20.
+
+**Impact on reported results:** Đổi *phân bổ hình dạng* của corpus expression: thêm một lớp alpha có tương phản nội tại (spread/ratio của một field với chính nó) thay vì chỉ tổng hợp nhiều field. Kiểm chứng 400 alpha ở limit 14: 106 alpha có field tái sử dụng; 0 alpha có hai lá render giống hệt nhau, 0 vượt limit, 100% replicate khớp từng ký tự.
+
+**Sentiment:** 8 — làm đổi bản chất signal, không chỉ hình thức; có kiểm chứng định lượng.
+
+## 2026-11-19T20:38:15Z | methodology | score: 8
+
+**Decision:** Hiệu chỉnh `decay`, `truncation`, `neutralization` theo số liệu thực nghiệm trên 493 alpha đã simulate, thay vì rút đều: `decay ∈ [0, 14]`, `truncation ∈ [0.01, 0.04]`, và `neutralization` rút theo trọng số (SLOW 4, SLOW_AND_FAST 4, CROWDING 4, NONE 2, INDUSTRY 2, SUBINDUSTRY 2, STATISTICAL 2, FAST 2, MARKET 1, SECTOR 1, REVERSION_AND_MOMENTUM 1).
+
+**Alternatives considered:**
+- Rút đều trong khoảng cũ — đo được: `truncation > 0.04` cho tỷ lệ có |Sharpe| ≥ 1.0 chỉ 3.1% (7/229) so với 7.2% (19/264) khi ≤ 0.04 (Fisher exact p = 0.0444); `decay ≥ 15` cho 2.2% (3/139) so với 6.5% (23/354) khi ≤ 14 (p = 0.0708).
+- Bỏ hẳn `MARKET`, `SECTOR`, `REVERSION_AND_MOMENTUM` — 0/131 alpha dùng chúng đạt |Sharpe| ≥ 1.0. Giữ lại với trọng số 1 (không loại bỏ hẳn) vì user yêu cầu không thay đổi hành vi ngoài phạm vi.
+
+**Rationale:** Với `decay` cao, turnover bị nén dưới 0.125 ở tới 89.5% alpha, và platform chấm fitness theo `max(Turnover, 0.125)` → phần thưởng biến mất. Với `truncation` cao, alpha bị cắt bớt và mất Sharpe. Với `neutralization`, SLOW / SLOW_AND_FAST / CROWDING đạt 12.1% (18/149) so với 2.3% (8/344) cho các loại còn lại (Fisher exact p < 0.0001). Đây là hiệu chỉnh theo thực nghiệm, không phải sở thích.
+
+**Impact on reported results:** Không đổi *cấu trúc* alpha, chỉ đổi *cách đo* nó. Tỷ lệ pass có thể tăng do đo đúng hơn, nhưng đây cũng là điểm cần nói rõ trong paper: cấu hình đo là một phần của thiết kế thí nghiệm, không phải hậu kỳ tuỳ chỉnh theo kết quả.
+
+**Sentiment:** 8 — có bằng chứng thống kê trên chính account, nhưng là hiệu chỉnh hậu kỳ nên phải khai báo khi viết paper.
+
+## 2026-11-19T20:38:25Z | methodology | score: 7
+
+**Decision:** Ba quyết định bị user khoá lại được giữ nguyên tuyệt đối: `divide` vẫn là `divide(x, y + x + 0.0001)` (nghĩa "phần sở hữu", không phải ratio idiom); `THEME = []` vẫn rút đều, không ép quota theo category; `REGION = ['GLB']` giữ nguyên.
+
+**Alternatives considered:**
+- Đổi `divide` sang `divide(a, b + 0.0001)` để có ratio idiom thật — user từ chối, giữ nguyên.
+- Ép quota category để nâng tỷ lệ fundamental (tỷ lệ pass cộng đồng: fundamental 40%) — user từ chối, giữ nguyên.
+
+**Rationale:** Ba mục này là quyết định sản phẩm của user, không phải quyết định kỹ thuật của agent. Các điểm đo được (thiếu ratio idiom, phân bổ category lệch) được ghi lại vào diary để dùng cho paper, không dùng để tự ý sửa.
+
+**Impact on reported results:** Đã ghi nhận trong `Diary/methodology.md` 2026-11-19T19:21 và 19:22 — hai hướng nâng yield còn mở, cần user quyết.
+
+**Sentiment:** 7 — ranh giới quyền lực giữa "agent tối ưu" và "user quyết định".
+
+## 2026-11-20T00:20:00Z | methodology | score: 9 | tag: red-team
+
+**Decision:** Đo lại ba hiệu chỉnh settings (`decay ∈ [0,14]`, `truncation ∈ [0.01,0.04]`, trọng số neutralization) bằng **permutation test có tính selection**, và kiểm tra lại điều kiện submit thật của platform thay vì chỉ `|sharpe| ≥ 1.0`.
+
+**Alternatives considered:**
+- Giữ nguyên kết luận cũ (`Fisher p = 0.0444` cho truncation, `p = 0.0708` cho decay, `p < 0.0001` cho neutralization) — rejected: các ngưỡng cắt **được chọn trên chính tập 493 alpha** đó, nên p-value Fisher tính trên một cut cố định là lạc quan. Permutation test có selection cho: truncation (cut tối ưu 0.028) p = 0.028; decay (cut tối ưu 14, đúng bằng cut đã chọn) **p = 0.348** → không có bằng chứng; neutralization (3 nhóm tốt nhất) **p = 0.003** → vẫn vững.
+- Dùng `|sharpe| ≥ 1.0` làm tiêu chí — rejected: pipeline chỉ submit khi `sharpe ≥ +1.0` (dương), còn platform check `LOW_SHARPE` có limit **1.25** và `LOW_FITNESS` có limit **1.0**. Với `sharpe ≥ +1.0` thay vì `|sharpe| ≥ 1.0`: truncation ≤0.04 p = 0.099 (yếu), decay ≤14 p = 0.116 (yếu), neutralization p = 0.0005 (vững).
+- Không kiểm tra `fitness` — rejected: **0 trong 493 alpha** đạt `fitness ≥ 1.0`; **0 alpha** nào qua cả `sharpe ≥ 1.25` lẫn `fitness ≥ 1.0`.
+
+**Rationale:** Đã khôi phục công thức fitness của platform từ dữ liệu: `fitness = sharpe × sqrt(|returns| / max(turnover, 0.125))` — sai số trung vị 1.8%, và sai số nhảy lên 37% nếu bỏ mặt sàn 0.125 (xác nhận mặt sàn có thật). Hệ quả: **fitness bị chi phối bởi `|returns|`, không phải bởi `sharpe`**. Nhóm `NONE` (không trung hóa) có median `|returns| = 0.158` so với 0.010 của các nhóm khác, và là **24/29 alpha** thuộc vùng `turnover ≤ 0.125 ∧ |returns| ≥ 0.08` — tức là vùng duy nhất thoát được cả hai check. Trong khi đó nhóm SLOW/SLOW_AND_FAST/CROWDING có median `|returns|` **thấp hơn 2.4 lần** các nhóm khác (0.0066 vs 0.0143, permutation p < 0.0001) và median fitness bằng 0.000.
+
+**Impact on reported results:** (1) Kết luận "decay ≤ 14 giúp" **không còn đứng vững** khi tính đúng selection (p = 0.348). (2) Trọng số neutralization hiện tại đẩy 48% mẫu vào ba nhóm có `|returns|` thấp nhất — tức là đẩy mẫu **ra xa** vùng thoát `LOW_FITNESS`, dù nó đẩy vào vùng có `|sharpe| ≥ 1`. Đây là mâu thuẫn nội tại giữa hai mục tiêu. (3) Số "89.5% alpha có turnover < 0.125" trong diary 2026-11-19 là con số của riêng `decay = 20`; đúng cho `decay ≥ 15` là **71.9%** (100/139). (4) Khoảng cắt truncation 0.04 không phải cut tối ưu (0.028 mới là), nên đây là cut *giữ đường* chứ không phải cut tối ưu.
+
+**Sentiment:** 9 — phát hiện này đảo ngược kết luận của một hiệu chỉnh đã được ghi vào diary và có thể đã được dùng để kết luận; có số đo kiểm chứng lại bằng permutation + công thức platform.
+
+## 2026-11-20T00:21:00Z | methodology | score: 8 | tag: red-team
+
+**Decision:** Ghi nhận điều kiện submit thật của platform là **hai điều kiện đồng thời** (`LOW_SHARPE` limit 1.25 + `LOW_FITNESS` limit 1.0), và `SUBMIT_SHARPE_THRESHOLD = 1.0` trong dự án là **điều kiện cần**, không phải đủ.
+
+**Alternatives considered:**
+- Giữ `SUBMIT_SHARPE_THRESHOLD = 1.0` như tiêu chí tối ưu — rejected (chỉ với lý do sản phẩm): user đã khoá ngưỡng này, nên nó **giữ nguyên**; nhưng tiêu chí *tối ưu hoá* phải là cặp check của platform, không phải một con số.
+
+**Rationale:** Từ archive: 5 alpha có `sharpe ≥ 1.25`, nhưng **0** alpha nào có `fitness ≥ 1.0`; 2 alpha có `fitness ≥ 1.0` nhưng `sharpe` chỉ 0.90/0.91. Tức là **không có alpha nào trong 493** thoát được cả hai. Ngưỡng cần thiết cho `|returns|`: `sharpe = 1.25` cần `|returns| ≥ 0.08` (turnover 0.125), `sharpe = 2.0` cần `≥ 0.031`. Archive có median `|returns| = 0.0118`, p90 = 0.0541 — tức là phần lớn corpus hiện tại **không thể** qua `LOW_FITNESS` dù sharpe cao.
+
+**Impact on reported results:** Mọi tuyên bố "tỷ lệ pass" trong diary đo bằng `|sharpe| ≥ 1.0` **đã đo sai mục tiêu**: nó đo một proxy của `LOW_SHARPE`, không đo `LOW_FITNESS`. Tỷ lệ thật sự thoát cả hai check trên corpus hiện tại là **0/493**. Khi viết paper, phải phân biệt "sinh được alpha có sharpe cao" với "sinh được alpha submit được".
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp mục tiêu của toàn bộ hệ thống, và là điều kiện tiên quyết cho mọi tối ưu hoá tiếp theo.
+
+
+## 2026-11-20T11:10:00Z | methodology | score: 9 | tag: red-team
+
+**Decision:** Sửa lại ba claim sai đã ghi trong docstring của `Functions/generation/expression_builder.py` (và một câu trong `main.py`), theo đúng số đo:
+
+1. `_draw_decay`: bỏ claim "cut 14 có bằng chứng thống kê". Số đo lại (493 alpha archive, permutation 20 000 lần, **hoán đổi nhãn setting** chứ không phải hoán đổi hàng):
+   - decay: cut cố định 14 → permutation **p = 0.0706** (Fisher p = 0.0708); cut tối ưu theo từng lần shuffle → **p = 0.6997**, cut tối ưu là 19 chứ không phải 14.
+   - truncation: cut cố định 0.04 → permutation **p = 0.0452** (Fisher p = 0.0444); cut tối ưu theo từng lần shuffle → **p = 0.5320**, cut tối ưu là 0.0115.
+   - neutralization (SLOW/SLOW_AND_FAST/CROWDING vs 8 nhóm còn lại, nhãn hoán đổi) → permutation **p = 0.00003**, vẫn vững.
+2. `_draw_decay`: số "89.5% turnover < 0.125" là của riêng `decay = 20` (17/19). Đúng cho `decay ≥ 15` là **71.9%** (100/139).
+3. `_draw_truncation`: nêu rõ p = 0.045 ở cut cố định và p = 0.53 ở cut tối ưu.
+
+**Alternatives considered:**
+- Giữ nguyên docstring cũ — rejected: hai p-value đó là p-value Fisher trên một cut **được chọn trên chính tập 493 alpha**, tức là đã selection. Bài báo reviewer sẽ hỏi đúng câu này.
+- Bỏ hẳn các claim thống kê khỏi docstring — rejected: số đo vẫn có giá trị (turnover floor 0.125 là hiện tượng thật, neutralization là hiệu ứng thật). Đúng là **kèm điều kiện**: "cut cố định vs cut tối ưu", nêu cả hai.
+
+**Rationale:** Permutation test có selection là tiêu chuẩn đúng cho bài toán "chọn một ngưỡng trên tập quan sát rồi kiểm tra ngưỡng đó". Fisher exact trên một cut cố định giả định cut được chọn trước, điều kiện không đúng ở đây. Số "89.5%" vẫn đúng cho decay = 20 nhưng đã bị dùng như con số chung của cả đuôi → sai.
+
+**Impact on reported results:** Không đổi hành vi sinh alpha (`DECAY_RANGE`, `TRUNCATION_RANGE`, `NEUTRALIZATION_WEIGHTS` giữ nguyên giá trị). Chỉ đổi **mức độ chắc chắn** mà code nói ra. Điểm cần nói rõ khi viết paper: khoảng cắt decay 14 và truncation 0.04 là **lựa chọn giữ đường**, không phải ngưỡng tối ưu; chỉ trọng số neutralization là kết quả có bằng chứng thống kê.
+
+**Sentiment:** 9 — sửa claim sai đã được ghi trong diary trước đó, và cách sửa có số đo kiểm chứng lại (permutation có selection, không phải Fisher một lần).
+
+## 2026-11-20T11:11:00Z | methodology | score: 9 | tag: red-team
+
+**Decision:** Ghi nhận lại điều kiện submit thật của platform, đọc trực tiếp từ block `is.checks[]` của 493 alpha archive: `LOW_SHARPE` có **limit = 1.58** (không phải 1.0 hay 1.25 như ghi ở entry trước) và `LOW_FITNESS` có **limit = 1.0**. Từ 493 alpha: `sharpe ≥ 1.0` có 19 alpha, `≥ 1.25` có 5, `≥ 1.58` có 4; `fitness ≥ 1.0` có 2; **vượt cả hai: 0**.
+
+**Alternatives considered:**
+- Giữ limit 1.25 — rejected: đo trực tiếp từ `checks[].limit` của chính 493 alpha của account, limit là 1.58.
+- Dùng `|sharpe| ≥ 1.0` làm tiêu chí đo — rejected: 15/19 alpha có `sharpe ∈ [1.0, 1.58)` đều **fail** `LOW_SHARPE` của platform.
+
+**Rationale:** Điều kiện thật của platform là **hai điều kiện đồng thời**, và chúng kéo theo hai hướng khác nhau:
+- `LOW_SHARPE ≥ 1.58` cần `|returns| ≥ 0.4006 × max(turnover, 0.125)`.
+- `LOW_FITNESS ≥ 1.0` cần `sharpe ≥ 1.0 / sqrt(|returns| / max(turnover, 0.125))`.
+
+Đo "xác suất đủ điều kiện fitness khi sharpe = 1.58" theo từng neutralization: `NONE` **0.617**, `INDUSTRY` 0.133, `SECTOR` 0.075, `CROWDING` 0.068, `SUBINDUSTRY` 0.037, `MARKET` 0.025, `REVERSION_AND_MOMENTUM` 0.020, còn `SLOW` / `SLOW_AND_FAST` / `FAST` / `STATISTICAL` = **0.000**. Nhóm trọng số cao (`SLOW` 4, `SLOW_AND_FAST` 4, `CROWDING` 4 → 12/25 = 48% mẫu) có xác suất thoát fitness **0.020**; nhóm `NONE` (trọng số 2/25 = 8%) có **0.617**. Đó là mâu thuẫn nội tại: trọng số theo `|sharpe|` đẩy mẫu **ra xa** vùng thoát `LOW_FITNESS`.
+
+**Impact on reported results:** Toàn bộ tuyên bố "tỷ lệ pass" đo bằng `|sharpe| ≥ 1.0` trong diary đo **proxy của `LOW_SHARPE`**, không đo điều kiện submit. Tỷ lệ thật trên corpus hiện tại là **0/493**. Chưa đổi trọng số (ngoài phạm vi yêu cầu) nhưng phải nói rõ mâu thuẫn này.
+
+**Sentiment:** 9 — con số 1.25 trong entry trước đó là sai; đây là ngưỡng quyết định alpha nào được submit, nên sai ở đây là sai ở chỗ quan trọng nhất.
+
+## 2026-11-20T11:12:00Z | code-technique | score: 8
+
+**Where:** `Functions/generation/expression_builder.py` — `ExpressionBuilder.operator_count`; `Functions/generation/llm/readable.py` — `compile_aliases`.
+
+**Pattern:** Bộ đếm operator của platform phải được kiểm chứng trên **đúng dạng text được submit**, và dạng readable **không** rẻ hơn dạng raw.
+
+**Why:** Một giả thuyết trước đó của tôi là "platform đếm trên readable, nên budget phải tính trên readable" — **sai**, và đo đã bác bỏ:
+- Với chính `readable.compile_aliases` của dự án: lệch `readable - raw` = **0/395** alpha sinh mới (0 lệch ở mọi mức).
+- Lý do: `compile_aliases` đặt tên **từng occurrence** của cây lặp. Với `divide(x, y + x + 0.0001)` và `x = ts_corr(group_std_dev(vec_sum(f)), …)`:
+  - raw = 12 operator
+  - readable sinh ra **hai** alias riêng (`vector_sum_1`, `vector_sum_2` cho hai lần xuất hiện của `vec_sum(f)`) → vẫn 12 operator.
+  Chỉ khi readable **hoist** được `x` thành một alias duy nhất thì mới giảm, và `deterministic_choices` hiện không làm vậy.
+- Bộ đếm hiện tại khớp platform **493/493** (residual = 0), kể cả alpha có infix (`+` 136, `*` 113, `>` 59, `/` 13, `<` 5, `>=` 5) và assignment (477/493 alpha có assignment).
+
+**Reusable in:** mọi chỗ ước lượng ngân sách của platform (operator count, độ dài expression, giới hạn 64 operator). Trước khi tối ưu budget trên một dạng text khác, **đo** trên tập thật rồi mới tin.
+
+**Sentiment:** 8 — một giả thuyết sai của chính tôi đã được bác bỏ bằng đo; nếu đã code theo nó thì budget của toàn bộ generator bị siết hơn thực tế.
+
+## 2026-11-20T14:05:00Z | methodology | score: 9
+
+**Decision:** Do not treat the joint-gate metric `gs2 = min(|sharpe|/1.58, |fitness|)` as the objective. The platform applies **seven** quantitative checks, and the binding one is usually a *regional* Sharpe, not `LOW_SHARPE` or `LOW_FITNESS`.
+
+**Alternatives considered:**
+- Keep `gs2` as the objective — rejected: it is a sufficient condition for two of the seven checks only.
+- Use the platform pass/fail vector as the objective — rejected: binary, zero gradient, and 0 of 778 archived alphas pass all checks.
+- Use the composite `gsf = min over the 7 quantitative checks of |value|/limit` — adopted.
+
+**Rationale:** Measured on all 778 archived alphas (each check carries its own `limit` and `value` in the platform payload):
+
+- Binding check by count: `LOW_FITNESS` 387, `LOW_GLB_EMEA_SHARPE` 128, `IS_LADDER_SHARPE` 98, `LOW_GLB_APAC_SHARPE` 75, `LOW_GLB_AMER_SHARPE` 45, `LOW_SUB_UNIVERSE_SHARPE` 24, `LOW_SHARPE` 22.
+- `corr(gsf, gs2) = 0.669`, so `gs2` is a decent but clearly imperfect proxy.
+- The three regional checks fail on 737-746 of 778 alphas: **regional consistency, not aggregate Sharpe, is the real constraint.** A GLB alpha that works in AMER but not in EMEA cannot be submitted.
+- `LOW_SUB_UNIVERSE_SHARPE` has a *dynamic* limit (it is a per-sub-universe figure, observed limits range from -0.8 to +1.37), so it must be read per alpha from the payload, never assumed.
+
+**Impact on reported results:** Every conclusion of the previous session that used `gs2` must be re-checked under `gsf`. Two are confirmed, one is overturned:
+
+- CONFIRMED: MOD with `decay >= 11` and `truncation <= 0.02` vs the rest of MOD: `gsf` +0.0437 (band n=49, mean 0.1099 vs 0.0662); `gs2` +0.0904. This is the only family-conditional cut that survives the real gate.
+- CONFIRMED: in-expression `group_neutralize` under `neutralization = NONE` is not the mechanism previously claimed. Under `gsf` the effect vanishes (+0.0061) and under `gs2` it is negative (-0.1453) — the two metrics disagree, so the earlier NONE finding was an artefact of the proxy, not a fact.
+- OVERTURNED: the earlier claim that NONE is the strongest family. Under `gsf` NONE has max 0.220 and **zero** alphas above 0.3, while AGGR reaches 0.778 and MOD 0.500. Under `gs2` NONE looked best (mean 0.294 vs MOD 0.143). The ranking inverted because `gs2` ignores the regional checks that NONE fails most.
+
+**Sentiment:** 9 — this changes the objective function of the whole generator, and it reverses a family ranking that was previously used to justify weights.
+
+## 2026-11-20T14:35:00Z | methodology | score: 8
+
+**Decision:** Keep `distribution="balanced"` for the truncation draw. The skew it puts on a narrow band is not a defect — it is what the archive rewards.
+
+**Alternatives considered:**
+- Switch `_draw_truncation` to `distribution="uniform"` — rejected on measurement: inside MOD a truncation of 0.01-0.011 carries `gsf` 0.125 against 0.071 for the rest of the family (permutation p = 0.015), with `|sharpe|` 0.514 against 0.333 and fitness 0.278 against 0.147. A uniform draw would spread the mass over the upper half of the band, which is the weaker part.
+- Keep `balanced` but shrink the band further — rejected: the band (0.01, 0.02) is already the cut the archive measured (`gsf` +0.0356, positive in 98 % of 60 held-out splits).
+- Widen the band back to (0.01, 0.15) — rejected: `truncation <= 0.02` inside MOD is a CONFIRMED cut under `gsf` (+0.0437).
+
+**Rationale:** The balanced draw's lean towards the low end of a narrow band was measured, not assumed. Two facts decide it. First, the low end of the band is where the good alphas are: within MOD, the bottom of the band beats the rest of the family on the joint gate. Second, the balanced draw on the *new* band reproduces the archive's own prior more closely than the uniform draw does: the maximum ECDF difference against the archive is 0.125 for balanced against 0.310 for uniform on (0.01, 0.04). A prior that matches the measured distribution of the population is the right prior here.
+
+The costs are real and are recorded rather than hidden: inside MOD the low band raises the turnover (0.205 against 0.172) and the concentration failures (35.3 % against 21.7 %). Across the whole archive the turnover instead falls (0.166 against 0.191), so the effect is a property of the family, not of the band alone.
+
+**Impact on reported results:** No number changes. The generator keeps drawing `balanced`; what changes is the docstring, which used to say the opposite of what the code does. A reviewer who reads the old text would have concluded the low end of the band was a defect to be removed.
+
+**Sentiment:** 8 — the fix is a description, not a behaviour, and the behaviour had to be defended by measurement first: the intuitive "the distribution is skewed, so fix the distribution" move would have made the results worse.
+
+## 2026-11-20T14:36:00Z | methodology | score: 7
+
+**Decision:** Treat the entropy stream as a **globally unique identifier**, not a per-class counter.
+
+**Alternatives considered:**
+- Leave the collisions and rely on `seed=None` — rejected: `seed=None` makes every call draw fresh entropy from the OS CSPRNG, so the collision is invisible in production, and it appears only the day somebody passes a fixed seed. That is the worst time to find it.
+- Namespace the stream by class (e.g. `MatrixUnary` gets 1..22, `Group` gets 23..39) — rejected: it still leaves room for the next class to collide, and the collision is invisible in review because the numbers look local.
+- Give every draw its own number across the module — adopted.
+
+**Rationale:** A stream is the second coordinate of the entropy: `np.random.default_rng([seed, stream])`. Two draws that share a stream and a seed replay the same random sequence, so they return the same number even when drawn from different ranges. Before this change the module had three overlapping namespaces: `MatrixBinary` used 1-9, `MatrixUnary` 1-35, `Group` 1-18 and 13-17, and `ExpressionBuilder` 1-3, with 13 draw sites in the builder sitting on the sampler's default stream 0. `Docs/all-operators.md` had already flagged the `if_else` case as a known trap waiting for "if a fixed seed is passed later"; this change closes that and the cases nobody had noticed.
+
+The numbering is now: `MatrixBinary` 1-9, `MatrixUnary` 10-35, `Group` 40-57, `ExpressionBuilder` 60-77, `RunLogic` (main.py) 80-82. The gaps are deliberate: a new draw takes a number in its class's range, and the range itself is checked for collisions.
+
+**Impact on reported results:** None for the current pipeline, because every production draw passes `seed=None`. The change matters for the reproducibility contract: `Functions/catalog/data.py` returns the seed it used so a draw can be replayed bit-exact, and a replay through the builder would have produced a builder draw that was tied to an operator window. With unique streams, a replay of a whole expression is well defined.
+
+**Sentiment:** 7 — a latent trap rather than a live bug, but the fix is cheap and the alternative (discovering it the day a seed is pinned) is expensive.
+
+## 2026-11-20T15:20:00Z | methodology | score: 9
+
+**Decision:** The universe step of the scope draw is **weighted by the measured gate rate** of each universe, for GLB only. The weight of a universe is the rate at which the alphas drawn in it pass the platform's gate; the universes whose sample is too small to measure get the mean of the measured ones.
+
+**Alternatives considered:**
+- Keep the uniform draw — rejected on measurement: the four GLB universes pass the gate at 2.27 % (MINVOL10M), 0.46 % (TOP3000) and, on samples too small to call, MINVOL1M and TOPDIV3000. A uniform draw spends a quarter of the alphas on TOP3000, which is the worst of the four. Fisher's exact test on MINVOL10M against TOP3000 gives p = 0.0398, so the gap is not noise.
+- Weight every universe by its own measured rate — rejected: MINVOL1M has ONE alpha in the archive and TOPDIV3000 has thirteen. A rate measured on one alpha is not a rate; using it as a weight would be giving a universe a 100 % weight on the strength of a single observation.
+- Drop the two unmeasured universes from the draw — rejected: that is an exploration decision, not a measurement decision, and the archive says nothing about them.
+- Weight every region, not only GLB — rejected: every run of the archive drew GLB, so the other regions have no measured rate at all. A weight that is not measured is a guess, and a guess in a sampling distribution is a silent prior.
+
+**Rationale:** The rule followed here is the one the module already uses for the operator modes (`Functions/generation/expression_builder.py`): the weight is proportional to the measured expected gate score, the weights are checked out of sample, and a category with no measurement is left where it was rather than removed. The measured rates come from the whole archive with the alphas deduplicated by their id, so an alpha that appears in several CSVs of a day counts once: MINVOL10M 2 of 88 alphas with sharpe >= 1.58 (2.27 %), TOP3000 2 of 437 (0.46 %).
+
+The weights that come out: MINVOL10M 41.6 %, MINVOL1M 25.0 %, TOP3000 8.4 %, TOPDIV3000 25.0 %. The expected gate rate of a drawn GLB alpha rises from 0.68 % (uniform) to 1.16 % — a 1.7x improvement, at the cost of drawing TOP3000 a fifth as often.
+
+**Impact on reported results:** The rate of the alphas that pass the gate changes, and every number that depends on it moves with it. The archive's own composition (437 TOP3000 against 88 MINVOL10M) was itself produced by the uniform draw, so it is NOT an unbiased sample of the populations — it is a sample of the draw. A reviewer who wants the pure population rates would have to re-measure under the weighted draw; the weights are computed from a constant table (`RunLogic.GATE_RATES`), so the correction is a one-line change and the new archive becomes the new measurement.
+
+**Sentiment:** 9 — it changes what the run produces, and the correction is measured rather than assumed.
+
+## 2026-11-20T15:21:22Z | methodology | score: 9
+
+**Decision:** The universe draw is weighted by a **measurement kept in a file**, not by a constant in the code. The weight of a universe is the mean absolute sharpe of the alphas drawn in it; a region the archive has no measurement of is drawn uniformly; a universe with no measurement shares the mean of the measured ones of its region. The measurement is written by `scripts/measure_universe_weights.py` into `config/universe-weights.yaml`.
+
+**Alternatives considered:**
+- Keep the first version, a `GATE_RATES` dict and a `WEIGHTED_REGION = "GLB"` in `main.py` — rejected on the user's objection, and the objection was right: it hardcoded one region and two universes into the source. A region the platform adds, or a universe the archive grows, would have needed a code change, and the code would have said "GLB" where the rule is about every region.
+- Weight by the gate-pass rate (`P(sharpe >= 1.58)`) — rejected on measurement: the rate is 2/88 against 2/437, a difference that is not significant (Fisher p = 0.0398, but with two hits on each side the estimate is barely better than a coin). The mean absolute sharpe separates the universes far better: 0.4927 against 0.3819, permutation p = 0.0034.
+- Weight by the composite gate score `gsf` — rejected on measurement: `gsf` does not separate the universes at all (0.0585 against 0.0512, p = 0.33). `gsf` is dominated by the regional checks (`LOW_GLB_AMER_SHARPE` and its two sisters), and those are not a property of the universe.
+- Use one weight per universe across every region (a universe is a universe) — rejected: `TOP3000` is legal in GLB and in USA, but the two are not the same instrument set, and the archive has no USA alphas to compare. The weight is per (region, universe) because that is the level at which the archive can measure.
+
+**Rationale:** The rule follows the one the module already uses for the operator modes: the weight is proportional to a measured quantity, the measurement is kept outside the code because it changes whenever the archive grows, and a category with no measurement is left where it was rather than removed. The measurement is the mean absolute sharpe because it is the metric the archive shows the universes to differ on (permutation p = 0.0034, 30 seeds x 667 shuffles, signed sharpe p = 0.11 and `gsf` p = 0.33 as the controls that do NOT separate them). A universe with fewer than 30 alphas in the archive is not measured: the difference between two such universes is one or two alphas, not a property of the universe. The weights come out MINVOL10M 0.282, MINVOL1M 0.250, TOP3000 0.218, TOPDIV3000 0.250 for GLB, and every other region is uniform.
+
+**Impact on reported results:** The composition of the archive changes: TOP3000 was 82 % of the GLB alphas and becomes about 22 % of the draws. The rate of passing alphas should rise, and the archive that measures it is then no longer a sample of the uniform draw, so the weights have to be re-measured once the new archive exists. The correction is one re-run of the script.
+
+**Sentiment:** 9 — the first version of this decision was a local fix wearing the clothes of a general one, and the metric it used was the wrong one.
+
+## 2026-11-20T15:46:18Z | methodology | score: 7
+
+**Decision:** The universe weight is measured **per (region, universe)**, and a pair of a measured region whose universes are none of the measured ones is drawn UNIFORMLY.
+
+**Alternatives considered:**
+- One weight per universe, shared across the regions that have it (TOP3000 is legal in GLB and in USA) — rejected: the universe name is not the instrument set. `TOP3000` of GLB and `TOP3000` of USA are different books, and the archive has no USA alphas to say they behave alike. The measurement has to be at the level at which it can be observed, and that level is (region, universe).
+- A region with one measured universe counts as measured for all its pairs — rejected on the arithmetic: with a single measurement the unmeasured universes take its own value as their mean, so the whole region ends up uniform anyway. There is nothing to distinguish the universes with, so the honest answer is the uniform draw.
+
+**Rationale:** The rule is "weight by what was measured, and say so when nothing was". The measurement of GLB speaks about the four universes of GLB; it says nothing about `TOP400` of EUR or `TOP1000` of USA, and the module does not guess. The three situations, all covered by one test: a region with two measured universes (the unmeasured ones take the mean of the two, which lands between them), a region with one (nothing to tell them apart, so uniform), and a region with none (uniform).
+
+**Impact on reported results:** None today — only GLB is measured, so only GLB is weighted. The difference appears the moment a second region is measured: without this rule a region's first measurement would silently weight every pair of that region, including the pairs it says nothing about.
+
+**Sentiment:** 7 — the rule is right, but it was only visible once the shape of the module was simplified enough to be read in one go.
+
+## 2026-11-20T16:00:16Z | methodology | score: 8
+
+**Decision:** The universe of a (region, delay) pair is drawn **uniformly** — every universe of the pair has the same probability. The measured weighting is removed entirely.
+
+**Alternatives considered:**
+- Keep the measured weight (mean absolute sharpe) per (region, universe) — rejected: the composite platform gate `gsf` does NOT separate the universes (0.0585 MINVOL10M vs 0.0512 TOP3000, permutation p = 0.33), so the metric the weights were built on does not predict what the platform actually accepts. Weighting by a metric the platform does not use buys nothing and adds a bias that has to be re-measured after every run.
+- Weight by the `gsf` score itself — rejected: with one archive and one region measured, the difference is inside the noise, and the archive composition becomes a function of the weights, so the measurement never settles.
+- One weight per universe name shared across regions — rejected earlier, and the archive has no data outside GLB anyway.
+
+**Rationale:** The universe is a categorical scope choice, not a ranked one: the platform offers all universes of a region as equally valid and the gate does not prefer one. The uniform draw is the only choice that needs no measurement, and a measurement is only meaningful when it is stable — here it is not (it moves with the archive composition).
+
+**Impact on reported results:** The TOP3000-heavy composition of the old archive (82 % of GLB alphas) is no longer reproduced by the sampler: a GLB draw now spends about 25 % of its alphas on each of MINVOL10M, MINVOL1M, TOP3000, TOPDIV3000. Any pass-rate figure computed on the old archive is therefore NOT comparable with a new run — the sample composition changed. The old archive's skew must be described as a sampling artefact of the previous implementation, not as a property of the universes.
+
+**Sentiment:** 8 — this reverses two earlier decisions in this same session; the archive-composition consequence has to be stated in the paper.
+
+## 2026-11-20T17:40:00Z | methodology | score: 9
+
+**Decision:** The universe is drawn **per alpha**, not once per run. `RunLogic.draw_scope` returns the (region, delay) pair together with the list of its legal universes; `ExpressionBuilder.draw_fields(n)` draws one universe uniformly out of that list for every alpha it builds, on entropy stream `UNIVERSE_STREAM = 83`.
+
+**Alternatives considered:**
+- One universe per run (the previous architecture) — rejected: every alpha of a run shared one book, so a 90-alpha run produced 90 alphas on the same universe and the run's archive said nothing about the other universes of the region. This is what produced the "all TOP3000" observation.
+- Stratified draw (equal number of alphas per universe) — rejected: it forces the run to serve universes whose pools may be empty, and it changes the sampling law from "each alpha picks a universe" to "the batch is partitioned", which is a different claim about the run.
+- Weighted draw (the earlier measured-weight design) — rejected in the previous entry: the gate does not separate the universes.
+
+**Rationale:** The universe of an alpha is the book its fields are read from and the book it is measured on, so it is a property of the alpha, not of the run. Drawing it at the same place as the field draw keeps the two consistent by construction: an alpha cannot read fields from one universe and be measured on another. Uniformity over the pair's universes is the same law as the region and pair draws — each level uniform over its own level.
+
+**Impact on reported results:** A GLB run now spends about 25 % of its alphas on each of MINVOL10M, MINVOL1M, TOP3000, TOPDIV3000, instead of 100 % on one. Verified live: 9 alphas of the run of 2026-11-21 landed on TOP3000 ×5, MINVOL10M ×3, MINVOL1M ×1. Any per-universe pass-rate figure is now estimated on ~n/4 alphas per universe instead of n on one universe, so the confidence interval on each universe widens by roughly a factor of two; the pooled figures are unchanged. The old TOP3000-heavy archive is a sampling artefact of the previous architecture and cannot be pooled with new runs without stating this.
+
+**Sentiment:** 9 — this changes the composition of every future run and therefore every per-universe number reported from them.

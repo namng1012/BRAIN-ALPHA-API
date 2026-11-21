@@ -197,6 +197,7 @@ def test_generated_alpha_advances_the_bar_and_sets_the_status():
         "operator_count": 3,
         "readable_expression": "/* original */",
         "description": "some description",
+        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
     }
     progress = type("P", (), {"get_status": staticmethod(lambda: "Simulated: 1")})()
 
@@ -206,7 +207,9 @@ def test_generated_alpha_advances_the_bar_and_sets_the_status():
 
     assert bar.updates == 1
     assert bar.description == "Generating [Simulated: 1]"
-    assert bar.written[0] == "[2] N=2 ops=3 identical=True  add(a, b)"
+    assert bar.written[0] == (
+        "[2] N=2 ops=3 identical=True  GLB_1_MINVOL1M  add(a, b)"
+    )
     assert any("readable: /* original */" in line for line in bar.written)
 
 
@@ -219,6 +222,7 @@ def test_generated_alpha_online_announces_the_payload():
         "readable_expression": "/* original */",
         "description": "some description",
         "reverse_readable_expression": "/* reverse */",
+        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
     }
     progress = type("P", (), {"get_status": staticmethod(lambda: "Simulated: 1")})()
 

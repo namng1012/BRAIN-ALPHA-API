@@ -81,7 +81,10 @@ class FakeExpressions:
     """The builder of the expressions, with the pools the test wants."""
 
     def __init__(self, catalog, scope, theme, operator_limit, join_cost, post_wrappers):
-        self.pools = {"MATRIX": 100, "VECTOR": 20, "GROUP": 5}
+        self.pools = {
+            universe: {"MATRIX": 100, "VECTOR": 20, "GROUP": 5}
+            for universe in scope["universes"]
+        }
         self.empty = []
 
     @staticmethod
@@ -137,6 +140,14 @@ class InlinePool:
 
     def __exit__(self, *exc):
         return False
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        """The pool is shut down by hand, so it needs the method."""
+        return None
+
+    def kill_workers(self):
+        """The workers are killed when the run is interrupted."""
+        return None
 
     def submit(self, fn, *args, **kwargs):
         future = Future()
@@ -250,7 +261,7 @@ def test_the_run_reaches_the_alpha_generation(run):
     text = run()
 
     assert "[1] N=2" in text
-    assert "ops=3 identical=True  add(a, b)" in text
+    assert "ops=3 identical=True  GLB_1_MINVOL1M  add(a, b)" in text
 
 
 def test_a_failed_login_stops_the_run_before_the_operators(run):

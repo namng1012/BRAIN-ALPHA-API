@@ -155,7 +155,7 @@ Project đã có `Functions/catalog/data.py` lấy scope hợp lệ từ `OPTION
 
 - Payload `REGULAR` từ `generate_alpha` khớp đúng shape `simulate_data` mà `simulate_single_alpha` nhận.
 - Expression của dự án là FASTEXPR thuần, khớp `settings["language"] = "FASTEXPR"` và field `regular`.
-- Ràng buộc "cùng region và delay" có thể tận dụng: `main()` hiện đã rút **một** scope cho cả batch, nên mọi alpha trong một lần chạy đã cùng region/delay — điều kiện multi được thoả mãn.
+- Ràng buộc "cùng region và delay" có thể tận dụng: `main()` rút **một** (region, delay) pair cho cả batch, nên mọi alpha trong một lần chạy đã cùng region/delay — điều kiện multi được thoả mãn. Universe thì **không** cố định: nó được rút **mỗi alpha** trong số universe hợp lệ của pair đó, nên một run phủ hết các universe của region thay vì dồn vào một book.
 
 ## 9. Payload builder của dự án
 

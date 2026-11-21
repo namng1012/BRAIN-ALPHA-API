@@ -20,6 +20,7 @@ from Functions.auth.session_guard import SessionGuard
 from Functions.catalog.data import CatalogBuilder
 from Functions.display.display import ProgressTracker
 from Functions.generation.expression_builder import ExpressionBuilder
+from Functions.notify.state import RunState
 from Functions.notify.summary import RunSummary
 
 
@@ -52,10 +53,20 @@ class StopHandler:
     The signal is only catchable in the main thread, so a failure to
     install it (a thread that is not the main one) leaves the default
     behaviour alone.
+
+    The handler carries a run state of its own, so a run without the notify
+    feature can still be stopped: the state is what tells the generator to
+    cancel the alphas it has not started yet. Without it the SIGTERM would
+    unwind the run in the middle of the process pool, and the pool's exit
+    would wait for every task still running — the run would answer the
+    stop with a wait of minutes instead of ending at once.
     """
 
     def __init__(self, notify):
         self.notify = notify
+        # The state the generation watches. With the notify feature it is the
+        # run's own state; without it, a fresh one the pipeline is given.
+        self.run_state = notify.run_state if notify is not None else RunState()
 
     def install(self):
         """Install the handler. The handler that was in place is returned."""
@@ -74,6 +85,11 @@ class StopHandler:
                 # happen before the process leaves — the pipeline catches the
                 # SystemExit and drains the dispatcher before the summary.
                 notify.run_state.stop_gracefully("stopped")
+            else:
+                # Without the notify feature there is no dispatcher to drain,
+                # but the generation still has to stop: the state is what the
+                # generator watches to cancel the alphas it has not started.
+                self.run_state.stop_gracefully("stopped")
             raise SystemExit(143)
 
         try:
@@ -98,13 +114,18 @@ class RunPipeline:
     """
 
     def __init__(self, logic, display, builder_class=None,
-                 expression_class=None, guard_class=None, summary=None):
+                 expression_class=None, guard_class=None, summary=None,
+                 run_state=None):
         self.logic = logic
         self.display = display
         self.builder_class = builder_class
         self.expression_class = expression_class
         self.guard_class = guard_class
         self.summary = summary
+        # The state the generation watches. The notify feature has one of its
+        # own; a run without it gets the state of the stop handler, so a
+        # SIGTERM can cancel the alphas that have not started yet.
+        self.run_state = run_state
 
     def run(self, config, login, notify, effective_submit_allow, session_start):
         """The steps of a run, from the catalog to the summary."""
@@ -114,6 +135,13 @@ class RunPipeline:
         expression_class = self.expression_class or ExpressionBuilder
         guard_class = self.guard_class or SessionGuard
         summary = self.summary or _mail_summary_of
+        # The state the generation watches for a stop. With the notify feature
+        # it is the run's own state; without it, the one of the stop handler.
+        # Either way the generation has a state to watch, so a SIGTERM cancels
+        # the alphas that have not started instead of waiting for them.
+        run_state = self.run_state
+        if run_state is None and notify is not None:
+            run_state = notify.run_state
         dispatcher = None
         dispatcher_thread = None
         stop_event = None
@@ -195,7 +223,19 @@ class RunPipeline:
                 builder, scope, config["THEME"], config["OPERATOR_LIMIT"],
                 config["JOIN_COST"], config["POST_WRAPPERS"],
             )
-            display.pool(builder.cache.key(scope), expressions.pools, config["THEME"])
+            # The pool is reported per universe: the universe of an alpha is
+            # drawn per alpha, so the run reads its fields from every universe
+            # of the pair, and the pools say what each of them holds.
+            for universe, pools in expressions.pools.items():
+                display.pool(
+                    builder.cache.key({
+                        "region": scope["region"],
+                        "delay": scope["delay"],
+                        "universe": universe,
+                    }),
+                    pools,
+                    config["THEME"],
+                )
             if expressions.empty:
                 display.empty_pool(expressions.empty)
 
@@ -235,7 +275,7 @@ class RunPipeline:
             logic.generate_alphas(
                 expressions, operators, dispatcher, progress, effective_submit_allow,
                 config["FIELD_COUNTS"], config["ALPHA_COUNT"], config["WORKERS"],
-                run_state=notify.run_state if notify is not None else None,
+                run_state=run_state,
             )
 
             # -- 9. The end of the submit pipeline ------------------------------------

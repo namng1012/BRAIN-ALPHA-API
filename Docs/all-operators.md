@@ -503,15 +503,25 @@ Các tham số ngẫu nhiên (`d`, `lag`, `rettype`, `std`, `hump`, v.v.) đư�
 
 | Tham số | Stream | Khoảng | Distribution default | Áp dụng |
 | --- | --- | --- | --- | --- |
-| `d` | `WINDOW_STREAM = 1` | `WINDOW_DAYS = (1, 252)` | `"balanced"` | `ts_corr`, `ts_covariance`, `ts_regression` |
+| `d` | `WINDOW_STREAM = 1` | `WINDOW_DAYS = (3, 252)` | `"balanced"` | `ts_corr`, `ts_covariance`, `ts_regression` |
 | `rettype` | `RETTYPE_STREAM = 2` | `(0, 9)` | `"uniform"` | `ts_regression` |
 | `lag` | `LAG_STREAM = 3` | `(0, 5)` | `"uniform"` | `ts_regression` |
-| `s1`, `s2` | 1, 2 | `(1.0, 2.0)` | theo `distribution` | `if_else` |
-| `dx`, `dy` | 3, 4 | `(60, 252)` | theo `distribution` | `if_else` (xem dưới) |
-| `mode` | 5 | `(0, 1)` | `"uniform"` | `if_else` |
-| `dz` | 6 | `(10, 52)` | theo `distribution` | `if_else`, chỉ khi `mode=1` |
+| `s1`, `s2` | `IF_ELSE_S1_STREAM = 4`, `IF_ELSE_S2_STREAM = 5` | `(1.0, 2.0)` | theo `distribution` | `if_else` |
+| `dx`, `dy` | `IF_ELSE_DX_STREAM = 6`, `IF_ELSE_DY_STREAM = 7` | `(60, 252)` | theo `distribution` | `if_else` (xem dưới) |
+| `mode` | `IF_ELSE_MODE_STREAM = 8` | `(0, 1)` | `"uniform"` | `if_else` |
+| `dz` | `IF_ELSE_DZ_STREAM = 9` | `(10, 52)` | `"uniform"` | `if_else`, chỉ khi `mode=1` |
 
-`if_else` dùng stream số thẳng trong hàm (1 đến 6), không dùng hằng `*_STREAM` của class, nên số 3 của `dx` trùng số của `LAG_STREAM`. Không xung đột vì `if_else` luôn gọi với `seed=None`; nếu sau này truyền seed cố định thì phải đổi thành hằng riêng.
+**Số stream là định danh toàn cục, không phải bộ đếm cục bộ.** Stream là toạ độ thứ hai của entropy (`np.random.default_rng([seed, stream])`), nên hai lần rút cùng seed trên cùng stream sẽ **phát lại cùng một số**, kể cả khi rút từ hai khoảng khác nhau. Vì vậy mỗi lần rút trong toàn module phải có một số riêng:
+
+| Class | Dải stream |
+| --- | --- |
+| `MatrixBinary` | 1 – 9 |
+| `MatrixUnary` | 10 – 35 |
+| `Group` | 40 – 57 |
+| `ExpressionBuilder` | 60 – 77 |
+| `RunLogic` (`main.py`) | 80 – 82 |
+
+Khoảng trống giữa các dải là cố ý: một lần rút mới lấy số trong dải của class, và `tests/test_entropy_streams.py` kiểm tra không có hai lần rút nào trùng số, đồng thời quét source để bắt lần rút nào không nêu tên stream (để mọi lần rút không rơi vào stream mặc định `0` của sampler).
 
 **`if_else` bọc `ts_rank` quanh operand.** Operand `x` (hoặc `y`) chưa bắt đầu bằng `ts_rank(`, `rank(`, `scale(`, `ts_scale(` thì được bọc `ts_rank(·, dx)` (hoặc `dy`), với `dx`, `dy` rút **độc lập** từ `[60, 252]`. Operand đã là rank operator thì giữ nguyên và **không** có `dx`/`dy` trong `config`. Trước đây window này là hằng 252, nên alpha `if_else` cũ không sinh lại giống hệt.
 
@@ -526,10 +536,14 @@ Hệ quả với alpha cũ: `if_else` mới có thêm khoá `mode` trong `config
 - **`"uniform"`**: mọi giá trị trong khoảng có xác suất bằng nhau.
 - **`"balanced"`**: khoảng được chia thành **5 quintile buckets theo tỉ lệ** `(5/252, 22/252, 66/252, 126/252)` của kích thước khoảng, mỗi bucket được chọn với xác suất 20%, rồi một giá trị bên trong bucket đó được chọn đều.
 
-Với `WINDOW_DAYS = (1, 252)`, 5 buckets là: `1-5`, `6-22`, `23-66`, `67-126`, `127-252`.
+**"balanced" là phẳng theo BUCKET, không phẳng theo giá trị.** Các bucket có bề rộng **không đều**: 5 cut trên chiếm `2.0 / 6.7 / 17.5 / 23.8 / 50.0 %` bề rộng khoảng, nhưng mỗi bucket vẫn mang 20 % khối lượng rút. Hệ quả: một lần rút balanced **thiên về đầu thấp** của khoảng, và thiên về đó nhiều hơn khi khoảng hẹp.
+
+Với `WINDOW_DAYS = (3, 252)`, 5 buckets là: `3-7`, `8-24`, `25-67`, `68-127`, `128-252`.
+
+Trên một khoảng hẹp, độ lệch này rõ: `FloatSampler.buckets(0.01, 0.02)` cắt ở `0.0102 / 0.0109 / 0.0126 / 0.0150`, nên bucket đầu chỉ chiếm 2 % bề rộng khoảng nhưng đã mang 20 % khối lượng. Nếu ý định là prior phẳng trên *giá trị* của tham số thì phải dùng `"uniform"`; `"balanced"` nghĩa là phẳng trên *quintile chân trời*, và cố ý ưu tiên chân trời ngắn.
 
 **Convention:**
-- **Window parameters** (`d` trong time-series operators) dùng `"balanced"` — tránh sample quá nhiều window ngắn (1-5 ngày) hoặc quá dài (200+ ngày).
+- **Window parameters** (`d` trong time-series operators) dùng `"balanced"` — tránh sample quá nhiều window ngắn (3-7 ngày) hoặc quá dài (200+ ngày).
 - **Enum parameters** (`lag`, `rettype`, `mode`) dùng `"uniform"` — chúng là discrete choices, không phải horizons.
 - **Float parameters** (`std`, `sigma`, `rate`, `hump`, `limit`) dùng `FloatSampler` với `"uniform"` hoặc `"balanced"` tuỳ ý nghĩa parameter.
 
@@ -719,7 +733,7 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 }
 ```
 
-**`scope`:** bộ ba `(region, delay, universe)` mà expression được dựng cho. Đây là scope các field được rút từ, nên profile nói được **data đến từ đâu**, chứ không chỉ data là gì. Nó cũng là thông tin platform cần khi submit: `settings.region` / `settings.delay` / `settings.universe` lấy thẳng từ đây.
+**`scope`:** bộ ba `(region, delay, universe)` mà expression được dựng cho. Đây là scope các field được rút từ, nên profile nói được **data đến từ đâu**, chứ không chỉ data là gì. Nó cũng là thông tin platform cần khi submit: `settings.region` / `settings.delay` / `settings.universe` lấy thẳng từ đây. `region` và `delay` cố định cho cả run (một (region, delay) pair), còn `universe` được rút **mỗi alpha** trong số universe hợp lệ của pair đó.
 
 **`settings`:** ba setting mà platform **đo** alpha bằng — `decay`, `neutralization`, `truncation`. Chúng không nằm trong expression, nhưng chúng **đổi nghĩa của một con số sharpe**, nên phải nằm cạnh expression. Mỗi expression rút một bộ riêng:
 

@@ -11,6 +11,11 @@ wrappers; the leaves are shuffled and joined, by a binary operator or by one
 variadic call over three or more operands, until a single expression is left.
 On top of the joined tree, 0..post_wrappers more wrappers are applied.
 
+A leaf may read a field another leaf reads too. The two are then given
+transforms of different families — one asks the field for its momentum, the
+other for its level — and are joined by a contrast operator, so the
+expression says something about the field instead of saying it twice.
+
 Every draw takes fresh OS entropy, so two runs of the same call give two
 different expressions. What is reproducible is the profile: it holds the
 expression and the tree it was built from, and `ExpressionBuilder.replicate`
@@ -31,6 +36,58 @@ from Functions.utils.random import FloatSampler, IntegerSampler
 
 class ExpressionBuilder:
     OPERATOR_CALL = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\s*\(")
+    # The platform counts an infix arithmetic or comparison operator as one
+    # operator, next to the function calls. Measured on the 493 archived
+    # alphas: platform operatorCount == calls + infix for 493 of 493, residual
+    # zero. So this is the platform's rule, read off the server's own answer.
+    OPERATOR_INFIX = re.compile(r"[<>!=]=|[<>]|!=|\+|\*|/")
+    # A keyword argument (`lookback=180`) and an assignment of the readable
+    # form (`value_1 = rank(x)`) are not operators.
+    OPERATOR_ASSIGNMENT = re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_]*\s*=")
+    # A string literal (the bucket range) is not code.
+    OPERATOR_STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
+    # The comment of the readable form is not code either.
+    OPERATOR_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+
+    # The unary transforms, grouped by the question they ask of the field.
+    # The family decides what a leaf says about its field, so two leaves that
+    # read the same field have to come from different families to say two
+    # different things instead of the same thing twice.
+    UNARY_FAMILIES = {
+        "CROSS_SECTIONAL": (
+            "abs", "hump", "inverse", "kth_element", "log", "normalize",
+            "pasteurize", "quantile", "rank", "reverse", "scale", "sign",
+            "sqrt", "tail", "trade_when", "ts_quantile", "ts_scale",
+            "winsorize", "zscore",
+        ),
+        "MOMENTUM": (
+            "last_diff_value", "ts_arg_max", "ts_arg_min", "ts_av_diff",
+            "ts_delta", "ts_max_diff", "ts_returns",
+        ),
+        "MEAN_REVERSION": ("ts_ir", "ts_zscore"),
+        "LEVEL_SMOOTH": (
+            "days_from_last_change", "ts_backfill", "ts_count_nans",
+            "ts_decay_linear", "ts_delay", "ts_mean", "ts_product", "ts_rank",
+            "ts_sum",
+        ),
+        "VOLATILITY": (
+            "ts_kurtosis", "ts_std_dev", "ts_target_tvr_decay",
+            "ts_target_tvr_hump",
+        ),
+    }
+
+    # The family of every unary transform, so a draw can ask for a family.
+    UNARY_FAMILY_OF = {
+        operator: family
+        for family, operators in UNARY_FAMILIES.items()
+        for operator in operators
+    }
+
+    # The chance that one leaf of an expression reads the field of another
+    # leaf. The two are then given transform families that ask different
+    # questions of it, so the expression contrasts the field with itself
+    # instead of saying the same thing twice.
+    FIELD_REUSE_PROBABILITY = 0.3
 
     # One pool per bucket of Docs/all-operators.md §3 that has a builder.
     # `power` is left out: a negative base with a fractional exponent fails at
@@ -80,6 +137,17 @@ class ExpressionBuilder:
         "ts_regression", "vector_neut",
     }
 
+    # The binary operators that say one thing against another, rather than
+    # adding up. Two leaves that read the SAME field are joined by one of
+    # these where the bag still holds one: `subtract` reads the pair as a
+    # spread, `divide` as a ratio — the two things two transforms of one
+    # field can say about it.
+    CONTRAST_JOIN_POOL = ("subtract", "divide")
+
+    # How often a join of two nodes that read the same field uses one of the
+    # contrast operators instead of the operator the bag hands out.
+    CONTRAST_JOIN_PROBABILITY = 0.7
+
     # Joins whose result depends on the operands' magnitudes: a field of scale
     # 1e9 swamps one of scale 1e-2. Each operand is mapped to [0, 1] by a
     # cross-sectional rank() first, which costs 2 extra operators per join.
@@ -111,8 +179,86 @@ class ExpressionBuilder:
     # measured on the same footing unless their settings happen to match.
     # The values live in the profile for that reason: an alpha's statistics
     # are only meaningful next to the settings that produced them.
-    DECAY_RANGE = (0, 20)
-    TRUNCATION_RANGE = (0.01, 0.15)
+    DECAY_RANGE = (0, 14)
+    TRUNCATION_RANGE = (0.01, 0.04)
+
+    # The three families the neutralizations fall into, by how much exposure
+    # each one removes. The family decides the decay and the truncation the
+    # alpha is measured with, because the three settings are one decision and
+    # not three: the neutralization says how much of the signal survives, the
+    # decay says how fast the surviving signal may change, and the truncation
+    # says how far one stock may carry the book.
+    #
+    #   NONE  removes nothing.
+    #   MOD   removes the market, sector, industry or sub-industry exposure.
+    #   AGGR  removes the structure the platform estimates statistically.
+    NEUTRALIZATION_FAMILY = {
+        "NONE": "NONE",
+        "MARKET": "MOD",
+        "SECTOR": "MOD",
+        "INDUSTRY": "MOD",
+        "SUBINDUSTRY": "MOD",
+        "STATISTICAL": "AGGR",
+        "REVERSION_AND_MOMENTUM": "AGGR",
+        "CROWDING": "AGGR",
+        "FAST": "AGGR",
+        "SLOW": "AGGR",
+        "SLOW_AND_FAST": "AGGR",
+    }
+
+    # The decay each family is measured with.
+    #
+    # The measurement is on the gate score `gs2 = min(|sharpe| / 1.58,
+    # |fitness|)`, which reaches 1 exactly when the alpha passes both
+    # submission gates (`LOW_SHARPE` at 1.58 and `LOW_FITNESS` at 1.0). It
+    # agrees with the platform's own check results for 751 of 751 alphas of
+    # the archive, so it is the joint gate and not a proxy for it.
+    #
+    # Every cut below was pre-registered and then measured on the held-out
+    # half of 60 random splits of the 777 alphas of the archive, so no number
+    # here is a cut fitted to the same set it is reported on.
+    #
+    #   MOD   decay >= 11 against decay < 11:  gs2 +0.0283, positive in 93 %
+    #       of the splits. Inside truncation <= 0.02 the same cut gives
+    #       +0.0895, positive in 100 % of the splits. The band (11, 20) is
+    #       chosen over (13, 20), which gives +0.0453.
+    #   NONE  decay >= 11 against decay < 11:  gs2 +0.0191, positive in 68 %
+    #       of the splits — a trend, not a proof. The family is left alone.
+    #   AGGR  decay <= 8 against decay > 8:  gs2 -0.0238, positive in 5 % of
+    #       the splits. The short decay raises |sharpe| (+0.0385 on
+    #       P(|sharpe| >= 1.58), permutation p = 0.0027) but lowers the
+    #       returns that fitness needs, and the joint gate is the product of
+    #       the two. The family is left alone for the same reason.
+    #
+    # So only the MOD family gets a conditional range; the other two keep
+    # the range the whole archive was drawn with.
+    DECAY_BY_FAMILY = {
+        "NONE": DECAY_RANGE,
+        "MOD": (11, 20),
+        "AGGR": DECAY_RANGE,
+    }
+
+    # The truncation each family is measured with. The cap is the
+    # diversification knob: it is what the platform's `CONCENTRATED_WEIGHT`
+    # check reads.
+    #
+    # Measured on the held-out halves with the same protocol:
+    #
+    #   MOD   truncation <= 0.02 against the rest of the family:  gs2
+    #       +0.0356, positive in 98 % of the splits; inside decay >= 11 the
+    #       cut gives +0.0793, positive in 100 % of the splits. The band
+    #       (0.01, 0.02) is where the archive's best alpha to the joint gate
+    #       sits (`e7ag7Pmg`, INDUSTRY, decay 19, truncation 0.0109).
+    #   NONE  truncation <= 0.02:  gs2 +0.0050, positive in 57 % of the
+    #       splits — nothing. The family keeps the archive's range.
+    #   AGGR  truncation <= 0.03:  gs2 +0.0214, positive in 97 % of the
+    #       splits, but inside the family's own best decay band the effect
+    #       disappears (+0.0101, 72 %). The family keeps the archive's range.
+    TRUNCATION_BY_FAMILY = {
+        "NONE": TRUNCATION_RANGE,
+        "MOD": (0.01, 0.02),
+        "AGGR": TRUNCATION_RANGE,
+    }
 
     # The neutralizations every region of the project accepts. The platform
     # publishes a longer list for ASI, EUR and GLB, which add COUNTRY, but
@@ -132,12 +278,91 @@ class ExpressionBuilder:
         "SLOW_AND_FAST",
     )
 
+    # How often each neutralization is drawn, relative to the others.
+    #
+    # The weights follow the platform's two gates, which pull in opposite
+    # directions. `LOW_SHARPE` (limit 1.58) and `LOW_FITNESS` (limit 1.0)
+    # are both required, and the fitness formula is
+    # `sharpe * sqrt(|returns| / max(turnover, 0.125))`, so fitness is
+    # driven by the returns, not by the sharpe.
+    #
+    # The weights are proportional to the expected gate score of the mode
+    # under the settings policy below: the expected `gs2` of each mode,
+    # measured on the archive, is NONE 0.3075, MARKET 0.2921, CROWDING
+    # 0.2119, SECTOR 0.1802, SUBINDUSTRY 0.1470, INDUSTRY 0.1427,
+    # REVERSION_AND_MOMENTUM 0.1328, FAST 0.1336, SLOW_AND_FAST 0.1265,
+    # STATISTICAL 0.1087, SLOW 0.0951. The weights below are those means
+    # scaled by 6 and rounded, with a floor of 1 so every mode stays
+    # reachable (a weight of 0 would take the mode out of the project).
+    #
+    # The rule was checked out of sample: the weights selected on one half of
+    # the archive and applied to the other half raise the mean gate score by
+    # +0.0275 (sd 0.0064 over 30 splits, positive in 100 % of them) and the
+    # probability of landing within 20 % of the gate from 0.0158 to 0.0264.
+    #
+    # NONE and the MOD modes carry the joint gate: NONE is the only family
+    # whose median minimum regional sharpe is positive, and MOD is the only
+    # family with a measured conditional settings gain (see
+    # `DECAY_BY_FAMILY`). The AGGR modes keep a share because they are the
+    # only source of |sharpe| >= 1.58 in the archive (all seven passers),
+    # even though none of them reaches `LOW_FITNESS`.
+    NEUTRALIZATION_WEIGHTS = {
+        "NONE": 6,
+        "MARKET": 6,
+        "SECTOR": 4,
+        "INDUSTRY": 3,
+        "SUBINDUSTRY": 3,
+        "STATISTICAL": 2,
+        "REVERSION_AND_MOMENTUM": 3,
+        "CROWDING": 4,
+        "FAST": 3,
+        "SLOW": 2,
+        "SLOW_AND_FAST": 2,
+    }
+
     # The entropy streams of the three draws. They are separate from the
     # operator streams (generation/operator_builders.py) and from each other, so a
     # change in one draw does not shift the value another one produces.
-    DECAY_STREAM = 1
-    NEUTRALIZATION_STREAM = 2
-    TRUNCATION_STREAM = 3
+    #
+    # The numbers start above the ones the operator builders use (MatrixBinary
+    # 1..9, MatrixUnary 10..35, Group 40..57). A stream is only the second
+    # coordinate of the entropy, so two draws that share a stream share their
+    # whole random sequence: with one seed, the decay and an operator's window
+    # would then be the same number every time, drawn from two different
+    # ranges.
+    DECAY_STREAM = 60
+    NEUTRALIZATION_STREAM = 61
+    TRUNCATION_STREAM = 62
+
+    # The streams of the two draws the join stage makes: the coin that decides
+    # between a VARIADIC call and a binary join, and the size of the VARIADIC
+    # call. They share the default stream 0 of the sampler otherwise, and a
+    # draw that shares a stream replays the same number.
+    VARIADIC_COIN_STREAM = 63
+    VARIADIC_COUNT_STREAM = 64
+
+    # The streams of the draws the builder makes outside the three settings
+    # draws. Without them they all sit on the default stream 0 of the sampler,
+    # and two draws on one stream replay the same number.
+    PICK_STREAM = 65
+    FIELD_TYPE_STREAM = 66
+    FIELD_REUSE_COIN_STREAM = 67
+    FIELD_REUSE_INDEX_STREAM = 68
+    FIELD_REUSE_SOURCE_STREAM = 69
+    GROUP_COIN_STREAM = 70
+    POST_WRAPPER_COUNT_STREAM = 71
+    WRAPPER_COUNT_STREAM = 72
+    SWAP_STREAM = 73
+    NON_COMMUTATIVE_COIN_STREAM = 74
+    CONTRAST_COIN_STREAM = 75
+    CONTRAST_PICK_STREAM = 76
+    BAG_PICK_STREAM = 77
+
+    # The stream of the draw that picks the universe of ONE alpha out of the
+    # universes legal for the (region, delay) pair the run drew. It is
+    # separate from the scope streams of `main.py` (80..82): the scope draw
+    # happens once per run, this one happens once per alpha.
+    UNIVERSE_STREAM = 83
 
     # Max trade caps the size of a single trade. It is not one value for the
     # project: it follows the region. China is a market where a single trade
@@ -161,27 +386,40 @@ class ExpressionBuilder:
                 f"of {self.PLATFORM_OPERATOR_LIMIT} operators per expression."
             )
         self.catalog = catalog
+        # The scope of the builder is the PAIR the run drew: the region, the
+        # delay, and the universes that are legal for that pair. The universe
+        # of an ALPHA is drawn out of that list, per alpha (see
+        # `_draw_universe`), so one builder serves alphas of several
+        # universes.
         self.scope = scope
         self.theme = theme
         self.operator_limit = operator_limit
         self.join_cost = join_cost
         self.post_wrappers = post_wrappers
+        # The pools of the pair: the pool of every universe of the pair, so
+        # the report of the run says what each universe can serve. The pools
+        # of ONE universe are read on demand, when an alpha is drawn.
         self.pools = {
-            field_type: self._pool_size(field_type)
-            for field_type in ("MATRIX", "VECTOR", "GROUP")
+            universe: self._pools_of(universe)
+            for universe in scope["universes"]
         }
+        # The types that cannot be drawn in EVERY universe of the pair: a
+        # type that is empty in one universe is still drawable in the
+        # others, so it is the per-alpha check that decides.
         self.empty = [
             field_type
-            for field_type, size in self.pools.items()
-            if size < self.MIN_POOL_SIZE[field_type]
+            for field_type in ("MATRIX", "VECTOR", "GROUP")
+            if all(
+                size < self.MIN_POOL_SIZE[field_type]
+                for size in (pools[field_type] for pools in self.pools.values())
+            )
         ]
-        # The GROUP field is sampled on its own, because the group operators
-        # need it even when the expression itself uses no MATRIX or VECTOR
-        # field. The row is kept whole: its metadata belongs in the profile.
-        self.group_frame = None if "GROUP" in self.empty else self._sample("GROUP", 1)
-        self.group_id = (
-            None if self.group_frame is None else self.group_frame["fieldid"].iloc[0]
-        )
+        # The GROUP field is drawn per expression (see `build`), not once for
+        # the builder: one builder serves every alpha of a worker, so a field
+        # drawn here would be shared by all of them. The two attributes hold
+        # the field of the expression being built.
+        self.group_frame = None
+        self.group_id = None
 
         # Operator pools per level, richest first. `build` falls to the next
         # level when no expression of the current one fits the operator limit.
@@ -201,46 +439,103 @@ class ExpressionBuilder:
 
     @classmethod
     def operator_count(cls, expression):
-        return len(cls.OPERATOR_CALL.findall(expression))
+        """The number of operators the platform counts in `expression`.
+
+        The platform counts a function call and an infix arithmetic or
+        comparison operator alike. Measured on the 493 archived alphas: the
+        platform's own `operatorCount` equals this count for 493 of 493 of
+        them, with a residual of zero.
+
+        The comment, the string literals and the keyword arguments are not
+        code and are not counted.
+        """
+        text = cls.OPERATOR_COMMENT.sub(" ", expression)
+        text = cls.OPERATOR_STRING.sub("''", text)
+        text = cls.OPERATOR_ASSIGNMENT.sub("", text)
+        return len(cls.OPERATOR_CALL.findall(text)) + len(cls.OPERATOR_INFIX.findall(text))
 
     @staticmethod
     def _pick(pool):
-        return pool[IntegerSampler.sample((0, len(pool) - 1))]
+        return pool[IntegerSampler.sample((0, len(pool) - 1), None, ExpressionBuilder.PICK_STREAM)]
 
-    def _sample(self, field_type, count):
+    def _sample(self, field_type, count, universe):
         return self.catalog.sample_field_ids(
-            self.scope["region"], self.scope["delay"], self.scope["universe"],
+            self.scope["region"], self.scope["delay"], universe,
             field_type, count, theme=self.theme,
         )
 
-    def _pool_size(self, field_type):
-        snapshot = self.catalog.cache.open(self.scope, field_type)
+    def _pool_size(self, field_type, universe):
+        snapshot = self.catalog.cache.open(self._scope_of(universe), field_type)
         size = self.catalog.drawable_positions(snapshot, self.theme).size
         snapshot.close()
         return size
 
+    def _scope_of(self, universe):
+        """The scope dict of one universe of the pair this builder serves."""
+        return {
+            "region": self.scope["region"],
+            "delay": self.scope["delay"],
+            "universe": universe,
+        }
+
+    def _draw_universe(self):
+        """Draw the universe this alpha is built for, uniformly.
+
+        The universe is drawn PER ALPHA, not once per run: a run that draws
+        one universe for all of its alphas spends the whole run on one
+        book, and the archive of such a run says nothing about the other
+        universes of the region. Every universe of the pair has the same
+        probability.
+        """
+        universes = self.scope["universes"]
+        return universes[IntegerSampler.sample(
+            (0, len(universes) - 1), None, ExpressionBuilder.UNIVERSE_STREAM
+        )]
+
+    def _pools_of(self, universe):
+        """The pool size of every field type in one universe of the pair."""
+        return {
+            field_type: self._pool_size(field_type, universe)
+            for field_type in ("MATRIX", "VECTOR", "GROUP")
+        }
+
     def draw_fields(self, n):
-        """Draw `n` distinct fields and their types, MATRIX and VECTOR as one pool.
+        """Draw the fields, their types, and the universe they belong to.
 
         Each type is asked for a random share, capped by what its pool holds (a
         pool below its minimum gives nothing); the shortfall goes to whichever
         type still has fields. MATRIX, VECTOR and GROUP ids are pairwise
-        disjoint (measured), so the ids of one expression are distinct.
+        disjoint (measured), so the drawn ids of one expression are distinct.
 
-        Returns the list of drawn field types, the drawn field ids, and the
-        drawn rows as a frame carrying every column the archive holds, in draw
-        order.
+        The universe is drawn here, per alpha: it is the book the fields are
+        read from and the book the alpha is measured on, so it belongs to the
+        draw of the fields and not to the draw of the run.
+
+        A repeat of one field inside an expression is not drawn here: it
+        depends on the operator budget of the tree, so it is decided while
+        the tree is built (see `_leaves`).
+
+        Returns the list of drawn field types, the drawn field ids, the drawn
+        universe, and the drawn rows as a frame carrying every column the
+        archive holds, in draw order.
         """
+        universe = self._draw_universe()
         types = ("MATRIX", "VECTOR")
-        wanted = [types[IntegerSampler.sample((0, 1))] for _ in range(n)]
-        available = {t: 0 if t in self.empty else self.pools[t] for t in types}
+        wanted = [types[IntegerSampler.sample((0, 1), None, ExpressionBuilder.FIELD_TYPE_STREAM)] for _ in range(n)]
+        pools = self._pools_of(universe)
+        empty = [
+            field_type
+            for field_type, size in pools.items()
+            if size < self.MIN_POOL_SIZE[field_type]
+        ]
+        available = {t: 0 if t in empty else pools[t] for t in types}
         take = {t: min(wanted.count(t), available[t]) for t in types}
         shortfall = n - sum(take.values())
         for t in types:
             extra = min(shortfall, available[t] - take[t])
             take[t] += extra
             shortfall -= extra
-        queues = {t: self._sample(t, take[t]) for t in types}
+        queues = {t: self._sample(t, take[t], universe) for t in types}
 
         field_types, field_ids, rows = [], [], []
         for wanted_type in wanted:
@@ -252,7 +547,7 @@ class ExpressionBuilder:
             if queues[source].empty:
                 print(
                     f"No MATRIX and no VECTOR field available in "
-                    f"{self.catalog.cache.key(self.scope)} (theme={self.theme}) "
+                    f"{self.catalog.cache.key(self._scope_of(universe))} (theme={self.theme}) "
                     f"— cannot sample fields."
                 )
                 break
@@ -261,19 +556,29 @@ class ExpressionBuilder:
             field_ids.append(row["fieldid"])
             rows.append(row)
             queues[source] = queues[source].iloc[1:]
-        drawn = pd.DataFrame(rows)
-        return field_types, field_ids, drawn
 
-    def _draw_decay(self):
+        drawn = pd.DataFrame(rows)
+        return field_types, field_ids, universe, drawn
+
+    def _draw_decay(self, family):
         """Draw the decay the platform smooths the positions with.
 
         Decay 0 keeps every position as the alpha asks for it; a larger value
         carries yesterday's position forward, which lowers turnover and costs
-        some of the signal's freshness. Twenty trading days is the longest
-        carry the draw allows.
+        some of the signal's freshness.
+
+        The range depends on the family the neutralization puts the alpha in
+        (see `DECAY_BY_FAMILY`), because the neutralization and the decay are
+        one decision: the neutralization says how much of the signal survives,
+        and the decay says how fast the surviving signal may change. The MOD
+        family is measured with a decay of 11 to 20, which raises its gate
+        score by +0.0283 on the held-out halves of the archive (positive in
+        93 % of 60 splits); the other two families keep the range the whole
+        archive was drawn with.
         """
         return IntegerSampler.sample(
-            self.DECAY_RANGE, None, self.DECAY_STREAM, distribution="uniform"
+            self.DECAY_BY_FAMILY[family], None, self.DECAY_STREAM,
+            distribution="uniform",
         )
 
     def _draw_neutralization(self):
@@ -283,30 +588,52 @@ class ExpressionBuilder:
         removes the market beta, INDUSTRY and SUBINDUSTRY remove the exposure
         to peers, and the statistical modes remove structure the platform
         estimates. Which one is right depends on the alpha, so the draw picks
-        among them.
+        among them — with the weights the archive measured (see
+        `NEUTRALIZATION_WEIGHTS`), not uniformly.
         """
-        return self.NEUTRALIZATIONS[
+        bag = [
+            name
+            for name in self.NEUTRALIZATIONS
+            for _ in range(self.NEUTRALIZATION_WEIGHTS[name])
+        ]
+        return bag[
             IntegerSampler.sample(
-                (0, len(self.NEUTRALIZATIONS) - 1), None,
+                (0, len(bag) - 1), None,
                 self.NEUTRALIZATION_STREAM, distribution="uniform",
             )
         ]
 
-    def _draw_truncation(self):
+    def _draw_truncation(self, family):
         """Draw the cap on the weight of a single stock.
 
         Truncation is the diversification knob: 0.01 keeps every stock under
-        one percent of the book, 0.15 allows a large concentrated position.
-        The draw is balanced, so every fifth of the range carries the same
-        probability instead of the low end dominating.
+        one percent of the book, 0.03 allows a bit more. The draw is balanced,
+        so every BUCKET of the range carries the same probability. The buckets
+        are uneven in width — they cover 2.0 / 6.7 / 17.5 / 23.8 / 50.0 % of
+        the range — so a balanced draw leans towards the low end of the band.
+        That lean is what the archive rewards: a truncation of 0.01 to 0.011
+        inside the MOD family carries a gate score of 0.125 against 0.071 for
+        the rest of the family (permutation p = 0.015), with a higher |sharpe|
+        (0.514 against 0.333) and a higher fitness (0.278 against 0.147). The
+        two costs of that band are real and are paid for: inside MOD the
+        turnover rises (0.205 against 0.172) and the concentration failures
+        rise with it (35.3 % against 21.7 %). Across the whole archive the
+        turnover instead falls (0.166 against 0.191), so the effect is a
+        property of the family and not of the band alone.
+
+        The range depends on the family (see `TRUNCATION_BY_FAMILY`). The MOD
+        family is measured with a truncation of 0.01 to 0.02, which raises its
+        gate score by +0.0356 on the held-out halves of the archive (positive
+        in 98 % of 60 splits) and by +0.0793 inside its own decay band; the
+        other two families keep the range the whole archive was drawn with.
         """
         return FloatSampler.sample(
-            self.TRUNCATION_RANGE, None, self.TRUNCATION_STREAM,
+            self.TRUNCATION_BY_FAMILY[family], None, self.TRUNCATION_STREAM,
             distribution="balanced",
         )
 
     def build(self, field_ids, field_types, max_wrappers=2, field_meta=None,
-              llm=None, description_llm=None, operators=None):
+              llm=None, description_llm=None, operators=None, universe=None):
         """Build one FASTEXPR from `field_ids` that fits `operator_limit`.
 
         Layers: a VECTOR field is reduced by one vec_* operator; each leaf gets
@@ -344,6 +671,11 @@ class ExpressionBuilder:
         with — decay, neutralization and truncation — because they change what
         a reported sharpe means. They are drawn here, per expression, and the
         caller submits the alpha with the values that the profile records.
+
+        `universe` is the universe the alpha is built for: the book the fields
+        were drawn from and the book the alpha is measured on. It is the
+        universe `draw_fields` drew for this alpha, and the profile records
+        it under "scope".
         """
         if len(field_ids) == 0:
             raise ValueError(
@@ -351,6 +683,18 @@ class ExpressionBuilder:
                 "and no VECTOR field above the pool minimum."
             )
         n = len(field_ids)
+        # The GROUP field is drawn here, once per expression, so two alphas of
+        # the same batch do not group by the same field: one builder serves
+        # every alpha of a worker, so a field drawn once per builder would be
+        # shared by all of them. The row is kept whole: its metadata belongs
+        # in the profile.
+        self.group_frame = (
+            None if "GROUP" in self.empty else self._sample("GROUP", 1, universe)
+        )
+        self.group_id = (
+            None if self.group_frame is None or self.group_frame.empty
+            else self.group_frame["fieldid"].iloc[0]
+        )
         # The poorest level joins with plain `add` of two rank()s (join_cost
         # each, n-1 joins) and wraps nothing, so each VECTOR leaf adds exactly
         # one vec_*. The floor assumes every leaf is VECTOR (n vec_*), so it
@@ -382,12 +726,14 @@ class ExpressionBuilder:
                     # against whatever the tree left over, so they never push
                     # the expression past the limit.
                     expression, post = self._post_wrap(tree, pools[1], pools[2])
+                    neutralization = self._draw_neutralization()
+                    family = self.NEUTRALIZATION_FAMILY[neutralization]
                     settings = {
-                        "decay": self._draw_decay(),
-                        "neutralization": self._draw_neutralization(),
-                        "truncation": self._draw_truncation(),
+                        "decay": self._draw_decay(family),
+                        "neutralization": neutralization,
+                        "truncation": self._draw_truncation(family),
                     }
-                    profile = self._profile(expression, post, field_meta, settings)
+                    profile = self._profile(expression, post, field_meta, settings, universe)
                     if llm is not None and operators is not None:
                         (readable_text, reversed_text,
                          description_text, reversed_description_text) = self._explain(
@@ -441,7 +787,7 @@ class ExpressionBuilder:
         )
         return readable_text, reversed_text, description_text, reversed_description_text
 
-    def _profile(self, expression, tree, field_meta, settings):
+    def _profile(self, expression, tree, field_meta, settings, universe=None):
         """Assemble the profile of one built expression.
 
         The profile has six parts:
@@ -478,7 +824,7 @@ class ExpressionBuilder:
             "scope": {
                 "region": self.scope["region"],
                 "delay": self.scope["delay"],
-                "universe": self.scope["universe"],
+                "universe": universe if universe is not None else self.scope.get("universe"),
             },
             "settings": settings,
             "data": {
@@ -658,25 +1004,176 @@ class ExpressionBuilder:
 
     def _tree(self, field_ids, field_types, max_wrappers, allowance, pools):
         binary_pool, unary_pool, group_pool, variadic_pool = pools
-        nodes = [
-            self._leaf(field_id, field_type, max_wrappers, allowance, unary_pool, group_pool)
-            for field_id, field_type in zip(field_ids, field_types)
-        ]
+        nodes = self._leaves(
+            field_ids, field_types, max_wrappers, allowance, unary_pool,
+            group_pool,
+        )
         while len(nodes) > 1:
             nodes = self._join_round(nodes, binary_pool, variadic_pool)
         return nodes[0]
 
-    def _wrap(self, expression, unary_pool, group_pool, budget):
+    def _leaves(self, field_ids, field_types, max_wrappers, allowance,
+                unary_pool, group_pool):
+        """Build the leaves of the tree, and let one of them repeat a field.
+
+        A leaf may read a field another leaf reads too. The two are then given
+        transform families that ask different questions of that field — its
+        momentum against its level — so the expression contrasts the field
+        with itself instead of saying the same thing twice.
+
+        The repeat is decided here rather than in `draw_fields` because it
+        depends on the operator budget: a repeated leaf only survives if it
+        can carry a transform of its own. A leaf that repeats a field and
+        renders exactly like the leaf it repeats would collapse the
+        expression to a constant, and that is checked here, not hoped for.
+        """
+        repeat = self._repeat_plan(field_ids, unary_pool)
+        leaves = []
+        for index, (field_id, field_type) in enumerate(zip(field_ids, field_types)):
+            source = repeat.get(index)
+            if source is None:
+                leaves.append(self._leaf(
+                    field_id, field_type, max_wrappers, allowance, unary_pool,
+                    group_pool, None,
+                ))
+                continue
+            original = leaves[source]
+            leaf = self._contrasting_leaf(
+                original, max_wrappers, allowance, unary_pool, group_pool,
+            )
+            if leaf is None:
+                # No transform made this leaf differ from the one it repeats,
+                # so it reads a field of its own.
+                leaf = self._leaf(
+                    field_id, field_type, max_wrappers, allowance, unary_pool,
+                    group_pool, None,
+                )
+            leaves.append(leaf)
+        return leaves
+
+    def _repeat_plan(self, field_ids, unary_pool):
+        """Which leaf repeats the field of another leaf, and which one.
+
+        At most one leaf repeats, and it repeats a leaf before it, so a field
+        is read at most twice and the leaf it copies always exists already.
+        """
+        if len(field_ids) < 2:
+            return {}
+        if not self._families_in(unary_pool):
+            # This level keeps no transform at all, so no leaf can carry one.
+            return {}
+        if IntegerSampler.sample(
+            (0, 99), None, ExpressionBuilder.FIELD_REUSE_COIN_STREAM
+        ) >= self.FIELD_REUSE_PROBABILITY * 100:
+            return {}
+        index = IntegerSampler.sample(
+            (1, len(field_ids) - 1), None, ExpressionBuilder.FIELD_REUSE_INDEX_STREAM
+        )
+        source = IntegerSampler.sample(
+            (0, index - 1), None, ExpressionBuilder.FIELD_REUSE_SOURCE_STREAM
+        )
+        return {index: source}
+
+    def _families_in(self, unary_pool):
+        """The transform families this level's pool can realize."""
+        return [
+            name for name in self.UNARY_FAMILIES
+            if self._family_pool(unary_pool, name)
+        ]
+
+    def _contrasting_leaf(self, original, max_wrappers, allowance, unary_pool,
+                          group_pool):
+        """A leaf that reads the same field as `original`, but asks it
+        another question.
+
+        The families are disjoint sets of operators, so a different family
+        means a different transform of the same field. The family of the
+        original's own transform is left out, so the two leaves really do ask
+        two different questions. Two conditions have to hold: the leaf must
+        carry a transform of the family, and its rendered text must differ
+        from the original's. A leaf that renders the same text is no leaf at
+        all, and the expression it belongs to would be constant.
+        """
+        taken = {
+            self.UNARY_FAMILY_OF.get(operator["name"])
+            for operator in original["operators"]
+        }
+        for family in self._families_in(unary_pool):
+            if family in taken:
+                continue
+            leaf = self._leaf(
+                original["field"]["fieldid"], original["field"]["type"],
+                max_wrappers, allowance, unary_pool, group_pool, family,
+            )
+            if leaf["expression"] == original["expression"]:
+                continue
+            if not self._carries_family(leaf, family, unary_pool):
+                continue
+            return leaf
+        return None
+
+    @staticmethod
+    def _carries_family(leaf, family, unary_pool):
+        """Whether the leaf carries a transform of the given family."""
+        names = {
+            name for name in unary_pool
+            if ExpressionBuilder.UNARY_FAMILY_OF.get(name) == family
+        }
+        return any(
+            operator["category"] == "MATRIX_UNARY" and operator["name"] in names
+            for operator in leaf["operators"]
+        )
+
+    def _family_pool(self, unary_pool, family):
+        """The unary operators of one family, in the order the pool gives them.
+
+        The list can be empty: a level that keeps only the calm operators may
+        hold none of the family, and then the caller falls back to the whole
+        pool.
+        """
+        if family is None:
+            return unary_pool
+        return [name for name in unary_pool if self.UNARY_FAMILY_OF.get(name) == family]
+
+    def _family_wrap(self, expression, unary_pool, budget, family):
+        """Wrap `expression` in one unary transform of one family.
+
+        The family is the point: the transform asks the field one particular
+        question (its momentum, its level, its volatility), so two leaves that
+        read one field ask it two different ones.
+
+        Returns (wrapped, operator), or None when the family has no transform
+        in the pool or the wrapper would push the operator count past the
+        budget.
+        """
+        pool = self._family_pool(unary_pool, family)
+        if not pool:
+            return None
+        wrapped, operator = MatrixUnary.get(self._pick(pool), expression)
+        if self.operator_count(wrapped) > budget:
+            return None
+        return wrapped, operator
+
+    def _wrap(self, expression, unary_pool, group_pool, budget, family=None):
         """Wrap `expression` in one GROUP or MATRIX_UNARY operator.
 
         Returns (wrapped, operator), or None when no pool is left to draw from
         or the wrapper would push the operator count past `budget`: a repeating
         wrapper renders its argument several times, so it can overshoot.
+
+        `family` restricts the unary transform to one family of questions, so
+        a leaf that shares its field with another leaf asks a different
+        question of it.
         """
-        if self.group_id is not None and group_pool and IntegerSampler.sample((0, 1)) == 0:
+        if (
+            self.group_id is not None
+            and group_pool
+            and IntegerSampler.sample((0, 1), None, ExpressionBuilder.GROUP_COIN_STREAM) == 0
+        ):
             wrapped, operator = Group.get(self._pick(group_pool), expression, self.group_id)
         elif unary_pool:
-            wrapped, operator = MatrixUnary.get(self._pick(unary_pool), expression)
+            pool = self._family_pool(unary_pool, family) or unary_pool
+            wrapped, operator = MatrixUnary.get(self._pick(pool), expression)
         else:
             return None
         if self.operator_count(wrapped) > budget:
@@ -692,7 +1189,9 @@ class ExpressionBuilder:
         """
         expression = node["expression"]
         operators = []
-        for _ in range(IntegerSampler.sample((0, self.post_wrappers))):
+        for _ in range(IntegerSampler.sample(
+            (0, self.post_wrappers), None, ExpressionBuilder.POST_WRAPPER_COUNT_STREAM
+        )):
             wrapped = self._wrap(expression, unary_pool, group_pool, self.operator_limit)
             if wrapped is None:
                 break
@@ -701,19 +1200,32 @@ class ExpressionBuilder:
         return expression, {
             "expression": expression,
             "level": "post",
+            "fields": set(node["fields"]),
             "operators": operators,
             "children": [node],
         }
 
-    def _leaf(self, field_id, field_type, max_wrappers, allowance, unary_pool, group_pool):
+    def _leaf(self, field_id, field_type, max_wrappers, allowance, unary_pool,
+              group_pool, family=None):
         leaf = field_id
         operators = []
         if field_type == "VECTOR":
             leaf, operator = Vector.get(self._pick(self.VECTOR_POOL), field_id)
             operators.append(operator)
 
-        for _ in range(IntegerSampler.sample((0, max_wrappers))):
-            wrapped = self._wrap(leaf, unary_pool, group_pool, allowance)
+        wrappers = IntegerSampler.sample(
+            (0, max_wrappers), None, ExpressionBuilder.WRAPPER_COUNT_STREAM
+        )
+        if family is not None:
+            # A leaf that shares its field with another leaf must carry a
+            # transform of its own: two bare readings of one field are the
+            # same value twice, and the join of them says nothing.
+            wrappers = max(wrappers, 1)
+        for index in range(wrappers):
+            if index == 0 and family is not None:
+                wrapped = self._family_wrap(leaf, unary_pool, allowance, family)
+            else:
+                wrapped = self._wrap(leaf, unary_pool, group_pool, allowance, family)
             if wrapped is None:
                 break
             leaf, operator = wrapped
@@ -722,6 +1234,7 @@ class ExpressionBuilder:
             "expression": leaf,
             "level": "leaf",
             "field": {"fieldid": field_id, "type": field_type},
+            "fields": {field_id},
             "operators": operators,
             "children": [],
         }
@@ -730,7 +1243,7 @@ class ExpressionBuilder:
         # Fisher-Yates, so each round pairs the nodes in a different order.
         order = list(range(len(nodes)))
         for position in range(len(order) - 1, 0, -1):
-            swap = IntegerSampler.sample((0, position))
+            swap = IntegerSampler.sample((0, position), None, ExpressionBuilder.SWAP_STREAM)
             order[position], order[swap] = order[swap], order[position]
         nodes = [nodes[i] for i in order]
 
@@ -746,10 +1259,13 @@ class ExpressionBuilder:
             if (
                 variadic_pool
                 and remaining >= 3
-                and IntegerSampler.sample((0, 99)) < self.VARIADIC_PROBABILITY * 100
+                and IntegerSampler.sample(
+                    (0, 99), None, self.VARIADIC_COIN_STREAM
+                ) < self.VARIADIC_PROBABILITY * 100
             ):
                 count = IntegerSampler.sample(
-                    (3, min(self.VARIADIC_MAX_OPERANDS, remaining))
+                    (3, min(self.VARIADIC_MAX_OPERANDS, remaining)),
+                    None, self.VARIADIC_COUNT_STREAM,
                 )
                 operands = nodes[index:index + count]
                 joined.append(self._variadic_join(self._pick(variadic_pool), operands))
@@ -762,8 +1278,10 @@ class ExpressionBuilder:
             left, right = nodes[index], nodes[index + 1]
             if not bag:
                 bag = list(binary_pool)
-            name = bag.pop(IntegerSampler.sample((0, len(bag) - 1)))
-            if name in self.NON_COMMUTATIVE and IntegerSampler.sample((0, 1)) == 0:
+            name = self._join_name(bag, left, right)
+            if name in self.NON_COMMUTATIVE and IntegerSampler.sample(
+                (0, 1), None, ExpressionBuilder.NON_COMMUTATIVE_COIN_STREAM
+            ) == 0:
                 left, right = right, left
             operators = []
             if name in self.SCALE_SENSITIVE:
@@ -775,11 +1293,38 @@ class ExpressionBuilder:
             joined.append({
                 "expression": expression,
                 "level": "join",
+                "fields": left["fields"] | right["fields"],
                 "operators": operators,
                 "children": [left, right],
             })
             index += 2
         return joined
+
+    def _join_name(self, bag, left, right):
+        """The binary operator that joins two nodes.
+
+        Two nodes that read the same field are joined by a contrast operator
+        (`subtract`, `divide`) most of the time: two transforms of one field
+        say something about that field when they are set against each other,
+        and something thin when they are added up. The bag is drawn without
+        replacement, so a contrast operator that is still in it is used once
+        and then goes back into circulation with the next round.
+        """
+        contrast = [
+            name for name in bag if name in self.CONTRAST_JOIN_POOL
+        ]
+        if contrast and (left["fields"] & right["fields"]):
+            if IntegerSampler.sample(
+                (0, 99), None, ExpressionBuilder.CONTRAST_COIN_STREAM
+            ) < self.CONTRAST_JOIN_PROBABILITY * 100:
+                return bag.pop(bag.index(contrast[
+                    IntegerSampler.sample(
+                        (0, len(contrast) - 1), None, ExpressionBuilder.CONTRAST_PICK_STREAM
+                    )
+                ]))
+        return bag.pop(IntegerSampler.sample(
+            (0, len(bag) - 1), None, ExpressionBuilder.BAG_PICK_STREAM
+        ))
 
     def _rank_wrap(self, node):
         """Wrap one subtree in the plain `rank(x)` the scale fix needs.
@@ -793,6 +1338,7 @@ class ExpressionBuilder:
         return {
             "expression": f"rank({node['expression']})",
             "level": "rank",
+            "fields": set(node["fields"]),
             "operators": [],
             "children": [node],
         }
@@ -815,9 +1361,13 @@ class ExpressionBuilder:
             operands = [self._rank_wrap(operand) for operand in operands]
         expression, operator = Variadic.get(name, [o["expression"] for o in operands])
         operators.append(operator)
+        fields = set()
+        for operand in operands:
+            fields |= operand["fields"]
         return {
             "expression": expression,
             "level": "join",
+            "fields": fields,
             "operators": operators,
             "children": operands,
         }

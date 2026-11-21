@@ -2,7 +2,8 @@
 
 Both samplers support uniform and balanced distributions, with entropy-stream
 isolation so parameter draws are independent when seeded. The balanced distribution
-splits ranges into quintile buckets following 252-trading-day proportions.
+splits ranges into quintile buckets following 252-trading-day proportions, and
+gives every BUCKET the same probability — not every point of the range.
 """
 
 import itertools
@@ -23,6 +24,12 @@ class IntegerSampler:
     The fractions are the quintiles of a 252-trading-day year, so a 252-day
     window splits into 1-5, 6-22, 23-66, 67-126 and 127-252. Any other range
     keeps the same proportions.
+
+    The buckets are deliberately uneven in width — the five cuts above span
+    2.0 / 6.7 / 17.5 / 23.8 / 50.0 % of the range — because the balance is
+    over the buckets, not over the points: a balanced draw puts 20 % of its
+    mass in each bucket, so it over-weights the short horizon. A draw that
+    wants a flat prior over the values themselves must ask for "uniform".
     """
 
     # The cut points of the five buckets, as fractions of the range size.
@@ -37,7 +44,8 @@ class IntegerSampler:
 
         The cuts are the range's quintiles: a 252-value range splits into
         1-5, 6-22, 23-66, 67-126 and 127-252, and a smaller range keeps the same
-        proportions.
+        proportions. The widths are uneven by construction; the balance is over
+        the buckets.
         """
         count = max_value - min_value + 1
         if count < cls.BUCKET_COUNT:
@@ -78,7 +86,8 @@ class IntegerSampler:
         range's quintiles, so a 252-value range splits into 1-5, 6-22, 23-66,
         67-126 and 127-252, each with probability 20%. Every integer stays
         possible, but the probability of any single integer is not equal across
-        the range.
+        the range: the buckets cover 2.0 / 6.7 / 17.5 / 23.8 / 50.0 % of the
+        range, so a balanced draw over-weights the short end of it.
 
         `seed=None` draws fresh entropy from the OS CSPRNG, so the draw is not
         anchored to any fixed constant.
@@ -115,8 +124,11 @@ class FloatSampler:
     number of decimals so the rendered FASTEXPR is stable.
 
     The buckets are cut at the same *fractions* of the range size, so a
-    balanced draw gives each fifth of the range the same probability whatever
-    the range is.
+    balanced draw gives each BUCKET the same probability whatever the range
+    is. The buckets are uneven in width — they cover 2.0 / 6.7 / 17.5 / 23.8 /
+    50.0 % of the range — so the balance is over the buckets and not over the
+    points: a balanced draw over-weights the low end of the range. A draw that
+    wants a flat prior over the values themselves must ask for "uniform".
     """
 
     # The cut points of the five buckets, as fractions of the range size.
@@ -139,7 +151,8 @@ class FloatSampler:
 
         The cuts are the range's quintiles, the same fractions
         `IntegerSampler` uses, so a float range and an integer range over the
-        same span are bucketed alike.
+        same span are bucketed alike. The widths are uneven by construction;
+        the balance is over the buckets.
         """
         count = max_value - min_value
         if count <= 0:
@@ -177,12 +190,14 @@ class FloatSampler:
         `value_range` defaults to `RANGE`, the 0..3 span the platform's float
         arguments live in.
 
-        `distribution="uniform"` (default): every point of the range is equally
+        `distribution="uniform"`: every point of the range is equally
         likely.
 
-        `distribution="balanced"`: one of the five buckets is drawn uniformly,
-        then a point inside that bucket is drawn uniformly. Each bucket covers
-        a fifth of the range, so each carries the same probability.
+        `distribution="balanced"` (default): one of the five buckets is drawn
+        uniformly, then a point inside that bucket is drawn uniformly. Each
+        bucket carries the same probability (20 %), but the buckets cover
+        2.0 / 6.7 / 17.5 / 23.8 / 50.0 % of the range, so a balanced draw
+        over-weights the low end of it.
 
         The returned value is rounded to `DECIMALS` decimals, so the same seed
         always renders the same FASTEXPR text.

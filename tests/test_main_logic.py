@@ -11,11 +11,13 @@ directly rather than through their printed output.
 """
 
 import threading
+from collections import Counter
 
 import pytest
 
 from main import RunLogic
 from Functions import constants as const
+from Functions.generation.expression_builder import ExpressionBuilder
 
 
 # -- the session -----------------------------------------------------------
@@ -184,8 +186,8 @@ class FakeBuilderWithPairs:
         self.pairs = pairs
 
 
-def test_draw_scope_returns_a_scope_of_the_requested_region():
-    """The drawn scope belongs to the region the run asked for."""
+def test_draw_scope_returns_a_pair_of_the_requested_region():
+    """The drawn pair belongs to the region the run asked for."""
     builder = FakeBuilderWithPairs([
         {"region": "USA", "delay": 1, "universes": ["TOP500", "TOP1000"]},
         {"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]},
@@ -193,11 +195,11 @@ def test_draw_scope_returns_a_scope_of_the_requested_region():
 
     scope = RunLogic.draw_scope(builder, ["GLB"])
 
-    assert scope == {"region": "GLB", "delay": 1, "universe": "MINVOL1M"}
+    assert scope == {"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]}
 
 
-def test_draw_scope_draws_the_universe_of_the_pair():
-    """The universe comes from the (region, delay) pair that was drawn."""
+def test_draw_scope_carries_the_universes_of_the_drawn_pair():
+    """The pair comes with the universes the alpha draw picks from."""
     builder = FakeBuilderWithPairs([
         {"region": "USA", "delay": 1, "universes": ["TOP500", "TOP1000"]},
     ])
@@ -205,7 +207,7 @@ def test_draw_scope_draws_the_universe_of_the_pair():
     scope = RunLogic.draw_scope(builder, ["USA"])
 
     assert scope["region"] == "USA"
-    assert scope["universe"] in ("TOP500", "TOP1000")
+    assert scope["universes"] == ["TOP500", "TOP1000"]
 
 
 def test_draw_scope_falls_back_to_every_region_when_none_is_named():
@@ -217,6 +219,86 @@ def test_draw_scope_falls_back_to_every_region_when_none_is_named():
     scope = RunLogic.draw_scope(builder, [])
 
     assert scope["region"] == "USA"
+
+
+# -- the universe draw -----------------------------------------------------
+
+GLB_UNIVERSES = ["MINVOL10M", "MINVOL1M", "TOP3000", "TOPDIV3000"]
+
+
+class FakeCatalog:
+    """A catalog that serves every universe of the pair the same way."""
+
+    class FakeCache:
+        @staticmethod
+        def key(scope):
+            return f"{scope['region']}_{scope['delay']}_{scope['universe']}"
+
+        @staticmethod
+        def open(scope, field_type):
+            return type("Snapshot", (), {"n_rows": 100, "close": lambda self: None})()
+
+    def __init__(self):
+        self.cache = self.FakeCache()
+
+    def drawable_positions(self, snapshot, theme):
+        import numpy as np
+
+        return np.arange(100)
+
+    def sample_field_ids(self, region, delay, universe, data_type, n, theme=()):
+        import pandas as pd
+
+        return pd.DataFrame({"fieldid": [f"{universe}_{data_type}_{i}" for i in range(n)]})
+
+
+def _builder(universes=None):
+    """An expression builder over the given universes of one GLB pair."""
+    return ExpressionBuilder(
+        FakeCatalog(),
+        {"region": "GLB", "delay": 1, "universes": list(universes or GLB_UNIVERSES)},
+        [], 14, 2, 1,
+    )
+
+
+def test_the_universe_draw_is_uniform_over_the_pair():
+    """Every universe of the pair is drawn with the same probability.
+
+    The universe is drawn per alpha, so a run that lands on GLB spends its
+    alphas equally on the four universes of the pair — MINVOL10M, MINVOL1M,
+    TOP3000 and TOPDIV3000 alike.
+    """
+    builder = _builder()
+
+    counts = Counter(builder._draw_universe() for _ in range(20000))
+
+    for universe in GLB_UNIVERSES:
+        assert 0.20 < counts[universe] / 20000 < 0.30, (
+            f"{universe} was drawn {counts[universe] / 20000:.1%} of the time, "
+            f"the draw over the universes of a pair is uniform"
+        )
+
+
+def test_the_universe_draw_reaches_every_universe():
+    """A universe is never excluded: the draw covers the whole pair."""
+    builder = _builder()
+
+    counts = Counter(builder._draw_universe() for _ in range(20000))
+
+    for universe in GLB_UNIVERSES:
+        assert counts[universe] > 0, f"{universe} was never drawn"
+
+
+def test_every_alpha_of_a_run_gets_its_own_universe():
+    """The universe is drawn per alpha, not once per run."""
+    builder = _builder()
+
+    counts = Counter(builder._draw_universe() for _ in range(200))
+
+    assert len(counts) > 1, (
+        "one universe for every alpha of the run is the behaviour this change "
+        "removed"
+    )
 
 
 # -- the payloads ----------------------------------------------------------

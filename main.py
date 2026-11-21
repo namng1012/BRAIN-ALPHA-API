@@ -112,11 +112,19 @@ def build_notify(config, login):
 
 
 def _install_stop_handler(notify):
-    """Make SIGTERM stop the run instead of killing it."""
-    return StopHandler(notify).install()
+    """Make SIGTERM stop the run instead of killing it.
+
+    The handler's run state is returned: it is the state the generation
+    watches, so a run without the notify feature can cancel the alphas it
+    has not started yet.
+    """
+    handler = StopHandler(notify)
+    handler.install()
+    return handler.run_state
 
 
-def _run_the_pipeline(config, login, notify, effective_submit_allow, session_start):
+def _run_the_pipeline(config, login, notify, effective_submit_allow, session_start,
+                      run_state=None):
     """The steps of a run, from the catalog to the summary.
 
     The pipeline holds the order of the steps; this is the seam the
@@ -129,6 +137,7 @@ def _run_the_pipeline(config, login, notify, effective_submit_allow, session_sta
         expression_class=ExpressionBuilder,
         guard_class=SessionGuard,
         summary=_mail_summary,
+        run_state=run_state,
     ).run(config, login, notify, effective_submit_allow, session_start)
 
 
@@ -325,6 +334,12 @@ class RunLogic:
     one and reused outside `main()`.
     """
 
+    # The entropy streams of the scope draw. A stream is the second coordinate
+    # of the entropy, so two draws that shared one would replay the same
+    # number; the two steps of the draw must not be tied together.
+    SCOPE_REGION_STREAM = 80
+    SCOPE_PAIR_STREAM = 81
+
     @staticmethod
     def open_session(login):
         """Log in and return (session, data). The session is None if the login failed."""
@@ -387,22 +402,35 @@ class RunLogic:
 
     @staticmethod
     def draw_scope(builder, region_codes):
-        """Draw the scope this run works on: region → (region, delay) → universe.
+        """Draw the (region, delay) pair this run works on, and its universes.
 
         The draw follows the shape of config/scopes.yaml: region, then the
-        (region, delay) pair, then a universe of that pair. Each step is uniform
-        over its own level, so a region with many scopes (USA 12, EUR 10) is not
-        favoured over one with a single scope.
+        (region, delay) pair. Each step is uniform over its own level, so a
+        region with many pairs (USA 2, EUR 2) is not favoured over one with a
+        single pair.
+
+        The two steps sit on two entropy streams. A stream is the second
+        coordinate of the entropy, so two draws that shared one would replay the
+        same number — the region and the pair would then be tied together.
+
+        The UNIVERSE is NOT drawn here: it is drawn per alpha, out of the
+        universes of this pair (see `ExpressionBuilder._draw_universe`). A run
+        that drew one universe for all of its alphas would spend the whole run
+        on one book, and its archive would say nothing about the other
+        universes of the region.
         """
         regions = region_codes or sorted({p["region"] for p in builder.pairs})
-        region = regions[IntegerSampler.sample((0, len(regions) - 1))]
+        region = regions[IntegerSampler.sample(
+            (0, len(regions) - 1), None, RunLogic.SCOPE_REGION_STREAM
+        )]
         in_region = [p for p in builder.pairs if p["region"] == region]
-        pair = in_region[IntegerSampler.sample((0, len(in_region) - 1))]
-        universes = pair["universes"]
+        pair = in_region[IntegerSampler.sample(
+            (0, len(in_region) - 1), None, RunLogic.SCOPE_PAIR_STREAM
+        )]
         return {
             "region": pair["region"],
             "delay": pair["delay"],
-            "universe": universes[IntegerSampler.sample((0, len(universes) - 1))],
+            "universes": list(pair["universes"]),
         }
 
     @staticmethod
@@ -527,63 +555,85 @@ class RunLogic:
         The run_state is asked before every new task: a run that was told to
         stop (the login budget is gone, the persona failed) does not keep
         submitting work to a platform it can no longer reach.
+
+        The pool is shut down by hand rather than by the `with` block alone.
+        The `with` block waits for every task, and the tasks that have not
+        started yet are started anyway on the way out — so a run that was
+        stopped would go on to build the ninety alphas it was told to stop
+        building. `cancel_futures=True` drops them: only the ones already
+        running in a worker are waited for, and those are the ones that are
+        already paid for.
         """
         total_futures = len(field_counts) * alpha_count
         with ProcessPoolExecutor(
             workers, initializer=AlphaWorker.init_worker, initargs=(expressions, operators)
         ) as pool:
-            futures = [
-                pool.submit(AlphaWorker.generate, n)
-                for n in field_counts for _ in range(alpha_count)
-            ]
-            with ProgressBar(total_futures, desc="Generating", unit="alpha") as pbar:
-                # The dispatcher writes its own lines through this bar, so the
-                # reverse that leaves the priority queue does not tear it.
-                if dispatcher is not None:
-                    dispatcher.pbar = pbar
-                for done, future in enumerate(as_completed(futures), start=1):
-                    if run_state is not None and run_state.halted:
-                        # The run was told to stop: the expressions that were
-                        # not started are not started at all. The ones that
-                        # are already running in a worker are left to finish
-                        # — killing them would throw away an expression that
-                        # is already paid for.
-                        for pending in futures:
-                            pending.cancel()
-                        break
-                    try:
-                        n, profile = future.result()
-                    except BrokenProcessPool:
-                        # A worker died. The usual reason is the one the
-                        # server itself caused: the run was stopped with
-                        # SIGTERM to the whole process group, so the workers
-                        # of the pool died with it. The run stops here; the
-                        # summary of the run is still written.
-                        if run_state is None or not run_state.halted:
-                            raise
-                        break
-                    # KHOAN update progress.update_simulated() ở đây — chỉ count khi POST thành công
-                    # (moved to the dispatcher slot, right after HTTP 2xx)
-                    if profile is None:
-                        RunDisplay.skipped_alpha(pbar, done, n)
-                        continue
-                    expression = profile["expression"]
-                    identical = ExpressionBuilder.replicate(profile) == expression
-                    RunDisplay.generated_alpha(
-                        pbar, done, n, profile, expression, identical, progress, online
-                    )
-
-                    payload, reversed_payload, reversed_readable = RunLogic.build_payloads(
-                        profile, expression, online
-                    )
-
+            try:
+                # The run state is asked BEFORE the first task is submitted: a
+                # run that was told to stop has nothing to submit, and the
+                # check inside the loop below comes too late — by then the
+                # workers have already picked up the tasks.
+                if run_state is not None and run_state.halted:
+                    return
+                futures = [
+                    pool.submit(AlphaWorker.generate, n)
+                    for n in field_counts for _ in range(alpha_count)
+                ]
+                with ProgressBar(total_futures, desc="Generating", unit="alpha") as pbar:
+                    # The dispatcher writes its own lines through this bar, so the
+                    # reverse that leaves the priority queue does not tear it.
                     if dispatcher is not None:
-                        RunLogic.enqueue_alpha(
-                            dispatcher, profile, expression, payload,
-                            reversed_payload, reversed_readable,
-                            run_state=run_state,
+                        dispatcher.pbar = pbar
+                    for done, future in enumerate(as_completed(futures), start=1):
+                        if run_state is not None and run_state.halted:
+                            # The run was told to stop: the expressions that were
+                            # not started are not started at all. The ones that
+                            # are already running in a worker are left to finish
+                            # — killing them would throw away an expression that
+                            # is already paid for.
+                            break
+                        try:
+                            n, profile = future.result()
+                        except BrokenProcessPool:
+                            # A worker died. The usual reason is the one the
+                            # server itself caused: the run was stopped with
+                            # SIGTERM to the whole process group, so the workers
+                            # of the pool died with it. The run stops here; the
+                            # summary of the run is still written.
+                            if run_state is None or not run_state.halted:
+                                raise
+                            break
+                        # KHOAN update progress.update_simulated() ở đây — chỉ count khi POST thành công
+                        # (moved to the dispatcher slot, right after HTTP 2xx)
+                        if profile is None:
+                            RunDisplay.skipped_alpha(pbar, done, n)
+                            continue
+                        expression = profile["expression"]
+                        identical = ExpressionBuilder.replicate(profile) == expression
+                        RunDisplay.generated_alpha(
+                            pbar, done, n, profile, expression, identical, progress, online
                         )
 
+                        payload, reversed_payload, reversed_readable = RunLogic.build_payloads(
+                            profile, expression, online
+                        )
+
+                        if dispatcher is not None:
+                            RunLogic.enqueue_alpha(
+                                dispatcher, profile, expression, payload,
+                                reversed_payload, reversed_readable,
+                                run_state=run_state,
+                            )
+            finally:
+                if sys.exc_info()[0] is not None:
+                    # The run was interrupted — the SIGTERM handler raises
+                    # SystemExit. The workers are killed instead of waited for:
+                    # the expressions they were building were never posted, so
+                    # nothing the operator asked for is lost by dropping them,
+                    # and waiting for them would answer the stop with a wait of
+                    # a minute instead of ending at once.
+                    pool.kill_workers()
+                pool.shutdown(wait=True, cancel_futures=True)
     @staticmethod
     def drain_dispatcher(dispatcher, dispatcher_thread, stop_event):
         """Wait until the queues are empty and every slot is done.
@@ -650,9 +700,13 @@ def main(overrides=None):
         # and fails the comparison, so those rows are dropped too. None
         # disables the cut.
         "MIN_VALUE_SCORE": 1,
-        # Operator calls allowed in one FASTEXPR. Counted on the rendered
-        # text: nested calls count, and an operator that repeats its argument
-        # multiplies the cost of everything below it (sqrt^3(f) = 5 + 4*25 = 105).
+        # Operators allowed in one FASTEXPR. Counted on the rendered
+        # text the way the platform counts it: a function call and an infix
+        # arithmetic or comparison operator each count as one (measured on the
+        # 493 archived alphas: the platform's operatorCount equals this count
+        # for 493 of 493, residual zero). Nested calls count, and an operator
+        # that repeats its argument multiplies the cost of everything below it
+        # (sqrt^3(f) = 5 + 4*25 = 105).
         "OPERATOR_LIMIT": 14,
         # Operators one join costs when it joins two bare fields with a
         # scale-sensitive binary operator: 1 binary + 2 rank() (see
@@ -670,7 +724,8 @@ def main(overrides=None):
         # Region codes the scope is drawn from (see config/scopes.yaml). Empty
         # draws the region uniformly over every region. Delay and universe are
         # not filtered: the delay is drawn among the region's (region, delay)
-        # pairs and the universe among that pair's universes.
+        # pairs, and the universe is drawn per alpha among that pair's
+        # universes.
         "REGION": ['GLB'],
         # Master switch for reaching the platform. True may log in and
         # refetch; False keeps the run entirely on disk, reusing snapshots even
@@ -758,10 +813,14 @@ def main(overrides=None):
     # summary mail with the CSVs of the run would never go out. The server
     # stops a run with SIGTERM (see RunTrigger.stop), so this is the path
     # of a run that was asked to stop: it has to end cleanly and report.
-    _install_stop_handler(notify)
+    #
+    # The state the handler carries is handed to the pipeline: it is what the
+    # generation watches, so a stop cancels the alphas that have not started
+    # yet instead of waiting for the process pool to finish them.
+    run_state = _install_stop_handler(notify)
     try:
         _run_the_pipeline(config, login, notify, effective_submit_allow,
-                          session_start)
+                          session_start, run_state=run_state)
     finally:
         if notify is not None:
             notify.stop()

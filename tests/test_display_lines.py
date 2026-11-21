@@ -27,6 +27,7 @@ def profile(**extra):
         "reverse_readable_expression": "/* reverse */\nreverse(add(a, b))",
         "description": "some description",
         "reverse_description": "some reverse description",
+        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
     }
     base.update(extra)
     return base
@@ -41,7 +42,9 @@ def test_display_lines_prints_original_readable():
         1, 2, profile(), "add(a, b)", True, online=True
     )
 
-    assert lines[0] == "[1] N=2 ops=3 identical=True  add(a, b)"
+    assert lines[0] == (
+        "[1] N=2 ops=3 identical=True  GLB_1_MINVOL1M  add(a, b)"
+    )
     assert any("readable: /* original */" in line for line in lines)
 
 

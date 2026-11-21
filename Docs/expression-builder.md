@@ -12,10 +12,18 @@ Class nằm ở `Functions/generation/expression_builder.py`. `ExpressionBuilder
 
 | Method | Việc |
 | --- | --- |
-| `draw_fields(n)` | Rút `n` field MATRIX/VECTOR khác nhau kèm metadata đầy đủ |
-| `build(field_ids, field_types, max_wrappers=2, field_meta=None)` | Dựng một FASTEXPR từ các field đó, trả **profile** |
+| `draw_fields(n)` | Rút `n` field MATRIX/VECTOR khác nhau kèm metadata đầy đủ, **và universe của alpha đó** |
+| `build(field_ids, field_types, max_wrappers=2, field_meta=None, universe=None)` | Dựng một FASTEXPR từ các field đó, trả **profile** |
 | `ExpressionBuilder.replicate(profile)` | Dựng lại **đúng** expression từ profile, không rút gì thêm |
 | `ExpressionBuilder.simulation_payload(profile, expression=None)` | Dựng payload REGULAR để submit alpha, đọc scope và settings từ profile |
+
+`scope` của builder là **một (region, delay) pair kèm danh sách universe hợp lệ** của pair đó:
+
+```python
+scope = {"region": "GLB", "delay": 1, "universes": ["MINVOL10M", "MINVOL1M", "TOP3000", "TOPDIV3000"]}
+```
+
+**Universe được rút MỖI ALPHA**, không rút một lần cho cả run: `draw_fields` trả về universe đã rút, và `build` ghi nó vào `profile["scope"]["universe"]`. Lý do: một run rút một universe duy nhất thì dồn toàn bộ alpha vào một book, và archive của run đó nói không được gì về các universe khác của region.
 
 Luồng trong `main()`:
 
@@ -23,8 +31,8 @@ Luồng trong `main()`:
 expressions = ExpressionBuilder(
     builder, scope, THEME, OPERATOR_LIMIT, JOIN_COST, POST_WRAPPERS
 )
-field_types, field_ids, drawn = expressions.draw_fields(n)
-profile = expressions.build(field_ids, field_types, field_meta=drawn)
+field_types, field_ids, universe, drawn = expressions.draw_fields(n)
+profile = expressions.build(field_ids, field_types, field_meta=drawn, universe=universe)
 expression = profile["expression"]          # expression nằm trong profile
 replicated = ExpressionBuilder.replicate(profile)   # == expression
 ```
@@ -59,13 +67,14 @@ Hai điều kiện của `multiprocessing` chi phối thiết kế:
 
 ## 2. Đầu vào: `draw_fields(n)`
 
+- **Universe được rút trước, mỗi alpha một lần** (`_draw_universe`): chọn đều trong `scope["universes"]`, trên entropy stream `UNIVERSE_STREAM = 83`. Rút *đều*, không trọng số: các universe là những lựa chọn phân loại mà platform chấp nhận như nhau.
 - Mỗi slot rút ngẫu nhiên loại `MATRIX` hoặc `VECTOR` (`IntegerSampler.sample((0, 1))`). Hai loại được coi là **một pool**.
-- Số field mỗi loại bị chặn bởi kích thước pool. Một pool dưới `MIN_POOL_SIZE` (MATRIX 1, VECTOR 3, GROUP 3) coi như rỗng; phần thiếu được chuyển sang loại còn field.
+- Số field mỗi loại bị chặn bởi kích thước pool **của universe vừa rút** (`_pools_of`). Một pool dưới `MIN_POOL_SIZE` (MATRIX 1, VECTOR 3, GROUP 3) coi như rỗng; phần thiếu được chuyển sang loại còn field.
 - Nếu cả MATRIX lẫn VECTOR đều rỗng thì `print` thông báo và dừng; `main()` bỏ qua giá trị `n` đó.
-- Trả về `(field_types, field_ids, drawn)`. `drawn` là `pd.DataFrame` đủ 19 cột metadata, **theo đúng thứ tự draw** (xem `Docs/data-field-sampling.md` §7.3).
+- Trả về `(field_types, field_ids, universe, drawn)`. `drawn` là `pd.DataFrame` đủ 19 cột metadata, **theo đúng thứ tự draw** (xem `Docs/data-field-sampling.md` §7.3).
 - id của MATRIX, VECTOR, GROUP đôi một không giao nhau (đã đo), nên các id trong một expression khác nhau.
 
-**GROUP field** được rút **một lần trong `__init__`** (`group_frame`, `group_id`) và dùng cho mọi `group_*` của builder đó. Hệ quả: các expression sinh từ cùng một instance `ExpressionBuilder` dùng chung một GROUP field. Nếu pool GROUP dưới mức tối thiểu thì `group_id = None` và `group_*` bị tắt (ví dụ `USA_delay1_SP500` chỉ có 1 GROUP field).
+**GROUP field** được rút **một lần trong `build`** (theo universe của alpha đó), không phải một lần trong `__init__`. Lý do: một builder phục vụ nhiều alpha của nhiều universe, nên một GROUP field rút ở `__init__` sẽ bị dùng chung cho mọi alpha — kể cả alpha ở universe khác, nơi field đó có thể không tồn tại.
 
 ## 3. Các tầng của một expression
 

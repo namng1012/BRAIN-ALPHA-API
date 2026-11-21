@@ -2829,3 +2829,214 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 **Reusable in:** Mọi thay đổi về cách một HTTP request được tạo ra (headers, timeout, allow_redirects). Kỹ thuật chung: **test hành vi của lớp trung gian**, không test hằng số mà nó dùng.
 
 **Sentiment:** 6 — kỹ thuật test nhỏ, nhưng nó bắt được loại test rỗng tự dễ tạo ra.
+
+## 2026-11-19T20:38:55Z | code-technique | score: 8
+
+**Where:** `Functions/generation/expression_builder.py::ExpressionBuilder.operator_count`
+
+**Pattern:** Đếm operator theo cách platform chấm: đếm lời gọi hàm (`name(`) **cộng** toán tử infix (`+ * / > < <= >= !=`), sau khi gỡ comment `/* */`, chuỗi literal, và tên keyword-argument/assignment.
+
+**Why:** Bộ đếm cũ chỉ đếm lời gọi hàm, nên lệch với `operatorCount` của platform theo cả hai chiều: thiếu (bỏ qua infix) và thừa (đếm sai operator render lại argument như `sqrt`, `trade_when`, `group_*`). Đo lại trên toàn bộ 493 alpha đã lưu (`results/*/alphas/*.json`): residual **0/493**. Đây là cách hiệu chỉnh một bộ đếm không có tài liệu: lấy con số server trả về làm chuẩn, rồi đo lại cho tới khi khớp tuyệt đối.
+
+**Reusable in:** Bất kỳ chỗ nào cần đo "chi phí expression" của BRAIN — ngân sách `OPERATOR_LIMIT`, ước lượng chi phí, hay kiểm tra một expression đã sinh có vượt limit không.
+
+**Sentiment:** 8 — bộ đếm đúng là điều kiện tiên quyết của mọi thay đổi "phong phú hơn": sinh giàu hơn mà đếm sai thì chỉ tốn slot.
+
+## 2026-11-19T20:39:10Z | code-technique | score: 7
+
+**Where:** `Functions/generation/expression_builder.py::ExpressionBuilder._leaves` + `_contrasting_leaf` + `_carries_family`
+
+**Pattern:** Ràng buộc *cấu trúc* của cây bằng thông tin mang theo node: mỗi node giữ `fields: set[str]` (tập field mà subtree đó đọc); lá có field trùng lá khác thì bắt buộc mang transform của một family khác; hai node có `fields` giao nhau thì join bằng toán tử tương phản với xác suất 0.7.
+
+**Why:** Ràng buộc "hai lá không được giống nhau" không thể kiểm bằng so sánh text sau khi dựng — phải ràng buộc *trong lúc* dựng. Giữ tập field trên từng node làm thông tin đó đi theo subtree, nên điều kiện "cùng đọc một field" kiểm được ở mọi cấp join, không chỉ ở cấp lá.
+
+**Reusable in:** Mọi quy tắc "trong expression này, hai phần không được lặp nhau" — dùng chung kỹ thuật mang tập khóa theo node, rồi ràng buộc ở nơi hai node gặp nhau.
+
+**Sentiment:** 7 — kỹ thuật gọn, chặt, và ngăn được một lớp lỗi (expression hằng số) mà kiểm tra hậu kỳ rất khó thấy.
+
+## 2026-11-19T20:52:00Z | code-technique | score: 8
+
+**Where:** `Functions/generation/expression_builder.py::ExpressionBuilder._leaves` / `_contrasting_leaf`
+
+**Pattern:** Quyết định có tính chất "lặp lại phần tử" phải rút **ở nơi có đủ thông tin để kiểm tra kết quả**, không phải ở nơi tiện tay. Ở đây: rút "lá nào lặp field" trong `draw_fields` (chỉ có danh sách id) là sai — ngân sách operator quyết định lá lặp có lấy được transform riêng hay không, nên quyết định phải nằm ở `_leaves` (nơi dựng lá). Sau đó **kiểm tra bằng chứng cứu**: lá lặp phải (a) mang transform đúng family và (b) render khác lá gốc; nếu không thì lá đó đọc field riêng.
+
+**Why:** Bản đầu sinh `divide(vec_stddev(f), vec_stddev(f) + vec_stddev(f) + 0.0001)` — expression hằng số, 0/992 alpha lịch sử có dạng này nên rất dễ lọt vào corpus mà không ai thấy. Regex kiểm trên text (`(\w+\([^()]*\))\s*,\s*\1`) **không bắt được** vì hai lá nằm ở hai vị trí khác nhau trong cây; phải so trên *tree*.
+
+**Reusable in:** Mọi generator sinh cấu trúc (expression, prompt, chương trình) — quy tắc chung: **ràng buộc cấu trúc phải được kiểm trên cấu trúc, không phải trên bề mặt của nó**, và ràng buộc phải kèm đường lùi (fallback) an toàn.
+
+**Sentiment:** 8 — lỗi này âm thầm, không ai thấy bằng mắt, và chỉ lộ ra khi đo bằng cách kiểm đúng bản chất.
+
+## 2026-11-20T00:22:00Z | code-technique | score: 8
+
+**Where:** `Functions/generation/expression_builder.py::ExpressionBuilder.operator_count`
+
+**Pattern:** Bo dem operator phai kiem tren CA hai dang: dang raw (nested, khong bien) va dang readable (co assignment). Kiem chi mot dang la du de sai.
+
+**Why:** Do 85/85 mau co raw count == readable count, nhung do khac nhau. Ly do: `divide` render argument `x` hai lan (`divide(x, y + x + 0.0001)`), nen raw dem `x` hai lan con readable dem mot (bien hoa). Do do budget tren raw co xu huong *phong* so voi platform, va mau nao co `divide` se bi thiet ke nhieu hon can.
+
+**Reusable in:** Bat ky bo dem nao phai khop mot bo dem cua ben ngoai (platform, compiler) — luon kiem tren ca hai dang duoc submit.
+
+**Sentiment:** 8 — la loi im lang, chi lo ra khi do ca hai dang.
+
+
+## 2026-11-20T11:13:00Z | code-technique | score: 7
+
+**Where:** `Functions/generation/expression_builder.py` — `ExpressionBuilder._leaves` / `_contrasting_leaf`.
+
+**Pattern:** Khi một lá lặp lại field của lá khác, **chi phí operator của cây lặp phải được tính hai lần** — vì text FASTEXPR render nó hai lần (`divide(x, y + x + 0.0001)` render `x` hai lần), và platform đếm trên text.
+
+**Why:** `operator_count` đếm trên text, không đếm trên cây. Lặp field làm tăng chi phí thật, không phải chi phí ảo. Đo trên 600 alpha sinh: tỷ lệ expression có lặp field = **0.236**; trong số đó, chi phí operator của cây lặp có median **3** (max 5) — nghĩa là trung bình mỗi expression có reuse tốn thêm ~3 operator trong 14 operator budget, tức ~21% ngân sách.
+
+**Reusable in:** mọi nơi ước lượng ngân sách operator khi cây có node dùng chung. Kỹ thuật đo: duyệt `profile["tree"]`, gom node có `level == "leaf"`, đếm theo `fieldid`.
+
+**Sentiment:** 7 — không phải bug (budget vẫn đúng, chỉ phí đúng), nhưng là con số reviewer sẽ hỏi khi đọc phần "reuse field" trong thiết kế generator.
+
+
+## 2026-11-20T11:45:00Z | code-technique | score: 8
+
+**Where:** `Functions/generation/expression_builder.py` — `ExpressionBuilder._contrasting_leaf` / `_leaves`.
+
+**Pattern:** Khi thêm tính năng "một lá lặp lại field của lá khác", phải đo **tỉ lệ lá lặp thực sự mang transform khác family**, không chỉ đo tỉ lệ có lặp field.
+
+**Why:** Đo trên 1000 alpha sinh:
+- 252 alpha có lặp field (25.2 %).
+- Trong đó **90/252 = 35.7 %** có ít nhất một lá **hoàn toàn trống** (0 operator), và 90/504 = **17.9 %** lá lặp là trống.
+- Cặp family của hai lá lặp: phổ biến nhất là `() × (CROSS_SECTIONAL,)` 55 và `(CROSS_SECTIONAL,) × ()` 49 — tức lá lặp thường **rơi về field thô**, không phải "hỏi field một câu hỏi khác".
+- Hai lá lặp **không bao giờ** có cùng operator cuối (1/310, 0.3 %) → không có alpha hằng số do lặp.
+- Join giữa hai nhánh có field chung: **117/158** dùng `subtract`/`divide`; **0** trường hợp dùng contrast trên field **không** lặp → cơ chế không "trúng nhầm".
+
+**Reusable in:** mọi tính năng sinh expression dựa trên việc lặp lại input. Đo tỉ lệ *degenerate* (nhánh rơi về dạng thô) mới biết tính năng có thực sự tạo ra đa dạng hay không.
+
+**Sentiment:** 8 — không phải bug (không có alpha hằng, không có contrast giả), nhưng là con số phải nói ra khi mô tả tính năng "field reuse" trong paper: 1/3 số alpha có reuse có một nhánh thô.
+
+## 2026-11-20T14:06:00Z | code-technique | score: 8
+
+**Where:** `Functions/utils/random.py` — `IntegerSampler.buckets` / `FloatSampler.buckets` / `FloatSampler.sample`
+
+**Pattern:** "Balanced" bucket draw gives every **bucket** an equal probability, not every **point** of the range an equal probability — the bucket *widths* are uneven on purpose.
+
+**Why:** This is the one piece of the randomness contract that is easy to misread, and the docstrings contradict each other:
+
+- `IntegerSampler.buckets` cuts the range at its quintiles: (1,252) splits into widths 5/17/44/60/126 days = 2.0 / 6.7 / 17.5 / 23.8 / 50.0 % of the range, but the drawn **mass** per bucket is 19.9 / 20.0 / 19.9 / 19.8 / 20.4 %.
+- `FloatSampler.buckets` does the same on a float range. Measured for (0.01, 0.04): widths 2.0 / 6.7 / 17.5 / 23.8 / 50.0 %, mass 18.4 / 21.7 / 19.7 / 19.8 / 20.3 %.
+
+Two traps this creates:
+
+1. **The `FloatSampler` docstring is wrong.** It says "each bucket covers a fifth of the range, so each carries the same probability" — the second half is true, the first half is false (the buckets cover 2.0 / 6.7 / 17.5 / 23.8 / 50.0 %). `IntegerSampler`'s docstring states the same wrong claim.
+2. **A narrow range collapses towards its low end.** `FloatSampler.buckets(0.01, 0.02)` cuts at 0.0102 / 0.0109 / 0.0126 / 0.0150, so a *balanced* draw on the MOD truncation band has mean 0.01273 while a *uniform* draw on the same band has mean 0.01501. The balanced draw puts 41.9 % of its mass at or below 0.011 against 10.8 % for uniform.
+
+**Reusable in:** any code that picks a *parameter band* (decay, truncation, window) and wants a uniform prior over the band. If the intent is "flat over the parameter", use `distribution="uniform"`; "balanced" means "flat over the *horizon quintiles*", which deliberately over-weights the short horizon.
+
+**Sentiment:** 8 — the docstrings state the opposite of what the code does, and the consequence (a truncated band skews low) is invisible unless the buckets are printed.
+
+## 2026-11-20T14:37:00Z | code-technique | score: 8
+
+**Where:** `Functions/utils/random.py` (`IntegerSampler.buckets`, `FloatSampler.buckets`, both `sample` docstrings); `Functions/generation/expression_builder.py` (`_draw_truncation`); `Functions/generation/operator_builders.py` (stream constants); `main.py` (`RunLogic.draw_scope`)
+
+**Pattern:** A "balanced" sampler is flat over its BUCKETS, not over its values. The buckets are the quintiles of a 252-trading-day year, so they cover 2.0 / 6.7 / 17.5 / 23.8 / 50.0 % of the range and each carries 20 % of the mass. The consequence on a narrow band is severe: over (0.01, 0.02) the first bucket is 0.0100-0.0102 and already holds 20 % of the draws.
+
+**Why:** The docstrings said "each bucket covers a fifth of the range" and "every point of the range is equally likely", both of which are false. A reader who believed them would draw `uniform` to get a flat prior over the parameter — and get the opposite of what the code does. The fix is to state the bucket widths and the consequence at every place the term is used.
+
+**Reusable in:** any parameter band drawn with `distribution="balanced"`. The rule to remember: *balanced means "flat over the horizon quintiles"*, so it over-weights the short end; if the intent is "flat over the parameter", ask for `"uniform"`.
+
+**Sentiment:** 8 — the code was right and the description was wrong, which is the hardest kind of defect to see, because the wrong description is what a reviewer reads.
+
+## 2026-11-20T14:38:00Z | code-technique | score: 8
+
+**Where:** `Functions/generation/operator_builders.py` (`MatrixBinary`, `MatrixUnary`, `Group` stream constants), `Functions/generation/expression_builder.py` (`ExpressionBuilder` stream constants), `main.py` (`RunLogic` scope streams)
+
+**Pattern:** The entropy stream is the second coordinate of the RNG: `np.random.default_rng([seed, stream])`. Two draws that share a stream and a seed replay the **same number**, even from different ranges. So a stream number is a globally unique identifier, not a local counter.
+
+**Why:** The module had three overlapping namespaces (`MatrixBinary` 1-9, `MatrixUnary` 1-35, `Group` 1-18, `ExpressionBuilder` 1-3) plus thirteen builder draws left on the sampler's default stream 0. Under `seed=None` every call draws fresh OS entropy, so nothing was wrong in production — the trap only opened the day somebody pinned a seed. `Docs/all-operators.md` had already recorded one instance of it as a known hazard.
+
+**Reusable in:** every module that draws from a seeded RNG. Two rules: (1) give each draw its own stream, globally unique; (2) never leave a draw on the default stream — name it, so a reviewer can see it. `tests/test_entropy_streams.py` enforces both by reading the `*_STREAM` constants off the classes and failing on a collision, and by parsing the source for a `Sampler.sample(...)` call that names no stream.
+
+**Sentiment:** 8 — a silent wrong-answer class that only appears under a configuration nobody was using yet.
+
+## 2026-11-20T14:39:00Z | code-technique | score: 7
+
+**Where:** `Functions/generation/expression_builder.py` (`RunLogic`-style scope draw in `main.py`)
+
+**Pattern:** One scope per run, not one per alpha. `RunLogic.draw_scope` draws region → (region, delay) pair → universe **once**, at step 5 of the pipeline, and every worker of that run builds its alphas against that single scope.
+
+**Why:** This is what made `results/2026-11-20/failed_submit.csv` show 47 alphas all in `TOP3000`, and it looks exactly like a broken sampler. It is not: a 20 000-draw test of `draw_scope` gives `MINVOL1M` 25.3 %, `TOPDIV3000` 25.1 %, `MINVOL10M` 24.9 %, `TOP3000` 24.7 %, and the archive shows other universes in the other days' runs (2026-11-15 had three, 2026-11-19 was 100 % `TOPDIV3000`). The CSV was also cross-checked against the platform payload of every alpha — zero mismatches over all six days.
+
+**Reusable in:** whenever a per-run draw is mistaken for a per-item draw. The check that settles it: compare the CSV against the platform payload of the same alphas, and look at a second run before suspecting the sampler.
+
+**Sentiment:** 7 — the suspicion was wrong as a bug but led to a real measurement (that `TOP3000` is the worst of the four universes to submit into: `P(sharpe >= 1.58)` is 0.46 % against 2.3-3.2 % for the `MINVOL*` ones, Fisher p = 0.0398).
+
+## 2026-11-20T15:07:24Z | code-technique | score: 9
+
+**Where:** `main.py` (`RunLogic.generate_alphas`), `Functions/pipeline/pipeline.py` (`StopHandler`, `RunPipeline.run`)
+
+**Pattern:** A `with ProcessPoolExecutor(...)` block answers an exception with a WAIT, not with an end. `__exit__` calls `shutdown(wait=True)`, which waits for every task that is already running in a worker and — without `cancel_futures` — even starts the ones that were still pending. A `SystemExit` raised in the middle of the generation therefore unwinds into a wait of minutes.
+
+**Why:** measured on the real pool (16 workers, 90 tasks, 30 s per task): `shutdown(wait=True)` did not finish within 105 s; `kill_workers()` followed by `shutdown(wait=True, cancel_futures=True)` finished in **0.0 s**. The SIGTERM of the run arrives exactly in that window, so "stop the run" was answered by waiting for the alphas the operator had just cancelled. Three fixes had to go together, because each alone leaves the other path open:
+
+- `pool.kill_workers()` when an exception is unwinding the generation — the expressions being built were never posted, so nothing the operator asked for is lost by dropping them;
+- `shutdown(wait=True, cancel_futures=True)` always — the pending tasks must not be *started* on the way out;
+- the halt check moved BEFORE the first `pool.submit` — the check inside the `as_completed` loop comes too late, because the workers have already picked the tasks up by then.
+
+**Reusable in:** every pool in the codebase; and more generally, every `with` block whose `__exit__` waits. The general lesson: the cost of an exception is decided by the `__exit__` of the block it unwinds through, not by the exception itself.
+
+**Sentiment:** 9 — it changed the behaviour of the operator's "stop" and it is invisible in the diff of the stop handler alone.
+
+## 2026-11-20T15:07:24Z | code-technique | score: 7
+
+**Where:** `Functions/pipeline/pipeline.py` (`StopHandler.__init__`), `main.py` (`_install_stop_handler`, `main`)
+
+**Pattern:** The stop handler carries a `RunState` of its own when the notify feature is off. Without it there was nothing for the generation to watch, so a plain `main.py` run could not be stopped at all.
+
+**Why:** the notify bundle owns the run state (`notify.run_state`), and the pipeline only passed it down when `notify is not None`. A run without the feature — the plain `python main.py` — therefore had `run_state=None` all the way down, and the SIGTERM could not cancel anything. The handler now creates the state when there is no bundle, and `main()` hands it to the pipeline.
+
+**Reusable in:** any optional feature that owns the state the rest of the run watches. The state has to be created by the component that can stop the run, not by the component that happens to be enabled.
+
+**Sentiment:** 7 — the run and the feature had different stop paths, and only one of them was tested.
+
+## 2026-11-20T15:21:22Z | code-technique | score: 8
+
+**Where:** `config/universe-weights.yaml`, `Functions/catalog/universe_weights.py`, `scripts/measure_universe_weights.py`, `main.py` (`RunLogic.draw_universe`)
+
+**Pattern:** A measurement that a sampling distribution depends on belongs in a file, next to the snapshot it was measured from — not in a constant of the module that reads it. The file is written by a script, so the numbers have a provenance and can be regenerated.
+
+**Why:** the first version put `GATE_RATES = {"MINVOL10M": (2, 88), "TOP3000": (2, 437)}` and `WEIGHTED_REGION = "GLB"` in `main.py`. It worked for the region and the two universes the archive happened to cover, and it was wrong for every other one: a new universe of GLB, or any other region, would have needed a source change. The file fixes the shape of the problem: the rule ("weight by the measured mean; uniform where there is no measurement") is written once and holds for every region and every universe, and the numbers are data.
+
+**Reusable in:** every place a sampling distribution depends on a measurement — the operator modes, the neutralizations, the universe draw. The three rules to keep: (1) the file holds the RAW measurement, not the normalised weight, because the normalisation depends on the set of candidates and that set changes; (2) a category with no measurement is not removed, it shares the mean of the measured ones; (3) a group with no measurement at all (a region) is uniform — a weight that is not measured is a guess.
+
+**Sentiment:** 8 — the shape of the fix (a rule that holds for every case) matters more here than the numbers, which will be measured again anyway.
+
+## 2026-11-20T15:46:18Z | code-technique | score: 6
+
+**Where:** `Functions/catalog/universe_weights.py`
+
+**Pattern:** A module that only reads a file and maps it needs two functions, not a class. The cache is `lru_cache` on the reader, the rule is a plain `def`, and the caller imports the function.
+
+**Why:** the first version was a class with `__init__`, `measured()`, `_read()` and `weights()` — 87 lines for what is 40 lines of logic. Two things were dead weight: `measured()` was public but no caller outside the module used it (the caller wants the *normalised* weights, not the raw measurement), and the class held no state that the module-level cache could not hold. `Rule 03` says a class is for stateful components; this one had a path and a cache, and neither needs an instance.
+
+**Reusable in:** every "read a config file and apply a rule" module of the codebase. The test that settles it: if the caller can be written as `f(region, universes)` with the path as a default argument, the class is not needed — and the tests get simpler too, because a path can be passed per test instead of a class being constructed.
+
+**Sentiment:** 6 — the behaviour was right and the shape was wrong; a reviewer would have asked why the class existed.
+
+## 2026-11-20T16:00:16Z | code-technique | score: 6
+
+**Where:** `main.py` — `RunLogic.draw_scope`
+
+**Pattern:** Uniform categorical draw on a dedicated entropy stream.
+
+**Why:** `IntegerSampler.sample((0, len(universes) - 1), None, RunLogic.SCOPE_UNIVERSE_STREAM)` draws an index into the pair's universe list. Uniform by construction, one integer draw, no bucket table, no config file, no re-normalisation — and the same stream (82) as before, so a seeded run still replays.
+
+**Reusable in:** any categorical scope draw in the pipeline (region, delay, data field families). The rule: if the category set has no measured ordering, draw an index; do not build a weight table.
+
+**Sentiment:** 6 — the trivial version of a mechanism that had grown a measurement file, a YAML config and a normalisation step.
+
+## 2026-11-20T17:41:00Z | code-technique | score: 8
+
+**Where:** `Functions/generation/expression_builder.py` — `ExpressionBuilder._draw_universe`, `_pools_of`, `draw_fields`
+
+**Pattern:** Move a scope draw down to the level of the object that carries it, and keep the pool lookup keyed by that scope.
+
+**Why:** The universe used to be drawn once per run and threaded through `scope["universe"]`, which forced every alpha of the run onto one book. Moving the draw into `draw_fields(n)` — the place where the fields are drawn — makes the universe a per-alpha quantity by construction: `draw_fields` returns `(field_types, field_ids, universe, drawn)`, and `build(..., universe=universe)` writes it into `profile["scope"]["universe"]`, so the payload, the result store and the display all read the same value that the fields were drawn from. The pools follow the same move: `self.pools` became `{universe: {field_type: count}}` for every universe of the pair, and the pool of the drawn universe is the one that caps the field count.
+
+**Reusable in:** every scope that is drawn per object rather than per run — the group field (drawn per alpha, not once in `__init__`, because a field of one universe may not exist in another), the neutralization (drawn per alpha, because `COUNTRY` only exists for ASI/EUR/GLB). The test: if a value can differ between two objects of the same run, it must not be stored on the run.
+
+**Sentiment:** 8 — the rule generalises, and the failure it prevents (a whole run on one book) was invisible in the diff.

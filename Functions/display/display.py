@@ -24,7 +24,11 @@ def display_lines(done, n, profile, expression, identical, online):
       simulated yet, so it is printed later, when the reverse payload is
       taken off the priority queue.
     """
-    lines = [f"[{done}] N={n} ops={profile['operator_count']} identical={identical}  {expression}"]
+    scope = profile["scope"]
+    lines = [
+        f"[{done}] N={n} ops={profile['operator_count']} identical={identical}  "
+        f"{scope['region']}_{scope['delay']}_{scope['universe']}  {expression}"
+    ]
     readable = profile.get("readable_expression")
     if readable:
         lines.append(f"       readable: {readable}")

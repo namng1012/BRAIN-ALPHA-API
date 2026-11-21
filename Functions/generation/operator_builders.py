@@ -69,6 +69,23 @@ class MatrixBinary:
     # value, 4 correlation, 5 R-squared, 6-9 t-statistics and standard errors.
     RETTYPE=(0, 9)
 
+    # The entropy streams of the three drawn arguments. A stream is the second
+    # coordinate of the entropy, so two draws that share one share their whole
+    # random sequence: with one seed, the window and the lag would be the same
+    # number every time, drawn from two different ranges. The numbers are
+    # therefore unique across the whole module.
+    WINDOW_STREAM=1
+    RETTYPE_STREAM=2
+    LAG_STREAM=3
+
+    # The streams of the five arguments `if_else` draws.
+    IF_ELSE_S1_STREAM=4
+    IF_ELSE_S2_STREAM=5
+    IF_ELSE_DX_STREAM=6
+    IF_ELSE_DY_STREAM=7
+    IF_ELSE_MODE_STREAM=8
+    IF_ELSE_DZ_STREAM=9
+
     @staticmethod
     def get(
         name: str,
@@ -256,7 +273,7 @@ class MatrixBinary:
         """
         if d is None:
             d=IntegerSampler.sample(
-                MatrixBinary.WINDOW_DAYS, seed, 1, distribution=distribution
+                MatrixBinary.WINDOW_DAYS, seed, MatrixBinary.WINDOW_STREAM, distribution=distribution
             )
         return MatrixBinary._profile(
             "ts_corr",
@@ -288,7 +305,7 @@ class MatrixBinary:
         """
         if d is None:
             d=IntegerSampler.sample(
-                MatrixBinary.WINDOW_DAYS, seed, 1, distribution=distribution
+                MatrixBinary.WINDOW_DAYS, seed, MatrixBinary.WINDOW_STREAM, distribution=distribution
             )
         return MatrixBinary._profile(
             "ts_covariance",
@@ -332,16 +349,12 @@ class MatrixBinary:
             seed=int.from_bytes(os.urandom(8), "big")
         if d is None:
             d=IntegerSampler.sample(
-                MatrixBinary.WINDOW_DAYS, seed, 1, distribution=distribution
+                MatrixBinary.WINDOW_DAYS, seed, MatrixBinary.WINDOW_STREAM, distribution=distribution
             )
         if lag is None:
-            # Entropy stream 3, separate from the window's stream 1 and rettype's
-            # stream 2, so the draw of one does not shift the others.
-            lag=IntegerSampler.sample(MatrixBinary.LAG, seed, 3, distribution="uniform")
+            lag=IntegerSampler.sample(MatrixBinary.LAG, seed, MatrixBinary.LAG_STREAM, distribution="uniform")
         if rettype is None:
-            # Entropy stream 2, separate from the window's stream 1, so the draw of
-            # one does not shift the other.
-            rettype=IntegerSampler.sample(MatrixBinary.RETTYPE, seed, 2, distribution="uniform")
+            rettype=IntegerSampler.sample(MatrixBinary.RETTYPE, seed, MatrixBinary.RETTYPE_STREAM, distribution="uniform")
         return MatrixBinary._profile(
             "ts_regression",
             {"d": d, "lag": lag, "rettype": rettype},
@@ -395,9 +408,9 @@ class MatrixBinary:
         mode 1: returns ts_sum(1 if condition is truthy else 0, dz).
         """
         if s1 is None:
-            s1=FloatSampler.sample((1.0, 2.0), None, 1, distribution=distribution)
+            s1=FloatSampler.sample((1.0, 2.0), None, MatrixBinary.IF_ELSE_S1_STREAM, distribution=distribution)
         if s2 is None:
-            s2=FloatSampler.sample((1.0, 2.0), None, 2, distribution=distribution)
+            s2=FloatSampler.sample((1.0, 2.0), None, MatrixBinary.IF_ELSE_S2_STREAM, distribution=distribution)
 
         rank_ops=("ts_rank(", "rank(", "scale(", "ts_scale(")
         config={"s1": s1, "s2": s2}
@@ -406,7 +419,7 @@ class MatrixBinary:
             _x=x
         else:
             if dx is None:
-                dx=IntegerSampler.sample((60, 252), None, 3, distribution=distribution)
+                dx=IntegerSampler.sample((60, 252), None, MatrixBinary.IF_ELSE_DX_STREAM, distribution=distribution)
             _x=f"ts_rank({x}, {dx})"
             config["dx"]=dx
             implicit.append("ts_rank")
@@ -414,13 +427,13 @@ class MatrixBinary:
             _y=y
         else:
             if dy is None:
-                dy=IntegerSampler.sample((60, 252), None, 4, distribution=distribution)
+                dy=IntegerSampler.sample((60, 252), None, MatrixBinary.IF_ELSE_DY_STREAM, distribution=distribution)
             _y=f"ts_rank({y}, {dy})"
             config["dy"]=dy
             implicit.append("ts_rank")
 
         if mode is None:
-            mode=IntegerSampler.sample((0, 1), None, 5, distribution="uniform")
+            mode=IntegerSampler.sample((0, 1), None, MatrixBinary.IF_ELSE_MODE_STREAM, distribution="uniform")
         config["mode"]=mode
 
         condition=f"{s1} * {_x} > {s2} * {_y}"
@@ -429,7 +442,7 @@ class MatrixBinary:
         else:
             # A bare 0/1 indicator is a poor signal, so it is accumulated over dz days.
             if dz is None:
-                dz=IntegerSampler.sample((10, 52), None, 6, distribution="uniform")
+                dz=IntegerSampler.sample((10, 52), None, MatrixBinary.IF_ELSE_DZ_STREAM, distribution="uniform")
             config["dz"]=dz
             expression=f"ts_sum(if_else({condition}, 1, 0), {dz})"
             implicit.append("ts_sum")
@@ -564,28 +577,39 @@ class MatrixUnary:
 
     # The entropy streams the drawn arguments sit on. Each kind of argument gets
     # its own stream, so drawing one never shifts the value another produces.
-    WINDOW_STREAM=1
-    KTH_ELEMENT_K_STREAM=2
-    WINSORIZE_STD_STREAM=3
-    DRIVER_STREAM=4
-    DENSE_STREAM=5
-    HUMP_STREAM=6
-    NORMALIZE_USE_STD_STREAM=7
-    NORMALIZE_LIMIT_STREAM=8
-    QUANTILE_SIGMA_STREAM=9
-    RANK_RATE_STREAM=10
-    SCALE_BOOK_STREAM=11
-    SCALE_LONG_STREAM=12
-    SCALE_SHORT_STREAM=13
-    TAIL_LOWER_STREAM=14
-    TAIL_UPPER_STREAM=15
-    TAIL_NEWVAL_STREAM=16
-    TS_BACKFILL_K_STREAM=17
-    TS_RETURNS_MODE_STREAM=18
-    TS_TARGET_TVR_LAMBDA_MIN_STREAM=19
-    TS_TARGET_TVR_LAMBDA_MAX_STREAM=20
-    TS_TARGET_TVR_TARGET_STREAM=21
-    WINSORIZE_WINDOW_STREAM=22
+    #
+    # The numbers are unique across the whole module: a stream is the second
+    # coordinate of the entropy, so two draws that share one share their whole
+    # random sequence, and with one seed the two would be the same number every
+    # time, drawn from two different ranges.
+    WINDOW_STREAM=10
+    KTH_ELEMENT_K_STREAM=11
+    WINSORIZE_STD_STREAM=12
+    DRIVER_STREAM=13
+    DENSE_STREAM=14
+    HUMP_STREAM=15
+    NORMALIZE_USE_STD_STREAM=16
+    NORMALIZE_LIMIT_STREAM=17
+    QUANTILE_SIGMA_STREAM=18
+    RANK_RATE_STREAM=19
+    SCALE_BOOK_STREAM=20
+    SCALE_LONG_STREAM=21
+    SCALE_SHORT_STREAM=22
+    TAIL_LOWER_STREAM=23
+    TAIL_UPPER_STREAM=24
+    TAIL_NEWVAL_STREAM=25
+    TS_BACKFILL_K_STREAM=26
+    TS_RETURNS_MODE_STREAM=27
+    TS_TARGET_TVR_LAMBDA_MIN_STREAM=28
+    TS_TARGET_TVR_LAMBDA_MAX_STREAM=29
+    TS_TARGET_TVR_TARGET_STREAM=30
+    WINSORIZE_WINDOW_STREAM=31
+
+    # The streams of the four arguments `trade_when` draws.
+    TRADE_WHEN_T1_STREAM=32
+    TRADE_WHEN_T2_STREAM=33
+    TRADE_WHEN_D1_STREAM=34
+    TRADE_WHEN_D2_STREAM=35
 
     # The probability distributions `quantile` and `ts_quantile` map the ranks onto.
     DRIVERS=("gaussian", "cauchy", "uniform")
@@ -969,13 +993,13 @@ class MatrixUnary:
         [0, 0.1], d1 and d2 independently from [60, 252].
         """
         if t1 is None:
-            t1=FloatSampler.sample((0.0, 0.1), None, 1, distribution=distribution)
+            t1=FloatSampler.sample((0.0, 0.1), None, MatrixUnary.TRADE_WHEN_T1_STREAM, distribution=distribution)
         if t2 is None:
-            t2=FloatSampler.sample((0.0, 0.1), None, 2, distribution=distribution)
+            t2=FloatSampler.sample((0.0, 0.1), None, MatrixUnary.TRADE_WHEN_T2_STREAM, distribution=distribution)
         if d1 is None:
-            d1=IntegerSampler.sample((60, 252), None, 3, distribution=distribution)
+            d1=IntegerSampler.sample((60, 252), None, MatrixUnary.TRADE_WHEN_D1_STREAM, distribution=distribution)
         if d2 is None:
-            d2=IntegerSampler.sample((60, 252), None, 4, distribution=distribution)
+            d2=IntegerSampler.sample((60, 252), None, MatrixUnary.TRADE_WHEN_D2_STREAM, distribution=distribution)
         return MatrixUnary._profile(
             "trade_when",
             {"t1": t1, "t2": t2, "d1": d1, "d2": d2},
@@ -1551,12 +1575,33 @@ class Group:
     its own entropy stream for reproducibility.
     """
     
-    # Entropy streams for bucket parameters and boolean flags
-    BUCKET_MIN_STREAM = 13
-    BUCKET_MAX_STREAM = 14
-    BUCKET_STEP_STREAM = 15
-    SKIP_BOTH_STREAM = 16
-    NAN_GROUP_STREAM = 17
+    # Entropy streams for bucket parameters and boolean flags.
+    #
+    # The numbers are unique across the whole module: a stream is the second
+    # coordinate of the entropy, so two draws that share one share their whole
+    # random sequence, and with one seed the two would be the same number every
+    # time, drawn from two different ranges.
+    BUCKET_MIN_STREAM = 40
+    BUCKET_MAX_STREAM = 41
+    BUCKET_STEP_STREAM = 42
+    SKIP_BOTH_STREAM = 43
+    NAN_GROUP_STREAM = 44
+
+    # The stream of each operator's own `mode`, and of the arguments the
+    # operators draw besides their mode.
+    BACKFILL_D_STREAM = 45
+    BACKFILL_STD_STREAM = 46
+    BACKFILL_WINDOW_STREAM = 47
+    BACKFILL_MODE_STREAM = 48
+    COUNT_MODE_STREAM = 49
+    MEAN_MODE_STREAM = 50
+    MEAN_WEIGHT_MODE_STREAM = 51
+    NEUTRALIZE_MODE_STREAM = 52
+    RANK_MODE_STREAM = 53
+    SCALE_MODE_STREAM = 54
+    STD_DEV_MODE_STREAM = 55
+    SUM_MODE_STREAM = 56
+    ZSCORE_MODE_STREAM = 57
     
     # Range bounds for bucket parameters
     BUCKET_MIN_RANGE = (0.0, 0.8)
@@ -1724,13 +1769,13 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_backfill` operator."""
         if d is None:
-            d = IntegerSampler.sample((1, 252), None, 1, distribution=distribution)
+            d = IntegerSampler.sample((1, 252), None, Group.BACKFILL_D_STREAM, distribution=distribution)
         if std is None:
-            std = FloatSampler.sample((0.01, 0.2), None, 2, distribution=distribution)
+            std = FloatSampler.sample((0.01, 0.2), None, Group.BACKFILL_STD_STREAM, distribution=distribution)
         if window is None:
-            window = IntegerSampler.sample((1, 252), None, 12, distribution=distribution)
+            window = IntegerSampler.sample((1, 252), None, Group.BACKFILL_WINDOW_STREAM, distribution=distribution)
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 3, distribution="uniform")
+            mode = IntegerSampler.sample((1, 4), None, Group.BACKFILL_MODE_STREAM, distribution="uniform")
         
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
@@ -1776,7 +1821,7 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_count` operator."""
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 4, distribution="uniform")
+            mode = IntegerSampler.sample((1, 4), None, Group.COUNT_MODE_STREAM, distribution="uniform")
         
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
@@ -1821,10 +1866,10 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_mean` operator."""
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 5, distribution="uniform")
-        
+            mode = IntegerSampler.sample((1, 4), None, Group.MEAN_MODE_STREAM, distribution="uniform")
+
         if weight_mode is None:
-            weight_mode = IntegerSampler.sample((1, 5), None, 18, distribution="uniform")
+            weight_mode = IntegerSampler.sample((1, 5), None, Group.MEAN_WEIGHT_MODE_STREAM, distribution="uniform")
         
         weight_map = {
             1: "1",
@@ -1876,7 +1921,7 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_neutralize` operator."""
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 6, distribution="uniform")
+            mode = IntegerSampler.sample((1, 4), None, Group.NEUTRALIZE_MODE_STREAM, distribution="uniform")
         
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
@@ -1919,7 +1964,7 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_rank` operator."""
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 7, distribution="uniform")
+            mode = IntegerSampler.sample((1, 4), None, Group.RANK_MODE_STREAM, distribution="uniform")
         
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
@@ -1962,7 +2007,7 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_scale` operator."""
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 8, distribution="uniform")
+            mode = IntegerSampler.sample((1, 4), None, Group.SCALE_MODE_STREAM, distribution="uniform")
         
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
@@ -2005,7 +2050,7 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_std_dev` operator."""
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 9, distribution="uniform")
+            mode = IntegerSampler.sample((1, 4), None, Group.STD_DEV_MODE_STREAM, distribution="uniform")
         
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
@@ -2048,7 +2093,7 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_sum` operator."""
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 10, distribution="uniform")
+            mode = IntegerSampler.sample((1, 4), None, Group.SUM_MODE_STREAM, distribution="uniform")
         
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
@@ -2091,7 +2136,7 @@ class Group:
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_zscore` operator."""
         if mode is None:
-            mode = IntegerSampler.sample((1, 5), None, 11, distribution="uniform")
+            mode = IntegerSampler.sample((1, 4), None, Group.ZSCORE_MODE_STREAM, distribution="uniform")
         
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)

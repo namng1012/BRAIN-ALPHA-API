@@ -58,17 +58,21 @@ class AlphaWorker:
     def generate(cls, n):
         """Build one alpha of `n` fields, with its readable form.
 
+        The universe of the alpha is drawn here, out of the universes of the
+        (region, delay) pair the run drew: one universe per alpha, so a run
+        covers the whole pair instead of one book of it.
+
         Returns (n, profile). The profile is None when the scope has no field
         to draw, which is not an error: the field count simply cannot be
         served at this scope.
         """
         worker = cls.state
-        field_types, field_ids, drawn = worker.expressions.draw_fields(n)
+        field_types, field_ids, universe, drawn = worker.expressions.draw_fields(n)
         if not field_ids:
             return n, None
         profile = worker.expressions.build(
             field_ids, field_types, field_meta=drawn,
             llm=worker.llm, description_llm=worker.description_llm,
-            operators=worker.operators,
+            operators=worker.operators, universe=universe,
         )
         return n, profile

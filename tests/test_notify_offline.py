@@ -1476,6 +1476,14 @@ def _patch_the_boundaries(monkeypatch):
         def __exit__(self, *exc):
             return False
 
+        def shutdown(self, wait=True, cancel_futures=False):
+            """The pool is shut down by hand, so it needs the method."""
+            return None
+
+        def kill_workers(self):
+            """The workers are killed when the run is interrupted."""
+            return None
+
         def submit(self, fn, *args, **kwargs):
             from concurrent.futures import Future
             future = Future()
