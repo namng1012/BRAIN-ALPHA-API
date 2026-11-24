@@ -243,7 +243,7 @@ def make_notify(tracker, mailer, state=None):
 
 def patch_the_pipeline(monkeypatch, tmp_path):
     """Everything the run touches, replaced by a stand-in."""
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
 
     class FakeBuilder:
         def __init__(self, *args, **kwargs):
@@ -291,8 +291,7 @@ def patch_the_pipeline(monkeypatch, tmp_path):
         "soonest_cache_expiry": staticmethod(lambda builder: None),
         "draw_scope": staticmethod(lambda builder, region: {
             "region": "GLB", "delay": 1, "universe": "MINVOL1M"}),
-        "start_dispatcher": staticmethod(lambda guard, progress: (None, None, None)),
-        "result_offsets": staticmethod(lambda: {}),
+        "start_dispatcher": staticmethod(lambda guard, progress, mode="theme": (None, None, None)),
         "generate_alphas": staticmethod(lambda *a, **k: None),
         "drain_dispatcher": staticmethod(lambda *a, **k: None),
     }))

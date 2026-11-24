@@ -16,6 +16,7 @@ used, and it stays where it was.
 
 import signal
 
+from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
 from Functions.catalog.data import CatalogBuilder
 from Functions.display.display import ProgressTracker
@@ -241,11 +242,17 @@ class RunPipeline:
 
             # -- 7. The submit pipeline -----------------------------------------------
             progress = ProgressTracker()
-            result_offsets = logic.result_offsets()
+            mode = config.get("MODE", "theme")
+            delay = scope["delay"]
             if effective_submit_allow:
                 if s is None:
                     display.no_session()
                     return
+                # The session files of the run are cleared here: they hold
+                # the alphas of the run that is going on, and a file left
+                # over from an earlier run would be read as the alphas of
+                # this one.
+                const.clear_session_files(mode, delay)
                 # Two branches, two different lookups. The stock guard is read from
                 # the module globals at call time, so a test that replaces it still
                 # replaces it. The guard of the notify feature is the budgeted one,
@@ -258,7 +265,7 @@ class RunPipeline:
                 else:
                     guard = guard_class(login, s)
                 dispatcher, dispatcher_thread, stop_event = logic.start_dispatcher(
-                    guard, progress)
+                    guard, progress, mode)
                 if notify is not None:
                     notify.run_state.attach(dispatcher=dispatcher, stop_event=stop_event)
 
@@ -289,7 +296,7 @@ class RunPipeline:
                 if dispatcher.session_dead:
                     display.session_lost()
 
-                display.run_summary(dispatcher, guard, result_offsets)
+                display.run_summary(dispatcher, guard, session_start, mode)
 
             # -- 10. The summary of the run, by mail -----------------------------------
             if notify is not None:

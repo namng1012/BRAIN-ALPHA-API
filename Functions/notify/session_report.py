@@ -1,4 +1,13 @@
-"""The CSVs of one run: the alphas of the run and the file of every branch."""
+"""The CSVs of one run: the alphas of the run and the files of the day.
+
+Every branch of a run has two files in the folder of the day:
+`session_<branch>.csv` (the alphas of the run that is going on) and
+`total_<branch>.csv` (the alphas of every run of the day).
+
+The report reads the session files of the days the run touched: a run
+that crosses midnight has its first rows in the folder of the day it
+started on and its last rows in the folder of the next one.
+"""
 
 import csv
 import io
@@ -6,6 +15,16 @@ from datetime import datetime
 from pathlib import Path
 
 from Functions import constants as const
+
+
+# The branches a report reads, in the order they are read: the candidates
+# of the run first, the alphas that did not make it last.
+BRANCHES = (
+    "theme_potential",
+    "regular_potential_D0",
+    "regular_potential_D1",
+    const.FAIL_BRANCH,
+)
 
 
 def _created_at_key(row):
@@ -20,11 +39,7 @@ def _created_at_key(row):
 
 
 class SessionReport:
-    """The rows of ONE run, read back from the outcome files.
-
-    The five outcome files hold every run ever made. The rows of THIS run
-    are the ones stamped at or after the moment the run started, so the
-    summary mail can carry the alphas of the run alone.
+    """The rows of ONE run, read back from the session files.
 
     The order is the order of the simulation: the rows are sorted by
     `simulated_at` — the moment we POSTed /simulations — and numbered
@@ -41,60 +56,73 @@ class SessionReport:
     def __init__(self, session_start):
         self.start = datetime.fromisoformat(session_start)
 
+    def day_dirs(self):
+        """The folders of the days the run may have written into."""
+        return const.day_dirs_from(self.start)
+
     def rows(self):
         """The rows of the run, in the order the alphas were simulated."""
         rows = []
-        for name in const.OUTCOME_CSV_NAMES:
-            path = const.RESULTS_DIR / name
-            if not path.exists():
-                continue
-            with path.open(newline="", encoding="utf-8") as source:
-                for row in csv.DictReader(source):
-                    stamp = row.get("simulated_at")
-                    if not stamp:
-                        continue
-                    if datetime.fromisoformat(stamp) < self.start:
-                        continue
-                    rows.append((datetime.fromisoformat(stamp), row))
+        for day in self.day_dirs():
+            for branch in BRANCHES:
+                path = day / f"session_{branch}.csv"
+                if not path.exists():
+                    continue
+                with path.open(newline="", encoding="utf-8") as source:
+                    for row in csv.DictReader(source):
+                        stamp = row.get("simulated_at")
+                        if not stamp:
+                            continue
+                        if datetime.fromisoformat(stamp) < self.start:
+                            continue
+                        rows.append((datetime.fromisoformat(stamp), row))
         rows.sort(key=lambda pair: (pair[0], _created_at_key(pair[1]),
                                     pair[1].get("alpha_id") or ""))
         return [dict(row, stt=index) for index, (_, row) in enumerate(rows, start=1)]
 
-    @staticmethod
-    def branch_files(rows):
-        """The rows of the run, one CSV per outcome branch.
+    def attachments(self):
+        """The files of the run, as (name, text) pairs, for the mail.
 
-        The file of a branch is written to `results/session_<name>.csv` and
-        travels with the mail under its own name (`success_submit.csv`), so
-        the reader gets a file that means the same thing as the one on disk
-        while holding only the alphas of this run.
+        Both files of every branch travel: the session file (the alphas of
+        the run) and the total file (the alphas of the day). A branch the
+        run never took has no file, so the mail carries no empty
+        attachment.
 
-        A branch the run never took has no file: the mail carries no empty
-        attachment, so the reader sees only the branches that happened.
+        The rows of a session file are the rows of the run: the session
+        files are cleared when the run starts, and a row stamped before
+        the start of the run is not one of its alphas. The total file
+        holds the alphas of every run of the day and is sent whole.
         """
-        fieldnames = ["stt"] + const.METRICS_CSV_COLUMNS
-        grouped = {}
-        for row in rows:
-            outcome = row.get("outcome")
-            outcome_file = const.OUTCOME_CSV_PATH.get(outcome)
-            if outcome_file is None:
-                continue
-            grouped.setdefault(outcome_file.name, []).append(row)
         files = {}
-        for name in const.OUTCOME_CSV_NAMES:
-            branch_rows = grouped.get(name)
-            if not branch_rows:
-                continue
-            buffer = io.StringIO()
-            writer = csv.DictWriter(buffer, fieldnames=fieldnames)
-            writer.writeheader()
-            for row in branch_rows:
-                writer.writerow({key: row.get(key, "") for key in fieldnames})
-            path = const.RESULTS_DIR / f"session_{name}"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(buffer.getvalue(), encoding="utf-8")
-            files[name] = buffer.getvalue()
+        for day in self.day_dirs():
+            for branch in BRANCHES:
+                for prefix in ("session", "total"):
+                    path = day / f"{prefix}_{branch}.csv"
+                    if not path.exists():
+                        continue
+                    if prefix == "session":
+                        files[path.name] = self._session_text(path)
+                    else:
+                        files[path.name] = path.read_text(encoding="utf-8")
         return files
+
+    def _session_text(self, path):
+        """The rows of a session file that belong to this run, as text."""
+        keep = []
+        with path.open(newline="", encoding="utf-8") as source:
+            reader = csv.DictReader(source)
+            fieldnames = reader.fieldnames or const.METRICS_CSV_COLUMNS
+            for row in reader:
+                stamp = row.get("simulated_at")
+                if stamp and datetime.fromisoformat(stamp) < self.start:
+                    continue
+                keep.append(row)
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in keep:
+            writer.writerow(row)
+        return buffer.getvalue()
 
     def write_csv(self, out_path):
         """The rows of the run, in one CSV, numbered by simulation order."""

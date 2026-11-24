@@ -609,7 +609,7 @@ Cách sửa: khi drain **hết trần** mà vẫn còn slot đang làm việc, r
 
 | | |
 |---|---|
-| Row | `outcome=simulation_cancelled` ⇒ `failed_submit.csv` — simulation đã bị **xoá** trên platform nên **không có alpha_id**, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này (sửa 2026-11-19, xem §15.3) |
+| Row | `outcome=simulation_cancelled` ⇒ `fail_alphas` — simulation đã bị **xoá** trên platform nên **không có alpha_id**, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này (sửa 2026-11-19, xem §15.3) |
 | Claim | `registry.complete()` được gọi **trước** ⇒ một simulation chỉ có **một** row, kể cả khi slot đang poll nó đúng lúc đó (slot thua claim ⇒ không viết row thứ hai) |
 | Poll sau khi huỷ | `GET` trả `404` ⇒ `poll_simulation` trả về `simulation gone (HTTP 404)` **ngay**, thay vì quay vòng tới hết budget trên một simulation vĩnh viễn không trả lời |
 
@@ -629,7 +629,7 @@ Cách sửa: khi drain **hết trần** mà vẫn còn slot đang làm việc, r
 
 **Vì sao phải `DELETE` chứ không chỉ bỏ đi.** Một simulation còn nằm trong queue của platform thì **chiếm 1 slot đồng thời của platform** (trần đo được: 7). Bỏ đi không chỉ mất alpha đó — nó còn làm **mọi simulation mới của run** phải trả giá bằng `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED` (đúng như log 2026-11-17: hai simulation kẹt đã làm run phải chờ 429 liên tục 09:31→09:42).
 
-**Phân loại kết quả.** Hết ngân sách ⇒ row `outcome=simulation_cancelled` ⇒ `failed_submit.csv`, **không** phải `submitable.csv`: simulation đã bị **xoá** trên platform, nó **không có alpha**, và ngày mai run sinh expression **khác** chứ không thử lại alpha này. (Trước 2026-11-19 dòng này là `outcome=submit_error` ⇒ `submitable.csv` — sai, xem §15.3.)
+**Phân loại kết quả.** Hết ngân sách ⇒ row `outcome=simulation_cancelled` ⇒ nhánh fail, **không** phải nhánh ứng viên: simulation đã bị **xoá** trên platform, nó **không có alpha**, và ngày mai run sinh expression **khác** chứ không thử lại alpha này. (Trước 2026-11-19 dòng này là `outcome=submit_error` ⇒ `submitable.csv` — sai, xem §15.3.)
 
 **Đo trên platform (2026-11-17):** `DELETE /simulations/1kbGSa3DX584bi5jdmc4xGA` → HTTP 200; `GET` lại → `404 {"detail":"Not found."}`. Tương tự với `1nNTGA2oe50ta5tZ1K0idBS`. Cả hai simulation treo đã **bị huỷ thật**, không còn chiếm slot của platform.
 
@@ -646,15 +646,17 @@ Test: `tests/test_anti_hang.py` (8 test) — poll hết ngân sách, simulation 
 
 ### 15.3 Một simulation bị huỷ **không** phải alpha để submit lại (2026-11-19)
 
+> **Cập nhật 2026-11-24:** toàn bộ taxonomy cũ 5 file đã bị thay bằng taxonomy 8 file (`session_`/`total_` × 4 nhánh). Mọi outcome không phải `potential` — kể cả `simulation_cancelled` — nay đi vào nhánh `fail_alphas`. Tên file cũ trong phần dưới đây là **lịch sử** của bug 2026-11-19, không phải hành vi hiện tại.
+
 **Phát hiện.** Run 2026-11-19 ghi 2 dòng vào `submitable.csv` với `outcome=submit_error`, `alpha_id` **rỗng**, sharpe rỗng — cùng lý do *"Run kết thúc trước khi simulation xong — simulation đã bị huỷ trên platform (HTTP 200) … Thử lại ngày mai."*
 
 **Vì sao sai.** `submitable.csv` có một contract rõ ràng: **mọi dòng trong đó đều là một alpha đã TỒN TẠI trên platform** (có `alpha_id`), chỉ đang chờ quota hoặc hệ thống submit. Đó là lý do tên file là "submitable" — thứ sẽ được submit. Một simulation bị huỷ thì **không có alpha**: nó đã bị `DELETE /simulations/{id}` (HTTP 200) trước khi sinh ra thứ gì. Ngày mai pipeline **sinh expression ngẫu nhiên mới**, nó **không** thử lại alpha đã xoá. Vậy nên câu *"Thử lại ngày mai"* là **sai thực tế**: ngày mai không có gì để thử lại.
 
 Đòi hỏi contract cũng đúng: một dòng trong `submitable.csv` mà không có `alpha_id` thì không submit được — người vận hành mở file ra thấy một dòng trống mọi chỗ, không biết phải làm gì với nó.
 
-**Sửa.** Outcome mới `simulation_cancelled` ⇒ `failed_submit.csv` (cùng nhánh với `simulation_error`: không có alpha, không có metrics). Ba chỗ ghi nó: `cancel_pending()` (drain hết trần), nhánh `poll budget exceeded`, và nhánh `simulation gone (HTTP 404)`.
+**Sửa.** Outcome mới `simulation_cancelled` ⇒ nhánh fail (cùng nhánh với `simulation_error`: không có alpha, không có metrics). Ba chỗ ghi nó: `cancel_pending()` (drain hết trần), nhánh `poll budget exceeded`, và nhánh `simulation gone (HTTP 404)`.
 
-Nhánh `timeout` (poll request timeout / 503) **giữ nguyên** là `measurement_error` ⇒ `submitable.csv`: ở đó simulation **còn sống** trên platform, alpha **có thể** còn được sinh ra, nên "đo lại được" là đúng.
+Nhánh `timeout` (poll request timeout / 503) **giữ nguyên** là `measurement_error` ⇒ cũng nhánh fail: ở đó simulation **còn sống** trên platform, alpha **có thể** còn được sinh ra, nên "đo lại được" là đúng.
 
 **Root cause tầng 2 — drain huỷ quá sớm.** Trần drain (900 s) được đo từ lúc drain **bắt đầu**, không phải từ lúc mỗi simulation được POST. Timeline thật của run 2026-11-19:
 

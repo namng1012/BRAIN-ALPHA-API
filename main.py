@@ -252,7 +252,7 @@ class RunDisplay:
         )
 
     @staticmethod
-    def run_summary(dispatcher, guard, offsets=None):
+    def run_summary(dispatcher, guard, session_start=None, mode="theme"):
         """Print what the run did: the verdicts, the session.
 
         The reader of a long run needs the numbers of the run in one place:
@@ -261,63 +261,57 @@ class RunDisplay:
         of these is read back from the files the run wrote, so the summary
         cannot disagree with the result.
 
-        `offsets` is how many bytes each file held before the run wrote to
-        it. The five files are appended, not truncated, so a file holds the
-        alphas of every run ever made; the rows of THIS run are the bytes
-        the run appended, and the summary counts those.
+        The rows are read from the `session_` files of the days the run
+        touched: those files are cleared when the run starts, so they hold
+        the alphas of this run and of nothing else. A run that crosses
+        midnight has its first rows in the folder of the day it started on
+        and its last rows in the folder of the next one.
         """
         counts = Counter()
         sharpes = []
         alpha_ids = []
-        for name in ("success_submit.csv", "submitable.csv",
-                     "passcheck_unsubmitable.csv", "potential_submit.csv",
-                     "failed_submit.csv"):
-            path = const.RESULTS_DIR / name
-            if not path.exists():
-                continue
-            offset = 0 if offsets is None else offsets.get(name, 0)
-            with path.open("rb") as f:
-                if offset:
-                    # The offset points at the first record the run appended,
-                    # so the header of the file is read on its own: it names
-                    # the columns of the rows that follow it.
-                    header = f.readline().decode("utf-8")
-                    f.seek(offset)
-                    text = f.read().decode("utf-8")
-                    fieldnames = next(csv.reader(io.StringIO(header, newline="")), None)
-                else:
-                    text = f.read().decode("utf-8")
-                    fieldnames = None
-            if not text.strip():
-                continue
-            for row in csv.DictReader(io.StringIO(text, newline=""),
-                                      fieldnames=fieldnames):
-                # A row whose outcome is not one the run can write is a row
-                # that was cut in half by a run that was killed while it was
-                # writing: only the first letters of the outcome survived.
-                # It is skipped, not fatal: the summary of a run that took
-                # hours must not be lost because of one torn line at the end
-                # of a file.
-                outcome = row.get("outcome")
-                if outcome not in const.OUTCOME_CSV_PATH:
+        start = (datetime.fromisoformat(session_start)
+                 if session_start else None)
+        for day in const.day_dirs_from(start):
+            for branch in ("theme_potential", "regular_potential_D0",
+                           "regular_potential_D1", const.FAIL_BRANCH):
+                path = day / f"session_{branch}.csv"
+                if not path.exists():
                     continue
-                counts[outcome] += 1
-                if row.get("alpha_id"):
-                    alpha_ids.append(row["alpha_id"])
-                try:
-                    sharpes.append(float(row["sharpe"]))
-                except (TypeError, ValueError):
-                    pass
+                with path.open("rb") as f:
+                    text = f.read().decode("utf-8")
+                if not text.strip():
+                    continue
+                for row in csv.DictReader(io.StringIO(text, newline="")):
+                    # A row whose outcome is not one the run can write is a
+                    # row that was cut in half by a run that was killed while
+                    # it was writing: only the first letters of the outcome
+                    # survived. It is skipped, not fatal: the summary of a
+                    # run that took hours must not be lost because of one torn
+                    # line at the end of a file.
+                    outcome = row.get("outcome")
+                    if outcome not in const.OUTCOMES:
+                        continue
+                    counts[outcome] += 1
+                    if row.get("alpha_id"):
+                        alpha_ids.append(row["alpha_id"])
+                    try:
+                        sharpes.append((float(row["sharpe"]),
+                                        const.sharpe_threshold(
+                                            row.get("mode") or mode,
+                                            row.get("delay"))))
+                    except (TypeError, ValueError):
+                        pass
 
         print("\n=== run summary ===")
         print(f"  alphas processed : {sum(counts.values())}")
         for outcome, count in counts.most_common():
             print(f"    {outcome:26s} {count:4d}")
         if sharpes:
-            above = sum(1 for s in sharpes if abs(s) > const.SUBMIT_SHARPE_THRESHOLD)
-            below = sum(1 for s in sharpes if abs(s) <= const.SUBMIT_SHARPE_THRESHOLD)
-            print(f"  |sharpe| > {const.SUBMIT_SHARPE_THRESHOLD} (potential) : {above}")
-            print(f"  |sharpe| <= {const.SUBMIT_SHARPE_THRESHOLD} (failed)   : {below}")
+            above = sum(1 for s, t in sharpes if abs(s) >= t)
+            below = sum(1 for s, t in sharpes if abs(s) < t)
+            print(f"  |sharpe| >= ngưỡng của mode (potential) : {above}")
+            print(f"  |sharpe| <  ngưỡng của mode (failed)    : {below}")
         print(f"  session re-logins: {guard.refresh_count} "
               f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
         print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")
@@ -459,7 +453,7 @@ class RunLogic:
         }
 
     @staticmethod
-    def start_dispatcher(guard, progress):
+    def start_dispatcher(guard, progress, mode="theme"):
         """Start the submit pipeline in its own thread.
 
         Three slots run in parallel, sharing ONE session through the
@@ -475,7 +469,8 @@ class RunLogic:
             guard,
             slots=const.SUBMIT_SLOTS,
             progress_tracker=progress,
-            store=ResultStore(),
+            store=ResultStore(mode=mode),
+            mode=mode,
         )
         stop_event = threading.Event()
         dispatcher_thread = threading.Thread(
@@ -483,22 +478,6 @@ class RunLogic:
         )
         dispatcher_thread.start()
         return dispatcher, dispatcher_thread, stop_event
-
-    @staticmethod
-    def result_offsets():
-        """How many bytes each result CSV holds before this run writes to it.
-
-        The five files are appended, not truncated: a file holds the alphas
-        of every run ever made. The rows of THIS run are exactly the bytes
-        the run appends, so the offset is what separates the two.
-        """
-        offsets = {}
-        for name in ("success_submit.csv", "submitable.csv",
-                     "passcheck_unsubmitable.csv", "potential_submit.csv",
-                     "failed_submit.csv"):
-            path = const.RESULTS_DIR / name
-            offsets[name] = path.stat().st_size if path.exists() else 0
-        return offsets
 
     @staticmethod
     def build_payloads(profile, expression, online):

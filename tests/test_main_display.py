@@ -255,11 +255,13 @@ class FakeGuard:
 
 def test_run_summary_reads_the_result_files_back(tmp_path, monkeypatch):
     """The summary counts the verdicts from the CSVs the run wrote."""
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
-    (tmp_path / "success_submit.csv").write_text(
+    day = const.daily_results_dir(root=tmp_path)
+    day.mkdir(parents=True)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
+    (day / "session_theme_potential.csv").write_text(
         "outcome,alpha_id,sharpe\npotential,alpha1,1.5\npotential,alpha2,-2.0\n"
     )
-    (tmp_path / "failed_submit.csv").write_text(
+    (day / "session_fail_alphas.csv").write_text(
         "outcome,alpha_id,sharpe\nsharpe_below_threshold,alpha3,-1.2\n"
     )
 
@@ -269,15 +271,17 @@ def test_run_summary_reads_the_result_files_back(tmp_path, monkeypatch):
     assert "potential" in text
     assert "sharpe_below_threshold" in text
     # The decision is made on the magnitude: |1.5| and |-2.0| both clear
-    # the threshold, |-1.2| does not.
-    assert f"|sharpe| > {const.SUBMIT_SHARPE_THRESHOLD}" in text
-    assert f"|sharpe| <= {const.SUBMIT_SHARPE_THRESHOLD}" in text
+    # the threshold of the mode, |-1.2| does not.
+    assert ">= ngưỡng của mode (potential)" in text
+    assert "<  ngưỡng của mode (failed)" in text
 
 
 def test_run_summary_counts_the_duplicate_alphas(tmp_path, monkeypatch):
     """An alpha id that appears twice is counted as a duplicate."""
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
-    (tmp_path / "success_submit.csv").write_text(
+    day = const.daily_results_dir(root=tmp_path)
+    day.mkdir(parents=True)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
+    (day / "session_theme_potential.csv").write_text(
         "outcome,alpha_id,sharpe\npotential,alpha1,1.5\npotential,alpha1,1.6\n"
     )
 
@@ -288,7 +292,7 @@ def test_run_summary_counts_the_duplicate_alphas(tmp_path, monkeypatch):
 
 def test_run_summary_reports_the_session(tmp_path, monkeypatch):
     """The session counters are on the summary."""
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
 
     text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
 
@@ -299,7 +303,7 @@ def test_run_summary_reports_the_session(tmp_path, monkeypatch):
 
 def test_run_summary_survives_a_missing_results_directory(tmp_path, monkeypatch):
     """A run that wrote nothing still prints a summary."""
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path / "nothing")
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path / "nothing")
 
     text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
 
@@ -307,23 +311,23 @@ def test_run_summary_survives_a_missing_results_directory(tmp_path, monkeypatch)
 
 
 def test_run_summary_counts_only_the_rows_of_this_run(tmp_path, monkeypatch):
-    """The files are appended, so the rows of an earlier run are not this run's.
+    """The session file is cleared at the start of a run.
 
-    The five result CSVs are never truncated: a file holds the alphas of
-    every run ever made. The summary has to answer "what did THIS run do",
-    so it reads the rows the run appended and nothing before them.
+    The total files are never truncated: a file holds the alphas of every
+    run of the day. The summary reads the session files, so it counts the
+    alphas of this run and nothing before them.
     """
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
-    path = tmp_path / "success_submit.csv"
-    header = "outcome,alpha_id,sharpe\n"
-    old = "potential,alpha0,1.5\n"
-    path.write_text(header + old)
-    offset = len(header + old)
-    with path.open("a") as f:
-        f.write("potential,alpha1,1.6\n")
+    day = const.daily_results_dir(root=tmp_path)
+    day.mkdir(parents=True)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
+    (day / "session_theme_potential.csv").write_text(
+        "outcome,alpha_id,sharpe\npotential,alpha1,1.6\n"
+    )
+    (day / "total_theme_potential.csv").write_text(
+        "outcome,alpha_id,sharpe\npotential,alpha0,1.5\npotential,alpha1,1.6\n"
+    )
 
-    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard(),
-                   {"success_submit.csv": offset})
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
 
     assert "alphas processed : 1" in text
     assert "duplicate alphas : 0" in text
@@ -337,8 +341,10 @@ def test_run_summary_survives_a_row_that_was_cut_in_half(tmp_path, monkeypatch):
     second. The row has no outcome, so it cannot be counted — but it must
     not cost the summary of a run that took hours.
     """
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
-    (tmp_path / "success_submit.csv").write_text(
+    day = const.daily_results_dir(root=tmp_path)
+    day.mkdir(parents=True)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
+    (day / "session_theme_potential.csv").write_text(
         "outcome,alpha_id,sharpe\n"
         "potential,alpha1,1.5\n"
         "potential,alpha2,1.6\n"

@@ -49,12 +49,21 @@ def test_the_folder_of_the_day_is_inside_the_root_of_the_tree():
 
 
 def test_everything_lives_in_the_folder_of_the_day():
-    """The five outcome CSVs, the alphas, the trace and the log are of one day."""
+    """The result CSVs, the alphas, the trace and the log are of one day."""
     day = const.RESULTS_DIR.name
 
     assert day == const.daily_results_dir().name
-    for path in (const.SUCCESS_CSV_PATH, const.SUBMITABLE_CSV_PATH,
-                 const.PASSCHECK_UNSUBMITABLE_CSV_PATH, const.POTENTIAL_CSV_PATH,
-                 const.FAILED_CSV_PATH, const.MEASURED_TRACE_LOG_PATH,
+    for path in (const.MEASURED_TRACE_LOG_PATH,
                  const.MEASURED_LOG_PATH, const.ALPHA_DIR):
         assert path.parent == const.RESULTS_DIR, path
+
+
+def test_every_branch_has_a_session_file_and_a_total_file():
+    """The two files of a branch sit next to each other in the day."""
+    day = const.RESULTS_DIR
+
+    for branch in ("theme_potential", "regular_potential_D0",
+                   "regular_potential_D1", const.FAIL_BRANCH):
+        session, total = const.result_csv_paths(branch)
+        assert session == day / f"session_{branch}.csv"
+        assert total == day / f"total_{branch}.csv"

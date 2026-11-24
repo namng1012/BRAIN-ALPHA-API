@@ -3159,3 +3159,27 @@ The decision procedure is the second half: a precedence *list* says which rule w
 **Reusable in:** mọi nhánh phân loại kết quả có một tiêu chí "dữ liệu hỏng/missing" bên cạnh tiêu chí "giá trị nằm ngoài vùng" — và cả hai đều dẫn tới cùng một file fail nếu bị đảo thứ tự.
 
 **Sentiment:** 7 - thứ tự hai điều kiện là thứ reviewer sẽ hỏi, và nếu đảo thì hành vi sai chỉ xuất hiện khi platform trả metrics hỏng.
+
+## 2026-11-24T11:58:00Z | code-technique | score: 7
+
+**Where:** `Functions/notify/session_report.py::SessionReport._session_text`
+
+**Pattern:** Khi file `session_` bi truncate luc dau run, no van dung de lam bo loc dong theo timestamp cho mail. Phai doc file, giu lai dong co `simulated_at >= session_start`, roi ghi lai bang `csv.DictWriter` de header dung.
+
+**Why:** file session tren dia chua dong cua run truoc (neu run bi kill truoc khi truncate), va file total thi chua ca ngay. Mail summary phai chi carry dong cua run hien tai. Doc lai file session ra bang DictReader roi ghi lai vao StringIO giu nguyen header la cach nhat mot file CSV khong phai ghi dinh file tren dia.
+
+**Reusable in:** moi noi doc lai CSV theo mot khoang thoi gian roi gui kem theo mail.
+
+**Sentiment:** 7 - thuoc dang bug "file session la cua run" nhung khong duoc loc theo timestamp nhu taxonomy cu.
+
+## 2026-11-24T13:18:00Z | code-technique | score: 9
+
+**Where:** `tests/conftest.py::isolated_results` (fixture autouse), `Functions/pipeline/pipeline.py` (goi `const.clear_session_files(mode, delay)`)
+
+**Pattern:** Fixture `autouse` patch **moi** hang so path cua mot cay ket qua vao thu muc tam. Mot test suite chay tren cay `results/` that se **truncate** file session cua run that neu pipeline goi `clear_session_files()` ma khong truyen `root`.
+
+**Why:** `clear_session_files(mode, delay)` ghi vao `const.daily_results_dir()` voi `root=None` => `RESULTS_ROOT` that. Fixture `results_dir` chi duoc goi trong nhung test goi `run_dispatcher` truc tiep; test nao goi `main.main()` (test_main_run.py, test_notify_offline.py) thi **khong** patch `RESULTS_ROOT` => tien trinh pytest xoa file session cua run online that cua ngay. Do la: 2026-11-24 18:32-18:55 run online 20 alpha, 18:58 test suite truncate `session_fail_alphas.csv` va `session_theme_potential.csv` — test suite van **pass** 489 dong, va khong ai biet du lieu run that da mat. Fixture `autouse` la cach duy nhat dong nhat: khong test nao duoc quyen ghi vao cay ket qua cua mayy no chay tren.
+
+**Reusable in:** moi test suite nao chay tren mayy co **du lieu production** trong thu muc lam viec (cache, results, log). Kiem chung bang cach so timestamp cua file ket qua truoc va sau khi chay suite.
+
+**Sentiment:** 9 - bug nay khong hien ra bang test fail ma bang **du lieu mat**; test suite xoa du lieu cua run that la loai bug ma chi lo duong qua khi doc timestamp cua file, va no duoc chua ngay tu khi fixture `isolated_results` duoc them vao conftest.

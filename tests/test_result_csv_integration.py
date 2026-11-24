@@ -14,7 +14,7 @@ from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
 from Functions.submit.result_store import ResultStore
 
-from conftest import FakeLogin, read_rows
+from conftest import FakeLogin, day_dir, read_rows
 
 READABLE = (
     "/*\nHYPOTHESIS [tentative]: the signal captures a gap.\n"
@@ -45,11 +45,11 @@ def test_a_record_with_the_readable_form_stays_on_one_line(
     dispatcher = SubmitDispatcher(
         SessionGuard(login, requests.Session()),
         slots=1,
-        store=ResultStore(results_dir, results_dir / "alphas", {
-            "potential": results_dir / "success_submit.csv",
-        }),
+        store=ResultStore(mode="theme", results_root=results_dir,
+                          alpha_root=results_dir),
         trace_path=results_dir / "measured_trace.log",
         measured_log_path=results_dir / "measured_alphas.jsonl",
+        mode="theme",
     )
 
     _run(dispatcher, results_dir, {
@@ -61,7 +61,7 @@ def test_a_record_with_the_readable_form_stays_on_one_line(
         "source": "original",
     })
 
-    path = results_dir / "success_submit.csv"
+    path = day_dir(results_dir) / "session_theme_potential.csv"
     lines = path.read_text().splitlines()
     assert len(lines) == 2, f"the record spread over {len(lines)} lines"
     row = read_rows(path)[0]

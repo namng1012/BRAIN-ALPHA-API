@@ -2,8 +2,8 @@
 
 Sinh FASTEXPR cho nền tảng WorldQuant BRAIN, backtest chúng qua API, và ghi lại alpha nào đạt chuẩn.
 
-> **Dự án KHÔNG submit.** Nó simulate, đo, so `abs(sharpe)` với ngưỡng và ghi kết quả xuống CSV.
-> Operator tự submit bằng tay trên web, từ file `success_submit.csv`.
+> **Dự án KHÔNG submit.** Nó simulate, đo, so `abs(sharpe)` với ngưỡng của mode và ghi kết quả xuống CSV.
+> Operator tự submit bằng tay trên web, từ file `session_<nhánh>_potential*.csv` của ngày trong `results/`.
 
 ## Chạy
 
@@ -107,6 +107,16 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | `REGION` | `['GLB']` | region được draw (rỗng = đều 11 region) |
 | `THEME_FIELD` | `[]` | giới hạn categoryid của field được rút (rỗng = đều) |
 | `MODE` | `'theme'` | `'theme'` theo `REGION`/`THEME_FIELD`; `'regular'` ⇒ mọi region, mọi category |
+
+Ngưỡng `abs(sharpe)` của mỗi mode (`const.MODE_SHARPE_THRESHOLDS`), biên inclusive (`>=`):
+
+| Mode | Delay | Ngưỡng |
+|---|---|---|
+| `theme` | mọi delay | `1.0` |
+| `regular` | 0 | `2.0` |
+| `regular` | 1 | `1.58` (giới hạn `LOW_SHARPE` in-sample của platform) |
+
+Nhánh CSV theo mode/delay: `theme_potential`, `regular_potential_D0`, `regular_potential_D1`; mọi lỗi hệ thống và alpha dưới ngưỡng vào `fail_alphas`. Mỗi nhánh có file `session_` (run hiện tại, bị truncate lúc bắt đầu) và `total_` (cả ngày, chỉ append).
 | `LOGIN_ALLOW` | `True` | `False` ⇒ offline, chỉ đọc cache |
 | `LOGIN_DAILY_LIMIT` | `15` | số login tối đa của ngày (platform cho 25) |
 

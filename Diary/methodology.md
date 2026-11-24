@@ -3876,3 +3876,44 @@ Cột `sharpe` giữ **nguyên dấu**: alpha âm vẫn là ứng viên, nhưng 
 **Impact on reported results:** Số alpha trong `success_submit.csv` của các run tương lai **không còn** là số alpha submit được; nó là số alpha có `|sharpe| > 1.0`. Tương lai của file là "operator mở ra và submit tay" — alpha vẫn có thể bị platform chặn khi submit, và điều đó **không** được ghi lại ở đâu trong hệ thống nữa, vì `/check` đã bị gỡ. Cột `submittable` và `failed_checks` bị xoá khỏi `METRICS_CSV_COLUMNS` ⇒ mọi script đọc CSV phải đọc theo **tên cột**, không theo chỉ số.
 
 **Sentiment:** 8 - nó đổi định nghĩa của "alpha đạt" trong mọi báo cáo, nên nó phải được nói rõ chứ không được để ngầm.
+
+## 2026-11-24T10:53:49Z | methodology | score: 8
+
+**Decision:** Taxonomy kết quả của PLAN A (chốt ở phiên 2026-11-24, sau khi `/check` và reverse đã bị gỡ): 4 nhánh, mỗi nhánh 2 file — `session_*` (ghi trực tiếp trong lúc chạy, xoá lúc đầu session) và `total_*` (append, tích luỹ cả ngày, không bao giờ bị ghi đè).
+
+| Nhánh | File session | File ngày |
+|---|---|---|
+| theme potential | `session_theme_potential.csv` | `total_theme_potential.csv` |
+| regular potential D0 | `session_regular_potential_D0.csv` | `total_regular_potential_D0.csv` |
+| regular potential D1 | `session_regular_potential_D1.csv` | `total_regular_potential_D1.csv` |
+| lỗi + dưới ngưỡng | `session_fail_alphas.csv` | `total_fail_alphas.csv` |
+
+Ngưỡng `T` theo (mode, delay): `theme` = 1.0 mọi delay; `regular` D0 = 2.0; `regular` D1 = 1.58. Điều kiện đạt là `|sharpe| >= T` (biên **>=**, đổi từ `>` của code trước). Cột `sharpe` giữ nguyên dấu ⇒ file potential chứa cả alpha âm.
+
+**Alternatives considered:**
+- `sharpe >= T` (chỉ alpha dương) - rejected: user chốt `abs`; nhưng ghi rõ hệ quả trong "Impact".
+- File `session_system_errors.csv` riêng cho lỗi hệ thống - rejected: user chốt "mọi thứ có lỗi hoặc không đạt đều vào fail_alphas.csv"; phân biệt vẫn làm được bằng cột `outcome`.
+- Giữ `session_alphas.csv` (file gộp mọi dòng) bên cạnh 4 file nhánh - rejected: user chốt bỏ; hai bộ file cùng nghĩa là hai nguồn sự thật.
+- Song song giữ 5 file outcome cũ + 8 file mới - rejected: nhân đôi số dòng, mỗi dòng có hai nguồn.
+- Giữ cơ chế `SessionReport.branch_files()` (dẫn xuết file nhánh từ file outcome lúc cuối run) - rejected: nó ghi ra đúng tên `session_<nhánh>.csv`, nên phải xoá chứ không thêm bên cạnh.
+
+**Rationale:** Sau khi `/check` bị gỡ, quyết định chỉ còn **một** tiêu chí — `|sharpe|` so với ngưỡng của mode. Taxonomy vì thế không còn nhánh nào cần nguồn dữ liệu thứ hai, và mỗi outcome ánh xạ 1-1 vào một file. `total_*` gộp các session của cùng ngày nên phải có cột `mode` (cột `delay` đã có sẵn) — không thì một người đọc `total_fail_alphas.csv` không biết alpha đó đã bị xét dưới ngưỡng nào.
+
+**Impact on reported results:** (1) Với `|sharpe| >= T`, file potential của `regular` D1 chứa alpha `s = -1.6`. Ngưỡng thật của platform là `LOW_SHARPE` limit **1.58 có dấu** (đo trên 493 alpha GLB/delay1 của account) ⇒ operator submit tay alpha âm sẽ bị platform chặn, và hệ thống **không** ghi lại điều đó nữa (đã gỡ `/check`). `reason` của dòng đó phải nói rõ "vượt ngưỡng về độ lớn |sharpe|, dấu giữ nguyên — không phải bản submit được". (2) Contract cũ của `submitable.csv` ("mọi dòng đều có `alpha_id` và cần đo lại ngày mai") **mất**: `measurement_error` giờ nằm trong `fail_alphas.csv` cùng alpha chỉ vì dưới ngưỡng; phân biệt bằng cột `outcome`. (3) Biên đổi từ `>` sang `>=` ⇒ một alpha có `|sharpe|` **đúng bằng** T đổi từ fail sang potential.
+
+**Sentiment:** 8 — nó đổi định nghĩa của "alpha đạt" và của "file kết quả" trong toàn bộ báo cáo, nên nó phải được nói rõ chứ không được để ngầm.
+
+## 2026-11-24T11:59:00Z | methodology | score: 8
+
+**Decision:** Run online kiem chung mode `regular` voi 20 alpha: `MODE=regular`, `ALPHA_COUNT=20`, `FIELD_COUNTS=[2]`, `WORKERS=8`. Ket qua: 20/20 alpha vao nhanh fail voi `outcome=sharpe_below_threshold`, 0 ung vien.
+
+**Alternatives considered:**
+- Chi chay offline voi mock platform - rejected: mock khong do duoc sharpe that cua platform, nen khong kiem duoc nganh so sanh ngung.
+- `ALPHA_COUNT=45` x `FIELD_COUNTS=(2,3)` (90 alpha, batch mac dinh) - rejected: ton 20 slot platform, cham, va khong can de kiem taxonomy 8 file.
+- Bat `BRAIN_NOTIFY=1` de gui mail tong ket - rejected: feature notify la mot lane rieng, khong nam trong pham vi kiem PLAN A.
+
+**Rationale:** `MODE=regular` la mode co nguong khac nhau theo delay (D0 = 2.0, D1 = 1.58), nen run nao co ca hai nhanh D0 va D1 moi kiem duoc ca hai nganh. Mot run online thuoc nhanh duy nhat (`regular_potential_D1.csv` rong) la run online **da** chay trong luc xoa thu muc `results/` (session file cu con lai tu run truoc).
+
+**Impact on reported results:** Khong co so lieu nao duoc bao cao tu run nay - 20 alpha deu duoi nguong, gia tri sharpe thuc te -0.60 den 0.82. Run nay chu dung de chung minh luong ghi CSV dung (session + total cung 20 dong, cung mot noi dung) va phan loai outcome dung. Nguong `2.0` cho D0 van chua co nguon do trong he thong - no la lua chon cua operator, khong phai ket qua do luong.
+
+**Sentiment:** 8 - xac nhan mot quyet dinh thuoc ve nguong (dau bang, bien >=) tren du lieu that la thu reviewer se hoi, va buoc phai noi ro khi nao mot nhanh file rong la do pipeline va khi nao la do run.

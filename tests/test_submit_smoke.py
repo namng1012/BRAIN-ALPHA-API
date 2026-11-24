@@ -7,7 +7,8 @@ Every test asserts the same three things, whatever the scenario:
 3. the `outcome` matches the file that holds it.
 
 The project does NOT submit: the alphas the platform judges good are
-written down in success_submit.csv and the operator submits them by hand.
+written down in the potential branch of the mode and the operator submits
+them by hand.
 """
 
 import csv
@@ -24,16 +25,21 @@ from Functions import constants as const
 from conftest import (
     FakeLogin,
     all_rows,
+    branch_rows,
+    day_dir,
     read_rows,
     run_dispatcher,
 )
 
+# The branch each outcome is written into. The candidates of a `theme` run
+# go to their own branch; every other outcome — the errors of the system
+# and the alphas below the threshold — goes to the fail branch.
 CSVS = {
-    "potential": "success_submit.csv",
-    "measurement_error": "submitable.csv",
-    "sharpe_below_threshold": "failed_submit.csv",
-    "simulation_error": "failed_submit.csv",
-    "simulation_cancelled": "failed_submit.csv",
+    "potential": "theme_potential",
+    "measurement_error": const.FAIL_BRANCH,
+    "sharpe_below_threshold": const.FAIL_BRANCH,
+    "simulation_error": const.FAIL_BRANCH,
+    "simulation_cancelled": const.FAIL_BRANCH,
 }
 
 
@@ -48,7 +54,7 @@ def assert_invariants(results_dir, mock, expected_outcomes):
         assert row["outcome"] in CSVS
         # The file that holds the row is the one the outcome maps to.
         expected_file = CSVS[row["outcome"]]
-        assert row in read_rows(results_dir / expected_file), (
+        assert row in branch_rows(results_dir, expected_file), (
             f"outcome {row['outcome']} is not in {expected_file}"
         )
 
@@ -64,7 +70,7 @@ def test_the_alpha_clears_the_threshold(mock_brain, dispatcher, results_dir):
     run_dispatcher(dispatcher, items=1)
 
     assert_invariants(results_dir, mock_brain, {"potential": 1})
-    row = read_rows(results_dir / "success_submit.csv")[0]
+    row = branch_rows(results_dir, "theme_potential")[0]
     assert row["sharpe"] == "1.8"
     assert row["alpha_id"]
     assert mock_brain.count("PATCH", "/alphas/") == 1
@@ -86,7 +92,7 @@ def test_a_negative_sharpe_clears_the_threshold_by_its_magnitude(
     run_dispatcher(dispatcher, items=1)
 
     assert_invariants(results_dir, mock_brain, {"potential": 1})
-    row = read_rows(results_dir / "success_submit.csv")[0]
+    row = branch_rows(results_dir, "theme_potential")[0]
     assert row["sharpe"] == "-2.0"
 
 
@@ -97,7 +103,7 @@ def test_sharpe_below_threshold(mock_brain, dispatcher, results_dir):
     run_dispatcher(dispatcher, items=1)
 
     assert_invariants(results_dir, mock_brain, {"sharpe_below_threshold": 1})
-    row = read_rows(results_dir / "failed_submit.csv")[0]
+    row = branch_rows(results_dir, const.FAIL_BRANCH)[0]
     assert mock_brain.count("GET", "/alphas/") == 1
 
 
@@ -108,7 +114,7 @@ def test_simulation_http_error(mock_brain, dispatcher, results_dir):
     run_dispatcher(dispatcher, items=1)
 
     assert_invariants(results_dir, mock_brain, {"simulation_error": 1})
-    row = read_rows(results_dir / "failed_submit.csv")[0]
+    row = branch_rows(results_dir, const.FAIL_BRANCH)[0]
     assert row["alpha_id"] == ""
     assert row["sharpe"] == ""
     assert "500" in row["reason"]
@@ -216,24 +222,21 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
 
     # -- 3. The CSV is not interleaved: every line of every file is a
     #       complete row with the same number of fields as the header.
-    for name in ("success_submit.csv", "submitable.csv",
-                 "passcheck_unsubmitable.csv", "potential_submit.csv",
-                 "failed_submit.csv"):
-        path = results_dir / name
-        if not path.exists():
-            continue
+    for path in sorted(day_dir(results_dir).glob("*.csv")):
         with path.open(newline="") as f:
             parsed = list(csv.reader(f))
+        if not parsed:
+            continue
         n_columns = len(parsed[0])
-        assert n_columns == len(const.METRICS_CSV_COLUMNS), f"{name}: the header is torn"
+        assert n_columns == len(const.METRICS_CSV_COLUMNS), f"{path.name}: the header is torn"
         for row in parsed[1:]:
             assert len(row) == n_columns, (
-                f"{name}: a row is interleaved or truncated: {row!r}"
+                f"{path.name}: a row is interleaved or truncated: {row!r}"
             )
         # The file holds nothing but its header and its data rows: no blank
         # line and no fragment of a row.
         assert len(parsed) == 1 + len([r for r in parsed[1:] if r]), (
-            f"{name}: the file holds a fragment"
+            f"{path.name}: the file holds a fragment"
         )
 
     # -- 4. The simulation ran once per alpha: no alpha was simulated twice.
@@ -254,7 +257,7 @@ def test_alpha_created_at_is_not_before_simulated_at(mock_brain, dispatcher, res
 
     run_dispatcher(dispatcher, items=1)
 
-    row = read_rows(results_dir / "success_submit.csv")[0]
+    row = branch_rows(results_dir, "theme_potential")[0]
     simulated_at = datetime.fromisoformat(row["simulated_at"])
     created_at = datetime.fromisoformat(row["alpha_created_at"])
     assert created_at >= simulated_at, (
@@ -381,9 +384,11 @@ def test_mixed_outcomes(mock_brain, results_dir):
     """
     mock_brain.plan = {
         "simulate": "ok", "sharpe": 1.8,
-        # Alpha 9 is not strong enough: its sharpe is -1.0, so |sharpe| is
-        # below the threshold. It lands in failed_submit.csv.
-        "sharpe_by_index": {9: -1.0},
+        # Alpha 9 is not strong enough: its sharpe is -0.9, so |sharpe| is
+        # below the threshold. It lands in the fail branch. The threshold
+        # itself is INCLUSIVE: a sharpe of exactly -1.0 clears the 1.0 of
+        # the theme mode and is a candidate.
+        "sharpe_by_index": {9: -0.9},
     }
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
@@ -466,20 +471,20 @@ def test_session_401_then_dead(mock_brain, results_dir):
     # The three after it were never processed — no row.
     assert mock_brain.count("POST", "/alphas/") == 0
     # The log says WHY the run stopped: the persona is a human problem.
-    log_text = (results_dir / "measured_alphas.jsonl").read_text()
+    log_text = (const.daily_results_dir(root=results_dir) / "measured_alphas.jsonl").read_text()
     assert "Persona verification failed" in log_text
 
 
 def test_poll_timeout(mock_brain, dispatcher, results_dir):
-    """The platform stops answering the poll: the slot must not hang.
+    """    The platform stops answering the poll: the slot must not hang.
 
     Two alphas are simulated but the platform never answers their poll —
     the server gives up on the request and answers 503 without a
     Retry-After. A client that retries such a poll forever never finishes
     the run. The timeout has to break the loop, and the alpha must land
-    in submitable.csv (a system error — the simulation is still running
-    on the platform, the alpha may still be born), not in
-    failed_submit.csv (a verdict on the alpha).
+    in the fail branch as a SYSTEM error (the simulation is still running
+    on the platform, the alpha may still be born), with the `outcome`
+    column saying which of the two it is.
     """
     mock_brain.plan = {
         "simulate": "ok", "sharpe": 1.8,
@@ -498,7 +503,7 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
 
     assert_invariants(results_dir, mock_brain,
                       {"potential": 3, "measurement_error": 2})
-    errors = read_rows(results_dir / "submitable.csv")
+    errors = branch_rows(results_dir, const.FAIL_BRANCH)
     assert len(errors) == 2
     assert all("timeout" in r["reason"].lower() for r in errors)
     # The platform logged the timeout.
@@ -506,14 +511,14 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
 
 
 def test_platform_metrics_error(mock_brain, dispatcher, results_dir):
-    """Broken metrics: a NaN sharpe and a null turnover.
+    """    Broken metrics: a NaN sharpe and a null turnover.
 
     A NaN sharpe compares False with every threshold, so a client that
     only compares would let it through as if it were a good alpha. A
     missing turnover means the measurement is incomplete. Neither is a
     verdict on the alpha, so neither alpha may be filed as good — and
-    both must be reported as a SYSTEM error (submitable.csv), not as a
-    broken alpha.
+    both must be reported as a SYSTEM error (the fail branch, with the
+    outcome `measurement_error`), not as a broken alpha.
     """
     mock_brain.plan = {
         "simulate": "ok", "sharpe": 1.8,
@@ -526,10 +531,11 @@ def test_platform_metrics_error(mock_brain, dispatcher, results_dir):
     # good.
     assert_invariants(results_dir, mock_brain,
                       {"measurement_error": 2, "potential": 3})
-    errors = read_rows(results_dir / "submitable.csv")
+    errors = branch_rows(results_dir, const.FAIL_BRANCH)
     assert len(errors) == 2
     # Neither broken alpha was filed as good.
-    passed_ids = {r["alpha_id"] for r in read_rows(results_dir / "success_submit.csv")}
+    passed_ids = {r["alpha_id"]
+                  for r in branch_rows(results_dir, "theme_potential")}
     for row in errors:
         assert row["alpha_id"] not in passed_ids
         assert row["outcome"] == "measurement_error"

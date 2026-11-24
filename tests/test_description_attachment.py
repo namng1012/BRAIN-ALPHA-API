@@ -14,7 +14,7 @@ carries its description on the platform; an alpha that was written off does
 not.
 """
 
-from conftest import read_rows, run_dispatcher
+from conftest import branch_rows, day_dir, read_rows, run_dispatcher
 
 
 def _descriptions_of(mock_brain):
@@ -30,7 +30,7 @@ def test_a_good_alpha_carries_its_description(mock_brain, dispatcher,
 
     run_dispatcher(dispatcher, items=1)
 
-    row = read_rows(results_dir / "success_submit.csv")[0]
+    row = branch_rows(results_dir, "theme_potential")[0]
     assert _descriptions_of(mock_brain)[row["alpha_id"]] == "test description"
 
 
@@ -47,8 +47,8 @@ def test_the_local_snapshot_carries_the_description_too(mock_brain, dispatcher,
 
     run_dispatcher(dispatcher, items=1)
 
-    row = read_rows(results_dir / "success_submit.csv")[0]
-    snapshot = results_dir / "alphas" / f"{row['alpha_id']}.json"
+    row = branch_rows(results_dir, "theme_potential")[0]
+    snapshot = day_dir(results_dir) / "alphas" / f"{row['alpha_id']}.json"
     import json
     saved = json.loads(snapshot.read_text())
     assert saved["regular"]["description"] == "test description"
@@ -59,14 +59,14 @@ def test_an_alpha_that_clears_the_threshold_carries_its_description(
 ):
     """An alpha whose |sharpe| clears the threshold carries its description.
 
-    The alpha stays a candidate, it is in success_submit.csv, and whoever
-    picks it up to submit it by hand has to see what it is about.
+    The alpha stays a candidate, it is in the potential branch of the mode,
+    and whoever picks it up to submit it by hand has to see what it is about.
     """
     mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
-    row = read_rows(results_dir / "success_submit.csv")[0]
+    row = branch_rows(results_dir, "theme_potential")[0]
     assert _descriptions_of(mock_brain)[row["alpha_id"]] == "test description"
 
 
@@ -74,15 +74,15 @@ def test_an_unmeasured_alpha_carries_its_description(mock_brain, dispatcher,
                                                       results_dir):
     """An alpha whose metrics never came back still gets its description.
 
-    It is kept in submitable.csv to be measured and judged again, so it is
-    read again — and it needs to say what it is about.
+    It is kept in the fail branch to be measured and judged again, so it
+    is read again — and it needs to say what it is about.
     """
     mock_brain.plan = {"simulate": "ok", "sharpe": 1.8, "fetch": "http_500",
                         "fetch_refusals": "always"}
 
     run_dispatcher(dispatcher, items=1)
 
-    row = read_rows(results_dir / "submitable.csv")[0]
+    row = branch_rows(results_dir, "fail_alphas")[0]
     assert row["outcome"] == "measurement_error"
     assert _descriptions_of(mock_brain)[row["alpha_id"]] == "test description"
 
@@ -98,7 +98,7 @@ def test_an_alpha_written_off_carries_no_description(mock_brain, dispatcher,
 
     run_dispatcher(dispatcher, items=1)
 
-    row = read_rows(results_dir / "failed_submit.csv")[0]
+    row = branch_rows(results_dir, "fail_alphas")[0]
     assert row["outcome"] == "sharpe_below_threshold"
     assert mock_brain.count("PATCH", "/alphas/") == 0
     assert _descriptions_of(mock_brain)[row["alpha_id"]] == ""

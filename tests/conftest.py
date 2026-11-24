@@ -60,21 +60,40 @@ def mock_brain():
         mock.stop()
 
 
+@pytest.fixture(autouse=True)
+def isolated_results(tmp_path, monkeypatch):
+    """Point every result path of the project at a temporary tree.
+
+    The run writes its CSVs into the results tree of the project, and
+    `clear_session_files` TRUNCATES the session file of the branch of the
+    run when the run starts. A test that calls `main()` therefore erased
+    the session file of the real run of the day (measured on 2026-11-24:
+    the session file of a 20-alpha online run was emptied by the test
+    suite two minutes after the run had finished).
+
+    The patch is autouse: every test has to be isolated from the results
+    of the machine it runs on, whether it knows it needs the tree or not.
+    """
+    root = tmp_path / "results"
+    day = const.daily_results_dir(root=root)
+    monkeypatch.setattr(const, "RESULTS_ROOT", root)
+    monkeypatch.setattr(const, "RESULTS_DIR", day)
+    monkeypatch.setattr(const, "ALPHA_DIR", const.alpha_dir(root=root))
+    monkeypatch.setattr(const, "MEASURED_LOG_PATH", day / "measured_alphas.jsonl")
+    monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", day / "measured_trace.log")
+    return root
+
+
 @pytest.fixture
 def results_dir(tmp_path, monkeypatch):
     """Point every result path of the submit pipeline at a temporary directory."""
     root = tmp_path / "results"
-    monkeypatch.setattr(const, "RESULTS_DIR", root)
-    monkeypatch.setattr(const, "ALPHA_DIR", root / "alphas")
-    monkeypatch.setattr(const, "MEASURED_LOG_PATH", root / "measured_alphas.jsonl")
-    monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", root / "measured_trace.log")
-    monkeypatch.setattr(const, "OUTCOME_CSV_PATH", {
-        "potential": root / "success_submit.csv",
-        "sharpe_below_threshold": root / "failed_submit.csv",
-        "simulation_error": root / "failed_submit.csv",
-        "simulation_cancelled": root / "failed_submit.csv",
-        "measurement_error": root / "submitable.csv",
-    })
+    day = const.daily_results_dir(root=root)
+    monkeypatch.setattr(const, "RESULTS_ROOT", root)
+    monkeypatch.setattr(const, "RESULTS_DIR", day)
+    monkeypatch.setattr(const, "ALPHA_DIR", const.alpha_dir(root=root))
+    monkeypatch.setattr(const, "MEASURED_LOG_PATH", day / "measured_alphas.jsonl")
+    monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", day / "measured_trace.log")
     # The retry waits are 30 s and 60 s in production; a test must not
     # spend a minute waiting for a 500.
     monkeypatch.setattr(const, "SUBMIT_RETRY_WAIT_SECONDS", 0)
@@ -90,9 +109,11 @@ def dispatcher(mock_brain, results_dir):
     return SubmitDispatcher(
         guard,
         slots=3,
-        store=ResultStore(results_dir, results_dir / "alphas", const.OUTCOME_CSV_PATH),
+        store=ResultStore(mode="theme", results_root=results_dir,
+                          alpha_root=results_dir),
         trace_path=results_dir / "measured_trace.log",
         measured_log_path=results_dir / "measured_alphas.jsonl",
+        mode="theme",
     )
 
 
@@ -134,13 +155,30 @@ def read_rows(path):
         return list(csv.DictReader(f))
 
 
+def day_dir(results_dir):
+    """The folder of the day inside a temporary results tree."""
+    return const.daily_results_dir(root=results_dir)
+
+
+def branch_rows(results_dir, branch):
+    """The rows of the session file of a branch."""
+    return read_rows(day_dir(results_dir) / f"session_{branch}.csv")
+
+
+def total_rows(results_dir, branch):
+    """The rows of the total file of a branch."""
+    return read_rows(day_dir(results_dir) / f"total_{branch}.csv")
+
+
 def all_rows(results_dir):
-    """Every row of the five result CSVs."""
+    """Every row of the session files of a day.
+
+    Only the `session_` files are read: a row is in both the session file
+    and the total file, so reading both would count every alpha twice.
+    """
     rows = []
-    for name in ("success_submit.csv", "submitable.csv",
-                 "passcheck_unsubmitable.csv", "potential_submit.csv",
-                 "failed_submit.csv"):
-        rows.extend(read_rows(results_dir / name))
+    for path in sorted(Path(results_dir).rglob("session_*.csv")):
+        rows.extend(read_rows(path))
     return rows
 
 

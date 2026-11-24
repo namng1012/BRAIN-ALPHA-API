@@ -113,7 +113,7 @@ def test_a_persona_timeout_at_the_start_mails_a_notice_and_no_csv(monkeypatch,
 
     monkeypatch.setattr(main, "BrainLogin", FakeLogin)
     monkeypatch.setattr(main, "CatalogBuilder", lambda *a, **k: None)
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
 
     main._run_the_pipeline(
         {"MIN_COVERAGE": 0.8, "MAX_VALUE_SCORE": 4, "MIN_VALUE_SCORE": 1},

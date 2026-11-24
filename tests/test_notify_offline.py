@@ -667,30 +667,32 @@ def test_the_summary_carries_the_alphas_of_the_run_as_an_attachment():
     mailer = main.Mailer(transport=transport)
 
     mailer.send_summary(
-        ["Alphas của run: 1"], attachments=[("session_alphas.csv", "a,b\n1,2\n")],
+        ["Alphas của run: 1"], attachments=[("session_theme_potential.csv", "a,b\n1,2\n")],
     )
 
     attachments = transport.messages[0].iter_attachments()
-    assert any(part.get_filename() == "session_alphas.csv" for part in attachments)
+    assert any(part.get_filename() == "session_theme_potential.csv"
+               for part in attachments)
 
 
 def test_the_summary_carries_every_csv_of_the_run():
-    """Every branch of the run travels with the summary, not only the merged one."""
+    """Every branch of the run travels with the summary, session and total."""
     transport = RecordingTransport()
     mailer = main.Mailer(transport=transport)
 
     mailer.send_summary(
         ["Alphas của run: 3"],
         attachments=[
-            ("session_alphas.csv", "a\n1\n"),
-            ("potential_submit.csv", "a\n2\n"),
-            ("failed_submit.csv", "a\n3\n"),
+            ("session_theme_potential.csv", "a\n1\n"),
+            ("total_theme_potential.csv", "a\n2\n"),
+            ("session_fail_alphas.csv", "a\n3\n"),
         ],
     )
 
     names = [part.get_filename()
              for part in transport.messages[0].iter_attachments()]
-    assert names == ["session_alphas.csv", "potential_submit.csv", "failed_submit.csv"]
+    assert names == ["session_theme_potential.csv", "total_theme_potential.csv",
+                     "session_fail_alphas.csv"]
 
 
 # -- the persona watcher ---------------------------------------------------
@@ -981,18 +983,27 @@ def test_the_watchdog_renews_nothing_after_the_run_has_ended():
 
 # -- the session CSV -------------------------------------------------------
 
-def test_the_session_csv_holds_only_the_rows_of_the_run(tmp_path, monkeypatch):
-    """The five outcome files hold every run ever made."""
-    root = tmp_path / "results"
-    root.mkdir()
-    monkeypatch.setattr(const, "RESULTS_DIR", root)
-    start = "2026-01-02T00:00:00+00:00"
-
-    with (root / "success_submit.csv").open("w", newline="", encoding="utf-8") as f:
+def _write_rows(path, rows):
+    """Write rows into a result CSV of the temporary tree."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
         writer.writeheader()
-        writer.writerow({"simulated_at": "2026-01-01T00:00:00+00:00", "alpha_id": "old"})
-        writer.writerow({"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "new"})
+        for row in rows:
+            writer.writerow(row)
+
+
+def test_the_session_csv_holds_only_the_rows_of_the_run(tmp_path, monkeypatch):
+    """The session file is cleared at the start of a run."""
+    root = tmp_path / "results"
+    monkeypatch.setattr(const, "RESULTS_ROOT", root)
+    day = const.daily_results_dir(root=root)
+    start = "2026-01-02T00:00:00+00:00"
+
+    _write_rows(day / "session_theme_potential.csv", [
+        {"simulated_at": "2026-01-01T00:00:00+00:00", "alpha_id": "old"},
+        {"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "new"},
+    ])
 
     out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
 
@@ -1004,8 +1015,7 @@ def test_the_session_csv_holds_only_the_rows_of_the_run(tmp_path, monkeypatch):
 def test_the_session_csv_of_a_run_without_any_alpha_is_empty(tmp_path, monkeypatch):
     """A run that produced nothing leaves a CSV with a header and no row."""
     root = tmp_path / "results"
-    root.mkdir()
-    monkeypatch.setattr(const, "RESULTS_DIR", root)
+    monkeypatch.setattr(const, "RESULTS_ROOT", root)
 
     out = main.SessionReport("2026-01-02T00:00:00+00:00").write_csv(
         tmp_path / "session.csv")
@@ -1020,22 +1030,20 @@ def test_the_session_csv_numbers_the_alphas_in_the_order_they_were_simulated(
 ):
     """The order of the run has to be readable: `stt` says which alpha came first."""
     root = tmp_path / "results"
-    root.mkdir()
-    monkeypatch.setattr(const, "RESULTS_DIR", root)
+    monkeypatch.setattr(const, "RESULTS_ROOT", root)
+    day = const.daily_results_dir(root=root)
     start = "2026-01-02T00:00:00+00:00"
 
-    with (root / "failed_submit.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
-        writer.writeheader()
-        writer.writerow({"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "third",
-                         "outcome": "sharpe_below_threshold"})
-        writer.writerow({"simulated_at": "2026-01-02T00:00:00+00:00", "alpha_id": "first",
-                         "outcome": "sharpe_below_threshold"})
-    with (root / "potential_submit.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
-        writer.writeheader()
-        writer.writerow({"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "second",
-                         "outcome": "potential"})
+    _write_rows(day / "session_fail_alphas.csv", [
+        {"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "third",
+         "outcome": "sharpe_below_threshold"},
+        {"simulated_at": "2026-01-02T00:00:00+00:00", "alpha_id": "first",
+         "outcome": "sharpe_below_threshold"},
+    ])
+    _write_rows(day / "session_theme_potential.csv", [
+        {"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "second",
+         "outcome": "potential"},
+    ])
 
     out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
 
@@ -1055,17 +1063,16 @@ def test_the_session_csv_orders_the_rows_of_two_time_zones_by_their_moment(
     moment, and it comes AFTER 2026-01-02T12:00:00+00:00.
     """
     root = tmp_path / "results"
-    root.mkdir()
-    monkeypatch.setattr(const, "RESULTS_DIR", root)
+    monkeypatch.setattr(const, "RESULTS_ROOT", root)
+    day = const.daily_results_dir(root=root)
     start = "2026-01-02T00:00:00+00:00"
 
-    with (root / "failed_submit.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
-        writer.writeheader()
-        writer.writerow({"simulated_at": "2026-01-02T20:00:00+00:00", "alpha_id": "late",
-                         "outcome": "sharpe_below_threshold"})
-        writer.writerow({"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "early",
-                         "outcome": "sharpe_below_threshold"})
+    _write_rows(day / "session_fail_alphas.csv", [
+        {"simulated_at": "2026-01-02T20:00:00+00:00", "alpha_id": "late",
+         "outcome": "sharpe_below_threshold"},
+        {"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "early",
+         "outcome": "sharpe_below_threshold"},
+    ])
 
     out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
 
@@ -1075,22 +1082,20 @@ def test_the_session_csv_orders_the_rows_of_two_time_zones_by_their_moment(
 
 
 def test_the_mail_carries_the_csv_of_every_branch_the_run_took(tmp_path, monkeypatch):
-    """The summary mail carries the branch files, not only the merged one."""
+    """The summary mail carries the branch files, session and total."""
     root = tmp_path / "results"
-    root.mkdir()
-    monkeypatch.setattr(const, "RESULTS_DIR", root)
+    monkeypatch.setattr(const, "RESULTS_ROOT", root)
+    day = const.daily_results_dir(root=root)
     start = "2026-01-02T00:00:00+00:00"
 
-    with (root / "failed_submit.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
-        writer.writeheader()
-        writer.writerow({"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "aaa",
-                         "outcome": "sharpe_below_threshold"})
-    with (root / "success_submit.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
-        writer.writeheader()
-        writer.writerow({"simulated_at": "2026-01-02T13:00:00+00:00", "alpha_id": "bbb",
-                         "outcome": "potential"})
+    _write_rows(day / "session_fail_alphas.csv", [
+        {"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "aaa",
+         "outcome": "sharpe_below_threshold"},
+    ])
+    _write_rows(day / "session_theme_potential.csv", [
+        {"simulated_at": "2026-01-02T13:00:00+00:00", "alpha_id": "bbb",
+         "outcome": "potential"},
+    ])
 
     mailer = FakeMailer()
     notify = FakeNotify(mailer)
@@ -1098,7 +1103,7 @@ def test_the_mail_carries_the_csv_of_every_branch_the_run_took(tmp_path, monkeyp
 
     attachments = mailer.sent[0][2]
     names = [name for name, _ in attachments]
-    assert names == ["session_alphas.csv", "success_submit.csv", "failed_submit.csv"]
+    assert names == ["session_theme_potential.csv", "session_fail_alphas.csv"]
 
 
 def test_the_branch_file_of_the_mail_holds_the_rows_of_the_run_only(
@@ -1106,27 +1111,22 @@ def test_the_branch_file_of_the_mail_holds_the_rows_of_the_run_only(
 ):
     """A branch file travels with the run it belongs to, not with every run."""
     root = tmp_path / "results"
-    root.mkdir()
-    monkeypatch.setattr(const, "RESULTS_DIR", root)
+    monkeypatch.setattr(const, "RESULTS_ROOT", root)
+    day = const.daily_results_dir(root=root)
     start = "2026-01-02T00:00:00+00:00"
 
-    with (root / "failed_submit.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
-        writer.writeheader()
-        writer.writerow({"simulated_at": "2026-01-01T00:00:00+00:00", "alpha_id": "old",
-                         "outcome": "sharpe_below_threshold"})
-        writer.writerow({"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "new",
-                         "outcome": "sharpe_below_threshold"})
+    _write_rows(day / "session_fail_alphas.csv", [
+        {"simulated_at": "2026-01-01T00:00:00+00:00", "alpha_id": "old",
+         "outcome": "sharpe_below_threshold"},
+        {"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "new",
+         "outcome": "sharpe_below_threshold"},
+    ])
 
     report = main.SessionReport(start)
-    rows = report.rows()
-    files = main.SessionReport.branch_files(rows)
+    files = report.attachments()
 
-    reader = csv.DictReader(io.StringIO(files["failed_submit.csv"]))
+    reader = csv.DictReader(io.StringIO(files["session_fail_alphas.csv"]))
     assert [row["alpha_id"] for row in reader] == ["new"]
-    # The file is on disk too, under the name of the branch.
-    on_disk = (root / "session_failed_submit.csv").read_text(encoding="utf-8")
-    assert ",new," in on_disk and ",old," not in on_disk
 
 
 def test_the_timestamps_of_the_project_are_written_in_utc_plus_seven():
@@ -1313,7 +1313,7 @@ def test_the_summary_of_the_run_is_mailed_once(tmp_path, monkeypatch):
     The summary is the mail that says what the run produced. It is not the
     persona mail: it carries no link, because the persona is over.
     """
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
     mailer = FakeMailer()
     notify = type("B", (), {
         "counter": main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),

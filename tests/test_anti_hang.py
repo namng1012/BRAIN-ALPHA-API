@@ -15,9 +15,9 @@ These tests pin the three layers of the defence:
    the run pay for it with a 429;
 3. the alpha is written down as `simulation_cancelled` — the simulation
    was DELETED on the platform, so it never produced an alpha and there is
-   nothing to submit tomorrow. The row goes to failed_submit.csv, next to
-   the other rows without an alpha_id; it does NOT go to submitable.csv,
-   whose every row is an alpha that exists on the platform.
+   nothing to submit tomorrow. The row goes to the fail branch, next to
+   the other rows without an alpha_id; it does NOT go to a candidate
+   branch, whose every row is an alpha the platform measured.
 
 And the layer that sits BELOW them: the drain of the run has a hard cap
 (`SUBMIT_DRAIN_TIMEOUT_SECONDS`), and each simulation has its OWN deadline
@@ -35,7 +35,7 @@ import requests
 from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
 from Functions.submit.brain_api import BrainAPI
-from conftest import FakeLogin, read_rows, run_dispatcher
+from conftest import FakeLogin, branch_rows, read_rows, run_dispatcher
 
 
 def _dispatcher(mock_brain, results_dir, slots=1):
@@ -46,9 +46,11 @@ def _dispatcher(mock_brain, results_dir, slots=1):
     return SubmitDispatcher(
         guard,
         slots=slots,
-        store=ResultStore(results_dir, results_dir / "alphas", const.OUTCOME_CSV_PATH),
+        store=ResultStore(mode="theme", results_root=results_dir,
+                          alpha_root=results_dir),
         trace_path=results_dir / "measured_trace.log",
         measured_log_path=results_dir / "measured_alphas.jsonl",
+        mode="theme",
     )
 
 
@@ -97,16 +99,15 @@ def test_a_stuck_simulation_is_cancelled_and_the_slot_is_taken_back(
     run_dispatcher(dispatcher, items=1, timeout=30)
 
     # The simulation was cancelled on the platform, so it never produced an
-    # alpha: the row belongs to failed_submit.csv, next to the other rows
-    # without an alpha_id. It is NOT in submitable.csv, whose every row is
-    # an alpha that exists on the platform and is waiting to be submitted.
-    rows = read_rows(results_dir / "failed_submit.csv")
+    # alpha: the row belongs to the fail branch, next to the other rows
+    # without an alpha_id. It is NOT a candidate: the run never measured a
+    # sharpe for it.
+    rows = branch_rows(results_dir, const.FAIL_BRANCH)
     assert len(rows) == 1
     row = rows[0]
     assert row["outcome"] == "simulation_cancelled"
     assert "hạn" in row["reason"].lower()
     assert row["alpha_id"] == ""
-    assert read_rows(results_dir / "submitable.csv") == []
     # The simulation was cancelled on the platform, so it does not keep
     # one of the platform's concurrency slots for the rest of the day.
     assert mock_brain.count("DELETE", "/simulations/") == 1
@@ -149,10 +150,9 @@ def test_the_run_keeps_going_after_a_stuck_simulation(mock_brain, results_dir, m
     stop_event.set()
     thread.join(timeout=30)
 
-    rows = read_rows(results_dir / "failed_submit.csv")
+    rows = branch_rows(results_dir, const.FAIL_BRANCH)
     assert len(rows) == 3
     assert all(row["outcome"] == "simulation_cancelled" for row in rows)
-    assert read_rows(results_dir / "submitable.csv") == []
     assert mock_brain.count("DELETE", "/simulations/") == 3
 
 
@@ -219,11 +219,10 @@ def test_the_drain_cancels_the_simulations_it_gives_up_on(
         assert r.status_code == 404
 
     # And each of them is written down: it never produced an alpha, so it
-    # is a row of failed_submit.csv, not of submitable.csv.
-    rows = read_rows(results_dir / "failed_submit.csv")
+    # is a row of the fail branch, not of a candidate branch.
+    rows = branch_rows(results_dir, const.FAIL_BRANCH)
     assert len(rows) == 2
     assert all(row["outcome"] == "simulation_cancelled" for row in rows)
-    assert read_rows(results_dir / "submitable.csv") == []
 
 
 def test_a_simulation_cancelled_on_the_platform_ends_its_poll(
@@ -346,7 +345,7 @@ def test_a_simulation_over_its_own_deadline_is_cancelled_by_the_drain(
         time.sleep(0.05)
 
     assert mock_brain.count("DELETE", "/simulations/") == 1
-    rows = read_rows(results_dir / "failed_submit.csv")
+    rows = branch_rows(results_dir, const.FAIL_BRANCH)
     assert len(rows) == 1
     assert rows[0]["outcome"] == "simulation_cancelled"
     assert rows[0]["alpha_id"] == ""

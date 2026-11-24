@@ -416,22 +416,13 @@ def test_a_run_against_the_fake_platform_produces_alphas(
     same dispatcher — only the other side of the socket is fake. Nothing
     is spent: no login of the day, no simulation slot.
     """
-    monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
-    monkeypatch.setattr(const, "ALPHA_DIR", tmp_path / "alphas")
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
+    monkeypatch.setattr(const, "RESULTS_DIR", const.daily_results_dir(root=tmp_path))
+    monkeypatch.setattr(const, "ALPHA_DIR", const.alpha_dir(root=tmp_path))
     monkeypatch.setattr(const, "MEASURED_LOG_PATH", tmp_path / "measured_alphas.jsonl")
     monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", tmp_path / "measured_trace.log")
     monkeypatch.setattr(const, "SUBMIT_RETRY_WAIT_SECONDS", 0)
     monkeypatch.setattr(const, "SUBMIT_429_WAIT_SECONDS", 0)
-    # The map of the outcomes is built when the module is imported, so it
-    # has to be replaced as a whole — a `RESULTS_DIR` of the temporary
-    # folder is not enough.
-    monkeypatch.setattr(const, "OUTCOME_CSV_PATH", {
-        "potential": tmp_path / "success_submit.csv",
-        "sharpe_below_threshold": tmp_path / "failed_submit.csv",
-        "simulation_error": tmp_path / "failed_submit.csv",
-        "simulation_cancelled": tmp_path / "failed_submit.csv",
-        "measurement_error": tmp_path / "submitable.csv",
-    })
     monkeypatch.setenv("BRAIN_API_URL", fake_platform.base_url)
     fake_platform.plan = {"simulate": "ok", "sharpe": 1.8}
 
@@ -449,9 +440,10 @@ def test_a_run_against_the_fake_platform_produces_alphas(
     dispatcher = SubmitDispatcher(
         guard,
         slots=2,
-        store=ResultStore(tmp_path, tmp_path / "alphas", const.OUTCOME_CSV_PATH),
+        store=ResultStore(mode="theme", results_root=tmp_path, alpha_root=tmp_path),
         trace_path=tmp_path / "measured_trace.log",
         measured_log_path=tmp_path / "measured_alphas.jsonl",
+        mode="theme",
     )
     item = {
         "payload": {"type": "REGULAR", "settings": {}, "regular": {"code": "add(a, b)"}},
@@ -470,7 +462,8 @@ def test_a_run_against_the_fake_platform_produces_alphas(
     thread.join(timeout=10)
 
     rows = []
-    with (tmp_path / "success_submit.csv").open(newline="") as f:
+    with (const.daily_results_dir(root=tmp_path)
+          / "session_theme_potential.csv").open(newline="") as f:
         import csv
         rows = list(csv.DictReader(f))
 

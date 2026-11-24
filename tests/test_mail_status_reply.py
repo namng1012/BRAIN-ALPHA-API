@@ -194,7 +194,7 @@ TRACE = """2026-11-17T09:06:50+07:00 [POST] original -> HTTP 201 location=yes si
 2026-11-17T09:07:03+07:00 [POST] original -> HTTP 201 location=yes sim=a2
 2026-11-17T09:08:00+07:00 [POST] original -> HTTP 429 location=no sim=-
 2026-11-17T09:11:56+07:00 [POLL] done status=COMPLETE alpha=0mPzvaaK sim=a1
-2026-11-17T09:11:57+07:00 -> 0mPzvaaK sharpe=-0.250 outcome=sharpe_below_threshold (original) -> failed_submit.csv
+2026-11-17T09:11:57+07:00 -> 0mPzvaaK sharpe=-0.250 outcome=sharpe_below_threshold (original) -> fail_alphas
 2026-11-17T09:20:00+07:00 [ERROR] - sharpe=None (original): boom
 """
 

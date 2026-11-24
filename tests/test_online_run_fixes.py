@@ -16,7 +16,7 @@ import csv
 
 import pytest
 
-from conftest import all_rows, read_rows, run_dispatcher
+from conftest import all_rows, branch_rows, read_rows, run_dispatcher
 from Functions import constants as const
 from Functions.submit.brain_api import simulation_id
 from Functions.submit.result_store import ResultStore
@@ -142,7 +142,7 @@ def test_a_throttled_measurement_is_waited_out(mock_brain, dispatcher, results_d
     run_dispatcher(dispatcher, items=1)
 
     # The alpha was read after the wait: the throttle did not lose it.
-    rows = read_rows(results_dir / "success_submit.csv")
+    rows = branch_rows(results_dir, "theme_potential")
     assert len(rows) == 1
     assert rows[0]["sharpe"] == "1.8"
 
@@ -157,7 +157,7 @@ def test_an_empty_measurement_body_is_waited_out(mock_brain, dispatcher, results
 
     run_dispatcher(dispatcher, items=1)
 
-    rows = read_rows(results_dir / "success_submit.csv")
+    rows = branch_rows(results_dir, "theme_potential")
     assert len(rows) == 1
     assert rows[0]["sharpe"] == "1.8"
 
@@ -176,7 +176,7 @@ def test_an_unreadable_measurement_is_not_a_submit_error(mock_brain, dispatcher,
 
     run_dispatcher(dispatcher, items=1)
 
-    rows = read_rows(results_dir / "submitable.csv")
+    rows = branch_rows(results_dir, const.FAIL_BRANCH)
     assert len(rows) == 1
     assert rows[0]["outcome"] == "measurement_error"
     # The alpha exists: it has an id, it just has no numbers yet.

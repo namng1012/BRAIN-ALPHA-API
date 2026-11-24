@@ -326,11 +326,13 @@ Hành vi trên được kiểm tra bằng `tests/test_submit_smoke.py` (mock) v�
 
 ### 10.7 Dự án **không** submit
 
-Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `GET /alphas/{id}` (đo) → so `abs(sharpe)` với `SUBMIT_SHARPE_THRESHOLD` → ghi dòng vào CSV. Không có `POST /alphas/{id}/submit` ở đâu trong mã nguồn, không có bộ đếm quota submit, và **không** hỏi `GET /alphas/{id}/check` của platform.
+Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `GET /alphas/{id}` (đo) → so `abs(sharpe)` với ngưỡng của mode → ghi dòng vào CSV. Không có `POST /alphas/{id}/submit` ở đâu trong mã nguồn, không có bộ đếm quota submit, và **không** hỏi `GET /alphas/{id}/check` của platform.
 
-Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/success_submit.csv` — đó là file chứa những alpha có `abs(sharpe) > 1.0`.
+Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/session_theme_potential.csv` (mode `theme`) hoặc `session_regular_potential_D0.csv` / `session_regular_potential_D1.csv` (mode `regular`) — đó là những file chứa alpha có `abs(sharpe)` vượt ngưỡng của mode.
 
-Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đạt ngưỡng `SUBMIT_SHARPE_THRESHOLD = 1.0`. Nghĩa là `success_submit.csv` trong các run đó rỗng — nhưng đó là kết quả đo của alpha, không phải lỗi của pipeline.
+**Ngưỡng theo mode** (`const.MODE_SHARPE_THRESHOLDS`): mode `theme` dùng `1.0` cho mọi delay; mode `regular` dùng `2.0` cho delay 0 và `1.58` cho delay 1 (1.58 là giới hạn `LOW_SHARPE` in-sample của platform). Biên là **inclusive**: `abs(sharpe) >= ngưỡng` thì là ứng viên. Dấu của sharpe giữ nguyên trong CSV — file ứng viên chứa cả alpha âm.
+
+Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đạt ngưỡng `1.0`. Run online ngày 2026-11-24 với `MODE=regular`, `ALPHA_COUNT=20` cũng vậy: 20/20 alpha rơi vào `session_fail_alphas.csv` với `outcome=sharpe_below_threshold`, không ứng viên nào. Đó là kết quả đo của alpha, không phải lỗi của pipeline.
 
 ## 11. Bản đồ module của simulation pipeline
 
@@ -355,19 +357,24 @@ Mọi thứ run ghi ra nằm trong `results/<YYYY-MM-DD>/` — ngày UTC+7, tứ
 ```
 results/
 └── 2026-11-15/
-    ├── success_submit.csv    # 5 CSV outcome, gộp theo nhánh quyết định
-    ├── submitable.csv
-    ├── passcheck_unsubmitable.csv
-    ├── potential_submit.csv
-    ├── failed_submit.csv
+    ├── session_theme_potential.csv    # ứng viên của mode theme (|sharpe| >= 1.0)
+    ├── total_theme_potential.csv      # ứng viên của mode theme, cả ngày
+    ├── session_regular_potential_D0.csv   # ứng viên regular delay 0 (|sharpe| >= 2.0)
+    ├── total_regular_potential_D0.csv
+    ├── session_regular_potential_D1.csv   # ứng viên regular delay 1 (|sharpe| >= 1.58)
+    ├── total_regular_potential_D1.csv
+    ├── session_fail_alphas.csv        # lỗi hệ thống + alpha dưới ngưỡng
+    ├── total_fail_alphas.csv
     ├── alphas/<alpha_id>.json
     ├── measured_trace.log
-    ├── measured_alphas.jsonl
-    ├── session_alphas.csv
-    └── session_<outcome>.csv
+    └── measured_alphas.jsonl
 ```
 
-**Tên file giữ nguyên từ trước khi bỏ auto-submit.** `success_submit.csv` là file của những alpha đã pass toàn bộ check của platform — đó là file operator mở ra để submit tay. `passcheck_unsubmitable.csv` không còn gì ghi vào nữa: outcome `policy_drift` (lệch chính sách) chỉ quan sát được khi submit, mà dự án không submit.
+**Mỗi nhánh có hai file: `session_` và `total_`.** `session_<branch>.csv` là file của run đang chạy — nó bị **xoá (truncate)** lúc run bắt đầu, nên nó luôn chỉ chứa alpha của run hiện tại. `total_<branch>.csv` là file của cả ngày — nó chỉ được **append**, không bao giờ ghi đè. Cùng một dòng được ghi vào cả hai file.
+
+**Ngày được resolve lúc ghi dòng, không lúc import.** Một run qua nửa đêm sẽ ghi các dòng phía sau nửa đêm vào file của ngày mới (`daily_results_dir(now)`), nên `session_` của ngày cũ giữ đúng phần đầu của run và `session_` của ngày mới giữ phần cuối.
+
+**Nhánh theo mode và delay.** Ứng viên của một run đi vào nhánh `theme_potential` (mode `theme`) hoặc `regular_potential_D0` / `regular_potential_D1` (mode `regular`, theo delay của scope). Mọi thứ còn lại — lỗi hệ thống (`measurement_error`, `simulation_error`, `simulation_cancelled`) và alpha có `abs(sharpe)` dưới ngưỡng của mode — đi vào `fail_alphas`; cột `outcome` phân biệt chúng.
 
 **Vì sao chia theo ngày:** các file outcome được **append**, không truncate — một file chứa alpha của mọi run từ trước. Tách theo ngày cho phép đọc trọn vẹn file của một ngày mà không phải lọc theo timestamp, và alpha của hôm qua không bị đếm nhầm vào hôm nay.
 

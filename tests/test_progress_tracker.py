@@ -16,7 +16,7 @@ from Functions.submit.dispatcher import SubmitDispatcher
 
 import pytest
 
-from conftest import read_rows, run_dispatcher
+from conftest import branch_rows, read_rows, run_dispatcher
 
 
 def test_progress_tracker_starts_at_zero():
@@ -94,5 +94,5 @@ def test_progress_tracker_hook_into_dispatcher_counts_simulations(
     # never simulated, so it must not move the counter. The generation
     # counter lives in main(), which counts the expressions it drew.
     assert tracker.simulated_count == 1
-    rows = read_rows(results_dir / "success_submit.csv")
+    rows = branch_rows(results_dir, "theme_potential")
     assert len(rows) == 1

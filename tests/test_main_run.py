@@ -164,8 +164,10 @@ class FakeDispatcher:
     slots = 2
     instances = []
 
-    def __init__(self, guard, slots=None, progress_tracker=None, store=None):
+    def __init__(self, guard, slots=None, progress_tracker=None, store=None,
+                 mode="theme"):
         self.guard = guard
+        self.mode = mode
         self.quota = type("Q", (), {"daily": 4, "used": lambda s: 0,
                                     "remaining": lambda s: 4})()
         self.api = type("A", (), {"sim_429_count": 0, "sim_429_wait_total": 0})()

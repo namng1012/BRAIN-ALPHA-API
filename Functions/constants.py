@@ -85,61 +85,150 @@ STATE_DIR = Path(os.environ.get("BRAIN_STATE_DIR", REPO_ROOT / ".brain"))
 RESULTS_ROOT = Path(os.environ.get("BRAIN_RESULTS_DIR", REPO_ROOT / "results"))
 
 
-def daily_results_dir(now=None):
+def daily_results_dir(now=None, root=None):
     """The folder of the day `now` belongs to, inside the results tree.
 
     `now` is a datetime; None means the moment of the call. The day is
     the UTC+7 day, so a run that starts at 23:50 and ends at 00:10 writes
-    its alphas into the folder of the day it started on.
+    the rows that come after midnight into the folder of the next day.
+
+    `root` is the tree the folder belongs to; None means RESULTS_ROOT.
     """
     stamp = now if now is not None else datetime.now(TZ)
-    return RESULTS_ROOT / stamp.astimezone(TZ).strftime("%Y-%m-%d")
+    base = RESULTS_ROOT if root is None else Path(root)
+    return base / stamp.astimezone(TZ).strftime("%Y-%m-%d")
+
+
+def day_dirs_from(start=None):
+    """The folders of the days from `start` up to today, oldest first.
+
+    `start` is a datetime (the moment the run started); None means today
+    only. The folders are the ones that may hold rows of the run: the run
+    writes into the folder of the day it is in, so a run that crosses
+    midnight has its last rows in the folder of the next day.
+    """
+    if not RESULTS_ROOT.exists():
+        return []
+    days = sorted(path for path in RESULTS_ROOT.iterdir() if path.is_dir())
+    if start is None:
+        return days
+    first = daily_results_dir(start).name
+    return [path for path in days if path.name >= first]
 
 
 RESULTS_DIR = daily_results_dir()
-ALPHA_DIR = RESULTS_DIR / "alphas"
 
-# The five result files, split by the decision branch taken once the alpha
-# has an id. The boundary is who broke the result: the system, or the alpha
-# itself.
-#
-# The project does NOT submit. It simulates, measures, checks and writes the
-# alphas down; the operator submits them by hand on the web. So no branch of
-# this taxonomy is about a submission that happened — every file below holds
-# alphas the platform has measured, and the operator decides what to do with
-# them.
-#
-#   success_submit.csv   — the alpha passed every check of the platform. It
-#                          is the file the operator opens to pick what to
-#                          submit by hand. The name is historical: the file
-#                          has always been called this, and renaming it would
-#                          break every archive that names it.
-#   submitable.csv       — the alpha is good but the platform did not give a
-#                          verdict (the check endpoint was unreachable, the
-#                          measurement could not be read). Every row carries
-#                          an alpha_id: it is an alpha that EXISTS on the
-#                          platform and only its verdict is missing.
-#   passcheck_unsubmitable.csv — passed the check but blocked by a platform
-#                          policy that has changed since: kept so no alpha
-#                          ever goes missing
-#   potential_submit.csv — the alpha itself is wrong: check FAIL, so the
-#                          expression or the data has to be fixed
-#   failed_submit.csv    — not eligible for submission (sharpe below threshold)
-SUCCESS_CSV_PATH = RESULTS_DIR / "success_submit.csv"
-SUBMITABLE_CSV_PATH = RESULTS_DIR / "submitable.csv"
-PASSCHECK_UNSUBMITABLE_CSV_PATH = RESULTS_DIR / "passcheck_unsubmitable.csv"
-POTENTIAL_CSV_PATH = RESULTS_DIR / "potential_submit.csv"
-FAILED_CSV_PATH = RESULTS_DIR / "failed_submit.csv"
 
-# The five files, in the order they are read: the file of a successful
-# submission first, the file of a wrong alpha last.
-OUTCOME_CSV_NAMES = (
-    "success_submit.csv",
-    "submitable.csv",
-    "passcheck_unsubmitable.csv",
-    "potential_submit.csv",
-    "failed_submit.csv",
-)
+def alpha_dir(now=None, root=None):
+    """The folder of the per-alpha JSON snapshots, for the day `now`."""
+    return daily_results_dir(now, root=root) / "alphas"
+
+
+ALPHA_DIR = alpha_dir()
+
+# ---------------------------------------------------------------------------
+# The branches of the result files
+# ---------------------------------------------------------------------------
+#
+# A branch is where a row of a result CSV goes. There are four:
+#
+#   theme_potential       — the candidates of a `theme` run
+#   regular_potential_D0  — the candidates of a `regular` run on delay 0
+#   regular_potential_D1  — the candidates of a `regular` run on delay 1
+#   fail_alphas           — every alpha that did not make it: an error of
+#                           the system, and an alpha whose |sharpe| stays
+#                           below the threshold of the mode
+#
+# Every branch has TWO files in the folder of the day:
+#
+#   session_<branch>.csv  — the rows of the run that is going on. It is
+#                           cleared when the run starts, so it always holds
+#                           the alphas of the current run only.
+#   total_<branch>.csv    — the rows of every run of the day. It is only
+#                           appended to, so it holds the day.
+#
+# The two are written at the same moment, by the same row: a row of the
+# session file is a row of the total file.
+
+# The branch of the alphas that did not make it.
+FAIL_BRANCH = "fail_alphas"
+
+# The threshold of |sharpe| an alpha has to clear, per mode and per delay.
+#
+#   theme   — 1.0, the threshold of a theme power pool: an alpha above it
+#             is worth a look. It is the same for every delay.
+#   regular — 2.0 on delay 0, and 1.58 on delay 1. The 1.58 is the
+#             in-sample `LOW_SHARPE` limit of the platform: an alpha on
+#             delay 1 that the platform itself would refuse is not a
+#             candidate.
+#
+# The comparison is on `abs(sharpe)`: the sign of the sharpe says which
+# way the alpha bets, not how strong it is. The sign is kept in the CSV.
+MODE_SHARPE_THRESHOLDS = {
+    "theme": {0: 1.0, 1: 1.0},
+    "regular": {0: 2.0, 1: 1.58},
+}
+
+
+def sharpe_threshold(mode, delay):
+    """The |sharpe| an alpha has to reach to be a candidate of this mode.
+
+    An alpha is a candidate when `abs(sharpe) >= threshold`.
+    """
+    by_delay = MODE_SHARPE_THRESHOLDS.get(mode, MODE_SHARPE_THRESHOLDS["theme"])
+    if delay in by_delay:
+        return by_delay[delay]
+    return by_delay[min(by_delay)]
+
+
+def potential_branch(mode, delay):
+    """The name of the branch that holds the candidates of a mode/delay pair."""
+    if mode == "regular":
+        return f"regular_potential_D{delay}"
+    return "theme_potential"
+
+
+def outcome_branch(mode, delay, outcome):
+    """The branch a row of this outcome belongs to.
+
+    Only `potential` has a branch of its own; every other outcome — the
+    errors of the system and the alphas below the threshold — goes to the
+    fail branch, where the `outcome` column tells the two apart.
+    """
+    if outcome == "potential":
+        return potential_branch(mode, delay)
+    return FAIL_BRANCH
+
+
+def result_csv_paths(branch, now=None, root=None):
+    """The (session, total) file of a branch, for the day `now` belongs to.
+
+    The day is resolved at the moment of the call, not at the moment of
+    the import: a run that crosses midnight writes the rows that come
+    after midnight into the files of the next day.
+    """
+    day = daily_results_dir(now, root=root)
+    return day / f"session_{branch}.csv", day / f"total_{branch}.csv"
+
+
+def clear_session_files(mode, delay, root=None):
+    """Empty the session file of every branch of a run, at its start.
+
+    The session file holds the alphas of the run that is going on, so it
+    is cleared when the run starts: a file left over from the run of
+    yesterday would be read as the alphas of this one.
+
+    The total file is NOT touched: it holds the day, and it is only ever
+    appended to.
+    """
+    day = daily_results_dir(root=root)
+    for branch in (potential_branch(mode, delay), FAIL_BRANCH):
+        path = day / f"session_{branch}.csv"
+        if path.exists():
+            path.write_text("", encoding="utf-8")
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
 
 # History of every alpha that reached a verdict (one JSON line each,
 # appended). The file holds the alphas the platform MEASURED, not the alphas
@@ -320,12 +409,8 @@ PART_LIMIT = 400
 # spoil the whole batch. The platform's measured concurrency limit is 7.
 SUBMIT_SLOTS = 3
 
-# Sharpe threshold an alpha has to clear to be worth keeping. The comparison
-# is made on `abs(sharpe)`: the sign of the sharpe says which way the alpha
-# bets, not how strong it is, so an alpha that is strong in the other
-# direction is a candidate with the same potential as one that is strong in
-# this direction.
-SUBMIT_SHARPE_THRESHOLD = 1.0
+# The threshold of |sharpe| an alpha has to clear is decided by the MODE of
+# the run: see MODE_SHARPE_THRESHOLDS below.
 
 # How many times an HTTP error of POST /simulations is retried (a platform
 # status of ERROR is not retried: it surfaces during polling).
@@ -409,8 +494,8 @@ SUBMIT_DRAIN_TIMEOUT_SECONDS = 3600
 SUBMIT_SIMULATION_DEADLINE_SECONDS = 2700
 
 # Header of the result CSVs. The column order is the reading order, so it is
-# declared once here instead of being derived from a dict. All five files
-# share it, so they can be concatenated without fixing up columns.
+# declared once here instead of being derived from a dict. Every file
+# shares it, so they can be concatenated without fixing up columns.
 #
 # `simulated_at` = when we posted /simulations (we write it ourselves, so it
 # survives a session death). `alpha_created_at` = the platform's dateCreated
@@ -419,9 +504,13 @@ SUBMIT_SIMULATION_DEADLINE_SECONDS = 2700
 #
 # `reason` = what happened to the alpha, in words a reader understands;
 # `outcome` is the machine-readable code used to group rows.
+#
+# `mode` = the mode of the run the alpha belongs to. The threshold the
+# alpha was judged by depends on it, so a reader of a file that holds
+# several runs has to know which mode each row was measured under.
 METRICS_CSV_COLUMNS = [
     "simulated_at", "alpha_created_at", "alpha_id", "source",
-    "region", "delay", "universe",
+    "mode", "region", "delay", "universe",
     "sharpe", "turnover", "fitness", "returns", "drawdown", "margin",
     "pnl", "book_size", "long_count", "short_count", "start_date",
     "outcome", "reason", "expression",
@@ -430,32 +519,17 @@ METRICS_CSV_COLUMNS = [
 # The default human-readable reason of every outcome. The `reason` column of
 # the CSV comes from here.
 OUTCOME_REASON = {
-    "potential": "|Sharpe| vượt ngưỡng 1.0 — alpha có tiềm năng về độ lớn của |Sharpe|. Dấu của Sharpe vẫn được giữ nguyên trong cột `sharpe`: alpha đang thua vẫn là một ứng viên, nhưng người đọc phải tự nhìn dấu trước khi dùng.",
-    "sharpe_below_threshold": "|Sharpe| không vượt ngưỡng 1.0 nên không đủ điều kiện submit.",
+    "potential": "|Sharpe| vượt ngưỡng của mode — alpha có tiềm năng về độ lớn của |Sharpe|. Dấu của Sharpe vẫn được giữ nguyên trong cột `sharpe`: alpha đang thua vẫn là một ứng viên, nhưng người đọc phải tự nhìn dấu trước khi dùng.",
+    "sharpe_below_threshold": "|Sharpe| không vượt ngưỡng của mode nên không đủ điều kiện làm ứng viên.",
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
     "simulation_cancelled": "Simulation đã bị huỷ trên platform (DELETE /simulations) trước khi sinh ra alpha — không có alpha_id, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này.",
     "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại, chưa có kết luận nào về alpha.",
 }
 
-# Which file receives the row of every outcome. The boundary: an alpha whose
-# |sharpe| clears the threshold goes to success_submit.csv (the file the
-# operator opens to pick what to submit by hand); an alpha whose measurement
-# never came goes to submitable.csv; every other outcome is a failure and
-# goes to failed_submit.csv.
-#
-# potential_submit.csv and passcheck_unsubmitable.csv stay in the taxonomy and
-# keep their names, but nothing writes to them any more: the only outcomes
-# that ever filled them were `check_failed` and `policy_drift`, and the
-# project no longer asks the platform whether an alpha passes its checks. The
-# files are left in place so the archives that already carry them stay
-# readable.
-OUTCOME_CSV_PATH = {
-    "potential": SUCCESS_CSV_PATH,
-    "sharpe_below_threshold": FAILED_CSV_PATH,
-    "simulation_error": FAILED_CSV_PATH,
-    "simulation_cancelled": FAILED_CSV_PATH,
-    "measurement_error": SUBMITABLE_CSV_PATH,
-}
+# Every outcome the run can write. A row whose outcome is not one of these
+# is a row that was cut in half by a run that was killed while it was
+# writing, and it is skipped rather than counted.
+OUTCOMES = tuple(OUTCOME_REASON)
 
 # ---------------------------------------------------------------------------
 # The prompt of the readable-alpha builder

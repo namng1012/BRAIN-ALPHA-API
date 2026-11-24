@@ -382,7 +382,8 @@ def test_enqueue_alpha_puts_the_payload_on_the_queue():
 def test_start_dispatcher_starts_the_thread():
     """The dispatcher runs in its own thread."""
     class FakeSubmitDispatcher:
-        def __init__(self, guard, slots=None, progress_tracker=None, store=None):
+        def __init__(self, guard, slots=None, progress_tracker=None, store=None,
+                     mode="theme"):
             self.guard = guard
             self.ran = False
 

@@ -6069,3 +6069,64 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** (1) PLAN A (taxonomy `session_*`/`total_*` + `fail_alphas.csv`, mode-specific threshold theo theme/regular-D0/D1) **chưa** được yêu cầu và **chưa** làm — user nhắc lại rõ ràng lần này. (2) `potential_submit.csv` và `passcheck_unsubmitable.csv` còn trong `OUTCOME_CSV_NAMES` nhưng không outcome nào ghi vào; giữ để archive cũ đọc được.
 
 **Sentiment:** 7 - thay đổi chạm định nghĩa "alpha đạt" trong toàn bộ báo cáo, và việc phải giữ cấu trúc file cũ trong khi bỏ nguồn quyết định cũ là điểm dễ sai nhất của lượt này.
+
+## 2026-11-24T10:53:49Z | chat-summary | score: 7
+
+**Request:** "bây giờ quay lại Plan A cần redteam và cập nhật lại plan. Chưa code vội"
+
+**Outcome:** Redteam PLAN A cũ (đọc lại từ transcript, không từ trí nhớ) đối chiếu code hiện tại. Phát hiện PLAN A cũ **lỗi thời ở 3 chỗ** vì nó viết trước lượt gỡ `/check` + reverse: (A1) nhánh "queue reverse" đã chết; (A2) tiền đề "alpha sai dấu có bản đảo" không còn ⇒ cây quyết định phải viết lại từ đầu; (A3) `/check` đã bị xoá ⇒ chỉ còn `abs(sharpe)`. 6 phát hiện trên code: **R1** `abs(sharpe)` + không còn reverse ⇒ file potential chứa alpha platform sẽ chặn (`LOW_SHARPE` limit 1.58 có dấu, đo trên 493 alpha GLB/delay1) — user chốt giữ `abs`; **R2** `delay` là kết quả vẽ ngẫu nhiên của run (`draw_scope` trả một cặp cho cả run), không phải knob — `GLB` chỉ D1, `USA` có D0+D1 ⇒ phải ghi trong docs là kết quả vẽ, không phải lựa chọn của operator; **R3** `RESULTS_DIR` tính lúc import (`constants.py:99`) ⇒ run qua nửa đêm ghi vào folder ngày bắt đầu, `total_*` "cả ngày" sai lệch — chưa sửa (Rule 18), chờ user; **R4** `SessionReport.branch_files()` đang **ghi** `session_<nhánh>.csv` lúc cuối run ⇒ phải xoá cơ chế dẫn xuất, không được giữ cả hai nguồn sự thật; **R5** contract cũ `submitable.csv` ("mọi dòng có alpha_id, cần đo lại") mất khi `measurement_error` vào `fail_alphas.csv`; **R6** `1.58` là số đo trên GLB/delay1, áp cho D0 là ngoại suy; `2.0` cho D0 không có nguồn đo nào trong hệ thống. User chốt 3 điểm: (1) `|sharpe| >= T` (giữ dấu trong cột `sharpe`), (2) biên **>=** cho cả 3 ngưỡng (đổi từ `>` hiện tại), (3) **bỏ** `session_alphas.csv`. Plan cập nhật: 4 nhánh x 2 file (`session_*` ghi trực tiếp + xoá lúc đầu session, `total_*` append cả ngày), `METRICS_CSV_COLUMNS` += `mode`, 8 file production + 13 file test + 3 file docs. **Chưa code** (user yêu cầu).
+
+**Files touched:**
+- `Diary/methodology.md` (1 entry mới — taxonomy + ngưỡng + hệ quả)
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** (1) R3 — `RESULTS_DIR` tính lúc import: chấp nhận + ghi rõ trong docs, hay cho phép sửa để ngày tính theo lúc ghi dòng? (2) R5 — xác nhận có ý thức việc mất contract `submitable.csv`.
+
+**Sentiment:** 7 — phần giá trị nhất của lượt này là phát hiện PLAN A cũ đã lỗi thời ở 3 chỗ (nhánh reverse chết, tiền đề "có bản đảo" mất, `/check` đã bị gỡ) — nếu vá vào cây cũ thì sẽ ra một taxonomy không còn khớp với code đang chạy.
+
+## 2026-11-24T11:57:17Z | chat-summary | score: 8
+
+**Request:** "đã verigy xong sau khi edit xong hãy test online với 20 alpha mode regular"
+
+**Outcome:** Persona verify xong (session sống 14379 s ~4h; lần đầu timeout 240 s vì không ai bấm link, lần hai xác minh trong ~30 s). Sửa nốt các lỗi test còn lại: `const.alpha_dir()` thiếu tham số `root` (45 ERROR), `pipeline.py` thiếu import `const` + `config["MODE"]` hard-code (11 FAILED), `FakeDispatcher`/`FakeSubmitDispatcher` thiếu tham số `mode`, biên `>=` làm alpha sharpe `-1.0` thành potential nên đổi test sang `-0.9`, và `SessionReport.attachments()` phải lọc dòng session theo timestamp của run (session file bị truncate lúc đầu run nhưng file cũ vẫn có dòng cũ). Full suite: **489 passed**. Docs cập nhật taxonomy mới (`Docs/ace-simulation.md` §10.7 + §11.0, `README.md`, `Docs/notify.md` §15.2/§15.3). Test online: `MODE=regular ALPHA_COUNT=20 FIELD_COUNTS=[2] WORKERS=8` ⇒ 20/20 alpha vào `session_fail_alphas.csv` + `total_fail_alphas.csv` với `outcome=sharpe_below_threshold`, 0 ứng viên (sharpe thực tế -0.60 … 0.82, ngưỡng D0=2.0 / D1=1.58).
+
+**Files touched:**
+- `Functions/constants.py` (`alpha_dir` nhận `root`)
+- `Functions/pipeline/pipeline.py` (import `const`, `config.get("MODE", "theme")`)
+- `Functions/notify/session_report.py` (`_session_text` lọc dòng theo thời điểm run)
+- `main.py`, `tests/test_main_run.py`, `tests/test_main_logic.py`, `tests/test_notify_offline.py`, `tests/test_submit_smoke.py`
+- `README.md`, `Docs/ace-simulation.md`, `Docs/notify.md`
+- `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/methodology.md`
+
+**Open questions:** Không có. Điểm đáng chú ý cho lần sau: `session_regular_potential_D1.csv` được tạo rỗng lúc đầu run (vì scope của run là delay 1) nhưng `session_theme_potential.csv` của run trước vẫn còn trong folder — `clear_session_files` chỉ xoá 2 nhánh của mode/delay hiện tại, không xoá 6 nhánh còn lại.
+
+**Sentiment:** 8 — lượt này hoàn tất PLAN A (taxonomy 8 file + ngưỡng theo mode) và kiểm chứng bằng một run online thật; 0 ứng viên là kết quả đo của alpha chứ không phải lỗi.
+
+## 2026-11-24T12:00:00Z | chat-summary | score: 2
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." (thong bao nen cac task nen chay xong)
+
+**Outcome:** Khong co task nao con treo: persona login (da xac minh), va 3 lan chay full suite deu ket thuc `success` — lan cuoi 489 passed. Moi dong "dau tien, chi lay tuyen chon" (dung 2 file fan) khong con gi de lam. Khong co follow-up code nao can lam.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry nay)
+
+**Open questions:** `clear_session_files` chi xoa 2 nhanh cua mode/delay hien tai, 6 file session rong cua run truoc van con lai — da hoi user, chua duoc tra loi.
+
+**Sentiment:** 2 - breadcrumb routine.
+
+## 2026-11-24T13:16:33Z | chat-summary | score: 9
+
+**Request:** "đã simulate thử 20 alpha chưa"
+
+**Outcome:** Rung 20 alpha **da** chay xong (18:32-18:55, `MODE=regular`, `ALPHA_COUNT=20`, `FIELD_COUNTS=[2]`, `WORKERS=8`) — 20/20 alpha vao nhanh fail, sharpe thuc te -0.60 den 0.82, 0 ung vien. Nhung khi kiem tra lai thi phat hien **du lieu session bi test suite xoa**: `session_fail_alphas.csv` va `session_theme_potential.csv` bi truncate rong luc 18:58, 3 phut sau run ket thuc. Nguyen nhan: `clear_session_files()` goi trong `pipeline.py` **khong** co `root` => ghi vao `RESULTS_ROOT` that; fixture `results_dir` chi patch `RESULTS_ROOT` khi test goi `run_dispatcher` truc tiep, nhung test goi `main.main()` (test_main_run.py, test_notify_offline.py) thi **khong** patch => tien trinh test xoa session file cua run that cua ngay. Da them fixture `isolated_results` (autouse) patch `RESULTS_ROOT`/`RESULTS_DIR`/`ALPHA_DIR`/`MEASURED_LOG_PATH`/`MEASURED_TRACE_LOG_PATH` cho **moi** test, va khoi phuc `session_fail_alphas.csv` tu `total_fail_alphas.csv` (20 dong, header giong). Full suite: **489 passed**, va `results/2026-11-24/` giu nguyen sau khi chay suite.
+
+**Files touched:**
+- `tests/conftest.py` (fixture `isolated_results` autouse; `results_dir` va `isolated_results` tro `MEASURED_LOG_PATH`/`MEASURED_TRACE_LOG_PATH` vao folder ngay)
+- `tests/test_submit_smoke.py` (doc duong dan log theo folder ngay)
+- `results/2026-11-24/session_fail_alphas.csv` (khoi phuc tu file total)
+- `Diary/conversation-log.md`, `Diary/code-technique.md`
+
+**Open questions:** `session_theme_potential.csv` rong va `session_regular_potential_D1.csv` rong van con lai trong folder ngay — `clear_session_files` chi xoa 2 nhanh cua mode/delay hien tai, khong xoa 6 nhanh con lai. Da hoi user, chua duoc tra loi.
+
+**Sentiment:** 9 - loi nguy hiem nhat cua lượt nay khong phai la test do fail, ma la test **pass** trong khi **xoá mat du lieu cua run thật**; mot test suite ghi vao thu muc ket qua cua production la mot loai bug ma chi lo duong qua khi doc timestamp cua file.

@@ -47,19 +47,23 @@ class SubmitDispatcher:
     """
 
     def __init__(self, guard, slots=None, progress_tracker=None, api=None,
-                 store=None, trace_path=None, measured_log_path=None):
+                 store=None, trace_path=None, measured_log_path=None,
+                 mode="theme"):
         self.guard = guard
         self.slots = const.SUBMIT_SLOTS if slots is None else slots
         self.queue_normal = deque()
         self.poll_queue = deque()      # already posted, only poll again
         self.registry = SimulationRegistry()
         self.progress_tracker = progress_tracker
+        # The mode of the run: it decides the threshold of |sharpe| an alpha
+        # has to clear, and the branch its row is written into.
+        self.mode = mode
         # The progress bar of the run, set by main() once it exists. The
         # dispatcher writes its lines THROUGH it: a plain print() from the
         # slot thread would tear the bar that main() is still drawing.
         self.pbar = None
         # Where the results are written, and the calls to the platform.
-        self.store = ResultStore() if store is None else store
+        self.store = (ResultStore(mode=mode) if store is None else store)
         self.api = BrainAPI(guard, trace=self._trace_line) if api is None else api
         self.trace_path = trace_path if trace_path is not None else const.MEASURED_TRACE_LOG_PATH
         self.measured_log_path = (measured_log_path if measured_log_path is not None
@@ -536,9 +540,9 @@ class SubmitDispatcher:
         platform's `alpha_created_at` is the reference to compare it with.
 
         The decision branches:
-          broken metrics              → submitable (a system error)
-          |sharpe| > 1.0             → potential (the operator submits by hand)
-          |sharpe| ≤ 1.0             → failed
+          broken metrics              → fail branch (a system error)
+          |sharpe| < threshold        → fail branch (below the threshold)
+          |sharpe| >= threshold       → potential (the candidate branch)
         """
         try:
             metrics = self.api.fetch_alpha(alpha_id)
@@ -590,7 +594,11 @@ class SubmitDispatcher:
         # way the alpha bets, not how strong it is. A sharpe of -2.5 is as
         # strong a signal as a sharpe of +2.5, so both are candidates.
         # A sharpe the platform did not give (None) is not a candidate either.
-        if sharpe is None or abs(sharpe) <= const.SUBMIT_SHARPE_THRESHOLD:
+        # The threshold is the one of the mode of the run: see
+        # `const.MODE_SHARPE_THRESHOLDS`.
+        delay = item["scope"]["delay"]
+        threshold = const.sharpe_threshold(self.mode, delay)
+        if sharpe is None or abs(sharpe) < threshold:
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
                                               item["expression"], "sharpe_below_threshold",
@@ -664,12 +672,12 @@ class SubmitDispatcher:
             sharpe_str = "None" if sharpe is None else f"{float(sharpe):.3f}"
         except (TypeError, ValueError):
             sharpe_str = str(sharpe)
-        path = const.OUTCOME_CSV_PATH.get(outcome)
-        destination = path.name if path is not None else "?"
+        branch = const.outcome_branch(
+            record.get("mode") or "theme", record.get("delay"), outcome)
         source = record.get("source", "")
         source_str = f" ({source})" if source else ""
         return (f"       -> {alpha_id} sharpe={sharpe_str} outcome={outcome}"
-                f"{source_str} -> {destination}")
+                f"{source_str} -> {branch}")
 
     def _event(self, text):
         """Write one line of the run's events into the trace file.
