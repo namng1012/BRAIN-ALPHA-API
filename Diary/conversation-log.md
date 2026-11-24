@@ -5992,3 +5992,21 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** Khác biệt giữa "rỗng" và "bỏ dòng" phải nói rõ với operator: bỏ dòng ⇒ dùng mặc định của config (`REGION=['GLB']` — chỉ GLB), `REGION=` rỗng ⇒ **mọi** region. Đã ghi trong `Docs/notify.md` §13 và `README.md`.
 
 **Sentiment:** 7 — thay đổi nhỏ về code nhưng chạm một câu hỏi thiết kế thật: "rỗng" có nghĩa "tất cả" hay "không set", và hai câu trả lời đó cho hai hành vi khác nhau với operator.
+## 2026-11-24T07:26:00Z | chat-summary | score: 7
+
+**Request:** Thêm constant `MODE` vào `config` của `main()` với 2 mode: `theme` (chạy theo `REGION` + `THEME_FIELD`, thiếu một thì không sao) và `regular` (không phụ thuộc hai đại lượng đó, tương đương set cả hai rỗng). User chốt: (1) `MODE=regular` **ghi đè** `REGION`/`THEME_FIELD` thành `[]` dù mail có set; (2) `MODE` **có** nằm trong `MAIL_KNOBS` (set được từ webmail); (3) mặc định = `"theme"`.
+
+**Outcome:** `main.py`: thêm `"MODE": "theme"` vào `config`; thêm `RunLogic.apply_mode(config)` — áp **một lần** sau mọi override (mail + env) nên mọi chỗ đọc `REGION`/`THEME_FIELD` thấy cùng một giá trị; `RunDisplay.run_mode()` in mode + hai knob. `Functions/trigger/knobs.py`: `MAIL_KNOBS` thêm `"MODE": "mode"` (kind mới), hằng `MODE_THEME`/`MODE_REGULAR`/`MODES`; parse: kind `mode` → lowercase, không có trong `MODES` thì từ chối (`MODE unknown: …`), **giá trị rỗng của MODE vẫn bị từ chối** (enum rỗng không có nghĩa). `scripts/send_trigger.py`: cờ `--mode {theme,regular}`. Test: 4 test mail (mode đọc, case-insensitive, mode lạ bị từ chối, mode đi qua env) + 4 test `apply_mode` trong `tests/test_main_logic.py`. Suite (bỏ file flaky `test_two_runs_integration.py`): **522 passed**.
+
+**Files touched:**
+- `main.py` (`config["MODE"]`, `RunLogic.apply_mode()`, `RunDisplay.run_mode()`)
+- `Functions/trigger/knobs.py` (`MAIL_KNOBS`, `MODE_THEME`/`MODE_REGULAR`/`MODES`, nhánh kind `mode`)
+- `Functions/trigger/__init__.py` (export `MODES`, `MODE_REGULAR`, `MODE_THEME`)
+- `scripts/send_trigger.py` (cờ `--mode`)
+- `tests/test_mail_knobs.py` (4 test), `tests/test_main_logic.py` (4 test)
+- `Docs/notify.md` §13, `README.md`
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** `MODE` chưa có trong `Docs/Brain-Instruction-Code.md` (tài liệu API platform) — không cần, vì `MODE` là knob của dự án chứ không phải của platform. Mail báo "Bắt đầu simulate" (`pipeline.py:272`) vẫn in `REGION=…` nhưng **không** in `MODE` — có thể thêm nếu operator muốn thấy mode trong mail.
+
+**Sentiment:** 7 — mode là một knob *quyết định* chứ không phải một bộ lọc thêm, nên nó phải được áp ở một chỗ duy nhất sau khi mọi override đã đổ; nếu áp ở hai nơi thì scope và field có thể rút từ hai tập khác nhau — đó là lý do `apply_mode` là hàm riêng thay vì một nhánh rải trong pipeline.

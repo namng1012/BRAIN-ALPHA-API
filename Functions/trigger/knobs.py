@@ -34,7 +34,23 @@ MAIL_KNOBS = {
     "FIELD_COUNTS": "ints",
     "ALPHA_COUNT": "int",
     "WORKERS": "int",
+    "MODE": "mode",
 }
+
+# The two modes of a run.
+#
+# `theme` is the mode that FOLLOWS the two narrowing knobs: the run draws
+# its scope from `REGION` and its fields from `THEME_FIELD`, and a knob
+# that is empty narrows nothing.
+#
+# `regular` is the mode that does NOT: the run takes everything — every
+# region, every category — and the two knobs are emptied to say so. A
+# mode is a decision about the run, and it outranks the knobs it covers:
+# `REGION=USA` together with `MODE=regular` is a run over every region,
+# because the mode is what the operator asked for last.
+MODE_THEME = "theme"
+MODE_REGULAR = "regular"
+MODES = (MODE_THEME, MODE_REGULAR)
 
 # The name each knob had before it was renamed. `THEME` became
 # `THEME_FIELD` when the knob was recognised as what it actually
@@ -148,6 +164,11 @@ class TriggerKnobs:
                         return None, f"theme field unknown: {', '.join(unknown)}"
                     items = [t.lower() for t in items]
                 knobs[key] = items
+            elif kind == "mode":
+                mode = value.strip().lower()
+                if mode not in MODES:
+                    return None, f"{key} unknown: {value.strip()}"
+                knobs[key] = mode
             elif kind == "ints":
                 try:
                     items = [int(part.strip()) for part in value.split(",") if part.strip()]

@@ -1,9 +1,9 @@
 """The knobs a trigger mail sets: which ones, and which values are legal.
 
 The knobs are the values of `config` in `main()` that a mail may change:
-the region, the theme field, the number of leaves and the number of alphas.
-They travel from the mail to the run through the environment of the run,
-as JSON, so a tuple keeps its shape.
+the region, the theme field, the mode of the run, the number of leaves and
+the number of alphas. They travel from the mail to the run through the
+environment of the run, as JSON, so a tuple keeps its shape.
 """
 
 import json
@@ -60,6 +60,35 @@ def test_the_old_name_of_the_theme_field_is_not_a_knob_of_its_own():
     """`THEME` is a spelling of `THEME_FIELD`, not a second knob."""
     assert "THEME" not in knobs_module.MAIL_KNOBS
     assert knobs_module.KNOB_ALIASES["THEME"] == "THEME_FIELD"
+
+
+def test_the_mode_of_the_mail():
+    knobs, error = main.parse_mail_knobs("MODE=regular")
+
+    assert error is None
+    assert knobs["MODE"] == "regular"
+
+
+def test_the_mode_of_the_mail_is_read_case_insensitively():
+    knobs, error = main.parse_mail_knobs("MODE=REGULAR")
+
+    assert error is None
+    assert knobs["MODE"] == "regular"
+
+
+def test_an_unknown_mode_is_refused():
+    knobs, error = main.parse_mail_knobs("MODE=whatever")
+
+    assert knobs is None
+    assert "MODE unknown" in error
+
+
+def test_the_mode_of_the_mail_travels_to_the_run(monkeypatch):
+    monkeypatch.setenv(main.RUN_OVERRIDES_ENV, json.dumps({"MODE": "regular"}))
+
+    overrides = main.run_overrides_from_env()
+
+    assert overrides["MODE"] == "regular"
 
 
 def test_the_old_name_of_the_theme_field_works_in_the_environment_too(monkeypatch):

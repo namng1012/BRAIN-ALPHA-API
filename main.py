@@ -168,6 +168,14 @@ class RunDisplay:
             print("Offline mode: LOGIN_ALLOW=False → only generate expressions")
 
     @staticmethod
+    def run_mode(mode, region, theme_field):
+        """The mode of the run, and the two knobs it decided."""
+        if mode == "regular":
+            print("Run mode: regular → every region, every category")
+        else:
+            print(f"Run mode: theme → REGION={region}, THEME_FIELD={theme_field}")
+
+    @staticmethod
     def session_countdown(expiry):
         print(
             f"Session valid for {expiry}s "
@@ -397,6 +405,25 @@ class RunLogic:
             if soonest is None or left < soonest[0]:
                 soonest = (left, builder.cache.key(scope))
         return soonest
+
+    @staticmethod
+    def apply_mode(config):
+        """The two narrowing knobs, as the mode of the run decides them.
+
+        `MODE=theme` leaves them as they are: the run follows `REGION` and
+        `THEME_FIELD`, and an empty one narrows nothing. `MODE=regular` takes
+        everything — every region, every category — so both knobs are
+        emptied to say so.
+
+        The mode is applied HERE, once, after every override has landed, so
+        that every reader of `REGION` and `THEME_FIELD` downstream sees the
+        same value. Deciding it in two places would let the scope be drawn
+        from one set of regions and the fields from another.
+        """
+        if config.get("MODE") == "regular":
+            config["REGION"] = []
+            config["THEME_FIELD"] = []
+        return config
 
     @staticmethod
     def draw_scope(builder, region_codes):
@@ -724,6 +751,11 @@ def main(overrides=None):
         # pairs, and the universe is drawn per alpha among that pair's
         # universes.
         "REGION": ['GLB'],
+        # The mode of the run: `theme` follows the two knobs above, `regular`
+        # takes everything and empties them. The mode is the decision about
+        # the run, so it outranks the knobs it covers: `REGION=USA` together
+        # with `MODE=regular` is a run over every region.
+        "MODE": "theme",
         # Master switch for reaching the platform. True may log in and
         # refetch; False keeps the run entirely on disk, reusing snapshots even
         # after they age out.
@@ -778,6 +810,10 @@ def main(overrides=None):
     # run. They arrive as JSON so a list and a tuple keep their shape:
     # `FIELD_COUNTS=(2,3)` must not become the string "2,3".
     config.update(TriggerKnobs.from_env())
+    # The mode decides what the two narrowing knobs mean, so it is applied
+    # after every override has landed: one place, one value, and every
+    # reader downstream sees the same REGION and THEME_FIELD.
+    RunLogic.apply_mode(config)
 
     # Field descriptions contain non-cp1252 characters (e.g. U+2011), so any
     # printout of the catalog would abort on the default Windows console
@@ -787,6 +823,7 @@ def main(overrides=None):
     # The submit pipeline runs exactly when the platform is reachable.
     effective_submit_allow = config["LOGIN_ALLOW"]
     RunDisplay.mode(effective_submit_allow)
+    RunDisplay.run_mode(config["MODE"], config["REGION"], config["THEME_FIELD"])
 
     # -- 2. A session for the platform --------------------------------------
     # One session serves every scope: logging in per scope would burn the

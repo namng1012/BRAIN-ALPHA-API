@@ -551,3 +551,45 @@ def test_run_logic_methods_return_values_instead_of_printing(capsys):
     """
     assert RunLogic.cached_session_expiry(FakeLogin()) is not None
     assert capsys.readouterr().out == ""
+
+
+# -- the mode of the run ----------------------------------------------------
+
+
+def test_the_theme_mode_follows_the_two_knobs():
+    """`theme` leaves the narrowing knobs as they are."""
+    config = {"MODE": "theme", "REGION": ["USA"], "THEME_FIELD": ["model"]}
+
+    RunLogic.apply_mode(config)
+
+    assert config["REGION"] == ["USA"]
+    assert config["THEME_FIELD"] == ["model"]
+
+
+def test_the_theme_mode_leaves_an_empty_knob_empty():
+    """An empty knob means "every", and the mode does not change that."""
+    config = {"MODE": "theme", "REGION": [], "THEME_FIELD": []}
+
+    RunLogic.apply_mode(config)
+
+    assert config["REGION"] == []
+    assert config["THEME_FIELD"] == []
+
+
+def test_the_regular_mode_takes_every_region_and_every_category():
+    """`regular` empties the two knobs, whatever they were."""
+    config = {"MODE": "regular", "REGION": ["USA"], "THEME_FIELD": ["model"]}
+
+    RunLogic.apply_mode(config)
+
+    assert config["REGION"] == []
+    assert config["THEME_FIELD"] == []
+
+
+def test_the_mode_outranks_the_knobs_it_covers():
+    """`REGION=USA` with `MODE=regular` is a run over every region."""
+    config = {"MODE": "regular", "REGION": ["USA"], "THEME_FIELD": []}
+
+    RunLogic.apply_mode(config)
+
+    assert config["REGION"] == []

@@ -428,11 +428,21 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 |---|---|---|---|
 | `REGION` | list | `REGION=USA,EUR` | 11 region của `config/scopes.yaml` |
 | `THEME_FIELD` | list | `THEME_FIELD=model,news` | 16 `categoryid` của `Docs/categoryid.md` |
+| `MODE` | enum | `MODE=theme` / `MODE=regular` | `theme` hoặc `regular` |
 | `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3 (n lá cần n-1 join, budget operator là 14) |
 | `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..200 (mỗi alpha tốn 1 slot simulate) |
 | `WORKERS` | int | `WORKERS=8` | 1..16 |
 
 Dòng khác không nằm trong danh sách này **không set được** — danh sách là toàn bộ bề mặt mà mail chạm tới.
+
+**Hai mode của run:**
+
+| Mode | `REGION` | `THEME_FIELD` | Nghĩa là |
+|---|---|---|---|
+| `theme` (mặc định) | theo knob | theo knob | chạy theo hai knob đó; knob rỗng = không lọc gì cả |
+| `regular` | bị ép về `[]` | bị ép về `[]` | **mọi** region, **mọi** category |
+
+Mode **thắng** knob: `MODE=regular` cùng `REGION=USA` ⇒ chạy mọi region, không phải USA. Mode là quyết định về cả run, nên nó quyết định luôn hai knob nó phủ.
 
 **Giá trị rỗng = không lọc gì cả.** `REGION=` ⇒ rút region từ **mọi** region. `THEME_FIELD=` ⇒ rút field từ **mọi** category. Khác với bỏ hẳn dòng: bỏ dòng thì run dùng **mặc định của config** (`REGION=['GLB']` — chỉ GLB), còn `REGION=` rỗng thì là *tất cả*. Người vận hành viết đúng ý mà không phải nhớ dòng nào nên bỏ.
 
@@ -449,6 +459,12 @@ Script mẫu có sẵn các cờ tương ứng:
 ```bash
 uv run scripts/send_trigger.py --region USA --theme-field model \
     --field-counts 2,3 --alpha-count 20
+```
+
+Chạy mọi region, mọi category (mode `regular`):
+
+```bash
+uv run scripts/send_trigger.py --mode regular --field-counts 2,3 --alpha-count 20
 ```
 
 Lưu ý: `THEME_FIELD` lọc pool theo scope, nên phải khớp với `REGION` — `option` chỉ có ở USA, `macro` chỉ có ở GLB, `earnings`/`socialmedia`/`shortinterest`/`institutions` chỉ có ở USA. Cặp không khớp ⇒ run ra 0 alpha (không crash, không tốn quota).

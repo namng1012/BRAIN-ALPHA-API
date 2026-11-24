@@ -11,6 +11,10 @@ Thân mail có thể chứa các knob của run, mỗi dòng một `KEY=VALUE`:
     FIELD_COUNTS=2,3
     ALPHA_COUNT=20
     WORKERS=8
+    MODE=theme
+
+`MODE=regular` bỏ qua `REGION` và `THEME_FIELD`: chạy mọi region, mọi
+category. `MODE=theme` (mặc định) làm theo hai knob đó.
 
 Chạy thử mà không gửi (mặc định):
 
@@ -85,6 +89,8 @@ def main():
                         help="REGION — region codes, phân tách bằng dấu phẩy")
     parser.add_argument("--theme-field", default=None,
                         help="THEME_FIELD — categoryid values, phân tách bằng dấu phẩy")
+    parser.add_argument("--mode", default=None, choices=["theme", "regular"],
+                        help="MODE — theme: theo REGION/THEME_FIELD; regular: mọi region, mọi category")
     parser.add_argument("--field-counts", default=None,
                         help="FIELD_COUNTS — số lá của expression, phân tách bằng dấu phẩy")
     parser.add_argument("--alpha-count", type=int, default=None,
@@ -105,6 +111,8 @@ def main():
         knobs.append(f"REGION={args.region}")
     if args.theme_field:
         knobs.append(f"THEME_FIELD={args.theme_field}")
+    if args.mode:
+        knobs.append(f"MODE={args.mode}")
     if args.field_counts:
         knobs.append(f"FIELD_COUNTS={args.field_counts}")
     if args.alpha_count is not None:

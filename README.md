@@ -26,7 +26,7 @@ curl -s -X POST -H "Authorization: Bearer $BRAIN_TRIGGER_TOKEN" localhost:8770/s
 
 **Trigger từ xa bằng mail**: gửi mail (từ địa chỉ khác) tới `SMTP_USER` với subject `BRAIN RUN` — watcher poll mỗi 60 s. Không cần mở port: mail đi vào qua kết nối outbound.
 
-Thân mail có thể đặt knob của run, mỗi dòng một `KEY=VALUE` — `REGION`, `THEME_FIELD`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS` (tên cũ `THEME` của `THEME_FIELD` vẫn được nhận):
+Thân mail có thể đặt knob của run, mỗi dòng một `KEY=VALUE` — `REGION`, `THEME_FIELD`, `MODE`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS` (tên cũ `THEME` của `THEME_FIELD` vẫn được nhận):
 
 ```
 REGION=USA,EUR
@@ -34,7 +34,7 @@ FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 ```
 
-Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config).
+Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config). `MODE=regular` bỏ qua `REGION`/`THEME_FIELD` hoàn toàn — mọi region, mọi category.
 
 Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme field không có trong `Docs/categoryid.md`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/notify.md` §13.
 
@@ -106,6 +106,7 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | `MAX_VALUE_SCORE` / `MIN_VALUE_SCORE` | `4` / `1` | cắt dataset theo `dataset_valueScore` |
 | `REGION` | `['GLB']` | region được draw (rỗng = đều 11 region) |
 | `THEME_FIELD` | `[]` | giới hạn categoryid của field được rút (rỗng = đều) |
+| `MODE` | `'theme'` | `'theme'` theo `REGION`/`THEME_FIELD`; `'regular'` ⇒ mọi region, mọi category |
 | `LOGIN_ALLOW` | `True` | `False` ⇒ offline, chỉ đọc cache |
 | `LOGIN_DAILY_LIMIT` | `15` | số login tối đa của ngày (platform cho 25) |
 
