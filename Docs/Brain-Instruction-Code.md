@@ -502,7 +502,7 @@ Luồng:
 **Điểm cần biết:**
 - Đây chính là nguồn mà `config/scopes.yaml` của dự án hiện tại được sinh ra (41 scope hợp lệ).
 - Hàm trả về **một dòng cho mỗi (instrumentType, region, delay)**, với `Universe` là **danh sách** các universe hợp lệ của region đó — chứ không phải một dòng cho mỗi scope đầy đủ. Muốn có scope đầy đủ phải tự cross product.
-- `config/scopes.yaml` giữ đúng hình thái này: 16 entry `(region, delay)`, mỗi entry một list `universes`, bung ra 41 scope.
+- `config/scopes.yaml` giữ đúng hình thái này: 17 entry `(region, delay)`, mỗi entry một list `universes`, bung ra 41 scope. File được **tự refresh** từ `OPTIONS /simulations` ở mỗi run online.
 - Không gọi `_check_rate_limit`.
 - Sort `ascending=False` khiến thứ tự output không trực giác (USA trước GLB, v.v.).
 
@@ -620,7 +620,7 @@ Folder `ACE_API__Gold_/` là **mẫu tham khảo** từ WorldQuant BRAIN Alpha C
 | Cache catalog | Không có; mọi lần gọi đều là request | `Functions/catalog/cache.py` lưu `.npz` theo (scope, field type) |
 | Rate limit | Chỉ 2 endpoint dùng `_check_rate_limit` | `Functions/catalog/data.py` ngủ theo `X-RateLimit-Remaining-Second` ở mọi GET |
 | Operator table | `get_operators` gọi API mỗi lần | `OperatorTable` cache thành một CSV |
-| Scope | `get_instrument_type_region_delay` trả (region, delay) + list universe | `config/scopes.yaml` chứa 16 cặp (region, delay), mỗi cặp một list universe; `CatalogBuilder` bung ra 41 scope |
+| Scope | `get_instrument_type_region_delay` trả (region, delay) + list universe | `config/scopes.yaml` chứa 17 cặp (region, delay), mỗi cặp một list universe; `CatalogBuilder` bung ra 41 scope; file tự refresh từ `OPTIONS /simulations` ở run online |
 | Theme | `get_datasets` có tham số `theme` (bool) | `THEME_FIELD` là list `categoryid`, áp cho MATRIX/VECTOR/GROUP |
 | Chạy alpha | `simulate_alpha_list` / `_multi` | Chưa có trong dự án |
 

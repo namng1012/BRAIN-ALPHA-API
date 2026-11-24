@@ -9,6 +9,7 @@ instead of breaking the run.
 
 So this module serves the protocol of BRAIN over HTTP, on localhost:
 
+    OPTIONS /simulations        -> 200, the scopes the fake platform accepts
     POST   /simulations          -> 201 + Location header
     GET    /simulations/{id}     -> 200 + Retry-After + {"status", "alpha"}
     GET    /alphas/{id}          -> 200, the full alpha JSON
@@ -68,6 +69,10 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
+
+import yaml
+
+from Functions import constants as const
 
 
 def _now():
@@ -143,6 +148,74 @@ class MockBrain:
     def events_of(self, event):
         with self._lock:
             return [e for e in self.events if e["event"] == event]
+
+    def settings_payload(self):
+        """The OPTIONS /simulations payload: the scopes the fake platform accepts.
+
+        The tree is built from the project's own scope snapshot, so the fake
+        platform and the project always agree on what a scope is. A run that
+        refreshes its snapshot against this platform therefore finds nothing
+        to change — which is what the fake is for: the refresh path, not the
+        platform's opinion about the markets.
+
+        The shape is the one `BrainData.settings()` reads: region is a flat
+        list, delay and universe nest under the region.
+        """
+        pairs = yaml.safe_load(const.SCOPES_PATH.read_text(encoding="utf-8"))["scopes"]
+
+        regions = sorted({p["region"] for p in pairs})
+        delays, universes = {}, {}
+        for pair in pairs:
+            delays.setdefault(pair["region"], set()).add(pair["delay"])
+            universes.setdefault(pair["region"], set()).update(pair["universes"])
+
+        def choice(value):
+            return {"value": value, "label": str(value)}
+
+        return {
+            "actions": {
+                "POST": {
+                    "settings": {
+                        "children": {
+                            "instrumentType": {
+                                "choices": {"EQUITY": [choice("EQUITY")]}
+                            },
+                            "region": {
+                                "choices": {
+                                    "instrumentType": {
+                                        "EQUITY": [choice(r) for r in regions]
+                                    }
+                                }
+                            },
+                            "delay": {
+                                "choices": {
+                                    "instrumentType": {
+                                        "EQUITY": {
+                                            "region": {
+                                                r: [choice(d) for d in sorted(delays[r])]
+                                                for r in regions
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            "universe": {
+                                "choices": {
+                                    "instrumentType": {
+                                        "EQUITY": {
+                                            "region": {
+                                                r: [choice(u) for u in sorted(universes[r])]
+                                                for r in regions
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        }
 
     # -- the scenario -------------------------------------------------------
 
@@ -385,6 +458,15 @@ def _make_handler(mock):
             return json.loads(self.rfile.read(length))
 
         # -- verbs --------------------------------------------------------
+
+        def do_OPTIONS(self):
+            path = urlparse(self.path).path
+            mock.record("OPTIONS", path)
+
+            if path == "/simulations":
+                self._send(200, mock.settings_payload())
+            else:
+                self._send(404, {"detail": "not found"})
 
         def do_POST(self):
             path = urlparse(self.path).path

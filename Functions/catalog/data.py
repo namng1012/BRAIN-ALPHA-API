@@ -12,6 +12,7 @@ the caller rather than owning one, because the login budget (5 per minute,
 
 import os
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -93,6 +94,162 @@ class CatalogAPI:
             f"instrumentType={const.INSTRUMENT_TYPE}&region={scope['region']}"
             f"&delay={scope['delay']}&universe={scope['universe']}"
         )
+
+
+def scopes_yaml_text(data: CatalogAPI, fetched_at: str) -> str:
+    """Render the scope snapshot of the platform as the text of scopes.yaml.
+
+    The shape is the one the file has always had: one entry per (region, delay)
+    with the universes legal for that pair, plus the counts that let a reader
+    check the file against itself. The `ALL` region is left out, for the reason
+    the file documents: it is a size partition of the platform, not a market,
+    and its universe names are not usable anywhere else.
+
+    The regions and the delays are sorted, so the same platform state always
+    renders to the same text — which is what makes "has the platform changed?"
+    answerable by comparing text. The API lists them in its own order, which is
+    not this one.
+    """
+    s = data.settings()
+    regions = s["region"][const.INSTRUMENT_TYPE]
+    delays = s["delay"][const.INSTRUMENT_TYPE]["region"]
+    universes = s["universe"][const.INSTRUMENT_TYPE]["region"]
+
+    pairs = []
+    for region in regions:
+        name = region["value"]
+        if name == "ALL":
+            continue
+        for delay in sorted(delays.get(name, []), key=lambda d: d["value"]):
+            # The universes are sorted, like the regions and the delays: the
+            # file is a snapshot, and a snapshot that lists the same scopes in
+            # the same order every time is one whose text can be compared
+            # against the old one.
+            pairs.append((name, delay["value"], sorted(
+                u["value"] for u in universes.get(name, [])
+            )))
+
+    # The pairs are sorted by region and delay, so the same platform state
+    # always renders to the same text. The API lists them in its own order,
+    # which is not this one.
+    pairs.sort(key=lambda p: (p[0], p[1]))
+
+    lines = [
+        "# Valid simulation scopes of the WorldQuant BRAIN API.",
+        "#",
+        "# Source: OPTIONS /simulations -> actions.POST.settings.children",
+        f"# Fetched: {fetched_at}",
+        "#",
+        "# `instrumentType` is a platform constant (\"EQUITY\"), so the scope space is",
+        "# spanned by region / delay / universe only.",
+        "#",
+        "# A scope is the triple (region, delay, universe). The platform publishes its",
+        "# settings as a tree (universe under region under delay), and this file keeps",
+        "# that shape: one entry per (region, delay), each listing the universes legal",
+        "# for that pair. So a draw is region -> delay -> universe, and every triple",
+        "# reachable that way is legal by construction — there is nothing to validate",
+        "# after the draw.",
+        "#",
+        "# The universe set of a region is the same at every delay it supports",
+        "# (verified for all 11 regions), so the tree below carries no information the",
+        "# flat list did not, and the (region, delay) pair is the unit that matters.",
+        "#",
+        "# `ALL` region is excluded: it is not an equity market region but a size",
+        "# partition of the whole platform, and its universes (LARGE / MEDIUM / SMALL)",
+        "# are not usable universe names for any other region.",
+        "#",
+        "# A universe name is NOT globally unique (e.g. TOP3000 exists for both USA and",
+        "# GLB), so a scope must always be carried as the full triple.",
+        "#",
+        "# NOTE: this is a snapshot of a moving catalog. The platform may add scopes",
+        "# later; re-check the API before relying on the count. A run with",
+        "# LOGIN_ALLOW=True refreshes this file from OPTIONS /simulations before it",
+        "# fetches the catalog (see CatalogBuilder.refresh).",
+        "",
+    ]
+
+    region_names = sorted({p[0] for p in pairs})
+    universe_names = sorted({u for p in pairs for u in p[2]})
+    combinations = sum(len(p[2]) for p in pairs)
+    delays_seen = sorted({p[1] for p in pairs})
+    lines += [
+        "counts:",
+        f"  regions: {len(region_names)}",
+        f"  delays: {len(delays_seen)}",
+        f"  universe_names: {len(universe_names)}",
+        f"  region_delay_pairs: {len(pairs)}",
+        f"  valid_scope_combinations: {combinations}",
+        "",
+        "# One entry per (region, delay): the universes legal for that pair.",
+        "scopes:" if pairs else "scopes: []",
+    ]
+    for region, delay, unis in pairs:
+        lines += [
+            f"  - region: {region}",
+            f"    delay: {delay}",
+            "    universes:",
+        ]
+        lines += [f"      - {u}" for u in unis]
+
+    lines += [
+        "",
+        f"# How many of the {len(pairs)} (region, delay) pairs each region contributes."
+        " Useful for",
+        "# reporting the sampling distribution, and for spotting a region the platform",
+        "# has retired.",
+        "region_delay_pairs_by_region:" if region_names
+        else "region_delay_pairs_by_region: {}",
+    ]
+    for region in region_names:
+        n = sum(1 for p in pairs if p[0] == region)
+        lines.append(f"  {region}: {n}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _scope_body(text: str) -> str:
+    """The part of the snapshot that says what the scopes are.
+
+    The header of the file carries the time of the fetch, which is not part
+    of what the file says — so a snapshot that says the same scopes is the
+    same snapshot, whatever its timestamp is.
+    """
+    body = []
+    for line in text.splitlines():
+        if line.startswith("# Fetched:"):
+            continue
+        body.append(line)
+    return "\n".join(body)
+
+
+def refresh_scopes_file(data: CatalogAPI, path: Path | None = None,
+                        fetched_at: str | None = None) -> bool:
+    """Rewrite the scope snapshot when the platform no longer agrees with it.
+
+    Returns True when the file was rewritten, False when the platform still
+    says the same thing — the common case, and the reason the file is left
+    alone in it: a file that changes on every run is a file nobody can read
+    a diff of.
+
+    The comparison is between the SCOPES, not between the whole texts: the
+    timestamp of the fetch is part of the file but not part of what it says,
+    and a fresh timestamp on every run would make every run dirty the working
+    tree for no reason. So the file keeps the timestamp of the fetch that
+    actually changed the scope list.
+
+    The file is only a snapshot of what the platform accepts, so letting it
+    drift is what makes a run draw a scope the platform no longer has — the
+    alpha is built and then rejected by POST /simulations. Refreshing it
+    costs one read-only request and no login.
+    """
+    path = const.SCOPES_PATH if path is None else path
+    stamp = fetched_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    text = scopes_yaml_text(data, stamp)
+    if path.exists() and _scope_body(path.read_text(encoding="utf-8")) == _scope_body(text):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return True
 
 
 class BrainData(CatalogAPI):
@@ -182,7 +339,7 @@ class CatalogBuilder:
         self,
         min_coverage: float,
         refetch_stale: bool = True,
-        scopes_path: Path = const.SCOPES_PATH,
+        scopes_path: Path | None = None,
         max_value_score: float | None = None,
         min_value_score: float | None = None,
     ):
@@ -190,17 +347,33 @@ class CatalogBuilder:
         self.max_value_score = max_value_score
         self.min_value_score = min_value_score
         self.refetch_stale = refetch_stale
+        self.scopes_path = const.SCOPES_PATH if scopes_path is None else scopes_path
         # The file holds one entry per (region, delay) with its legal
         # universes, so a scope is a universe drawn from a pair. The flat list
         # of scopes is what the cache and the catalog requests need, because a
         # scope is identified by the full triple.
-        self.pairs = yaml.safe_load(scopes_path.read_text(encoding="utf-8"))["scopes"]
+        self.pairs = yaml.safe_load(self.scopes_path.read_text(encoding="utf-8"))["scopes"]
         self.scopes = [
             {"region": pair["region"], "delay": pair["delay"], "universe": universe}
             for pair in self.pairs
             for universe in pair["universes"]
         ]
         self.cache = CatalogCache()
+
+    def reload_scopes(self) -> None:
+        """Read the scope snapshot again, after the file was rewritten.
+
+        The builder reads the file once, at its start. A run that refreshes
+        the snapshot from the platform has to tell the builder about it, or the
+        run would keep drawing from the scopes the file had before the
+        refresh — the ones the platform may no longer accept.
+        """
+        self.pairs = yaml.safe_load(self.scopes_path.read_text(encoding="utf-8"))["scopes"]
+        self.scopes = [
+            {"region": pair["region"], "delay": pair["delay"], "universe": universe}
+            for pair in self.pairs
+            for universe in pair["universes"]
+        ]
 
     def needs_download(self) -> bool:
         """True when some scope is absent from disk, i.e. the run will need auth."""
@@ -422,6 +595,33 @@ class CatalogBuilder:
         cache.close()
         return frame
 
+    def refresh(self, data: BrainData | None) -> bool:
+        """Bring the scope snapshot back in line with the platform.
+
+        The scope file is a snapshot of what the platform accepts, and it
+        drifts: a region the platform has retired stays in the file until
+        somebody edits it, and a run that draws it builds an alpha the
+        platform then rejects with a 400. Reading the live scope list costs
+        one read-only request and no login.
+
+        The builder is told to read the file again, so the run draws from the
+        scopes the platform has NOW — not from the ones the file held when
+        the builder was made.
+
+        `data` is None on an offline run: there is no session, so there is
+        nothing to ask, and the snapshot stays as it is. An offline run
+        therefore runs against a scope set that may be out of date, which is
+        the price of not having a session to check it with.
+
+        Returns True when the file was rewritten.
+        """
+        if data is None:
+            return False
+        changed = refresh_scopes_file(data, self.scopes_path)
+        if changed:
+            self.reload_scopes()
+        return changed
+
     def run(self, data: BrainData | None) -> list[tuple[str, int, int]]:
         """Bring every scope onto disk, fetching the missing and the expired ones.
 
@@ -429,6 +629,11 @@ class CatalogBuilder:
         so the caller decides how to report it.
         """
         totals = []
+
+        # The scope snapshot is refreshed first, so a scope the platform has
+        # just added is fetched here instead of being missing from the run,
+        # and a scope it has retired is not fetched at all.
+        self.refresh(data)
 
         # Resolved once: every scope past the cadence is treated as a miss, so the
         # age is not re-read from disk once per scope per field type.

@@ -6179,3 +6179,45 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** (1) Có sửa `config/scopes.yaml` + xoá `cache/TWN_1_*` không? (2) Có làm cơ chế refresh snapshot từ `OPTIONS /simulations` khi `LOGIN_ALLOW=True` không? (3) `akRr791v` sharpe -2.39 lọt vào potential do dùng `abs(sharpe)` — có đúng ý không?
 
 **Sentiment:** 8 — run online đầu tiên sau refactor per-alpha scope; phát hiện được lỗi thật (scope catalog lỗi thời ⇒ 10% alpha chết), nhưng chưa sửa vì user yêu cầu "KHÔNG CODE".
+
+## 2026-11-24T16:52:00Z | chat-summary | score: 8
+
+**Request:** "A + B" (vá `config/scopes.yaml` + refresh từ API), "cho phép tải 2 scope mới", "xóa" cache TWN, "redteam trước khi xóa", "làm cả 6 bước".
+
+**Outcome:** Xong cả 6 bước.
+1. **`config/scopes.yaml`**: bỏ `TWN` (delay 1, TOP100/TOP500), thêm `AMR` (delay 0 + 1, TOP600); `counts` → `region_delay_pairs: 17`, `universe_names: 18→17` (TOP100 chỉ thuộc TWN), `valid_scope_combinations: 41` (không đổi); timestamp fetch mới. **Verify: set scope khớp API live tuyệt đối (41/41, set bằng nhau).**
+2. **Xoá `cache/TWN_1_TOP100/`, `cache/TWN_1_TOP500/`** (mỗi scope 28K). Cache 39 scope; đã tải thêm `AMR_0_TOP600` + `AMR_1_TOP600` (2 scope × 2 endpoint) ⇒ cache 41 scope.
+3. **Refresh (B)**: `Functions/catalog/data.py` thêm `scopes_yaml_text()` + `refresh_scopes_file()` + `CatalogBuilder.refresh()` + `reload_scopes()`. `CatalogBuilder.run()` gọi `refresh(data)` **trước** khi duyệt scope.
+4. **Test**: `tests/test_scope_refresh.py` mới (11 test). Full suite **511 passed, 1 skipped** (baseline 501 ⇒ +11, 0 fail).
+5. **Docs**: `Docs/data-description.md`, `Docs/data-field-sampling.md`, `Docs/notify.md`, `Docs/Brain-Instruction-Code.md`, `README.md`.
+6. **Diary**: `methodology.md` + `code-technique.md` + entry này.
+
+**Quyết định thiết kế quan trọng (đã đổi giữa chừng):** refresh **không** đặt ở pipeline (`RunLogic.refresh_scopes`) — thử rồi, **phá 15 test** vì mọi test end-to-end phải cô lập một request mạng. Chuyển vào `CatalogBuilder` ⇒ `FakeBuilder` thay thế hoàn toàn ⇒ test cũ pass không cần sửa. `mock_brain` thêm `do_OPTIONS` + `settings_payload()` (dựng cây settings từ `config/scopes.yaml`).
+
+**Bug phát hiện khi verify:** so *toàn bộ text* làm mỗi run dirty git vì timestamp đổi. Sửa: so *phần scope* (`_scope_body` bỏ dòng `# Fetched:`) ⇒ file giữ timestamp của lần fetch **thực sự đổi scope**. Verify: `refresh_scopes_file()` trả `False` và file **không đổi** (2 lần liên tiếp).
+
+**Files touched:**
+- `config/scopes.yaml` (sửa nội dung)
+- `Functions/catalog/data.py` (refresh machinery)
+- `Functions/testing/mock_brain.py` (`OPTIONS /simulations`)
+- `tests/test_scope_refresh.py` (mới)
+- `Docs/data-description.md`, `Docs/data-field-sampling.md`, `Docs/notify.md`, `Docs/Brain-Instruction-Code.md`, `README.md`
+- `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** (1) `akRr791v` sharpe -2.39 lọt vào `potential` do biên `abs(sharpe)` — có đúng ý không? (2) Chưa chạy lại run online 20 alpha để xác nhận 20/20.
+
+**Sentiment:** 8 — sửa được một lớp lỗi kiến trúc có số đo đứng sau (10% alpha chết), test tăng 501→511, 0 fail.
+
+## 2026-11-25T00:22:00Z | chat-summary | score: 6
+
+**Request:** "1. chạy lại 20 alpha" (sau khi vá scope) + "2. đã đúng ý tôi" (giữ biên `abs(sharpe)`).
+
+**Outcome:** Run online 20 alpha `MODE=regular` xong: **20/20 alpha có kết quả, 0 alpha chết** (trước: 2 chết vì `TWN`). Scope đa dạng: 10 region, delay 0/1 (8/12), 15 scope distinct, `TWN` 0 dòng, `AMR` 3 dòng. Tất cả 20 rơi vào `sharpe_below_threshold`; max `|sharpe|` = 0.65 (ngưỡng regular 2.0/1.58) ⇒ 0 ứng viên. Biên `abs(sharpe)` giữ nguyên theo xác nhận của operator.
+
+**Phát hiện:** run qua nửa đêm (23:57 → 00:20) ⇒ dòng CSV của run nằm ở **hai** thư mục ngày (`results/2026-11-24/` 1 dòng, `results/2026-11-25/` 19 dòng). Hành vi cố ý; phân tích phải gộp.
+
+**Files touched:** `results/2026-11-24/*` (run cũ + 1 dòng run mới), `results/2026-11-25/*` (mới, 19 dòng), `Diary/methodology.md`, `Diary/conversation-log.md`.
+
+**Open questions:** mode mới `theme-regular` (giống `theme` nhưng threshold như `regular`) — chờ operator chọn branch CSV: (A) tách `theme_regular_potential_D0/_D1` hay (B) dùng chung `regular_potential_D0/_D1`.
+
+**Sentiment:** 6 — xác nhận lỗi scope đã hết, nhưng không có ứng viên nào nên con số báo cáo không đổi.

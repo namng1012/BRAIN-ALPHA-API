@@ -32,27 +32,30 @@ Lưu ý: `region` nest 1 cấp dưới `instrumentType`, còn `delay` và `unive
 | ASI | 1 | MINVOL1M, MINVOL10M, TOP500 |
 | CHN | 0, 1 | TOP2000U |
 | KOR | 1 | TOP600 |
-| TWN | 1 | TOP500, TOP100 |
+| AMR | 1, 0 | TOP600 |
 | HKG | 1 | TOP800, TOP500 |
 | IND | 1 | TOP500 |
 | DEU | 1, 0 | TOP500 |
 | GBR | 1, 0 | TOP700 |
 
-Tổng: **12 region**, **30 cặp (region, universe)**, **44 scope** hợp lệ (mỗi region nhân với số delay của nó).
+Tổng: **12 region**, **17 cặp (region, delay)**, **41 scope** hợp lệ ngoài `ALL` (mỗi cặp nhân với số universe của nó).
+
+> **Đã đổi (2026-11-24):** platform gỡ `TWN` và thêm `AMR`. `TWN` còn nằm trong `config/scopes.yaml` cũ và đã làm một run mất 2/20 alpha với `HTTP 400: Region TWN is not available`. Xem `Docs/data-field-sampling.md` §"snapshot" cho cơ chế refresh.
 
 ### Cảnh báo: tên universe KHÔNG phải là khoá duy nhất
 
-Trong 30 cặp trên chỉ có **21 tên universe distinct** — cùng một tên xuất hiện ở nhiều region với ý nghĩa khác nhau:
+Trong các cặp trên chỉ có **17 tên universe distinct** — cùng một tên xuất hiện ở nhiều region với ý nghĩa khác nhau:
 
 | Universe name | Xuất hiện ở region |
 |---|---|
 | `TOP3000` | ALL, USA, GLB |
 | `MINVOL1M` | GLB, ASI |
 | `MINVOL10M` | GLB, ASI |
-| `TOP500` | USA, ASI, TWN, HKG, IND, DEU |
+| `TOP500` | USA, ASI, HKG, IND, DEU |
+| `TOP600` | KOR, AMR |
 | `TOP3000` / `TOP500` | **không có** ở EUR (EUR dùng `TOP2500`, `TOP1200`, `TOP800`, `TOP400`, `TOPCS1600`) |
 
-`TOP500` chẳng hạn là 6 scope khác nhau ở 6 region khác nhau. Unit of analysis phải là **tuple đầy đủ** `(region, delay, universe)`, không phải tên universe.
+`TOP500` chẳng hạn là 5 scope khác nhau ở 5 region khác nhau. Unit of analysis phải là **tuple đầy đủ** `(region, delay, universe)`, không phải tên universe.
 
 ## 2. Snapshot catalog — scope `EQUITY / USA / delay 1 / TOP3000`
 
@@ -180,6 +183,8 @@ uv run main.py
 | `False` | chỉ đọc cache. Scope thiếu cache → dừng, không tải. Scope quá hạn vẫn được dùng nguyên trạng |
 | `True` | tải scope thiếu cache **và** scope quá hạn (`CATALOG_MAX_AGE_SECONDS` = 15 ngày) |
 
+**Refresh snapshot (mới, 2026-11-24):** một run `LOGIN_ALLOW=True` đọc `OPTIONS /simulations` **một lần** trước khi tải catalog và ghi lại `config/scopes.yaml` nếu platform đã đổi (region mới, region bị gỡ). Chi phí: 1 request read-only, **không** tốn login. Run `LOGIN_ALLOW=False` không refresh — không có session thì không có gì để hỏi, và snapshot cũ vẫn dùng được.
+
 Sau khối login, `main.py` xử lý bảng operator **trước** catalog (xem `Docs/all-operators.md` §7.2): CSV có trên đĩa thì load, không có thì fetch nếu `LOGIN_ALLOW = True`, còn không thì báo lỗi và dừng.
 
 **Cấu trúc `main.py`:** toàn bộ hằng số của một run nằm trong **một dict `config`**, ngay đầu `main()` — không phải ở module level nữa. `main()` chia thành mười khối, mỗi khối có header comment đánh số: (1) catalog, (2) session, (3) bảng operator, (4) catalog trên đĩa, (5) scope của run, (6) builder, (7) submit pipeline, (8) các alpha, (9) kết thúc submit pipeline, (10) mail tổng kết.
@@ -190,7 +195,7 @@ Ngoài `main()`, `main.py` còn chứa `RunTrigger` + `_build_trigger_app()` + `
 
 In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operator đã load hoặc ghi, scope cache hết hạn sớm nhất, pool field theo type, rồi từng alpha (expression, payload JSON, bản readable, description).
 
-Để đổi tập scope: sửa key `scopes` trong `config/scopes.yaml`. File này là **snapshot** của `OPTIONS /simulations` — một scope mà platform đã bỏ sẽ làm request catalog fail chứ không bị bỏ qua âm thầm.
+Để đổi tập scope: sửa key `scopes` trong `config/scopes.yaml`. File này là **snapshot** của `OPTIONS /simulations`, và một run online **tự refresh nó** trước khi tải catalog — nên một scope platform đã bỏ sẽ không còn làm run sinh alpha rồi bị `POST /simulations` từ chối với `HTTP 400`. Run offline không refresh (không có session), nên snapshot của nó có thể cũ.
 
 `instrumentType` không nằm trong scope vì `OPTIONS /simulations` chỉ publish **một** giá trị (`EQUITY`) — nó là hằng số nền tảng, đặt tại `Functions/constants.py` (`INSTRUMENT_TYPE`) và được chèn tự động khi dựng query.
 

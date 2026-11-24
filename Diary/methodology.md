@@ -3971,3 +3971,49 @@ Ngưỡng `T` theo (mode, delay): `theme` = 1.0 mọi delay; `regular` D0 = 2.0;
 **Impact on reported results:** Run 2026-11-24 22:33–23:01 mất 2/20 alpha (10%) vào lỗi TWN. Sau khi vá, cùng code sẽ cho 20/20 alpha có kết quả, và phân bố scope sẽ thay `TWN_1_TOP100` bằng các scope của `AMR`.
 
 **Sentiment:** 8 — ảnh hưởng trực tiếp số alpha đo được, và phơi ra một lớp lỗi kiến trúc (snapshot tĩnh vs catalog di động).
+
+## 2026-11-24T16:48:57Z | methodology | score: 9
+
+**Decision:** `config/scopes.yaml` **tự refresh** từ `OPTIONS /simulations` ở mỗi run online, thay vì là snapshot tĩnh vá tay.
+
+**Vì sao (số đo, không phải suy đoán):**
+- Run 2026-11-24 22:33–23:01: **2/20 alpha chết** với `HTTP 400: Region TWN is not available` — `TWN` đã bị platform gỡ từ 2026-10-22 nhưng còn trong file.
+- Platform đồng thời **thêm `AMR`** (delay 0 + 1, `TOP600`) — region hợp lệ mà file không có ⇒ không bao giờ được vẽ tới.
+- Tổng số scope **không đổi** (41 → 41: mất `TWN_1_TOP100` + `TWN_1_TOP500`, thêm `AMR_0_TOP600` + `AMR_1_TOP600`). ⇒ **đếm số không phát hiện được lỗi**; phải so *set* scope.
+- `TriggerKnobs.valid_regions()` đọc cùng file ⇒ mail `REGION=AMR` bị từ chối, mail `REGION=TWN` được chấp nhận rồi sinh alpha chết.
+
+**Quyết định thiết kế:** refresh nằm trong `CatalogBuilder.run()` (trước khi duyệt scope), **không** nằm ở pipeline. Lý do:
+- Builder là chủ sở hữu tập scope và là nơi duy nhất biết `data` (session) có sống hay không.
+- Refresh **trước** khi duyệt scope ⇒ một scope platform vừa thêm được tải luôn trong chính run đó; một scope bị gỡ không được tải.
+- Run offline (`data=None`) không refresh: không có session ⇒ không có gì để hỏi ⇒ snapshot cũ vẫn dùng được, tính tái lập giữ nguyên.
+
+**Chi phí:** 1 request read-only, **0 login**. File chỉ được ghi khi nội dung khác — file đổi mỗi run là file không ai đọc diff được.
+
+**Alternatives considered:**
+- Vá tay file, không refresh — nhanh hơn, nhưng lỗi tái diễn mỗi khi platform đổi scope (đã xảy ra đúng một lần trong ~1 tháng).
+- Bỏ file, dựng pool từ API mỗi run — triệt để nhất, nhưng phụ thuộc session sống ⇒ **run offline mất pool**, mất tính tái lập.
+- Refresh ở pipeline (`RunLogic.refresh_scopes`) — đã thử, **phá 15 test** vì mọi test end-to-end phải cô lập một request mạng. Đặt trong builder ⇒ `FakeBuilder` thay thế hoàn toàn ⇒ test cũ pass không cần sửa.
+
+**Quy ước render (chốt):** region, delay, universe đều **sort alphabet**; `ALL` loại khỏi. Sắp xếp làm cho cùng một trạng thái platform luôn render ra cùng một text ⇒ so sánh text chính là so sánh trạng thái.
+
+**Impact on reported results:** sau thay đổi, cùng code cho **20/20 alpha có kết quả** thay vì 18/20; phân bố scope thay `TWN_1_TOP100` bằng `AMR_*.TOP600`. Số đo lịch sử trong `Diary/methodology.md` (đo trên 41 scope có TWN) **không tái kiểm chứng được** vì `cache/TWN_1_*` đã bị xoá.
+
+**Sentiment:** 9 — sửa một lớp lỗi kiến trúc, không chỉ một triệu chứng; ảnh hưởng trực tiếp số alpha đo được, và có số đo (10% alpha chết) đứng sau quyết định.
+
+## 2026-11-25T00:22:00Z | methodology | score: 8
+
+**Decision:** Xác nhận bằng run online 20 alpha (`MODE=regular`, `ALPHA_COUNT=20`, `FIELD_COUNTS=(2,)`) rằng vá scope đã hết lỗi `HTTP 400`.
+
+**Kết quả đo (20/20 alpha có kết quả, không alpha nào chết vì scope):**
+- Run trước (2026-11-24 22:35–23:01): **2/20 alpha chết** với `POST /simulations → HTTP 400 {"region":["Region TWN is not available."]}`.
+- Run sau (2026-11-24 23:57 → 2026-11-25 00:20): **0/20 alpha chết**; `outcome` của cả 20 đều là `sharpe_below_threshold`.
+- Phân bố scope: **10 region** (`AMR 3, USA 3, KOR 4, HKG 1, EUR 1, GBR 2, DEU 2, IND 1, ASI 2, GLB 1`), delay `0: 8 / 1: 12`, **15 scope distinct**.
+- `TWN`: 0 dòng. `AMR`: 3 dòng (region mới đã được vẽ tới ⇒ snapshot đã đúng).
+
+**Điểm đáng lưu ý — run qua nửa đêm:** run bắt đầu 23:57 và kết thúc 00:20, nên `ResultStore._paths()` resolve thư mục theo **ngày lúc ghi dòng**: 1 alpha (23:57) vào `results/2026-11-24/`, 19 alpha vào `results/2026-11-25/`. Đây là hành vi cố ý (không nên gộp file của hai ngày), nhưng **phân tích phải gộp cả hai thư mục** — đọc một thư mục sẽ báo sai số alpha.
+
+**max |sharpe| = 0.65** (ngưỡng `regular` là 2.0 ở D0, 1.58 ở D1) ⇒ 0 ứng viên. Đây là kết quả đo của alpha, không phải lỗi pipeline: chưa alpha nào từng đạt ngưỡng 1.0 trong bất kỳ run nào của dự án.
+
+**Impact on reported results:** xác nhận vá scope có hiệu lực (2 alpha chết → 0). Số alpha ứng viên vẫn là 0, nên **không có con số nào trong báo cáo thay đổi** — chỉ có số alpha đo được (18/20 → 20/20).
+
+**Sentiment:** 8 — đóng được một lỗi có số đo trước/sau rõ ràng, và phát hiện ra hành vi "run qua nửa đêm" mà phải nói ra vì nó làm phân tích dễ sai.

@@ -80,7 +80,7 @@ Functions/
 ├── trigger/            # RunTrigger, MailTrigger, TriggerServer, SystemdService, knobs
 ├── utils/              # IntegerSampler, FloatSampler
 └── testing/            # fake platform cho test offline
-config/scopes.yaml      # snapshot của OPTIONS /simulations (41 scope)
+config/scopes.yaml      # snapshot của OPTIONS /simulations (41 scope, tự refresh khi run online)
 cache/                  # catalog .npz + operators.csv (gitignored)
 results/                # CSV kết quả + trace, chia theo ngày (gitignored)
 │   └── 2026-11-15/       # folder của một ngày (UTC+7): 5 CSV outcome, alphas/,

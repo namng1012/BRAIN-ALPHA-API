@@ -147,11 +147,15 @@ Chỉ stage 5 là random; stage 1–4 deterministic. Toàn bộ chi phí nằm �
 
 `CatalogBuilder` nhận `BrainData` qua tham số thay vì kế thừa, vì platform giới hạn login (5/phút, 25/ngày) và class này phải dựng được với `data=None` cho đường offline.
 
-### 3.2 Scope định nghĩa tĩnh
+### 3.2 Scope: snapshot tự refresh
 
 `config/scopes.yaml` là **snapshot** của `OPTIONS /simulations` (41 scope). Một scope mà platform đã bỏ sẽ làm request catalog fail chứ không bị bỏ qua âm thầm — đây là hành vi cố ý.
 
-**Cấu trúc file:** một entry cho mỗi cặp `(region, delay)`, mỗi entry liệt kê `universes` hợp lệ của cặp đó — 16 entry, bung ra 41 scope. `CatalogBuilder` bung ra danh sách phẳng 41 scope vì cache và request catalog đều định danh scope bằng bộ ba đầy đủ. Cấu trúc 3 tầng khớp với cách API publish settings, và nó là hình thái của draw: region → cặp (region, delay) → universe.
+**Refresh (thêm 2026-11-24):** `CatalogBuilder.run()` gọi `refresh(data)` **trước** khi duyệt scope. Run online (`data` khác None) đọc `OPTIONS /simulations` một lần và ghi lại file nếu platform đã đổi; `CatalogBuilder.reload_scopes()` đọc lại file nên run vẽ từ scope của platform **hiện tại**, và một scope platform vừa thêm được tải luôn trong chính run đó. Run offline (`data=None`) không refresh: không có session thì không có gì để hỏi.
+
+Chi phí: 1 request read-only, 0 login. File chỉ được ghi khi nội dung khác — file đổi mỗi run là file không ai đọc diff được.
+
+**Cấu trúc file:** một entry cho mỗi cặp `(region, delay)`, mỗi entry liệt kê `universes` hợp lệ của cặp đó — 17 entry, bung ra 41 scope. `CatalogBuilder` bung ra danh sách phẳng 41 scope vì cache và request catalog đều định danh scope bằng bộ ba đầy đủ. Cấu trúc 3 tầng khớp với cách API publish settings, và nó là hình thái của draw: region → cặp (region, delay) → universe.
 
 ### 3.3 Vì sao lọc trước, tách sau
 

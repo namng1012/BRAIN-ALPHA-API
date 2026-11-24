@@ -1,7 +1,7 @@
 # Valid simulation scopes of the WorldQuant BRAIN API.
 #
 # Source: OPTIONS /simulations -> actions.POST.settings.children
-# Fetched: 2026-10-22T09:14:00Z
+# Fetched: 2026-11-24T16:49:58+00:00
 #
 # `instrumentType` is a platform constant ("EQUITY"), so the scope space is
 # spanned by region / delay / universe only.
@@ -25,17 +25,27 @@
 # GLB), so a scope must always be carried as the full triple.
 #
 # NOTE: this is a snapshot of a moving catalog. The platform may add scopes
-# later; re-check the API before relying on the count.
+# later; re-check the API before relying on the count. A run with
+# LOGIN_ALLOW=True refreshes this file from OPTIONS /simulations before it
+# fetches the catalog (see CatalogBuilder.refresh).
 
 counts:
   regions: 11
   delays: 2
-  universe_names: 18
-  region_delay_pairs: 16
+  universe_names: 17
+  region_delay_pairs: 17
   valid_scope_combinations: 41
 
 # One entry per (region, delay): the universes legal for that pair.
 scopes:
+  - region: AMR
+    delay: 0
+    universes:
+      - TOP600
+  - region: AMR
+    delay: 1
+    universes:
+      - TOP600
   - region: ASI
     delay: 1
     universes:
@@ -61,18 +71,18 @@ scopes:
   - region: EUR
     delay: 0
     universes:
-      - TOP400
-      - TOP800
       - TOP1200
       - TOP2500
+      - TOP400
+      - TOP800
       - TOPCS1600
   - region: EUR
     delay: 1
     universes:
-      - TOP400
-      - TOP800
       - TOP1200
       - TOP2500
+      - TOP400
+      - TOP800
       - TOPCS1600
   - region: GBR
     delay: 0
@@ -102,34 +112,30 @@ scopes:
     delay: 1
     universes:
       - TOP600
-  - region: TWN
-    delay: 1
-    universes:
-      - TOP100
-      - TOP500
   - region: USA
     delay: 0
     universes:
-      - TOP200
-      - TOP500
       - TOP1000
+      - TOP200
       - TOP2000
       - TOP3000
+      - TOP500
       - TOPSP500
   - region: USA
     delay: 1
     universes:
-      - TOP200
-      - TOP500
       - TOP1000
+      - TOP200
       - TOP2000
       - TOP3000
+      - TOP500
       - TOPSP500
 
-# How many of the 16 (region, delay) pairs each region contributes. Useful for
+# How many of the 17 (region, delay) pairs each region contributes. Useful for
 # reporting the sampling distribution, and for spotting a region the platform
 # has retired.
 region_delay_pairs_by_region:
+  AMR: 2
   ASI: 1
   CHN: 2
   DEU: 2
@@ -139,5 +145,4 @@ region_delay_pairs_by_region:
   HKG: 1
   IND: 1
   KOR: 1
-  TWN: 1
   USA: 2

@@ -426,7 +426,7 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 
 | Knob | Kiểu | Ví dụ | Nguồn giá trị hợp lệ |
 |---|---|---|---|
-| `REGION` | list | `REGION=USA,EUR` | 11 region của `config/scopes.yaml` |
+| `REGION` | list | `REGION=USA,EUR` | 11 region của `config/scopes.yaml` (`AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA`) |
 | `THEME_FIELD` | list | `THEME_FIELD=model,news` | 16 `categoryid` của `Docs/categoryid.md` |
 | `MODE` | enum | `MODE=theme` / `MODE=regular` | `theme` hoặc `regular` |
 | `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3 (n lá cần n-1 join, budget operator là 14) |

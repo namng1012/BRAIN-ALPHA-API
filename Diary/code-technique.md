@@ -3211,3 +3211,20 @@ The decision procedure is the second half: a precedence *list* says which rule w
 **Reusable in:** mọi nơi có 2 thứ tự bốc cho ra phân phối khác nhau (ví dụ thứ tự bốc feature và thứ tự bốc transform).
 
 **Sentiment:** 6 - kỹ thuật gọn, nhưng tỉ lệ 70/30 là lựa chọn của operator chứ không tự nhiên ra từ dữ liệu.
+
+## 2026-11-24T16:48:57Z | code-technique | score: 7
+
+**Where:** `Functions/catalog/data.py` — `scopes_yaml_text`, `refresh_scopes_file`, `CatalogBuilder.refresh` / `reload_scopes`; `Functions/testing/mock_brain.py` — `settings_payload` + `do_OPTIONS`
+
+**Pattern:** Render một snapshot từ cây API rồi so **text** để quyết định có ghi lại không; và đặt refresh ở lớp sở hữu tập scope, không ở pipeline.
+
+**Why:**
+1. **So text, không so object.** Nếu so hai object YAML thì phải định nghĩa thứ tự key; render ra text rồi so text thì "đã đổi" và "chưa đổi" là một phép so sánh byte, và file sinh ra **tất định** (region/delay/universe đều sort) nên cùng một trạng thái platform luôn cho cùng một text. Điều này làm điều kiện "chỉ ghi khi khác" trở nên rẻ và đúng.
+2. **Đặt refresh trong `CatalogBuilder`, không trong pipeline.** Pipeline gọi mọi thứ theo thứ tự, nên refresh ở đó bắt mọi test end-to-end phải cô lập một request mạng (đo được: **15 test fail** khi đặt ở `RunLogic.refresh_scopes`). Đặt trong `CatalogBuilder.run()` thì `FakeBuilder` trong test thay thế hoàn toàn ⇒ **test cũ pass không cần sửa**. Quy tắc: *tính năng mới có side effect ra ngoài nên nằm ở lớp mà test đã thay thế được, không ở lớp điều phối.*
+3. **Mock platform phải nói được "platform chấp nhận scope nào".** `mock_brain` trước đây không có `do_OPTIONS`; thêm nó, dựng cây settings **từ `config/scopes.yaml`** ⇒ mock và project luôn nhất quán, và test con nào chạy `main.py` thật cũng đi qua đúng đường refresh.
+
+**Bài học (generalise):** khi thêm một request mạng vào đường chạy, hỏi *"lớp nào sở hữu cái mà request này cần?"* — rồi đặt feature vào đó. Đặt vào tầng điều phối là cách nhanh nhất để phá test của người khác.
+
+**Reusable in:** bất kỳ chỗ nào một file cache phải đồng bộ với nguồn sống (catalog của BRAIN, bảng operator, danh sách universe).
+
+**Sentiment:** 7 — bài học về tầng đặt feature đáng giá hơn bản thân feature; đo được (15 test) chứ không phải suy đoán.
