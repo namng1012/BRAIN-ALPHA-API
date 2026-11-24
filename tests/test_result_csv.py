@@ -18,6 +18,7 @@ and into the `total_` file of the same branch (the alphas of the day).
 
 import csv
 
+from Functions import constants as const
 from Functions.submit.result_store import ResultStore
 
 from conftest import branch_rows, day_dir, read_rows, total_rows
@@ -175,3 +176,46 @@ def test_a_regular_run_on_delay_one_writes_to_its_own_branch(results_dir):
 
     assert branch_rows(results_dir, "regular_potential_D1")
     assert branch_rows(results_dir, "regular_potential_D0") == []
+
+
+# -- the clearing of the session files -------------------------------------
+
+
+def test_the_start_of_a_run_clears_both_delays_of_the_regular_mode(results_dir):
+    """The delay of an alpha is drawn per alpha, so both branches are cleared.
+
+    A run can hold alphas of delay 0 and alphas of delay 1. A file left
+    over from an earlier run would be read as the alphas of this one.
+    """
+    store = _store(results_dir, mode="regular")
+    store.save_results(_metrics("aaa"), "original", _scope(delay=0), "add(a, b)",
+                       "potential")
+    store.save_results(_metrics("bbb"), "original", _scope(delay=1), "add(c, d)",
+                       "potential")
+
+    const.clear_session_files("regular", root=results_dir)
+
+    assert branch_rows(results_dir, "regular_potential_D0") == []
+    assert branch_rows(results_dir, "regular_potential_D1") == []
+
+
+def test_the_start_of_a_run_clears_the_fail_branch_as_well(results_dir):
+    """The fail branch holds the alphas of the run too, so it is cleared."""
+    store = _store(results_dir, mode="regular")
+    store.save_results(_metrics("aaa"), "original", _scope(delay=0), "add(a, b)",
+                       "sharpe_below_threshold")
+
+    const.clear_session_files("regular", root=results_dir)
+
+    assert branch_rows(results_dir, "fail_alphas") == []
+
+
+def test_the_start_of_a_run_leaves_the_total_files_alone(results_dir):
+    """The total file holds the day: it is only ever appended to."""
+    store = _store(results_dir, mode="regular")
+    store.save_results(_metrics("aaa"), "original", _scope(delay=0), "add(a, b)",
+                       "potential")
+
+    const.clear_session_files("regular", root=results_dir)
+
+    assert [row["alpha_id"] for row in total_rows(results_dir, "regular_potential_D0")] == ["aaa"]

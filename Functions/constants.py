@@ -211,18 +211,26 @@ def result_csv_paths(branch, now=None, root=None):
     return day / f"session_{branch}.csv", day / f"total_{branch}.csv"
 
 
-def clear_session_files(mode, delay, root=None):
+def clear_session_files(mode, root=None):
     """Empty the session file of every branch of a run, at its start.
 
     The session file holds the alphas of the run that is going on, so it
     is cleared when the run starts: a file left over from the run of
     yesterday would be read as the alphas of this one.
 
+    The delay of an alpha is drawn per alpha, so a run of the `regular` mode
+    can hold alphas of BOTH delays: every branch of the mode is cleared, not
+    the one of a delay that happened to be picked.
+
     The total file is NOT touched: it holds the day, and it is only ever
     appended to.
     """
     day = daily_results_dir(root=root)
-    for branch in (potential_branch(mode, delay), FAIL_BRANCH):
+    if mode == "regular":
+        branches = [potential_branch(mode, delay) for delay in (0, 1)]
+    else:
+        branches = [potential_branch(mode, 0)]
+    for branch in branches + [FAIL_BRANCH]:
         path = day / f"session_{branch}.csv"
         if path.exists():
             path.write_text("", encoding="utf-8")

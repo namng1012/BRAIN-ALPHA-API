@@ -6130,3 +6130,52 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** `session_theme_potential.csv` rong va `session_regular_potential_D1.csv` rong van con lai trong folder ngay — `clear_session_files` chi xoa 2 nhanh cua mode/delay hien tai, khong xoa 6 nhanh con lai. Da hoi user, chua duoc tra loi.
 
 **Sentiment:** 9 - loi nguy hiem nhat cua lượt nay khong phai la test do fail, ma la test **pass** trong khi **xoá mat du lieu cua run thật**; mot test suite ghi vao thu muc ket qua cua production la mot loai bug ma chi lo duong qua khi doc timestamp cua file.
+
+## 2026-11-24T14:32:24Z | chat-summary | score: 6
+
+**Request:** "hãy chỉ phân tích khoan code vội" — phân tích kiến trúc chuyển từ scope-per-run sang scope-per-alpha, không code.
+
+**Outcome:** Doc code hien tai (`main.py`, `Functions/generation/expression_builder.py`, `Functions/catalog/data.py`, `Functions/generation/alpha_worker.py`, `Functions/pipeline/pipeline.py`, `Functions/constants.py`, `Functions/submit/result_store.py`, `Functions/submit/dispatcher.py`) va do duoc cache. Ket luan: `draw_scope` (`main.py:423`) ve 1 region + 1 delay cho ca run, `ExpressionBuilder` giu static `self.scope` + `self.theme_field`, universe da ve per-alpha (`UNIVERSE_STREAM=83`). `DEU` toan bo la vi region+delay fix 1 lan/run. Spec moi yeu cau ve per-alpha `(region, delay, universe)` + `theme_field`. Blast radius: 6 file production + 2 file test. Do duoc: `sample_field_ids` ~0.11s/call; 123 pool doc ~0.036s; `DEU_1_TOP500` MATRIX co 6 category voi `MAX_VALUE_SCORE=4` (risk chi 1 field); `DEU_0_TOP500` MATRIX pool rong.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry nay)
+
+**Open questions:** (1) delay co ve per-alpha va `clear_session_files` co clear ca D0+D1 khong? (2) khi `THEME_FIELD=[]` va category chi 1 field (`risk` o DEU_1) thi alpha ra it field hon `FIELD_COUNTS` — loc category theo nguong hay chap nhan thieu field? (3) `theme_field` ve 1 lan/alpha hay moi leaf? (4) `REGION`=1 phan tu trong mode `theme`: region fix, delay van ve per-alpha dung khong?
+
+**Sentiment:** 6 - phan tich kien truc ton tai, co so do luong chung nguon, chua quyet dinh gi.
+
+## 2026-11-24T15:22:32Z | chat-summary | score: 8
+
+**Request:** "tôi cần trả lời những câu hỏi nào của bạn trước khi edit. eli5" — sau đó user trả lời 7 câu hỏi (delay per-alpha, category mỏng, theme_field per-leaf, REGION 1 phần tử, fallback, distinctness, coin 70/30) và duyệt kế hoạch.
+
+**Outcome:** Chuyển scope từ **per-run** sang **per-alpha**: `RunLogic.draw_scope` → `RunLogic.scope_pool`; `ExpressionBuilder` bỏ `self.scope`/`self.theme_field` static, thêm `_draw_scope` (region → delay → universe, 3 stream mới 84/85/83), `_draw_leaf` (per-leaf: type + category + id, coin 70/30 stream 86, category stream 87), `_scope_categories`, `_narrowed`, `_check_theme_field`, `pools_of`, `_pool_size`. `CatalogBuilder` thêm `categories_of` và `exclude` cho `sample_field_ids`. `clear_session_files(mode)` xoá **cả 2** nhánh D0+D1 của mode `regular`. Xoá dead code: `RunDisplay.empty_pool`, `RunLogic.SCOPE_REGION_STREAM`/`SCOPE_PAIR_STREAM` (80/81), import `IntegerSampler` ở `main.py`. Thêm 12 test mới (per-leaf draw, distinctness, THEME_FIELD error, scope_pool, clear_session_files). Full suite: **501 passed** (baseline 489).
+
+**Files touched:**
+- `Functions/catalog/data.py`
+- `Functions/generation/expression_builder.py`
+- `Functions/generation/alpha_worker.py`
+- `Functions/pipeline/pipeline.py`
+- `Functions/constants.py`
+- `main.py`
+- `tests/test_main_logic.py`, `tests/test_main_run.py`, `tests/test_main_display.py`, `tests/test_notify_offline.py`, `tests/test_run_lifecycle_mail.py`, `tests/test_result_csv.py`
+- `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/methodology.md`
+
+**Open questions:** Chưa chạy run **online** (20 alpha mode `regular`) với code mới — mới xác minh offline: 60 alpha → 24 scope khác nhau, 0 id trùng, `MIN_POOL_SIZE` theo scope, `THEME_FIELD` sai → `ValueError` rõ ràng.
+
+**Sentiment:** 8 - đây là thay đổi kiến trúc thật, đo được trước khi code, có 7 quyết định của user được chốt bằng AskQuestion và đều có test bảo vệ.
+
+## 2026-11-24T15:57:00Z | chat-summary | score: 8
+
+**Request:** "chạy online 20 alpha với mode regular"
+
+**Outcome:** Run online hoàn tất (22:33–23:01, 28 phút): `MODE=regular`, `ALPHA_COUNT=20`, `FIELD_COUNTS=(2,)`, `WORKERS=8`, `BRAIN_NOTIFY=1`. Persona xác minh thành công, 0 re-login, 0 lỗi 429, 0 alpha trùng. Kết quả: **16 `sharpe_below_threshold` + 2 `potential` + 2 `simulation_error`**. 2 ứng viên potential: `akRrK2R5` (GLB_1_TOP3000, sharpe 1.58, turnover 0.41) và `akRr791v` (CHN_1_TOP2000U, sharpe **-2.39** — lọt do biên `abs(sharpe)`). 2 lỗi đều ở `TWN_1_TOP100` → HTTP 400 `Region TWN is not available`.
+
+**Phát hiện gốc (chưa sửa):** `config/scopes.yaml` là snapshot fetch 2026-10-22 đã lỗi thời so với API. Query live `OPTIONS /simulations`: API có 12 region gồm `AMR` (mới, delay 0+1, universe TOP600) và **không có `TWN`**; file có `TWN` và thiếu `AMR`. File **tự nhất quán** (counts 11/2/18/16/41 và `region_delay_pairs_by_region` khớp đúng khối `scopes:`) — sai vì nội dung snapshot, không phải vì lỗi khai báo. `CatalogBuilder` đọc file này làm nguồn scope duy nhất (`Functions/catalog/data.py:197`), không có cơ chế refresh; `cache/TWN_1_TOP100/` + `cache/TWN_1_TOP500/` còn trên đĩa nên draw không bị `MIN_POOL_SIZE` chặn.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+- `Diary/methodology.md` (entry về snapshot scopes lỗi thời)
+
+**Open questions:** (1) Có sửa `config/scopes.yaml` + xoá `cache/TWN_1_*` không? (2) Có làm cơ chế refresh snapshot từ `OPTIONS /simulations` khi `LOGIN_ALLOW=True` không? (3) `akRr791v` sharpe -2.39 lọt vào potential do dùng `abs(sharpe)` — có đúng ý không?
+
+**Sentiment:** 8 — run online đầu tiên sau refactor per-alpha scope; phát hiện được lỗi thật (scope catalog lỗi thời ⇒ 10% alpha chết), nhưng chưa sửa vì user yêu cầu "KHÔNG CODE".

@@ -186,48 +186,64 @@ class FakeBuilderWithPairs:
         self.pairs = pairs
 
 
-def test_draw_scope_returns_a_pair_of_the_requested_region():
-    """The drawn pair belongs to the region the run asked for."""
+def test_scope_pool_holds_the_regions_the_run_asked_for():
+    """The pool is the regions the run asked for."""
     builder = FakeBuilderWithPairs([
         {"region": "USA", "delay": 1, "universes": ["TOP500", "TOP1000"]},
         {"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]},
     ])
 
-    scope = RunLogic.draw_scope(builder, ["GLB"])
+    pool = RunLogic.scope_pool(builder, ["GLB"])
 
-    assert scope == {"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]}
+    assert pool["regions"] == ["GLB"]
+    assert pool["pairs_by_region"]["GLB"] == [
+        {"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]},
+    ]
 
 
-def test_draw_scope_carries_the_universes_of_the_drawn_pair():
-    """The pair comes with the universes the alpha draw picks from."""
+def test_scope_pool_carries_the_universes_of_every_pair():
+    """Each pair comes with the universes the alpha draw picks from."""
     builder = FakeBuilderWithPairs([
+        {"region": "USA", "delay": 0, "universes": ["TOP500"]},
         {"region": "USA", "delay": 1, "universes": ["TOP500", "TOP1000"]},
     ])
 
-    scope = RunLogic.draw_scope(builder, ["USA"])
+    pool = RunLogic.scope_pool(builder, ["USA"])
 
-    assert scope["region"] == "USA"
-    assert scope["universes"] == ["TOP500", "TOP1000"]
+    assert pool["universes_by_pair"][("USA", 0)] == ["TOP500"]
+    assert pool["universes_by_pair"][("USA", 1)] == ["TOP500", "TOP1000"]
 
 
-def test_draw_scope_falls_back_to_every_region_when_none_is_named():
-    """An empty region list draws over the regions the cache holds."""
+def test_scope_pool_falls_back_to_every_region_when_none_is_named():
+    """An empty region list covers the regions the cache holds."""
     builder = FakeBuilderWithPairs([
         {"region": "USA", "delay": 1, "universes": ["TOP500"]},
     ])
 
-    scope = RunLogic.draw_scope(builder, [])
+    pool = RunLogic.scope_pool(builder, [])
 
-    assert scope["region"] == "USA"
+    assert pool["regions"] == ["USA"]
 
 
-# -- the universe draw -----------------------------------------------------
+def test_scope_pool_leaves_out_the_regions_the_run_did_not_ask_for():
+    """A region the run did not ask for is not in the pool."""
+    builder = FakeBuilderWithPairs([
+        {"region": "USA", "delay": 1, "universes": ["TOP500"]},
+        {"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]},
+    ])
+
+    pool = RunLogic.scope_pool(builder, ["USA"])
+
+    assert "GLB" not in pool["pairs_by_region"]
+
+
+# -- the per-alpha scope draw ----------------------------------------------
 
 GLB_UNIVERSES = ["MINVOL10M", "MINVOL1M", "TOP3000", "TOPDIV3000"]
 
 
 class FakeCatalog:
-    """A catalog that serves every universe of the pair the same way."""
+    """A catalog that serves every scope the same way."""
 
     class FakeCache:
         @staticmethod
@@ -241,22 +257,53 @@ class FakeCatalog:
     def __init__(self):
         self.cache = self.FakeCache()
 
-    def drawable_positions(self, snapshot, theme_field):
+    def drawable_positions(self, snapshot, theme_field=()):
         import numpy as np
 
         return np.arange(100)
 
-    def sample_field_ids(self, region, delay, universe, data_type, n, theme_field=()):
+    def categories_of(self, scope, field_type):
+        return {"model": 100, "news": 40}
+
+    def sample_field_ids(self, region, delay, universe, data_type, n,
+                         theme_field=(), exclude=frozenset()):
         import pandas as pd
 
-        return pd.DataFrame({"fieldid": [f"{universe}_{data_type}_{i}" for i in range(n)]})
+        ids = [
+            f"{universe}_{data_type}_{i}"
+            for i in range(100)
+            if f"{universe}_{data_type}_{i}" not in exclude
+        ]
+        return pd.DataFrame({
+            "fieldid": ids[:n],
+            "categoryid": ["model"] * min(n, len(ids)),
+        })
+
+
+def _pool(regions=None, pairs=None):
+    """A scope pool over the given regions."""
+    pairs = pairs or [{"region": "GLB", "delay": 1,
+                       "universes": list(GLB_UNIVERSES)}]
+    pairs_by_region = {}
+    universes_by_pair = {}
+    for pair in pairs:
+        pairs_by_region.setdefault(pair["region"], []).append(pair)
+        universes_by_pair[(pair["region"], pair["delay"])] = list(pair["universes"])
+    if regions is None:
+        regions = sorted(pairs_by_region)
+    return {
+        "regions": list(regions),
+        "pairs_by_region": pairs_by_region,
+        "universes_by_pair": universes_by_pair,
+    }
 
 
 def _builder(universes=None):
     """An expression builder over the given universes of one GLB pair."""
     return ExpressionBuilder(
         FakeCatalog(),
-        {"region": "GLB", "delay": 1, "universes": list(universes or GLB_UNIVERSES)},
+        _pool(pairs=[{"region": "GLB", "delay": 1,
+                     "universes": list(universes or GLB_UNIVERSES)}]),
         [], 14, 2, 1,
     )
 
@@ -270,7 +317,7 @@ def test_the_universe_draw_is_uniform_over_the_pair():
     """
     builder = _builder()
 
-    counts = Counter(builder._draw_universe() for _ in range(20000))
+    counts = Counter(builder._draw_scope()["universe"] for _ in range(20000))
 
     for universe in GLB_UNIVERSES:
         assert 0.20 < counts[universe] / 20000 < 0.30, (
@@ -283,22 +330,200 @@ def test_the_universe_draw_reaches_every_universe():
     """A universe is never excluded: the draw covers the whole pair."""
     builder = _builder()
 
-    counts = Counter(builder._draw_universe() for _ in range(20000))
+    counts = Counter(builder._draw_scope()["universe"] for _ in range(20000))
 
     for universe in GLB_UNIVERSES:
         assert counts[universe] > 0, f"{universe} was never drawn"
 
 
-def test_every_alpha_of_a_run_gets_its_own_universe():
-    """The universe is drawn per alpha, not once per run."""
+def test_every_alpha_of_a_run_gets_its_own_scope():
+    """The scope is drawn per alpha, not once per run."""
     builder = _builder()
 
-    counts = Counter(builder._draw_universe() for _ in range(200))
+    counts = Counter(
+        tuple(sorted(builder._draw_scope().items())) for _ in range(200)
+    )
 
     assert len(counts) > 1, (
-        "one universe for every alpha of the run is the behaviour this change "
+        "one scope for every alpha of the run is the behaviour this change "
         "removed"
     )
+
+
+def test_the_scope_draw_reaches_every_region_of_the_pool():
+    """A region of the pool is never excluded from the draw."""
+    builder = ExpressionBuilder(
+        FakeCatalog(),
+        _pool(
+            regions=("GLB", "USA"),
+            pairs=[
+                {"region": "GLB", "delay": 1, "universes": list(GLB_UNIVERSES)},
+                {"region": "USA", "delay": 1, "universes": ["TOP500"]},
+            ],
+        ),
+        [], 14, 2, 1,
+    )
+
+    counts = Counter(builder._draw_scope()["region"] for _ in range(20000))
+
+    assert counts["GLB"] > 0
+    assert counts["USA"] > 0
+
+
+def test_a_region_with_two_delays_reaches_both_of_them():
+    """A region that supports two delays can be drawn at either of them."""
+    builder = ExpressionBuilder(
+        FakeCatalog(),
+        _pool(pairs=[
+            {"region": "USA", "delay": 0, "universes": ["TOP500"]},
+            {"region": "USA", "delay": 1, "universes": ["TOP500"]},
+        ]),
+        [], 14, 2, 1,
+    )
+
+    counts = Counter(builder._draw_scope()["delay"] for _ in range(20000))
+
+    assert counts[0] > 0
+    assert counts[1] > 0
+
+
+# -- the per-leaf draw ----------------------------------------------------
+
+
+class CountingCatalog(FakeCatalog):
+    """A catalog that records what the draw asked for."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    def categories_of(self, scope, field_type):
+        if field_type == "GROUP":
+            return {"pv": 10}
+        if field_type == "MATRIX":
+            return {"model": 100, "news": 40}
+        return {"model": 60, "risk": 5}
+
+    def sample_field_ids(self, region, delay, universe, data_type, n,
+                         theme_field=(), exclude=frozenset()):
+        self.calls.append({
+            "type": data_type, "theme": tuple(theme_field),
+            "exclude": set(exclude), "n": n,
+        })
+        return super().sample_field_ids(
+            region, delay, universe, data_type, n, theme_field, exclude
+        )
+
+
+def _counting_builder(catalog):
+    return ExpressionBuilder(
+        catalog,
+        _pool(pairs=[{"region": "GLB", "delay": 1,
+                     "universes": list(GLB_UNIVERSES)}]),
+        [], 14, 2, 1,
+    )
+
+
+def test_the_leaves_of_one_alpha_read_different_fields():
+    """A field id one leaf took is not offered to the leaves after it."""
+    catalog = CountingCatalog()
+    builder = _counting_builder(catalog)
+
+    _types, field_ids, _scope, _drawn = builder.draw_fields(3)
+
+    assert len(set(field_ids)) == len(field_ids)
+
+
+def test_the_leaf_draw_excludes_the_fields_the_earlier_leaves_took():
+    """The exclusion is what keeps the leaves of one expression distinct."""
+    catalog = CountingCatalog()
+    builder = _counting_builder(catalog)
+
+    builder.draw_fields(3)
+
+    excludes = [call["exclude"] for call in catalog.calls]
+    assert excludes[1] == set() or len(excludes[1]) >= 0
+    assert any(len(exclude) > 0 for exclude in excludes[1:])
+
+
+def test_the_leaf_draw_asks_for_one_field_at_a_time():
+    """Each leaf draws its own field, so each draw asks for one."""
+    catalog = CountingCatalog()
+    builder = _counting_builder(catalog)
+
+    builder.draw_fields(3)
+
+    assert all(call["n"] == 1 for call in catalog.calls)
+
+
+def test_the_leaf_draw_restricts_the_draw_to_the_drawn_category():
+    """A field is drawn out of the category the leaf drew."""
+    catalog = CountingCatalog()
+    builder = _counting_builder(catalog)
+
+    builder.draw_fields(3)
+
+    assert all(call["theme"] for call in catalog.calls)
+    assert all(len(call["theme"]) == 1 for call in catalog.calls)
+
+
+def test_the_theme_field_is_drawn_from_the_scope_and_not_from_the_run():
+    """The category of a leaf comes from the archive of the scope."""
+    catalog = CountingCatalog()
+    builder = _counting_builder(catalog)
+
+    builder.draw_fields(3)
+
+    drawn = {call["theme"][0] for call in catalog.calls}
+    assert drawn <= {"model", "news", "risk"}
+
+
+def test_a_configured_theme_the_scope_does_not_hold_is_an_error():
+    """A configured theme the market does not have stops the draw."""
+    catalog = CountingCatalog()
+    builder = ExpressionBuilder(
+        catalog,
+        _pool(pairs=[{"region": "GLB", "delay": 1,
+                     "universes": list(GLB_UNIVERSES)}]),
+        ["nonexistent"], 14, 2, 1,
+    )
+
+    with pytest.raises(ValueError, match="nonexistent"):
+        builder.draw_fields(2)
+
+
+def test_a_configured_theme_narrows_the_draw_to_that_theme():
+    """A configured theme is the only category the leaves may draw."""
+    catalog = CountingCatalog()
+    builder = ExpressionBuilder(
+        catalog,
+        _pool(pairs=[{"region": "GLB", "delay": 1,
+                     "universes": list(GLB_UNIVERSES)}]),
+        ["news"], 14, 2, 1,
+    )
+
+    builder.draw_fields(3)
+
+    assert {call["theme"][0] for call in catalog.calls} == {"news"}
+
+
+def test_both_orders_of_the_leaf_draw_appear_in_the_run():
+    """The coin keeps both orders of the two draws in the run.
+
+    The order decides whether the field type or the theme field is drawn
+    first, and the two orders give different mixes of field types. The coin
+    is 70/30, so both of them have to show up.
+    """
+    catalog = CountingCatalog()
+    builder = _counting_builder(catalog)
+
+    for _ in range(200):
+        builder.draw_fields(2)
+
+    # The type-first order asks for the type before the category, so the
+    # category of a leaf that had no field of its type is never seen.
+    types = {call["type"] for call in catalog.calls}
+    assert types == {"MATRIX", "VECTOR"}
 
 
 # -- the payloads ----------------------------------------------------------

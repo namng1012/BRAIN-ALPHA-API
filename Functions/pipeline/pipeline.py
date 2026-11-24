@@ -212,38 +212,39 @@ class RunPipeline:
             if soonest is not None:
                 display.cache_expiry(soonest, len(builder.scopes))
 
-            # -- 5. The scope this run draws from ------------------------------------
-            # Expression builder examples: two real MATRIX field ids from one cached
-            # scope, run through every builder so the printed FASTEXPR is exactly what
-            # the platform would receive. The snapshot id is printed because
-            # frame_id + scope is what pins the two field ids to one catalog snapshot.
-            scope = logic.draw_scope(builder, config["REGION"])
+            # -- 5. The pool of scopes this run draws from ---------------------------
+            # The scope of an ALPHA is drawn per alpha, out of this pool: the
+            # region, the delay and the universe. The pool is what the REGION
+            # knob narrows, so the run covers many markets instead of one.
+            scope_pool = logic.scope_pool(builder, config["REGION"])
 
             # -- 6. The builder -------------------------------------------------------
             expressions = expression_class(
-                builder, scope, config["THEME_FIELD"], config["OPERATOR_LIMIT"],
+                builder, scope_pool, config["THEME_FIELD"], config["OPERATOR_LIMIT"],
                 config["JOIN_COST"], config["POST_WRAPPERS"],
             )
-            # The pool is reported per universe: the universe of an alpha is
-            # drawn per alpha, so the run reads its fields from every universe
-            # of the pair, and the pools say what each of them holds.
-            for universe, pools in expressions.pools.items():
-                display.pool(
-                    builder.cache.key({
-                        "region": scope["region"],
-                        "delay": scope["delay"],
-                        "universe": universe,
-                    }),
-                    pools,
-                    config["THEME_FIELD"],
-                )
-            if expressions.empty:
-                display.empty_pool(expressions.empty)
+            # The pool is reported per scope of the pool: every alpha of the run
+            # reads its fields from one of them, and the pools say what each of
+            # them holds.
+            for region, pairs in scope_pool["pairs_by_region"].items():
+                for pair in pairs:
+                    for universe in scope_pool["universes_by_pair"][(region, pair["delay"])]:
+                        display.pool(
+                            builder.cache.key({
+                                "region": region,
+                                "delay": pair["delay"],
+                                "universe": universe,
+                            }),
+                            expressions.pools_of(
+                                {"region": region, "delay": pair["delay"],
+                                 "universe": universe},
+                            ),
+                            config["THEME_FIELD"],
+                        )
 
             # -- 7. The submit pipeline -----------------------------------------------
             progress = ProgressTracker()
             mode = config.get("MODE", "theme")
-            delay = scope["delay"]
             if effective_submit_allow:
                 if s is None:
                     display.no_session()
@@ -252,7 +253,11 @@ class RunPipeline:
                 # the alphas of the run that is going on, and a file left
                 # over from an earlier run would be read as the alphas of
                 # this one.
-                const.clear_session_files(mode, delay)
+                #
+                # The delay of an alpha is drawn per alpha, so a run can hold
+                # alphas of BOTH delays: every branch of the mode is cleared,
+                # not one of them.
+                const.clear_session_files(mode)
                 # Two branches, two different lookups. The stock guard is read from
                 # the module globals at call time, so a test that replaces it still
                 # replaces it. The guard of the notify feature is the budgeted one,

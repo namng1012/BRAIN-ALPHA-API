@@ -130,15 +130,6 @@ def test_pool_prints_the_scope_the_theme_and_the_sizes():
     assert "'VECTOR': 2" in text
 
 
-def test_empty_pool_names_the_type_and_the_minimum():
-    """An empty pool names the type that cannot be drawn and the floor."""
-    text = printed(RunDisplay.empty_pool, ["GROUP"])
-
-    assert "Empty pool" in text
-    assert "GROUP" in text
-    assert "min" in text
-
-
 # -- the run interruptions -------------------------------------------------
 
 

@@ -358,10 +358,26 @@ class ExpressionBuilder:
     BAG_PICK_STREAM = 77
 
     # The stream of the draw that picks the universe of ONE alpha out of the
-    # universes legal for the (region, delay) pair the run drew. It is
-    # separate from the scope streams of `main.py` (80..82): the scope draw
-    # happens once per run, this one happens once per alpha.
+    # universes legal for the (region, delay) pair the alpha drew. The scope
+    # of an alpha is drawn per alpha, so this draw happens once per alpha.
     UNIVERSE_STREAM = 83
+
+    # The streams of the per-alpha scope draw. The scope of an alpha is drawn
+    # in three steps — region, delay, universe — and each step sits on its own
+    # stream, so two steps that shared one would replay the same number and
+    # the region and the delay would then be tied together.
+    REGION_STREAM = 84
+    DELAY_STREAM = 85
+
+    # The stream of the coin that decides the order of the two draws of ONE
+    # leaf: whether the field type is drawn before the theme field or after
+    # it. The two orders give different mixes of field types, so the coin
+    # keeps both of them in the run.
+    LEAF_ORDER_COIN_STREAM = 86
+
+    # The stream of the draw that picks the theme field (the `categoryid`) of
+    # one leaf, out of the categories the scope's archive holds.
+    THEME_FIELD_STREAM = 87
 
     # Max trade caps the size of a single trade. It is not one value for the
     # project: it follows the region. China is a market where a single trade
@@ -378,41 +394,28 @@ class ExpressionBuilder:
     # The value used in a region the table above does not name.
     MAX_TRADE_DEFAULT = "OFF"
 
-    def __init__(self, catalog, scope, theme_field, operator_limit, join_cost, post_wrappers):
+    def __init__(self, catalog, scope_pool, theme_field, operator_limit, join_cost,
+                 post_wrappers):
         if operator_limit > self.PLATFORM_OPERATOR_LIMIT:
             raise ValueError(
                 f"OPERATOR_LIMIT = {operator_limit} is over the platform limit "
                 f"of {self.PLATFORM_OPERATOR_LIMIT} operators per expression."
             )
         self.catalog = catalog
-        # The scope of the builder is the PAIR the run drew: the region, the
-        # delay, and the universes that are legal for that pair. The universe
-        # of an ALPHA is drawn out of that list, per alpha (see
-        # `_draw_universe`), so one builder serves alphas of several
-        # universes.
-        self.scope = scope
-        self.theme_field = theme_field
+        # The pool of scopes this builder draws from. Every alpha of the run
+        # draws its own scope out of it (see `_draw_scope`), so one builder
+        # serves alphas of several regions, delays and universes.
+        #
+        # The pool is the shape of `config/scopes.yaml`: a region, the
+        # (region, delay) pairs it supports, and the universes of each pair.
+        self.scope_pool = scope_pool
+        # The categories the draws are restricted to. Empty means the category
+        # is drawn from the archive of the scope, per leaf (see
+        # `_draw_theme_field`).
+        self.theme_field = list(theme_field) if theme_field else []
         self.operator_limit = operator_limit
         self.join_cost = join_cost
         self.post_wrappers = post_wrappers
-        # The pools of the pair: the pool of every universe of the pair, so
-        # the report of the run says what each universe can serve. The pools
-        # of ONE universe are read on demand, when an alpha is drawn.
-        self.pools = {
-            universe: self._pools_of(universe)
-            for universe in scope["universes"]
-        }
-        # The types that cannot be drawn in EVERY universe of the pair: a
-        # type that is empty in one universe is still drawable in the
-        # others, so it is the per-alpha check that decides.
-        self.empty = [
-            field_type
-            for field_type in ("MATRIX", "VECTOR", "GROUP")
-            if all(
-                size < self.MIN_POOL_SIZE[field_type]
-                for size in (pools[field_type] for pools in self.pools.values())
-            )
-        ]
         # The GROUP field is drawn per expression (see `build`), not once for
         # the builder: one builder serves every alpha of a worker, so a field
         # drawn here would be shared by all of them. The two attributes hold
@@ -457,107 +460,259 @@ class ExpressionBuilder:
     def _pick(pool):
         return pool[IntegerSampler.sample((0, len(pool) - 1), None, ExpressionBuilder.PICK_STREAM)]
 
-    def _sample(self, field_type, count, universe):
+    def _sample(self, field_type, count, scope, theme_field=(), exclude=frozenset()):
+        """Draw `count` fields of one type from one scope's archive."""
         return self.catalog.sample_field_ids(
-            self.scope["region"], self.scope["delay"], universe,
-            field_type, count, theme_field=self.theme_field,
+            scope["region"], scope["delay"], scope["universe"],
+            field_type, count, theme_field=theme_field, exclude=exclude,
         )
 
-    def _pool_size(self, field_type, universe):
-        snapshot = self.catalog.cache.open(self._scope_of(universe), field_type)
-        size = self.catalog.drawable_positions(snapshot, self.theme_field).size
-        snapshot.close()
-        return size
+    def _draw_scope(self):
+        """Draw the scope this alpha is built for: region, delay, universe.
 
-    def _scope_of(self, universe):
-        """The scope dict of one universe of the pair this builder serves."""
-        return {
-            "region": self.scope["region"],
-            "delay": self.scope["delay"],
-            "universe": universe,
-        }
+        The scope is drawn PER ALPHA, not once per run: a run that draws one
+        scope for all of its alphas spends the whole run in one market, and
+        its archive says nothing about the others.
 
-    def _draw_universe(self):
-        """Draw the universe this alpha is built for, uniformly.
+        The three steps follow the shape of `config/scopes.yaml`: region,
+        then the (region, delay) pair, then the universe of the pair. Each
+        step is uniform over its own level, so a region with many pairs
+        (USA 2, EUR 2) is not favoured over one with a single pair.
 
-        The universe is drawn PER ALPHA, not once per run: a run that draws
-        one universe for all of its alphas spends the whole run on one
-        book, and the archive of such a run says nothing about the other
-        universes of the region. Every universe of the pair has the same
-        probability.
+        The universe of a region is the same at every delay it supports
+        (verified for all 11 regions), so a universe drawn out of the pair is
+        legal for the delay that was drawn.
         """
-        universes = self.scope["universes"]
-        return universes[IntegerSampler.sample(
+        region = self.scope_pool["regions"][IntegerSampler.sample(
+            (0, len(self.scope_pool["regions"]) - 1), None,
+            ExpressionBuilder.REGION_STREAM,
+        )]
+        pairs = self.scope_pool["pairs_by_region"][region]
+        pair = pairs[IntegerSampler.sample(
+            (0, len(pairs) - 1), None, ExpressionBuilder.DELAY_STREAM
+        )]
+        universes = self.scope_pool["universes_by_pair"][(region, pair["delay"])]
+        universe = universes[IntegerSampler.sample(
             (0, len(universes) - 1), None, ExpressionBuilder.UNIVERSE_STREAM
         )]
+        return {"region": region, "delay": pair["delay"], "universe": universe}
 
-    def _pools_of(self, universe):
-        """The pool size of every field type in one universe of the pair."""
-        return {
-            field_type: self._pool_size(field_type, universe)
-            for field_type in ("MATRIX", "VECTOR", "GROUP")
-        }
+    def _categories_of(self, scope, field_type):
+        """The categories the scope's archive holds for one field type."""
+        return self.catalog.categories_of(scope, field_type)
+
+    def _scope_categories(self, scope):
+        """The categories the scope holds, over both field types.
+
+        The theme field of a leaf is drawn from this list: it is the set of
+        categories the market has, whatever the type of the leaf is. A
+        category that only one of the two types holds is still in it — the
+        leaf picks the type it can read.
+        """
+        categories = {}
+        for field_type in ("MATRIX", "VECTOR"):
+            categories.update(self._categories_of(scope, field_type))
+        return categories
+
+    def _pool_size(self, scope, field_type):
+        """The number of fields of one type a draw may pick in one scope."""
+        cache = self.catalog.cache.open(scope, field_type)
+        size = self.catalog.drawable_positions(cache).size
+        cache.close()
+        return size
+
+    def pools_of(self, scope):
+        """The pool size of every field type in one scope.
+
+        The pool is what a scope can serve: the number of fields a draw may
+        pick, per field type. It is read from the archives of the scope, so
+        it says what that market holds and not what the region holds on
+        average.
+        """
+        pools = {}
+        for field_type in ("MATRIX", "VECTOR", "GROUP"):
+            cache = self.catalog.cache.open(scope, field_type)
+            pools[field_type] = self.catalog.drawable_positions(cache).size
+            cache.close()
+        return pools
+
+    def _draw_theme_field(self, categories):
+        """Draw the theme field (the `categoryid`) of one leaf.
+
+        The configured `THEME_FIELD` narrows the list before the draw (see
+        `_narrowed`). A configured category that the scope does not hold at
+        all is an error the operator has to see: the configuration names a
+        theme the market does not have, and silently drawing another one
+        would hide it (see `_check_theme_field`).
+        """
+        names = sorted(categories)
+        return names[IntegerSampler.sample(
+            (0, len(names) - 1), None, ExpressionBuilder.THEME_FIELD_STREAM
+        )]
+
+    def _check_theme_field(self, scope):
+        """The configured themes the scope does not hold at all.
+
+        The theme field of a leaf is drawn out of the categories the scope
+        holds, so a configured theme that the scope does not hold would
+        leave the leaf with nothing to read. The operator has to see it:
+        the configuration names a theme the market does not have.
+        """
+        if not self.theme_field:
+            return
+        held = self._scope_categories(scope)
+        missing = [name for name in self.theme_field if name not in held]
+        if missing:
+            raise ValueError(
+                f"THEME_FIELD={missing} has no field in "
+                f"{self.catalog.cache.key(scope)} — the configured theme is "
+                f"not in this scope."
+            )
+
+    def _draw_leaf(self, scope, excluded):
+        """Draw the field of one leaf: its type, its category and its id.
+
+        The two draws — the field type and the theme field — happen in one of
+        two orders, and a coin decides which one comes first. The two orders
+        give different mixes of field types, so the coin keeps both of them
+        in the run: a category drawn first can only be read by a type that
+        has fields in it, which biases the draw towards the type that covers
+        more categories.
+
+        The field id is drawn from the category, and the ids the other leaves
+        already took are excluded, so the leaves of one expression read
+        different fields.
+        """
+        types = ("MATRIX", "VECTOR")
+        type_first = IntegerSampler.sample(
+            (0, 99), None, ExpressionBuilder.LEAF_ORDER_COIN_STREAM
+        ) > 70
+        # A type whose pool is below its floor counts as empty: a scope with
+        # a single VECTOR field is not read for its VECTOR leaves.
+        usable = sorted(
+            field_type
+            for field_type in types
+            if self._pool_size(scope, field_type) >= self.MIN_POOL_SIZE[field_type]
+        )
+        if not usable:
+            return None, None, None
+
+        if type_first:
+            field_type = usable[IntegerSampler.sample(
+                (0, len(usable) - 1), None, ExpressionBuilder.FIELD_TYPE_STREAM
+            )]
+            categories = self._narrowed(self._categories_of(scope, field_type))
+            if not categories:
+                # This scope has no field of this type in the configured
+                # theme: read the other one.
+                other = [t for t in usable if t != field_type]
+                if not other:
+                    return None, None, None
+                field_type = other[0]
+                categories = self._narrowed(self._categories_of(scope, field_type))
+                if not categories:
+                    return None, None, None
+            category = self._draw_theme_field(categories)
+        else:
+            category = self._draw_theme_field(
+                self._narrowed(self._scope_categories(scope))
+            )
+            readable = [
+                field_type
+                for field_type in usable
+                if category in self._categories_of(scope, field_type)
+            ]
+            if not readable:
+                return None, None, None
+            field_type = readable[IntegerSampler.sample(
+                (0, len(readable) - 1), None, ExpressionBuilder.FIELD_TYPE_STREAM
+            )]
+
+        frame = self._sample(field_type, 1, scope, [category], excluded)
+        if frame.empty:
+            return None, None, None
+        return field_type, category, frame.iloc[0]
+
+    def _narrowed(self, categories):
+        """The categories of a scope that the configured theme allows."""
+        if not self.theme_field:
+            return categories
+        return {name: count for name, count in categories.items()
+                if name in self.theme_field}
+    def _draw_group(self, scope, field_meta):
+        """Draw the GROUP field the group operators of the expression group by.
+
+        A GROUP field is not an alpha input: it says what the stocks are
+        grouped into (a sector, an industry, a market). It comes from the
+        theme field of the expression, so the grouping says something about
+        the fields the alpha reads.
+
+        A scope that holds no GROUP field of that theme gets none: the
+        expression then simply has no group operator, which the builder's
+        levels already allow (a level with no group pool joins with binary
+        operators only). The same goes for a GROUP pool below its minimum:
+        a scope with a single GROUP field is not read for its group
+        operators instead of reusing one id.
+        """
+        if scope is None:
+            return None
+        categories = self._categories_of(scope, "GROUP")
+        if not categories:
+            return None
+        themes = []
+        if field_meta is not None and len(field_meta) > 0:
+            themes = [str(value) for value in field_meta["categoryid"].tolist()]
+        if themes:
+            narrowed = {name: count for name, count in categories.items()
+                        if name in themes}
+            if not narrowed:
+                return None
+            categories = narrowed
+        names = sorted(
+            name for name, count in categories.items()
+            if count >= self.MIN_POOL_SIZE["GROUP"]
+        )
+        if not names:
+            return None
+        category = names[IntegerSampler.sample(
+            (0, len(names) - 1), None, ExpressionBuilder.THEME_FIELD_STREAM
+        )]
+        frame = self._sample("GROUP", 1, scope, [category])
+        return None if frame.empty else frame
 
     def draw_fields(self, n):
-        """Draw the fields, their types, and the universe they belong to.
+        """Draw the fields of one alpha, their types, and the scope they belong to.
 
-        Each type is asked for a random share, capped by what its pool holds (a
-        pool below its minimum gives nothing); the shortfall goes to whichever
-        type still has fields. MATRIX, VECTOR and GROUP ids are pairwise
-        disjoint (measured), so the drawn ids of one expression are distinct.
+        Each leaf draws its own field: its type, its theme field (the
+        `categoryid`) and its field id, out of the scope the alpha is built
+        for. The scope itself — region, delay, universe — is drawn per alpha
+        too, so a run covers many markets instead of one.
 
-        The universe is drawn here, per alpha: it is the book the fields are
-        read from and the book the alpha is measured on, so it belongs to the
-        draw of the fields and not to the draw of the run.
-
-        A repeat of one field inside an expression is not drawn here: it
+        The leaves of one expression read different fields: a field id that
+        one leaf took is excluded from the draws of the leaves after it. A
+        repeat of one field inside an expression is not drawn here: it
         depends on the operator budget of the tree, so it is decided while
         the tree is built (see `_leaves`).
 
         Returns the list of drawn field types, the drawn field ids, the drawn
-        universe, and the drawn rows as a frame carrying every column the
+        scope, and the drawn rows as a frame carrying every column the
         archive holds, in draw order.
         """
-        universe = self._draw_universe()
-        types = ("MATRIX", "VECTOR")
-        wanted = [types[IntegerSampler.sample((0, 1), None, ExpressionBuilder.FIELD_TYPE_STREAM)] for _ in range(n)]
-        pools = self._pools_of(universe)
-        empty = [
-            field_type
-            for field_type, size in pools.items()
-            if size < self.MIN_POOL_SIZE[field_type]
-        ]
-        available = {t: 0 if t in empty else pools[t] for t in types}
-        take = {t: min(wanted.count(t), available[t]) for t in types}
-        shortfall = n - sum(take.values())
-        for t in types:
-            extra = min(shortfall, available[t] - take[t])
-            take[t] += extra
-            shortfall -= extra
-        queues = {t: self._sample(t, take[t], universe) for t in types}
-
+        scope = self._draw_scope()
+        self._check_theme_field(scope)
         field_types, field_ids, rows = [], [], []
-        for wanted_type in wanted:
-            # The recorded type is where the id came from: it decides whether
-            # the leaf needs a vec_* reduction.
-            source = wanted_type if not queues[wanted_type].empty else next(
-                t for t in types if t != wanted_type
-            )
-            if queues[source].empty:
-                print(
-                    f"No MATRIX and no VECTOR field available in "
-                    f"{self.catalog.cache.key(self._scope_of(universe))} (theme_field={self.theme_field}) "
-                    f"— cannot sample fields."
-                )
-                break
-            field_types.append(source)
-            row = queues[source].iloc[0]
+        excluded = set()
+        for _ in range(n):
+            field_type, category, row = self._draw_leaf(scope, excluded)
+            if row is None:
+                continue
+            field_types.append(field_type)
             field_ids.append(row["fieldid"])
             rows.append(row)
-            queues[source] = queues[source].iloc[1:]
+            excluded.add(row["fieldid"])
 
         drawn = pd.DataFrame(rows)
-        return field_types, field_ids, universe, drawn
+        return field_types, field_ids, scope, drawn
 
     def _draw_decay(self, family):
         """Draw the decay the platform smooths the positions with.
@@ -632,7 +787,7 @@ class ExpressionBuilder:
         )
 
     def build(self, field_ids, field_types, max_wrappers=2, field_meta=None,
-              llm=None, description_llm=None, operators=None, universe=None):
+              llm=None, description_llm=None, operators=None, scope=None):
         """Build one FASTEXPR from `field_ids` that fits `operator_limit`.
 
         Layers: a VECTOR field is reduced by one vec_* operator; each leaf gets
@@ -669,10 +824,10 @@ class ExpressionBuilder:
         a reported sharpe means. They are drawn here, per expression, and the
         caller submits the alpha with the values that the profile records.
 
-        `universe` is the universe the alpha is built for: the book the fields
-        were drawn from and the book the alpha is measured on. It is the
-        universe `draw_fields` drew for this alpha, and the profile records
-        it under "scope".
+        `scope` is the scope the alpha is built for: the market the fields
+        were drawn from and the market the alpha is measured on. It is the
+        scope `draw_fields` drew for this alpha, and the profile records it
+        under "scope".
         """
         if len(field_ids) == 0:
             raise ValueError(
@@ -685,9 +840,11 @@ class ExpressionBuilder:
         # every alpha of a worker, so a field drawn once per builder would be
         # shared by all of them. The row is kept whole: its metadata belongs
         # in the profile.
-        self.group_frame = (
-            None if "GROUP" in self.empty else self._sample("GROUP", 1, universe)
-        )
+        #
+        # The GROUP field comes from the theme field of the expression: a
+        # group operator groups by a field of the same theme the alpha reads,
+        # so the group says something about the fields it groups.
+        self.group_frame = self._draw_group(scope, field_meta)
         self.group_id = (
             None if self.group_frame is None or self.group_frame.empty
             else self.group_frame["fieldid"].iloc[0]
@@ -730,7 +887,7 @@ class ExpressionBuilder:
                         "neutralization": neutralization,
                         "truncation": self._draw_truncation(family),
                     }
-                    profile = self._profile(expression, post, field_meta, settings, universe)
+                    profile = self._profile(expression, post, field_meta, settings, scope)
                     if llm is not None and operators is not None:
                         readable_text, description_text = self._explain(
                             llm, description_llm, expression, profile, operators
@@ -767,7 +924,7 @@ class ExpressionBuilder:
         )
         return readable_text, description_text
 
-    def _profile(self, expression, tree, field_meta, settings, universe=None):
+    def _profile(self, expression, tree, field_meta, settings, scope=None):
         """Assemble the profile of one built expression.
 
         The profile has six parts:
@@ -802,9 +959,9 @@ class ExpressionBuilder:
             "expression": expression,
             "operator_count": self.operator_count(expression),
             "scope": {
-                "region": self.scope["region"],
-                "delay": self.scope["delay"],
-                "universe": universe if universe is not None else self.scope.get("universe"),
+                "region": scope["region"],
+                "delay": scope["delay"],
+                "universe": scope["universe"],
             },
             "settings": settings,
             "data": {

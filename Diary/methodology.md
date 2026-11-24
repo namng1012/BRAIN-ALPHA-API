@@ -3917,3 +3917,57 @@ Ngưỡng `T` theo (mode, delay): `theme` = 1.0 mọi delay; `regular` D0 = 2.0;
 **Impact on reported results:** Khong co so lieu nao duoc bao cao tu run nay - 20 alpha deu duoi nguong, gia tri sharpe thuc te -0.60 den 0.82. Run nay chu dung de chung minh luong ghi CSV dung (session + total cung 20 dong, cung mot noi dung) va phan loai outcome dung. Nguong `2.0` cho D0 van chua co nguon do trong he thong - no la lua chon cua operator, khong phai ket qua do luong.
 
 **Sentiment:** 8 - xac nhan mot quyet dinh thuoc ve nguong (dau bang, bien >=) tren du lieu that la thu reviewer se hoi, va buoc phai noi ro khi nao mot nhanh file rong la do pipeline va khi nao la do run.
+
+## 2026-11-24T15:22:32Z | methodology | score: 8
+
+**Decision:** Scope của **mỗi alpha** được bốc theo 3 bước: `region → delay → universe`, và `theme_field` (`categoryid`) của **mỗi leaf** được bốc từ archive của scope đã bốc `(region, delay, universe)` — theo **loại field** của leaf đó khi bốc type trước, theo **hợp** của 2 loại khi bốc category trước. Thứ tự 2 draw (type trước / category trước) được chọn bằng **coin 70/30** (`p ~ U(0,1)`, `p > 0.7` → type trước).
+
+**Alternatives considered:**
+- Lọc category mỏng (< số field cần) trước khi bốc — rejected: 42 ô (scope × type × category) có < 3 field, lọc ở tầng draw sẽ loại mất category hợp lệ ở scope khác. Với per-leaf, thiếu tối đa 1 leaf, không hỏng cả expression.
+- Bốc 1 category cho cả alpha (mọi field cùng chủ đề) — rejected: làm mất tính đa dạng field type; mỗi field một category là chủ đích của user.
+- Category lấy theo (region, delay) — rejected sau khi user confirm trên web Brain: theme_field phụ thuộc `region + delay + universe`. Đo lại 47/48 cặp (pair × type) có tập category giống hệt, lệch duy nhất `ASI_1` VECTOR (`other` chỉ ở MINVOL10M/MINVOL1M) — nên đọc từ scope thật là chính xác, không tốn kém.
+- `THEME_FIELD` không rỗng mà scope không có category đó — báo lỗi dừng run (chọn của user): config sai thì operator phải biết, không fallback im lặng.
+
+**Rationale:** Mỗi region có **cùng tập universe ở cả 2 delay** (đo trên `config/scopes.yaml`: USA 0/1 cùng 6 universe, EUR 0/1 cùng 5, DEU 0/1 cùng TOP500) → "universe random trong region" tự động hợp lệ với delay đã bốc, không cần validate chéo. Coin 70/30 giữ cả 2 tỉ lệ field type: đo cho thấy nếu category-first thì P(MATRIX) lệch lên TB **0.84** (20/41 scope mọi category đều có MATRIX; MATRIX không reachable ở 1 scope; **VECTOR không mất ở scope nào**), còn type-first giữ 50/50.
+
+**Impact on reported results:** (1) Phân phối scope của một run thay đổi hoàn toàn: trước 1 scope cho cả run, giờ mỗi alpha 1 scope (đo: 60 alpha → **24 scope khác nhau**, cả 2 delay). Mọi so sánh theo `region`/`delay`/`universe` của archive cũ phải đọc lại vì mẫu không còn cùng phân phối. (2) `(DEU, 0, TOP500)` có MATRIX = **0 field** sau cắt `MAX_VALUE_SCORE=4` → alpha ở scope đó chỉ đọc VECTOR `risk` (5 field). User chọn **giữ** DEU. (3) `clear_session_files` nay xoá **cả 2 nhánh** D0+D1 của mode `regular` — trước chỉ 1 nhánh, nên 1 run có alpha ở cả 2 delay sẽ lẫn dữ liệu run cũ vào nhánh chưa được xoá.
+
+**Sentiment:** 8 - nó đổi phân phối mẫu của mọi run và đổi định nghĩa "run" (từ 1 scope sang N scope); reviewer sẽ hỏi ngay lý do bốc delay per-alpha và tại sao coin 70/30.
+
+## 2026-11-24T15:22:32Z | methodology | score: 7
+
+**Decision:** `MIN_POOL_SIZE = {"MATRIX": 1, "VECTOR": 3, "GROUP": 3}` giữ nguyên ý nghĩa nhưng áp ở **tầng type trong scope của alpha**, không ở tầng type của cả run: một type mà pool của scope đã bốc thấp hơn ngưỡng thì không được bốc cho leaf nào.
+
+**Alternatives considered:**
+- Bỏ hẳn `MIN_POOL_SIZE` — rejected: `USA_delay1_SP500` chỉ có 1 GROUP field; bỏ ngưỡng thì `group_*` đọc lại cùng một id.
+- Đặt ngưỡng ở tầng category — rejected: user chọn "cho phép category mỏng" (leaf lấy hết field của category), nên ngưỡng ở category sẽ chặn ngược lại quyết định đó.
+
+**Rationale:** Trước đây pool được đo cho **cả run** (1 universe) và ngưỡng quyết định "type này không được bốc trong run này". Nay scope bốc per-alpha nên pool phải đo theo scope của alpha: cùng một region, `DEU_1` có VECTOR pool 30 (đủ) trong khi `DEU_0` chỉ có 5 (dưới ngưỡng) → alpha ở `DEU_0` không được đọc VECTOR.
+
+**Impact on reported results:** Tỉ lệ field type trong run thay đổi theo phân phối scope: ở scope mà VECTOR dưới ngưỡng, mọi leaf là MATRIX. Đo trên 60 alpha: MATRIX 93 / VECTOR 87 (≈ 51/49).
+
+**Sentiment:** 7 - giữ được một ngưỡng đã có công nghĩa (đọc lại cùng một id là lỗi thật) nhưng phải dời tầng đo theo phạm vi mới; reviewer sẽ hỏi tại sao ngưỡng theo scope chứ không theo run.
+
+## 2026-11-24T15:57:00Z | methodology | score: 8
+
+**Decision:** Ghi nhận `config/scopes.yaml` là **snapshot điển hình của một catalog di động**, và đo độ lệch của nó với API live thay vì tin vào file.
+
+**Đo lệch (2026-11-24T15:45Z, `OPTIONS /simulations`, session thật):**
+
+| | API live | `config/scopes.yaml` (fetch 2026-10-22) |
+|---|---|---|
+| region | `ALL, USA, GLB, EUR, ASI, CHN, KOR, HKG, AMR, IND, DEU, GBR` | `TWN` có, `AMR` không |
+| (region, delay) pairs | 17 (`AMR_0`, `AMR_1` là mới) | 16 |
+| universe mismatch | 0 trên các pair chung | — |
+
+**Rationale:** File **tự nhất quán** — `counts` (11/2/18/16/41) và `region_delay_pairs_by_region` khớp đúng với khối `scopes:`. Nên lỗi KHÔNG phải ở lời khai báo mà ở **độ cũ của nội dung**. Hệ quả thực tế: `CatalogBuilder` đọc file làm nguồn scope duy nhất (`Functions/catalog/data.py:197`), và cache `cache/TWN_1_TOP100/` + `cache/TWN_1_TOP500/` vẫn còn ⇒ draw ra scope không hợp lệ không bị `MIN_POOL_SIZE` chặn ⇒ alpha chết ở bước POST với HTTP 400.
+
+**Điều chưa quyết (chờ user):** (1) vá tay file; (2) thêm cơ chế refresh snapshot từ `OPTIONS /simulations` khi `LOGIN_ALLOW=True` — cách này loại bỏ hẳn lớp lỗi "file cũ hơn platform", đổi lại thêm một read-only call mỗi run.
+
+**Alternatives considered:**
+- Xoá hẳn `TWN` + thêm `AMR` trong file — nhanh nhưng lỗi tái diễn mỗi khi platform đổi scope.
+- Bỏ `config/scopes.yaml`, dựng scope pool từ `OPTIONS /simulations` mỗi run — triệt để nhất nhưng phụ thuộc session sống (run offline sẽ không có pool ⇒ mất tính tái lập).
+
+**Impact on reported results:** Run 2026-11-24 22:33–23:01 mất 2/20 alpha (10%) vào lỗi TWN. Sau khi vá, cùng code sẽ cho 20/20 alpha có kết quả, và phân bố scope sẽ thay `TWN_1_TOP100` bằng các scope của `AMR`.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp số alpha đo được, và phơi ra một lớp lỗi kiến trúc (snapshot tĩnh vs catalog di động).

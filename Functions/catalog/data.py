@@ -340,6 +340,27 @@ class CatalogBuilder:
             mask &= cache.column("dataset_valueScore") >= self.min_value_score
         return np.flatnonzero(mask)
 
+    def categories_of(self, scope: dict, field_type: str) -> dict[str, int]:
+        """The categories of one scope's archive, and how many fields each holds.
+
+        The count is the number of rows of the archive that a draw may pick
+        (see `drawable_positions`), so a category that holds fewer fields than
+        the expression needs is visible here before the draw, not after it.
+
+        The category of a field is a property of the SCOPE: it is read off the
+        archive of (region, delay, universe) for one field type, so the same
+        category holds different numbers of fields in different scopes, and a
+        category that is absent from one scope is simply not in its list.
+        """
+        cache = self.cache.open(scope, field_type)
+        positions = self.drawable_positions(cache)
+        categories = cache.column("categoryid")
+        cache.close()
+        if positions.size == 0:
+            return {}
+        names, counts = np.unique(categories[positions], return_counts=True)
+        return {str(name): int(count) for name, count in zip(names, counts)}
+
     def sample_field_ids(
         self,
         region: str,
@@ -349,6 +370,7 @@ class CatalogBuilder:
         n: int,
         seed: int | None = None,
         theme_field: tuple[str, ...] | list[str] = (),
+        exclude: set[str] | frozenset[str] = frozenset(),
     ) -> pd.DataFrame:
         """Draw `n` distinct fields at random from one scope's stored catalog.
 
@@ -377,12 +399,20 @@ class CatalogBuilder:
         the draw (see `main`) and replays it bit-exact. The archive's `frame_id`
         is what pins the catalog the draw applies to: the same seed against a
         different snapshot selects different fields.
+
+        `exclude` holds the field ids that may not be drawn again. It is what
+        keeps the leaves of one expression distinct when each of them draws
+        its own field: two leaves that drew the same id would read one field
+        twice without meaning to.
         """
         scope = {"region": region, "delay": delay, "universe": universe}
         cache = self.cache.open(scope, data_type)
         if seed is None:
             seed = int.from_bytes(os.urandom(8), "big")
         positions = self.drawable_positions(cache, theme_field)
+        if exclude:
+            ids = cache.column("fieldid")
+            positions = positions[~np.isin(ids[positions], list(exclude))]
         picked = positions[
             np.random.default_rng(seed).choice(
                 positions.size, size=min(n, positions.size), replace=False

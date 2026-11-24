@@ -3183,3 +3183,31 @@ The decision procedure is the second half: a precedence *list* says which rule w
 **Reusable in:** moi test suite nao chay tren mayy co **du lieu production** trong thu muc lam viec (cache, results, log). Kiem chung bang cach so timestamp cua file ket qua truoc va sau khi chay suite.
 
 **Sentiment:** 9 - bug nay khong hien ra bang test fail ma bang **du lieu mat**; test suite xoa du lieu cua run that la loai bug ma chi lo duong qua khi doc timestamp cua file, va no duoc chua ngay tu khi fixture `isolated_results` duoc them vao conftest.
+
+## 2026-11-24T15:22:32Z | code-technique | score: 7
+
+**Where:** `Functions/catalog/data.py::categories_of`, `sample_field_ids(exclude=...)`, `Functions/generation/expression_builder.py::_draw_scope`, `_draw_leaf`, `_narrowed`, `_check_theme_field`
+
+**Pattern:** Thêm `exclude` vào `sample_field_ids` (lọc `fieldid` **trước** khi `choice(replace=False)`) để mỗi leaf tự bốc field mà vẫn giữ tính distinct của 1 expression, và thêm `categories_of(scope, field_type)` trả về `{categoryid: n_fields}` — index build 41 scope × 3 type chỉ **0.084 s**, pickle **11 KB**.
+
+**Why:** Trước đây 1 lần `sample_field_ids(n)` trả n field distinct của **cùng một category**. Nay mỗi leaf bốc category riêng → 2 leaf có thể rơi vào cùng category và bốc trùng id (category `pv` ở `USA_1_TOP500` có 1255 field, trùng là chuyện thường). `exclude` giữ nguyên đảm bảo "id trong 1 expression luôn khác nhau" mà không cần sample 1 lần cho cả expression.
+
+**Bài học (generalise):** Khi tách một draw "gộp" thành nhiều draw nhỏ, phải truyền kỹ thuật loại trừ xuống tầng đọc dữ liệu — nếu không, tính chất của draw gốc (distinct) bị mất im lặng. Và `np.isin` trên cột `fieldid` là cách rẻ nhất để làm việc đó, vì nó lọc **trước** khi chọn, nên `min(n, positions.size)` vẫn đúng.
+
+**Reusable in:** mọi nơi một draw "n phần tử từ 1 tập" bị tách thành nhiều draw "1 phần tử" (lấy mẫu theo tầng, theo nhóm, theo cụm).
+
+**Sentiment:** 7 - `exclude` là thứ dễ bỏ sót khi tách draw, và nó quyết định trực tiếp expression có đọc trùng field hay không.
+
+## 2026-11-24T15:22:32Z | code-technique | score: 6
+
+**Where:** `Functions/generation/expression_builder.py::_draw_leaf`
+
+**Pattern:** Coin 70/30 bốc **thứ tự** của 2 draw (type trước / category trước), dùng `IntegerSampler.sample((0, 99), None, LEAF_ORDER_COIN_STREAM) > 70`.
+
+**Why:** 2 thứ tự cho tỉ lệ field type khác nhau (type-first giữ 50/50; category-first kéo P(MATRIX) lên TB 0.84). Bốc thứ tự ngẫu nhiên thay vì chọn cứng 1 thứ tự giữ **cả 2 tỉ lệ** trong run, mà vẫn không thêm knob cấu hình.
+
+**Bài học (generalise):** Khi 2 thứ tự bốc cho ra phân phối khác nhau nhưng cả 2 đều hợp lý, bốc thứ tự ngẫu nhiên theo tỉ lệ là cách giữ cả 2 mà không cần thêm tham số. Nhưng phải **đo** cả 2 phân phối trước khi chọn tỉ lệ — ở đây nếu đo sai sẽ tưởng 50/50 là cân bằng trong khi thực tế lệch 0.84.
+
+**Reusable in:** mọi nơi có 2 thứ tự bốc cho ra phân phối khác nhau (ví dụ thứ tự bốc feature và thứ tự bốc transform).
+
+**Sentiment:** 6 - kỹ thuật gọn, nhưng tỉ lệ 70/30 là lựa chọn của operator chứ không tự nhiên ra từ dữ liệu.

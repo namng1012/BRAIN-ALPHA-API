@@ -1436,12 +1436,13 @@ def _patch_the_boundaries(monkeypatch):
             return 3600
 
     class FakeExpressions:
-        pools = {"MATRIX": 100}
-        empty = []
         MIN_POOL_SIZE = {"MATRIX": 1}
 
         def __init__(self, *args, **kwargs):
             pass
+
+        def pools_of(self, scope):
+            return {"MATRIX": 100, "VECTOR": 20, "GROUP": 5}
 
         @staticmethod
         def replicate(profile):

@@ -80,12 +80,16 @@ class FakeLogin:
 class FakeExpressions:
     """The builder of the expressions, with the pools the test wants."""
 
-    def __init__(self, catalog, scope, theme, operator_limit, join_cost, post_wrappers):
+    def __init__(self, catalog, scope_pool, theme, operator_limit, join_cost,
+                 post_wrappers):
         self.pools = {
             universe: {"MATRIX": 100, "VECTOR": 20, "GROUP": 5}
-            for universe in scope["universes"]
+            for universe in scope_pool["universes_by_pair"].get(("GLB", 1), [])
         }
-        self.empty = []
+
+    def pools_of(self, scope):
+        """The pool size of every field type in one scope."""
+        return {"MATRIX": 100, "VECTOR": 20, "GROUP": 5}
 
     @staticmethod
     def replicate(profile):
@@ -325,23 +329,6 @@ def test_an_incomplete_cache_stops_an_offline_run(run, monkeypatch):
     assert "Offline mode" in text
     assert "cache is incomplete" in text
     assert "Pool in" not in text
-
-
-def test_an_empty_pool_is_reported(run, monkeypatch):
-    """A pool a type cannot be drawn from is reported, and the run continues."""
-    class EmptyExpressions(FakeExpressions):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.empty = ["GROUP"]
-
-    monkeypatch.setattr(main, "ExpressionBuilder", EmptyExpressions)
-
-    text = run()
-
-    assert "Empty pool" in text
-    assert "GROUP" in text
-    # The run continues: the alphas are still generated.
-    assert "[1] N=2" in text
 
 
 def test_an_alpha_the_scope_cannot_serve_is_reported_as_skipped(run):

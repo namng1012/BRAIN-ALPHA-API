@@ -39,7 +39,6 @@ from Functions.display.display import ProgressBar, display_lines
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.auth.login import BrainLogin
 from Functions.catalog.operator_table import OperatorTable
-from Functions.utils.random import IntegerSampler
 from Functions.submit.result_store import ResultStore
 from Functions.submit.dispatcher import SubmitDispatcher
 from Functions.auth.session_guard import SessionGuard
@@ -216,13 +215,6 @@ class RunDisplay:
         print(f"\nPool in {scope_key} (theme_field={theme_field}): {pools}")
 
     @staticmethod
-    def empty_pool(empty):
-        print(
-            f"Empty pool: {empty} — these types cannot be drawn "
-            f"(min {ExpressionBuilder.MIN_POOL_SIZE})."
-        )
-
-    @staticmethod
     def no_session():
         print("No session — simulation cannot be submitted.")
 
@@ -334,12 +326,6 @@ class RunLogic:
     one and reused outside `main()`.
     """
 
-    # The entropy streams of the scope draw. A stream is the second coordinate
-    # of the entropy, so two draws that shared one would replay the same
-    # number; the two steps of the draw must not be tied together.
-    SCOPE_REGION_STREAM = 80
-    SCOPE_PAIR_STREAM = 81
-
     @staticmethod
     def open_session(login):
         """Log in and return (session, data). The session is None if the login failed."""
@@ -420,36 +406,31 @@ class RunLogic:
         return config
 
     @staticmethod
-    def draw_scope(builder, region_codes):
-        """Draw the (region, delay) pair this run works on, and its universes.
+    def scope_pool(builder, region_codes):
+        """The pool of scopes this run draws its alphas from.
 
-        The draw follows the shape of config/scopes.yaml: region, then the
-        (region, delay) pair. Each step is uniform over its own level, so a
-        region with many pairs (USA 2, EUR 2) is not favoured over one with a
-        single pair.
+        The pool is the shape of config/scopes.yaml: the regions the run may
+        draw, the (region, delay) pairs of each of them, and the universes of
+        each pair. Every alpha of the run draws its own scope out of it (see
+        `ExpressionBuilder._draw_scope`), so the pool is what bounds the run,
+        not a scope that the whole run would share.
 
-        The two steps sit on two entropy streams. A stream is the second
-        coordinate of the entropy, so two draws that shared one would replay the
-        same number — the region and the pair would then be tied together.
-
-        The UNIVERSE is NOT drawn here: it is drawn per alpha, out of the
-        universes of this pair (see `ExpressionBuilder._draw_universe`). A run
-        that drew one universe for all of its alphas would spend the whole run
-        on one book, and its archive would say nothing about the other
-        universes of the region.
+        The REGION knob narrows the pool: one region means that region only,
+        several mean those regions, and an empty list means every region the
+        catalog holds.
         """
         regions = region_codes or sorted({p["region"] for p in builder.pairs})
-        region = regions[IntegerSampler.sample(
-            (0, len(regions) - 1), None, RunLogic.SCOPE_REGION_STREAM
-        )]
-        in_region = [p for p in builder.pairs if p["region"] == region]
-        pair = in_region[IntegerSampler.sample(
-            (0, len(in_region) - 1), None, RunLogic.SCOPE_PAIR_STREAM
-        )]
+        pairs_by_region = {}
+        universes_by_pair = {}
+        for pair in builder.pairs:
+            if pair["region"] not in regions:
+                continue
+            pairs_by_region.setdefault(pair["region"], []).append(pair)
+            universes_by_pair[(pair["region"], pair["delay"])] = list(pair["universes"])
         return {
-            "region": pair["region"],
-            "delay": pair["delay"],
-            "universes": list(pair["universes"]),
+            "regions": list(regions),
+            "pairs_by_region": pairs_by_region,
+            "universes_by_pair": universes_by_pair,
         }
 
     @staticmethod
@@ -691,14 +672,14 @@ def main(overrides=None):
         # which is a position no leaf-level wrapper can reach.
         "POST_WRAPPERS": 1,
         # categoryid values the field draws are restricted to (see
-        # Docs/categoryid.md). Empty keeps the draw uniform over the whole
-        # catalog.
+        # Docs/categoryid.md). Empty lets every leaf draw its own category
+        # out of the archive of its scope.
         "THEME_FIELD": [],
         # Region codes the scope is drawn from (see config/scopes.yaml). Empty
         # draws the region uniformly over every region. Delay and universe are
-        # not filtered: the delay is drawn among the region's (region, delay)
-        # pairs, and the universe is drawn per alpha among that pair's
-        # universes.
+        # not filtered: the scope of an alpha is drawn per alpha — the region
+        # out of this list, then the delay among the region's (region, delay)
+        # pairs, then the universe among that pair's universes.
         "REGION": ['GLB'],
         # The mode of the run: `theme` follows the two knobs above, `regular`
         # takes everything and empties them. The mode is the decision about

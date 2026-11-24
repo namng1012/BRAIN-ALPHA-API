@@ -262,12 +262,13 @@ def patch_the_pipeline(monkeypatch, tmp_path):
             pass
 
     class FakeExpressions:
-        pools = {"MATRIX": 100}
-        empty = []
         MIN_POOL_SIZE = {"MATRIX": 1}
 
         def __init__(self, *args, **kwargs):
             pass
+
+        def pools_of(self, scope):
+            return {"MATRIX": 100, "VECTOR": 20, "GROUP": 5}
 
     class FakeTable:
         @staticmethod
@@ -289,8 +290,12 @@ def patch_the_pipeline(monkeypatch, tmp_path):
         "cached_session_expiry": staticmethod(lambda login: (None, None)),
         "load_operators": staticmethod(lambda data: (["ts_sum"], "loaded")),
         "soonest_cache_expiry": staticmethod(lambda builder: None),
-        "draw_scope": staticmethod(lambda builder, region: {
-            "region": "GLB", "delay": 1, "universe": "MINVOL1M"}),
+        "scope_pool": staticmethod(lambda builder, region: {
+            "regions": ["GLB"],
+            "pairs_by_region": {"GLB": [
+                {"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]}]},
+            "universes_by_pair": {("GLB", 1): ["MINVOL1M"]},
+        }),
         "start_dispatcher": staticmethod(lambda guard, progress, mode="theme": (None, None, None)),
         "generate_alphas": staticmethod(lambda *a, **k: None),
         "drain_dispatcher": staticmethod(lambda *a, **k: None),
