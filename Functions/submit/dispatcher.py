@@ -594,10 +594,13 @@ class SubmitDispatcher:
         # way the alpha bets, not how strong it is. A sharpe of -2.5 is as
         # strong a signal as a sharpe of +2.5, so both are candidates.
         # A sharpe the platform did not give (None) is not a candidate either.
-        # The threshold is the one of the mode of the run: see
-        # `const.MODE_SHARPE_THRESHOLDS`.
+        # The threshold is the one of the mode of the run, and the region
+        # matters for the modes that follow the platform: see
+        # `const.MODE_SHARPE_THRESHOLDS` and
+        # `const.MODE_SHARPE_THRESHOLDS_BY_REGION`.
         delay = item["scope"]["delay"]
-        threshold = const.sharpe_threshold(self.mode, delay)
+        threshold = const.sharpe_threshold(self.mode, delay,
+                                           region=item["scope"]["region"])
         if sharpe is None or abs(sharpe) < threshold:
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],

@@ -37,20 +37,44 @@ MAIL_KNOBS = {
     "MODE": "mode",
 }
 
-# The two modes of a run.
+# The three modes of a run.
 #
 # `theme` is the mode that FOLLOWS the two narrowing knobs: the run draws
 # its scope from `REGION` and its fields from `THEME_FIELD`, and a knob
-# that is empty narrows nothing.
+# that is empty narrows nothing. Its threshold is the threshold of a
+# theme power pool (1.0), NOT the threshold of the platform.
 #
 # `regular` is the mode that does NOT: the run takes everything — every
-# region, every category — and the two knobs are emptied to say so. A
-# mode is a decision about the run, and it outranks the knobs it covers:
+# region, every category — and the two knobs are emptied to say so. Its
+# threshold is the `LOW_SHARPE` limit of the platform.
+#
+# `theme-regular` is the mode that FOLLOWS the knobs like `theme` but
+# scores like `regular`: the run draws its scope from `REGION` and its
+# fields from `THEME_FIELD`, and an alpha is a candidate when it clears
+# the platform limit (2.69 on delay 0, 1.58 on delay 1, and the higher
+# CHN limits). It is the mode for "mine this region, this theme — but
+# only hand me what the platform would accept".
+#
+# A mode is a decision about the run, and it outranks the knobs it covers:
 # `REGION=USA` together with `MODE=regular` is a run over every region,
 # because the mode is what the operator asked for last.
 MODE_THEME = "theme"
 MODE_REGULAR = "regular"
-MODES = (MODE_THEME, MODE_REGULAR)
+MODE_THEME_REGULAR = "theme-regular"
+MODES = (MODE_THEME, MODE_REGULAR, MODE_THEME_REGULAR)
+
+# A mode may also be written with an underscore where the name has a
+# hyphen. The name of the mode is a word, not a path: `theme_regular` and
+# `theme-regular` are the same mode, and a mail that writes it the
+# underscore way says the same thing as one that writes the hyphen way.
+MODE_ALIASES = {
+    "theme_regular": MODE_THEME_REGULAR,
+}
+
+
+def canonical_mode(mode):
+    """The current name of a mode, whatever spelling it arrived in."""
+    return MODE_ALIASES.get(mode, mode)
 
 # The name each knob had before it was renamed. `THEME` became
 # `THEME_FIELD` when the knob was recognised as what it actually
@@ -165,7 +189,7 @@ class TriggerKnobs:
                     items = [t.lower() for t in items]
                 knobs[key] = items
             elif kind == "mode":
-                mode = value.strip().lower()
+                mode = canonical_mode(value.strip().lower())
                 if mode not in MODES:
                     return None, f"{key} unknown: {value.strip()}"
                 knobs[key] = mode
@@ -220,4 +244,6 @@ class TriggerKnobs:
                 overrides[key] = value
         if "FIELD_COUNTS" in overrides:
             overrides["FIELD_COUNTS"] = tuple(overrides["FIELD_COUNTS"])
+        if isinstance(overrides.get("MODE"), str):
+            overrides["MODE"] = canonical_mode(overrides["MODE"].lower())
         return overrides

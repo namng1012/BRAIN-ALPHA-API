@@ -156,26 +156,79 @@ FAIL_BRANCH = "fail_alphas"
 # The threshold of |sharpe| an alpha has to clear, per mode and per delay.
 #
 #   theme   — 1.0, the threshold of a theme power pool: an alpha above it
-#             is worth a look. It is the same for every delay.
-#   regular — 2.0 on delay 0, and 1.58 on delay 1. The 1.58 is the
-#             in-sample `LOW_SHARPE` limit of the platform: an alpha on
-#             delay 1 that the platform itself would refuse is not a
-#             candidate.
+#             is worth a look. It is the same for every delay. This mode
+#             is a THRESHOLD POOL, not a submission pool: it does not
+#             have to follow the platform.
+#   regular — the `LOW_SHARPE` limit of the platform, per delay: 2.69 on
+#             delay 0 and 1.58 on delay 1. An alpha the platform itself
+#             would refuse is not a candidate.
+#   theme-regular — the same limits as `regular`, but the run still FOLLOWS
+#             `REGION` and `THEME_FIELD` (see `knobs.MODE_THEME_REGULAR`).
+#
+# The two numbers are not invented: they are read out of the `limit` field
+# of the platform's own `is.checks[]` payload, on every alpha of the
+# archive. `LOW_SHARPE`, `LOW_2Y_SHARPE` and `IS_LADDER_SHARPE` carry the
+# SAME limit for a given (region, delay) — three independent checks with
+# one constant, so it is a rule of the platform, not a sample artifact.
+#
+#   delay 0 — 2.69   delay 1 — 1.58
+#
+# `LOW_FITNESS` follows the delay alone (1.5 on delay 0, 1.0 on delay 1)
+# and is the same in every region, CHN included.
 #
 # The comparison is on `abs(sharpe)`: the sign of the sharpe says which
 # way the alpha bets, not how strong it is. The sign is kept in the CSV.
 MODE_SHARPE_THRESHOLDS = {
     "theme": {0: 1.0, 1: 1.0},
-    "regular": {0: 2.0, 1: 1.58},
+    "regular": {0: 2.69, 1: 1.58},
+    "theme-regular": {0: 2.69, 1: 1.58},
 }
 
+# The regions whose `LOW_SHARPE` limit is higher than the standard one.
+#
+# CHN is the emerging market of the platform and its limit is higher on
+# BOTH delays: 3.49 on delay 0 (vs 2.69) and 2.07 on delay 1 (vs 1.58).
+# The ratio is the same on both delays (1.69 and 1.69), which is what a
+# per-region rule looks like.
+#
+# It is the REGION that is tightened, not the classification: an alpha of
+# CHN that the platform does NOT tag `Single Data Set Alpha` still gets
+# 2.07, and alphas of DEU/USA/KOR that DO get tagged keep 2.69/1.58.
+#
+# Measured on 4 alpha of CHN (universe TOP2000U): 1 on delay 0, 3 on
+# delay 1. The limit is a constant of the platform, so the small sample
+# sizes the rule, not the number.
+MODE_SHARPE_THRESHOLDS_BY_REGION = {
+    "CHN": {0: 3.49, 1: 2.07},
+}
 
-def sharpe_threshold(mode, delay):
+# The modes whose threshold follows the platform. A mode that is not in
+# this set uses `MODE_SHARPE_THRESHOLDS` alone.
+PLATFORM_THRESHOLD_MODES = ("regular", "theme-regular")
+
+
+def sharpe_threshold(mode, delay, region=None):
     """The |sharpe| an alpha has to reach to be a candidate of this mode.
 
     An alpha is a candidate when `abs(sharpe) >= threshold`.
+
+    `delay` may be an int or the string a CSV row holds; it is normalised
+    to an int, because the keys of the table are ints and a string key
+    would silently fall back to the limit of delay 0.
+
+    `region` is only read for the modes of `PLATFORM_THRESHOLD_MODES`, and
+    only for the regions of `MODE_SHARPE_THRESHOLDS_BY_REGION`. A mode
+    that is not one of them ignores it.
+
+    A delay the table does not hold — or a row that carries none — is
+    judged by the limit of delay 0, the strictest one.
     """
     by_delay = MODE_SHARPE_THRESHOLDS.get(mode, MODE_SHARPE_THRESHOLDS["theme"])
+    delay = int(delay) if delay is not None and str(delay).strip() != "" else None
+    if mode in PLATFORM_THRESHOLD_MODES and region in MODE_SHARPE_THRESHOLDS_BY_REGION:
+        override = MODE_SHARPE_THRESHOLDS_BY_REGION[region]
+        if delay in override:
+            return override[delay]
     if delay in by_delay:
         return by_delay[delay]
     return by_delay[min(by_delay)]
@@ -183,8 +236,8 @@ def sharpe_threshold(mode, delay):
 
 def potential_branch(mode, delay):
     """The name of the branch that holds the candidates of a mode/delay pair."""
-    if mode == "regular":
-        return f"regular_potential_D{delay}"
+    if mode in ("regular", "theme-regular"):
+        return f"{mode.replace('-', '_')}_potential_D{delay}"
     return "theme_potential"
 
 
@@ -218,15 +271,15 @@ def clear_session_files(mode, root=None):
     is cleared when the run starts: a file left over from the run of
     yesterday would be read as the alphas of this one.
 
-    The delay of an alpha is drawn per alpha, so a run of the `regular` mode
-    can hold alphas of BOTH delays: every branch of the mode is cleared, not
-    the one of a delay that happened to be picked.
+    The delay of an alpha is drawn per alpha, so a run of the `regular` or
+    `theme-regular` mode can hold alphas of BOTH delays: every branch of
+    the mode is cleared, not the one of a delay that happened to be picked.
 
     The total file is NOT touched: it holds the day, and it is only ever
     appended to.
     """
     day = daily_results_dir(root=root)
-    if mode == "regular":
+    if mode in ("regular", "theme-regular"):
         branches = [potential_branch(mode, delay) for delay in (0, 1)]
     else:
         branches = [potential_branch(mode, 0)]

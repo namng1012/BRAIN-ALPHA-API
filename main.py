@@ -171,6 +171,8 @@ class RunDisplay:
         """The mode of the run, and the two knobs it decided."""
         if mode == "regular":
             print("Run mode: regular → every region, every category")
+        elif mode == "theme-regular":
+            print(f"Run mode: theme-regular → REGION={region}, THEME_FIELD={theme_field}")
         else:
             print(f"Run mode: theme → REGION={region}, THEME_FIELD={theme_field}")
 
@@ -266,7 +268,8 @@ class RunDisplay:
                  if session_start else None)
         for day in const.day_dirs_from(start):
             for branch in ("theme_potential", "regular_potential_D0",
-                           "regular_potential_D1", const.FAIL_BRANCH):
+                           "regular_potential_D1", "theme_regular_potential_D0",
+                           "theme_regular_potential_D1", const.FAIL_BRANCH):
                 path = day / f"session_{branch}.csv"
                 if not path.exists():
                     continue
@@ -291,7 +294,8 @@ class RunDisplay:
                         sharpes.append((float(row["sharpe"]),
                                         const.sharpe_threshold(
                                             row.get("mode") or mode,
-                                            row.get("delay"))))
+                                            row.get("delay"),
+                                            region=row.get("region"))))
                     except (TypeError, ValueError):
                         pass
 
@@ -390,10 +394,10 @@ class RunLogic:
     def apply_mode(config):
         """The two narrowing knobs, as the mode of the run decides them.
 
-        `MODE=theme` leaves them as they are: the run follows `REGION` and
-        `THEME_FIELD`, and an empty one narrows nothing. `MODE=regular` takes
-        everything — every region, every category — so both knobs are
-        emptied to say so.
+        `MODE=theme` and `MODE=theme-regular` leave them as they are: the run
+        follows `REGION` and `THEME_FIELD`, and an empty one narrows
+        nothing. `MODE=regular` takes everything — every region, every
+        category — so both knobs are emptied to say so.
 
         The mode is applied HERE, once, after every override has landed, so
         that every reader of `REGION` and `THEME_FIELD` downstream sees the
@@ -682,9 +686,11 @@ def main(overrides=None):
         # pairs, then the universe among that pair's universes.
         "REGION": ['GLB'],
         # The mode of the run: `theme` follows the two knobs above, `regular`
-        # takes everything and empties them. The mode is the decision about
-        # the run, so it outranks the knobs it covers: `REGION=USA` together
-        # with `MODE=regular` is a run over every region.
+        # takes everything and empties them, `theme-regular` follows the two
+        # knobs like `theme` but scores like `regular`. The mode is the
+        # decision about the run, so it outranks the knobs it covers:
+        # `REGION=USA` together with `MODE=regular` is a run over every
+        # region.
         "MODE": "theme",
         # Master switch for reaching the platform. True may log in and
         # refetch; False keeps the run entirely on disk, reusing snapshots even

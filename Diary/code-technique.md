@@ -3228,3 +3228,20 @@ The decision procedure is the second half: a precedence *list* says which rule w
 **Reusable in:** bất kỳ chỗ nào một file cache phải đồng bộ với nguồn sống (catalog của BRAIN, bảng operator, danh sách universe).
 
 **Sentiment:** 7 — bài học về tầng đặt feature đáng giá hơn bản thân feature; đo được (15 test) chứ không phải suy đoán.
+
+## 2026-11-24T18:02:22Z | code-technique | score: 8
+
+**Where:** `Functions/constants.py` — `sharpe_threshold(mode, delay, region=None)`, `MODE_SHARPE_THRESHOLDS_BY_REGION`; `Functions/submit/dispatcher.py:600`; `main.py` (`run_summary`)
+
+**Pattern:** **Chuẩn hoá kiểu ở đúng chỗ đọc dữ liệu thô**, và **truyền ngữ cảnh (region) xuống hàm ngưỡng** thay vì để hàm tự tra cấu hình toàn cục.
+
+**Why:**
+1. **`delay` là string khi đọc từ CSV, int khi đi qua dispatcher.** Bảng ngưỡng có key int, nên `by_delay[delay]` với `delay="1"` rơi vào fallback `by_delay[min(by_delay)]` = **ngưỡng của delay 0**. Hệ quả đo được: `main.py` đếm "số alpha vượt ngưỡng" của mọi alpha delay 1 bằng **2.0 thay vì 1.58** ⇒ summary báo thiếu ứng viên. Sửa bằng cách ép `int(delay)` **trong hàm ngưỡng**, không phải ở call site: một chỗ chuẩn hoá giữ được mọi call site (kể cả call site mới) đúng. Và hàm phải chịu được cả hai kiểu, vì dispatcher truyền int còn CSV mang string.
+2. **Region là ngữ cảnh, không phải tham số cấu hình toàn cục.** `scope` đã mang `region` sẵn (`item["scope"]["region"]`), nên dispatcher chỉ việc truyền xuống. Hàm ngưỡng không cần biết scope pool, không cần đọc `scopes.yaml` — nó chỉ cần `region` và `delay`.
+3. **`delay` thiếu (CSV tối giản, dòng bị cắt) ⇒ dùng ngưỡng chặt nhất.** Delay 0 là ngưỡng chặt nhất ⇒ hành vi "không chắc thì không khen" thay vì khen.
+
+**Bài học (generalise):** một bảng tra cứu có key kiểu `int` mà dữ liệu đi vào từ CSV (string) là một lỗi ngủ. Rà lại **mọi** nơi đọc từ CSV rồi tra bảng, kể cả khi bảng tra cứu đó "chỉ dùng ở một chỗ".
+
+**Reusable in:** bất kỳ bảng tra cứu nào trong dự án (`MODE_SHARPE_THRESHOLDS`, `OUTCOMES`, `FIELD_COUNTS`, từ điển knob) — luôn ép kiểu ở **hàm tra cứu**, vì đó là nơi mọi call site đi qua.
+
+**Sentiment:** 8 — bug "string key rơi vào fallback" là loại lỗi im lặng, không nổ ra cho tới khi có dữ liệu rơi vào khoảng ngưỡng sai; nó đã ở trong summary từ lâu và sẽ sai ngay khi có alpha delay 1 đạt khoảng [1.58, 2.0).

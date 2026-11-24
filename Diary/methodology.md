@@ -4017,3 +4017,32 @@ Ngưỡng `T` theo (mode, delay): `theme` = 1.0 mọi delay; `regular` D0 = 2.0;
 **Impact on reported results:** xác nhận vá scope có hiệu lực (2 alpha chết → 0). Số alpha ứng viên vẫn là 0, nên **không có con số nào trong báo cáo thay đổi** — chỉ có số alpha đo được (18/20 → 20/20).
 
 **Sentiment:** 8 — đóng được một lỗi có số đo trước/sau rõ ràng, và phát hiện ra hành vi "run qua nửa đêm" mà phải nói ra vì nó làm phân tích dễ sai.
+
+## 2026-11-24T18:02:22Z | methodology | score: 9
+
+**Decision:** Thay ngưỡng `regular` của dự án bằng **giới hạn `LOW_SHARPE` thật của platform**, đọc thẳng từ payload `is.checks[]`, và làm ngưỡng **theo region**:
+
+| region | delay 0 | delay 1 |
+|---|---|---|
+| mọi region trừ CHN | 2.69 | 1.58 |
+| CHN | 3.49 | 2.07 |
+
+Mode `theme` **giữ nguyên** 1.0 ở mọi delay — nó là theme power pool, không phải danh sách submit. Mode mới `theme-regular` (alias `theme_regular`) lấy ngưỡng của `regular` nhưng vẫn theo `REGION`/`THEME_FIELD` như `theme`.
+
+**Bằng chứng (không phải suy đoán):**
+- **Payload platform, 38 alpha lưu trong `results/*/alphas/`**: `is.checks[]` cho `LOW_SHARPE.limit` là **2.69** (D0) / **1.58** (D1) ở AMR, ASI, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA — **không một ngoại lệ nào** trong 38 mẫu. CHN: **3.49** (D0, 1 mẫu) và **2.07** (D1, 3 mẫu).
+- **Ba check độc lập mang cùng một limit** cho một cặp (region, delay): `LOW_SHARPE`, `LOW_2Y_SHARPE`, `IS_LADDER_SHARPE`. Ba hằng số trùng nhau ⇒ đó là **quy tắc của platform**, không phải mẫu ngẫu nhiên. Cùng lập luận cho `LOW_FITNESS` (1.5 ở D0, 1.0 ở D1, **không** đổi theo region).
+- **Tài liệu consultant** (`Reference-System/worldquant-miner/generation_two/consultant_tips_summary.md:78-80`): *"Consultant submission thresholds **outside CHN**: Fitness > 1.5 for Delay 0 and > 1 for Delay 1; Sharpe > **2.69** for Delay 0 and > **1.58** for Delay 1"*, và `consultant_auto_miner.py:824-828` code cùng map. Cụm "**outside CHN**" xác nhận CHN có ngưỡng riêng.
+
+**Giả thuyết đã bác bỏ:** CHN bị siết vì là *single data set* / emerging market. Dữ liệu nói ngược lại: một alpha CHN **không** được gắn nhãn `Single Data Set Alpha` vẫn nhận limit **2.07**, còn alpha DEU/USA/KOR **có** nhãn đó vẫn giữ **2.69/1.58**. ⇒ siết chặt gắn với **region CHN**, không gắn với classification. Tỷ lệ D0/D1 của CHN là 3.49/2.07 = 1.686, gần bằng 2.69/1.58 = 1.702 của nhóm chuẩn ⇒ cùng một hệ số nhân, đúng hình dạng của một quy tắc theo region.
+
+**Alternatives considered:**
+- Giữ `2.0` ở D0 vì "đã dùng và đã báo cáo" — rejected: 2.0 là giá trị ước lượng cũ, không phải giới hạn của platform; con số thật đã đo được thì dùng con số thật. Tác động số đo: **0/38 alpha đổi phán quyết**, và cả 2 dòng của `total_regular_potential_D1.csv` vẫn là ứng viên ⇒ **không con số báo cáo nào đổi**.
+- Dùng một ngưỡng chung cho mọi region kể cả CHN — rejected: 4 alpha CHN đo được cho thấy CHN khác, và tài liệu consultant nói rõ "outside CHN".
+- Chạy thêm run `REGION=CHN` để xác nhận thêm — rejected theo chỉ đạo của operator: limit là hằng số của platform, không phải đại lượng lấy mẫu, nên n=4 đã đủ để xác lập quy tắc.
+
+**Ảnh hưởng lên hành vi đã báo cáo:** **không** — 0/38 alpha đổi phán quyết, 2/2 dòng potential vẫn là ứng viên. Thay đổi chỉ có hiệu lực với alpha có `|sharpe|` nằm trong khoảng bị siết (D0: [2.0, 2.69), CHN D1: [1.58, 2.07)).
+
+**Điểm yếu còn lại (nói thẳng):** n=4 cho CHN, chỉ một universe (`TOP2000U`); **EUR D0** và **GBR D1** chưa có mẫu nào ⇒ dùng ngưỡng chuẩn theo quy tắc "trừ CHN". Archive hiện có chỉ 38 alpha (2 ngày chạy), không phải 993 như entry diary cũ ghi.
+
+**Sentiment:** 9 — con số này quyết định alpha nào được coi là ứng viên; lấy từ payload của chính platform thay vì ước lượng là thay đổi có bằng chứng, và ba check độc lập cùng limit là bằng chứng mạnh hơn một con số đơn.

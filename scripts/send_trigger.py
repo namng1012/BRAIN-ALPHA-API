@@ -89,8 +89,11 @@ def main():
                         help="REGION — region codes, phân tách bằng dấu phẩy")
     parser.add_argument("--theme-field", default=None,
                         help="THEME_FIELD — categoryid values, phân tách bằng dấu phẩy")
-    parser.add_argument("--mode", default=None, choices=["theme", "regular"],
-                        help="MODE — theme: theo REGION/THEME_FIELD; regular: mọi region, mọi category")
+    parser.add_argument("--mode", default=None,
+                        choices=["theme", "regular", "theme-regular", "theme_regular"],
+                        help="MODE — theme: theo REGION/THEME_FIELD, ngưỡng 1.0; "
+                             "regular: mọi region, mọi category, ngưỡng của platform; "
+                             "theme-regular: theo REGION/THEME_FIELD, ngưỡng của platform")
     parser.add_argument("--field-counts", default=None,
                         help="FIELD_COUNTS — số lá của expression, phân tách bằng dấu phẩy")
     parser.add_argument("--alpha-count", type=int, default=None,

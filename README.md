@@ -34,7 +34,7 @@ FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 ```
 
-Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config). `MODE=regular` bỏ qua `REGION`/`THEME_FIELD` hoàn toàn — mọi region, mọi category.
+Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config). `MODE=regular` bỏ qua `REGION`/`THEME_FIELD` hoàn toàn — mọi region, mọi category. `MODE=theme-regular` thì **theo** hai knob đó như `theme`, nhưng chỉ nhận alpha nào vượt giới hạn `LOW_SHARPE` của platform (như `regular`). `MODE=theme_regular` là alias của `theme-regular`.
 
 Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme field không có trong `Docs/categoryid.md`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/notify.md` §13.
 
@@ -106,17 +106,21 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | `MAX_VALUE_SCORE` / `MIN_VALUE_SCORE` | `4` / `1` | cắt dataset theo `dataset_valueScore` |
 | `REGION` | `['GLB']` | region được draw (rỗng = đều 11 region) |
 | `THEME_FIELD` | `[]` | giới hạn categoryid của field được rút (rỗng = đều) |
-| `MODE` | `'theme'` | `'theme'` theo `REGION`/`THEME_FIELD`; `'regular'` ⇒ mọi region, mọi category |
+| `MODE` | `'theme'` | `'theme'` theo `REGION`/`THEME_FIELD`; `'regular'` ⇒ mọi region, mọi category; `'theme-regular'` theo knob nhưng chấm như `regular` |
 
 Ngưỡng `abs(sharpe)` của mỗi mode (`const.MODE_SHARPE_THRESHOLDS`), biên inclusive (`>=`):
 
 | Mode | Delay | Ngưỡng |
 |---|---|---|
 | `theme` | mọi delay | `1.0` |
-| `regular` | 0 | `2.0` |
-| `regular` | 1 | `1.58` (giới hạn `LOW_SHARPE` in-sample của platform) |
+| `regular` | 0 | `2.69` (giới hạn `LOW_SHARPE` của platform) |
+| `regular` | 1 | `1.58` (giới hạn `LOW_SHARPE` của platform) |
+| `theme-regular` | 0 | `2.69` |
+| `theme-regular` | 1 | `1.58` |
 
-Nhánh CSV theo mode/delay: `theme_potential`, `regular_potential_D0`, `regular_potential_D1`; mọi lỗi hệ thống và alpha dưới ngưỡng vào `fail_alphas`. Mỗi nhánh có file `session_` (run hiện tại, bị truncate lúc bắt đầu) và `total_` (cả ngày, chỉ append).
+Hai mode sau theo platform, nên ngưỡng còn **theo region** (`const.MODE_SHARPE_THRESHOLDS_BY_REGION`): **CHN** có ngưỡng cao hơn — `3.49` ở delay 0, `2.07` ở delay 1. Con số đọc thẳng từ trường `limit` của payload `is.checks[]` mà platform trả về (xem `Docs/ace-simulation.md` §10.7).
+
+Nhánh CSV theo mode/delay: `theme_potential`, `regular_potential_D0`, `regular_potential_D1`, `theme_regular_potential_D0`, `theme_regular_potential_D1`; mọi lỗi hệ thống và alpha dưới ngưỡng vào `fail_alphas`. Mỗi nhánh có file `session_` (run hiện tại, bị truncate lúc bắt đầu) và `total_` (cả ngày, chỉ append).
 | `LOGIN_ALLOW` | `True` | `False` ⇒ offline, chỉ đọc cache |
 | `LOGIN_DAILY_LIMIT` | `15` | số login tối đa của ngày (platform cho 25) |
 

@@ -16,12 +16,15 @@ from Functions.trigger.knobs import (
     MAX_ALPHA_COUNT,
     MAX_FIELD_COUNT,
     MAX_WORKERS,
+    MODE_ALIASES,
     MODES,
     MODE_REGULAR,
     MODE_THEME,
+    MODE_THEME_REGULAR,
     RUN_OVERRIDES_ENV,
     TriggerKnobs,
     canonical_knob,
+    canonical_mode,
 )
 from Functions.trigger.mail_trigger import (
     MAIL_POLL_SECONDS,
@@ -53,8 +56,10 @@ __all__ = [
     "MAX_FIELD_COUNT",
     "MAX_WORKERS",
     "MODES",
+    "MODE_ALIASES",
     "MODE_REGULAR",
     "MODE_THEME",
+    "MODE_THEME_REGULAR",
     "RUN_OVERRIDES_ENV",
     "STATUS_PHRASES",
     "STOP_PHRASES",
@@ -68,5 +73,6 @@ __all__ = [
     "TriggerKnobs",
     "TriggerServer",
     "canonical_knob",
+    "canonical_mode",
     "default_lock_path",
 ]

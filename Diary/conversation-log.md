@@ -6221,3 +6221,25 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** mode mới `theme-regular` (giống `theme` nhưng threshold như `regular`) — chờ operator chọn branch CSV: (A) tách `theme_regular_potential_D0/_D1` hay (B) dùng chung `regular_potential_D0/_D1`.
 
 **Sentiment:** 6 — xác nhận lỗi scope đã hết, nhưng không có ứng viên nào nên con số báo cáo không đổi.
+
+## 2026-11-24T18:02:22Z | chat-summary | score: 7
+
+**Request:** Áp dụng ngưỡng platform thật (`D0 2.69 / D1 1.58`, CHN `3.49 / 2.07`) cho **cả** mode `regular` lẫn mode mới `theme-regular`; `theme` giữ nguyên. Yêu cầu kiểm chứng kĩ trước khi code, không tốn thời gian chạy thêm.
+
+**Outcome:** Đã kiểm chứng ngưỡng từ payload platform (38 alpha: `is.checks[].limit`, ba check độc lập cùng limit) + tài liệu consultant ("outside CHN"). Đã code: `theme-regular` (+ alias `theme_regular`), ngưỡng region-aware cho `regular`/`theme-regular`, branch CSV riêng `theme_regular_potential_D0/_D1`, dispatcher truyền `region`, summary đọc thêm branch mới. Sửa 2 bug phát hiện khi audit: `sharpe_threshold` rơi vào fallback delay 0 khi `delay` là string (summary tính sai ngưỡng cho mọi alpha delay 1), và `main.py` không đọc branch của mode mới. Full suite: **533 passed, 1 skipped** (baseline 522). Cập nhật `README.md`, `Docs/ace-simulation.md` §10.7, `Docs/notify.md` §13.
+
+**Files touched:**
+- `Functions/constants.py`
+- `Functions/trigger/knobs.py`
+- `Functions/trigger/__init__.py`
+- `Functions/submit/dispatcher.py`
+- `main.py`
+- `scripts/send_trigger.py`
+- `tests/test_sharpe_thresholds.py` (mới, 17 test)
+- `tests/test_main_display.py`
+- `Docs/ace-simulation.md`, `Docs/notify.md`, `README.md`
+- `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** Chưa chạy run online với `MODE=theme-regular` (chưa có alpha nào vượt ngưỡng để kiểm chứng đường ghi file của mode mới). `EUR D0` và `GBR D1` chưa có mẫu alpha nào ⇒ ngưỡng của hai scope đó là suy ra từ quy tắc "trừ CHN", chưa đo trực tiếp.
+
+**Sentiment:** 7 — thay đổi không đổi con số báo cáo nào (0/38 alpha đổi phán quyết), nhưng bỏ được hai lỗi im lặng trong đường tính ngưỡng.

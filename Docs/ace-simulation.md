@@ -328,9 +328,30 @@ Hành vi trên được kiểm tra bằng `tests/test_submit_smoke.py` (mock) v�
 
 Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `GET /alphas/{id}` (đo) → so `abs(sharpe)` với ngưỡng của mode → ghi dòng vào CSV. Không có `POST /alphas/{id}/submit` ở đâu trong mã nguồn, không có bộ đếm quota submit, và **không** hỏi `GET /alphas/{id}/check` của platform.
 
-Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/session_theme_potential.csv` (mode `theme`) hoặc `session_regular_potential_D0.csv` / `session_regular_potential_D1.csv` (mode `regular`) — đó là những file chứa alpha có `abs(sharpe)` vượt ngưỡng của mode.
+Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/session_theme_potential.csv` (mode `theme`), `session_regular_potential_D0.csv` / `session_regular_potential_D1.csv` (mode `regular`), hoặc `session_theme_regular_potential_D0.csv` / `session_theme_regular_potential_D1.csv` (mode `theme-regular`) — đó là những file chứa alpha có `abs(sharpe)` vượt ngưỡng của mode.
 
-**Ngưỡng theo mode** (`const.MODE_SHARPE_THRESHOLDS`): mode `theme` dùng `1.0` cho mọi delay; mode `regular` dùng `2.0` cho delay 0 và `1.58` cho delay 1 (1.58 là giới hạn `LOW_SHARPE` in-sample của platform). Biên là **inclusive**: `abs(sharpe) >= ngưỡng` thì là ứng viên. Dấu của sharpe giữ nguyên trong CSV — file ứng viên chứa cả alpha âm.
+**Ngưỡng theo mode** (`const.MODE_SHARPE_THRESHOLDS`):
+
+| mode | delay 0 | delay 1 | theo region? |
+|---|---|---|---|
+| `theme` | 1.0 | 1.0 | không |
+| `regular` | 2.69 | 1.58 | có |
+| `theme-regular` | 2.69 | 1.58 | có |
+
+Mode `theme` là một **theme power pool**, không phải danh sách submit: ngưỡng của nó là 1.0 ở mọi delay và mọi region.
+
+Hai mode còn lại dùng **giới hạn `LOW_SHARPE` của platform** (`const.MODE_SHARPE_THRESHOLDS_BY_REGION`):
+
+| region | delay 0 | delay 1 |
+|---|---|---|
+| mọi region trừ CHN | 2.69 | 1.58 |
+| **CHN** | **3.49** | **2.07** |
+
+Con số này **không phải do dự án đặt ra**: chúng đọc thẳng từ trường `limit` trong payload `is.checks[]` mà platform trả về. Ba check độc lập — `LOW_SHARPE`, `LOW_2Y_SHARPE`, `IS_LADDER_SHARPE` — mang **cùng một** limit cho một cặp (region, delay) trên toàn bộ archive, nên đó là quy tắc của platform chứ không phải mẫu ngẫu nhiên. Tài liệu consultant (`Reference-System/worldquant-miner/generation_two/consultant_tips_summary.md:78-80`) ghi rõ ngưỡng "**outside CHN**" là 2.69/1.58 — tức CHN có ngưỡng riêng, đúng như số đo được.
+
+CHN bị siết vì là emerging market của platform, **không** phải vì classification: một alpha CHN không được gắn nhãn `Single Data Set Alpha` vẫn nhận 2.07, còn alpha DEU/USA/KOR **có** nhãn đó vẫn giữ 2.69/1.58. `LOW_FITNESS` thì theo delay một mình (1.5 ở delay 0, 1.0 ở delay 1) và **không** đổi theo region, kể cả CHN.
+
+Biên là **inclusive**: `abs(sharpe) >= ngưỡng` thì là ứng viên. Dấu của sharpe giữ nguyên trong CSV — file ứng viên chứa cả alpha âm.
 
 Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đạt ngưỡng `1.0`. Run online ngày 2026-11-24 với `MODE=regular`, `ALPHA_COUNT=20` cũng vậy: 20/20 alpha rơi vào `session_fail_alphas.csv` với `outcome=sharpe_below_threshold`, không ứng viên nào. Đó là kết quả đo của alpha, không phải lỗi của pipeline.
 
@@ -359,10 +380,14 @@ results/
 └── 2026-11-15/
     ├── session_theme_potential.csv    # ứng viên của mode theme (|sharpe| >= 1.0)
     ├── total_theme_potential.csv      # ứng viên của mode theme, cả ngày
-    ├── session_regular_potential_D0.csv   # ứng viên regular delay 0 (|sharpe| >= 2.0)
+    ├── session_regular_potential_D0.csv   # ứng viên regular delay 0 (|sharpe| >= 2.69; CHN >= 3.49)
     ├── total_regular_potential_D0.csv
-    ├── session_regular_potential_D1.csv   # ứng viên regular delay 1 (|sharpe| >= 1.58)
+    ├── session_regular_potential_D1.csv   # ứng viên regular delay 1 (|sharpe| >= 1.58; CHN >= 2.07)
     ├── total_regular_potential_D1.csv
+    ├── session_theme_regular_potential_D0.csv   # ứng viên theme-regular delay 0
+    ├── total_theme_regular_potential_D0.csv
+    ├── session_theme_regular_potential_D1.csv   # ứng viên theme-regular delay 1
+    ├── total_theme_regular_potential_D1.csv
     ├── session_fail_alphas.csv        # lỗi hệ thống + alpha dưới ngưỡng
     ├── total_fail_alphas.csv
     ├── alphas/<alpha_id>.json
@@ -374,7 +399,7 @@ results/
 
 **Ngày được resolve lúc ghi dòng, không lúc import.** Một run qua nửa đêm sẽ ghi các dòng phía sau nửa đêm vào file của ngày mới (`daily_results_dir(now)`), nên `session_` của ngày cũ giữ đúng phần đầu của run và `session_` của ngày mới giữ phần cuối.
 
-**Nhánh theo mode và delay.** Ứng viên của một run đi vào nhánh `theme_potential` (mode `theme`) hoặc `regular_potential_D0` / `regular_potential_D1` (mode `regular`, theo delay của scope). Mọi thứ còn lại — lỗi hệ thống (`measurement_error`, `simulation_error`, `simulation_cancelled`) và alpha có `abs(sharpe)` dưới ngưỡng của mode — đi vào `fail_alphas`; cột `outcome` phân biệt chúng.
+**Nhánh theo mode và delay.** Ứng viên của một run đi vào nhánh `theme_potential` (mode `theme`), `regular_potential_D0` / `regular_potential_D1` (mode `regular`, theo delay của scope), hoặc `theme_regular_potential_D0` / `theme_regular_potential_D1` (mode `theme-regular`, theo delay của scope). Mọi thứ còn lại — lỗi hệ thống (`measurement_error`, `simulation_error`, `simulation_cancelled`) và alpha có `abs(sharpe)` dưới ngưỡng của mode — đi vào `fail_alphas`; cột `outcome` phân biệt chúng.
 
 **Vì sao chia theo ngày:** các file outcome được **append**, không truncate — một file chứa alpha của mọi run từ trước. Tách theo ngày cho phép đọc trọn vẹn file của một ngày mà không phải lọc theo timestamp, và alpha của hôm qua không bị đếm nhầm vào hôm nay.
 

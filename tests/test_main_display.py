@@ -347,6 +347,45 @@ def test_run_summary_survives_a_row_that_was_cut_in_half(tmp_path, monkeypatch):
     assert "alphas processed : 2" in text
 
 
+def test_run_summary_reads_the_candidates_of_the_theme_regular_mode(tmp_path, monkeypatch):
+    """The candidates of a run of `theme-regular` live in their own files.
+
+    A branch that the summary does not read is a branch whose alphas are
+    invisible in the summary of the run.
+    """
+    day = const.daily_results_dir(root=tmp_path)
+    day.mkdir(parents=True)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
+    (day / "session_theme_regular_potential_D1.csv").write_text(
+        "outcome,alpha_id,sharpe,mode,region,delay\n"
+        "potential,alpha1,1.7,theme-regular,GLB,1\n"
+    )
+
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
+
+    assert "alphas processed : 1" in text
+    assert "potential" in text
+
+
+def test_run_summary_judges_a_delay_one_alpha_by_its_own_limit(tmp_path, monkeypatch):
+    """The delay of a row is a string in a CSV, and it decides the limit.
+
+    A delay of 1 is judged by 1.58, not by the limit of delay 0: an alpha
+    of 1.60 is a candidate of a delay-1 run.
+    """
+    day = const.daily_results_dir(root=tmp_path)
+    day.mkdir(parents=True)
+    monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
+    (day / "session_regular_potential_D1.csv").write_text(
+        "outcome,alpha_id,sharpe,mode,region,delay\n"
+        "potential,alpha1,1.60,regular,GLB,1\n"
+    )
+
+    text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
+
+    assert ">= ngưỡng của mode (potential)" in text
+
+
 # -- the class boundary ----------------------------------------------------
 
 
