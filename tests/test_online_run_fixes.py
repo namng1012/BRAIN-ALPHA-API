@@ -3,18 +3,13 @@
 Every test here reproduces one thing the real platform did and the mock
 now reproduces too. They are the tests that were missing: the whole suite
 passed while an alpha with a sharpe of +1.70 was written down with empty
-numbers, because nothing ever asked the check endpoint for a body that was
-not there yet.
+numbers, because the row was written after a step that could fail.
 
-    30|
-The four fixes under test:
-1. `GET /alphas/{id}/check` answers with an EMPTY body and a Retry-After
-   while the checks are still computed. The client has to wait and ask
-   again (the reference does the same, ace_lib.get_check_submission).
-2. A check body with NO checks in it means "the platform did not judge
-   this alpha", not "the alpha passed".
-3. A failure AFTER the measurement keeps the measurement: the row carries
+The fixes under test:
+1. A failure AFTER the measurement keeps the measurement: the row carries
    the sharpe that was really measured.
+2. A measurement the platform refuses (429, 500, an empty body) is waited
+   out, not read as "no metrics".
 """
 
 import csv
@@ -27,74 +22,7 @@ from Functions.submit.brain_api import simulation_id
 from Functions.submit.result_store import ResultStore
 
 
-# -- 1. The check endpoint answers with an empty body ------------------------
-
-
-def test_empty_check_body_is_asked_again(mock_brain, dispatcher, results_dir):
-    """An empty check body is waited out, not treated as a failure.
-
-    Measured on the real platform: right after the alpha is created,
-    GET /alphas/{id}/check answers HTTP 200 with an EMPTY body and
-    "Retry-After: 1". The real body comes a few seconds later. A client
-    that reads the body right away gets nothing and cannot judge the
-    alpha.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "empty_body",
-                        "sharpe": 1.8, "empty_check_calls": 2}
-
-    run_dispatcher(dispatcher, items=1)
-
-    # The alpha was judged and submitted: the empty body did not stop it.
-    rows = read_rows(results_dir / "success_submit.csv")
-    assert len(rows) == 1
-    assert rows[0]["outcome"] == "passed_check"
-    assert rows[0]["sharpe"] == "1.8"
-    # The endpoint was asked more than once: the client waited it out.
-    assert mock_brain.count("GET", "/alphas/") >= 2
-    assert len(mock_brain.events_of("EmptyCheckBody")) == 2
-
-
-def test_check_body_that_never_arrives_is_a_system_error(mock_brain, dispatcher,
-                                                          results_dir):
-    """A body that never comes is a system error, not a failed check.
-
-    The alpha was NOT judged: nobody knows whether it is good. Putting it
-    in potential_submit.csv ("the alpha itself is wrong") would send the
-    reader after an expression that is perfectly fine.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "empty_body",
-                        "sharpe": 1.8, "empty_check_calls": 999}
-
-    run_dispatcher(dispatcher, items=1)
-
-    rows = read_rows(results_dir / "submitable.csv")
-    assert len(rows) == 1
-    assert rows[0]["outcome"] == "check_error"
-    # The check was never reached, so the alpha was never judged.
-    assert mock_brain.count("POST", "/alphas/") == 0
-
-
-# -- 2. A body without checks is not a pass ---------------------------------
-
-
-def test_check_body_without_checks_is_not_a_pass(mock_brain, dispatcher, results_dir):
-    """A body with no checks in it means "not judged", not "passed".
-
-    Reading "no check failed" out of an empty check list would submit an
-    alpha nobody ever looked at.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "no_checks",
-                        "sharpe": 1.8}
-
-    run_dispatcher(dispatcher, items=1)
-
-    rows = read_rows(results_dir / "submitable.csv")
-    assert len(rows) == 1
-    assert rows[0]["outcome"] == "check_error"
-    assert mock_brain.count("POST", "/alphas/") == 0
-
-
-# -- 3. The measurement survives a later failure ----------------------------
+# -- 1. The measurement survives a later failure ----------------------------
 
 
 def test_the_measurement_survives_a_failure_after_it(mock_brain, dispatcher,
@@ -102,17 +30,16 @@ def test_the_measurement_survives_a_failure_after_it(mock_brain, dispatcher,
     """An alpha that was measured and then failed keeps its numbers.
 
     The online run of 2026-11-09 measured an alpha with a sharpe of +1.70
-    and then lost it: the check endpoint raised, and the row was written
+    and then lost it: a later step raised, and the row was written
     with EMPTY numbers. The report then said the alpha had no sharpe at
     all, when in fact it was the best alpha of the whole run.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     def explode(*args, **kwargs):
-        raise RuntimeError("the check endpoint exploded")
+        raise RuntimeError("the alpha endpoint exploded")
 
-    monkeypatch.setattr(dispatcher.api, "check_submission", explode)
+    monkeypatch.setattr(dispatcher.api, "patch_description", explode)
 
     run_dispatcher(dispatcher, items=1)
 
@@ -135,8 +62,7 @@ def test_a_failure_before_the_measurement_leaves_the_numbers_empty(mock_brain,
                                                                    results_dir,
                                                                    monkeypatch):
     """An alpha that was never measured has no numbers, and says so."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     def explode(*args, **kwargs):
         raise RuntimeError("the alpha endpoint exploded")
@@ -162,8 +88,7 @@ def test_the_trace_names_the_simulation_of_every_line(results_dir, dispatcher,
     answers them in whatever order it finishes them, so without the id the
     POST of one alpha and the POLL of another cannot be told apart.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=3)
 
@@ -188,8 +113,7 @@ def test_every_trace_line_carries_a_timestamp(results_dir, dispatcher, mock_brai
     The order of the lines is the order the platform answered, not the
     order of the alphas. The timestamp is what makes the trace readable.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=2)
 
@@ -213,8 +137,7 @@ def test_a_throttled_measurement_is_waited_out(mock_brain, dispatcher, results_d
     into "Expecting value: line 1 column 1 (char 0)" — an alpha that was
     born and measured fine was written down as unmeasured.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8, "fetch": "rate_limited_429"}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8, "fetch": "rate_limited_429"}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -225,13 +148,12 @@ def test_a_throttled_measurement_is_waited_out(mock_brain, dispatcher, results_d
 
 
 def test_an_empty_measurement_body_is_waited_out(mock_brain, dispatcher, results_dir):
-    """HTTP 200 with an empty body is waited out, like the check endpoint.
+    """HTTP 200 with an empty body is waited out, like a throttle.
 
     The platform writes the alpha a moment after the simulation ends, so
     the GET can answer 200 with nothing in it.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8, "fetch": "empty_body"}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8, "fetch": "empty_body"}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -249,8 +171,7 @@ def test_an_unreadable_measurement_is_not_a_submit_error(mock_brain, dispatcher,
     reached the check at all — it has to be measured and judged again, so
     it needs its own outcome.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8, "fetch": "http_500",
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8, "fetch": "http_500",
                         "fetch_refusals": "always"}
 
     run_dispatcher(dispatcher, items=1)
@@ -261,7 +182,7 @@ def test_an_unreadable_measurement_is_not_a_submit_error(mock_brain, dispatcher,
     # The alpha exists: it has an id, it just has no numbers yet.
     assert rows[0]["alpha_id"]
     assert rows[0]["sharpe"] == ""
-    # The check was never reached, so the alpha was never judged.
+    # The alpha was never judged, so nothing was submitted.
     assert mock_brain.count("POST", "/alphas/") == 0
 
 
@@ -272,8 +193,7 @@ def test_the_trace_says_which_status_the_measurement_gave(mock_brain, dispatcher
     Without it, the trace says only "Expecting value: line 1 column 1
     (char 0)" and the reader cannot tell a throttle from a broken platform.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8, "fetch": "http_500",
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8, "fetch": "http_500",
                         "fetch_refusals": "always"}
 
     run_dispatcher(dispatcher, items=1)

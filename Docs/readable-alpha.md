@@ -23,15 +23,7 @@ Hai file trong package này là bản chạy thật của `LLM_example/readable_
 
 `readable.py` là cơ học thuần túy: không gọi network, không biết model, chỉ nhận AST và trả về text.
 
-`main.py` chỉ còn một điểm chạm: `ExpressionBuilder.build` trong `Functions/generation/expression_builder.py` gọi `ReadableAlphaBuilder.explain(llm, expression, profile, operators)` và gắn kết quả vào `profile["readable_expression"]`, rồi gọi `ReadableAlphaBuilder.explain_reversed(llm, expression, profile, operators)` và gắn vào `profile["reverse_readable_expression"]`.
-
-## 1.1 Bản đảo: `explain_reversed`
-
-`reverse` là phép phủ định của platform — mô tả của nó trong catalog là đúng `- x`. Bọc alpha trong `reverse` cho cùng một signal với dấu đảo, đó là cách biến một correlation âm thành dương.
-
-`explain_reversed` làm đúng những gì `explain` làm, nhưng trên `reverse(<expression>)` thay vì trên `<expression>`: parse, chọn node, đổi tên, verify. Bọc **ở ngoài cùng**, trên alpha, chứ không bọc từng assignment — nên người đọc vẫn thấy đúng các sub-call như bản thường, chỉ khác ở call ngoài cùng.
-
-Cả hai bản đều đi qua `verify_expansion`, nên bản đảo được bảo đảm mở rộng về đúng AST của `reverse(<expression>)`.
+`main.py` chỉ còn một điểm chạm: `ExpressionBuilder.build` trong `Functions/generation/expression_builder.py` gọi `ReadableAlphaBuilder.explain(llm, expression, profile, operators)` và gắn kết quả vào `profile["readable_expression"]`.
 
 ## 2. Luồng xử lý
 

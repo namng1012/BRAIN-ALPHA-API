@@ -1,15 +1,15 @@
 """The description has to be ON the alpha, on the platform.
 
 The profile of every expression carries a `description` (the three-part text
-the platform asks for) and a `reverse_description` for the negated alpha.
+the platform asks for).
 Until 2026-11-12 the description was attached in the LAST step of the submit
 pipeline, so it only ever went up for an alpha that was about to be
 submitted. In the real runs no alpha ever reached that step, so the PATCH
 never ran once and all 217 alphas of `results/alphas/` carried
 `regular.description == null`.
 
-The rule these tests pin down: an alpha that is KEPT (the submitable group,
-the ones the platform did not judge, and the ones that pass the check)
+The rule these tests pin down: an alpha that is KEPT (the ones whose
+measurement never came, and the ones whose |sharpe| clears the threshold)
 carries its description on the platform; an alpha that was written off does
 not.
 """
@@ -25,9 +25,8 @@ def _descriptions_of(mock_brain):
 
 def test_a_good_alpha_carries_its_description(mock_brain, dispatcher,
                                                     results_dir):
-    """The alpha that passes every check has the description on the platform."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8}
+    """The alpha whose |sharpe| clears the threshold has the description on the platform."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -44,8 +43,7 @@ def test_the_local_snapshot_carries_the_description_too(mock_brain, dispatcher,
     file would say `description: null` while the platform has one — the
     local record would contradict the platform.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -56,35 +54,15 @@ def test_the_local_snapshot_carries_the_description_too(mock_brain, dispatcher,
     assert saved["regular"]["description"] == "test description"
 
 
-def test_an_alpha_kept_for_a_later_try_carries_its_description(mock_brain,
-                                                                dispatcher,
-                                                                results_dir):
-    """An alpha in the submitable group is read again on another day.
+def test_an_alpha_that_clears_the_threshold_carries_its_description(
+    mock_brain, dispatcher, results_dir
+):
+    """An alpha whose |sharpe| clears the threshold carries its description.
 
-    The check endpoint could not be reached, so the alpha stays on the
-    platform in submitable.csv: it is judged again later, and whoever
-    opens it has to see what it is about.
+    The alpha stays a candidate, it is in success_submit.csv, and whoever
+    picks it up to submit it by hand has to see what it is about.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "http_500",
-                        "sharpe": 1.8}
-
-    run_dispatcher(dispatcher, items=1)
-
-    row = read_rows(results_dir / "submitable.csv")[0]
-    assert row["outcome"] == "check_error"
-    assert _descriptions_of(mock_brain)[row["alpha_id"]] == "test description"
-
-
-def test_an_alpha_that_passed_the_check_carries_its_description(mock_brain,
-                                                                 dispatcher,
-                                                                 results_dir):
-    """An alpha that passed every check carries its description.
-
-    The alpha stays good, it is in success_submit.csv, and whoever picks
-    it up to submit it by hand has to see what it is about.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -99,8 +77,7 @@ def test_an_unmeasured_alpha_carries_its_description(mock_brain, dispatcher,
     It is kept in submitable.csv to be measured and judged again, so it is
     read again — and it needs to say what it is about.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8, "fetch": "http_500",
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8, "fetch": "http_500",
                         "fetch_refusals": "always"}
 
     run_dispatcher(dispatcher, items=1)
@@ -117,8 +94,7 @@ def test_an_alpha_written_off_carries_no_description(mock_brain, dispatcher,
     A sharpe below the threshold will never be read again, so there is
     nothing to describe.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 0.5}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 0.5}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -128,27 +104,13 @@ def test_an_alpha_written_off_carries_no_description(mock_brain, dispatcher,
     assert _descriptions_of(mock_brain)[row["alpha_id"]] == ""
 
 
-def test_a_check_failure_carries_no_description(mock_brain, dispatcher,
-                                                 results_dir):
-    """An alpha whose check FAILED is written off, so it gets no PATCH."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8, "all_check_fail": True}
-
-    run_dispatcher(dispatcher, items=1)
-
-    row = read_rows(results_dir / "potential_submit.csv")[0]
-    assert row["outcome"] == "check_failed"
-    assert mock_brain.count("PATCH", "/alphas/") == 0
-
-
 def test_a_refused_patch_is_in_the_trace(mock_brain, dispatcher, results_dir):
     """A refused PATCH has to show up, not pass unnoticed.
 
     A silent 400 or 429 would leave the alpha on the platform without a
     description while the run carried on as if it had one.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -172,52 +134,8 @@ def test_the_mock_accepts_the_payload_of_the_platform(mock_brain):
     assert mock_brain._index_of(alpha_id) == 3
 
 
-# -- the description of the reverse ----------------------------------------
-
-
-def test_the_reverse_carries_its_own_description(mock_brain, dispatcher,
-                                                  results_dir):
-    """The negated alpha gets the reverse description, not the plain one.
-
-    The reverse is a different alpha: it ranks the same stocks in the
-    opposite order, so the text that describes it has to describe THAT
-    alpha. The original and the reverse therefore carry two different
-    descriptions, and each goes on its own alpha.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "pass",
-                        "sharpe": -2.0}
-
-    reverse = {
-        "payload": {"type": "REGULAR", "settings": {},
-                    "regular": {"code": "reverse(add(a, b))"}},
-        "description": "reverse description",
-        "expression": "reverse(add(a, b))",
-        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
-        "source": "reverse",
-    }
-    run_dispatcher(dispatcher, items=1, reverse=reverse)
-
-    descriptions = _descriptions_of(mock_brain)
-    # The original came out wrong-signed: it was written off, so it carries
-    # no description.
-    original = read_rows(results_dir / "failed_submit.csv")[0]
-    assert descriptions[original["alpha_id"]] == ""
-    # The reverse passed the checks, and it carries the reverse description.
-    passed = read_rows(results_dir / "success_submit.csv")[0]
-    assert passed["source"] == "reverse"
-    assert descriptions[passed["alpha_id"]] == "reverse description"
-    # The two descriptions are not the same text.
-    assert descriptions[passed["alpha_id"]] != "test description"
-
-
-def test_the_profile_gives_each_alpha_its_own_description():
-    """The profile carries two descriptions: one per alpha.
-
-    `description` describes the alpha as it was drawn, `reverse_description`
-    describes the negated one. They are two different texts for two
-    different alphas — the reverse is not the original with a minus sign
-    in front of the description.
-    """
+def test_the_profile_carries_the_description_of_the_alpha():
+    """The profile carries the description of the alpha it describes."""
     from main import RunLogic
 
     class FakeDispatcher:
@@ -229,26 +147,21 @@ def test_the_profile_gives_each_alpha_its_own_description():
         def pending_count(self):
             return 0
 
-        def enqueue(self, item, reverse=False):
+        def enqueue(self, item):
             self.items.append(item)
 
     profile = {
         "expression": "add(a, b)",
         "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
         "readable_expression": "/* original */\nadd(a, b)",
-        "reverse_readable_expression": "/* reverse */\nreverse(add(a, b))",
         "description": "the description of the alpha",
-        "reverse_description": "the description of the negated alpha",
     }
     dispatcher = FakeDispatcher()
 
     RunLogic.enqueue_alpha(
         dispatcher, profile, "add(a, b)",
         {"type": "REGULAR", "regular": "add(a, b)"},
-        {"type": "REGULAR", "regular": "reverse(add(a, b))"},
-        "/* reverse */\nreverse(add(a, b))",
     )
 
     item = dispatcher.items[0]
     assert item["description"] == "the description of the alpha"
-    assert item["reverse"]["description"] == "the description of the negated alpha"

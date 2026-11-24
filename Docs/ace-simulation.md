@@ -206,7 +206,7 @@ Ba giá trị mặc định lấy đúng của platform. `neutralization` hợp 
 payload = ExpressionBuilder.simulation_payload(profile, expression)
 ```
 
-Payload builder là **static method** của `ExpressionBuilder` (`Functions/generation/expression_builder.py`): nó đọc scope và settings từ profile, nên không thể lệch với alpha mà nó dựng. Tham số `expression` là tuỳ chọn — bỏ trống thì payload dùng `profile["expression"]`; truyền vào thì chỉ thay **expression**, giữ nguyên settings, đó là cách submit bản readable và bản `reverse` của cùng một alpha.
+Payload builder là **static method** của `ExpressionBuilder` (`Functions/generation/expression_builder.py`): nó đọc scope và settings từ profile, nên không thể lệch với alpha mà nó dựng. Tham số `expression` là tuỳ chọn — bỏ trống thì payload dùng `profile["expression"]`; truyền vào thì chỉ thay **expression**, giữ nguyên settings, đó là cách dựng lại payload của cùng một alpha.
 
 Đã verify end-to-end: platform echo lại `decay`, `neutralization`, `truncation` **giống hệt** profile.
 
@@ -292,27 +292,25 @@ Code mới của dự án phải tự xử lý 429: nhận diện `detail == "CO
 | Simulation đang chạy trên platform | `SUBMIT_SLOTS` (3) | mỗi slot chỉ giữ một job tại một thời điểm |
 | Payload đã sinh, đang chờ slot | `SUBMIT_SLOTS` (3) | `main()` chờ khi `dispatcher.pending_count() >= dispatcher.slots` rồi mới `enqueue` |
 
-`pending_count()` = `len(queue_reverse) + len(queue_normal)`: chỉ đếm payload **chưa** được slot nhận. Payload đang chạy không được đếm. Nó không lấy lock vì `deque.append/popleft` là atomic; `main()` chỉ cần một ước lượng, và đọc lệch một phần tử chỉ làm hàng đợi dài hơn hoặc ngắn hơn một chút.
+`pending_count()` = `len(queue_normal)`: chỉ đếm payload **chưa** được slot nhận. Payload đang chạy không được đếm. Nó không lấy lock vì `deque.append/popleft` là atomic; `main()` chỉ cần một ước lượng, và đọc lệch một phần tử chỉ làm hàng đợi dài hơn hoặc ngắn hơn một chút.
 
 ### 10.2 Luồng
 
 ```
 main(): sinh alpha ─► chờ pending < 3 ─► enqueue(normal)
                                               │
-slot (x3): _take() ─► reverse > normal > poll ─┘
+slot (x3): _take() ─► normal > poll ─┘
            _run_slot: POST → poll → fetch_alpha → quyết định
-                                        │ sharpe < REVERSE_SHARPE_THRESHOLD
-                                        └─► enqueue(reverse, ưu tiên)
 ```
 
 - Vòng chờ trong `main()` ngủ 0.05 s mỗi lần kiểm tra. Slot rảnh gọi `_take()` ngay (cũng ngủ 0.05 s khi không có việc), nên độ trễ nạp lại tối đa cỡ 0.1 s, nhỏ so với thời gian một simulation (phút).
-- `_take()` ưu tiên `queue_reverse`, rồi `queue_normal`, rồi `poll_queue`. Reverse của alpha sai dấu đã biết có giá trị nên đi trước alpha mới chưa biết gì.
-- `enqueue(reverse=True)` do slot gọi, không đi qua vòng chờ của `main()`. Hàng đợi có thể tạm vượt 3; `main()` chỉ chờ cho tới khi hàng đợi xuống dưới 3 rồi mới sinh tiếp.
+- `_take()` lấy `queue_normal` trước, rồi `poll_queue`.
+- `enqueue()` do `main()` gọi. Hàng đợi có thể tạm vượt 3; `main()` chỉ chờ cho tới khi hàng đợi xuống dưới 3 rồi mới sinh tiếp.
 - Cuối `main()`, `dispatcher.drain()` chờ cả ba hàng đợi rỗng và không còn slot hoạt động.
 
 ### 10.3 Vì sao không enqueue hết rồi để slot tự lấy
 
-Yêu cầu của người dùng: chỉ giữ tối đa 3 payload ở trạng thái chờ/chạy, payload mới chỉ được nạp khi có slot xong. Bản đầu của `main()` đưa cả batch vào `queue_normal` ngay khi sinh, nên số payload đang chờ bằng `ALPHA_COUNT` thay vì 3. Vòng chờ ở 10.1 sửa đúng điểm này. Reverse vẫn đi trước vì `_take()` ưu tiên `queue_reverse`.
+Yêu cầu của người dùng: chỉ giữ tối đa 3 payload ở trạng thái chờ/chạy, payload mới chỉ được nạp khi có slot xong. Bản đầu của `main()` đưa cả batch vào `queue_normal` ngay khi sinh, nên số payload đang chờ bằng `ALPHA_COUNT` thay vì 3. Vòng chờ ở 10.1 sửa đúng điểm này.
 
 ### 10.4 Bài học khi viết vòng chờ
 
@@ -328,11 +326,11 @@ Hành vi trên được kiểm tra bằng `tests/test_submit_smoke.py` (mock) v�
 
 ### 10.7 Dự án **không** submit
 
-Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `GET /alphas/{id}` (đo) → `GET /alphas/{id}/check` (hỏi check của platform) → ghi dòng vào CSV. Không có `POST /alphas/{id}/submit` ở đâu trong mã nguồn, và không có bộ đếm quota submit.
+Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `GET /alphas/{id}` (đo) → so `abs(sharpe)` với `SUBMIT_SHARPE_THRESHOLD` → ghi dòng vào CSV. Không có `POST /alphas/{id}/submit` ở đâu trong mã nguồn, không có bộ đếm quota submit, và **không** hỏi `GET /alphas/{id}/check` của platform.
 
-Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/success_submit.csv` — đó là file chứa những alpha đã pass toàn bộ check của platform.
+Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/success_submit.csv` — đó là file chứa những alpha có `abs(sharpe) > 1.0`.
 
-Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đạt ngưỡng `SUBMIT_SHARPE_THRESHOLD = 1.0` **và** pass check của platform (`LOW_FITNESS`, `IS_LADDER_SHARPE`, `LOW_GLB_AMER_SHARPE`…). Nghĩa là `success_submit.csv` trong các run đó rỗng — nhưng đó là kết quả đo của alpha, không phải lỗi của pipeline.
+Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đạt ngưỡng `SUBMIT_SHARPE_THRESHOLD = 1.0`. Nghĩa là `success_submit.csv` trong các run đó rỗng — nhưng đó là kết quả đo của alpha, không phải lỗi của pipeline.
 
 ## 11. Bản đồ module của simulation pipeline
 
@@ -343,10 +341,10 @@ Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`
 | `Functions/constants.py` | hằng số | toàn bộ hằng số của dự án: đường dẫn, knob, ngưỡng, schema |
 | `Functions/auth/session_guard.py` | `SessionGuard` | một session BRAIN, re-login đúng một lần |
 | `Functions/submit/simulation_registry.py` | `SimulationRegistry` | các simulation đang chạy, phục hồi sau session chết |
-| `Functions/submit/brain_api.py` | `BrainAPI` | mọi lệnh gọi platform: simulate, poll, measure, check |
+| `Functions/submit/brain_api.py` | `BrainAPI` | mọi lệnh gọi platform: simulate, poll, measure |
 | `Functions/submit/result_store.py` | `ResultStore` | ghi dòng CSV + JSON của từng alpha |
-| `Functions/display/display.py` | `display_lines`, `display_reverse_line`, `ProgressTracker` | cái hiện ra terminal |
-| `Functions/submit/dispatcher.py` | `SubmitDispatcher` | 3 slot, 3 hàng đợi, các nhánh quyết định |
+| `Functions/display/display.py` | `display_lines`, `ProgressTracker` | cái hiện ra terminal |
+| `Functions/submit/dispatcher.py` | `SubmitDispatcher` | 3 slot, hàng đợi payload, các nhánh quyết định |
 
 Quy ước: hằng số của dự án đọc lúc gọi qua `const.NAME` (không `from ... import NAME`), nên một test chỉ cần patch một giá trị trên `Functions.constants` là mọi nơi thấy giá trị đó.
 

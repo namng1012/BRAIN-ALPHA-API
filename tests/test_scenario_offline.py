@@ -426,17 +426,14 @@ def test_a_run_against_the_fake_platform_produces_alphas(
     # has to be replaced as a whole — a `RESULTS_DIR` of the temporary
     # folder is not enough.
     monkeypatch.setattr(const, "OUTCOME_CSV_PATH", {
-        "passed_check": tmp_path / "success_submit.csv",
-        "check_failed": tmp_path / "potential_submit.csv",
+        "potential": tmp_path / "success_submit.csv",
         "sharpe_below_threshold": tmp_path / "failed_submit.csv",
-        "sharpe_negative": tmp_path / "failed_submit.csv",
         "simulation_error": tmp_path / "failed_submit.csv",
         "simulation_cancelled": tmp_path / "failed_submit.csv",
         "measurement_error": tmp_path / "submitable.csv",
-        "check_error": tmp_path / "submitable.csv",
     })
     monkeypatch.setenv("BRAIN_API_URL", fake_platform.base_url)
-    fake_platform.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8}
+    fake_platform.plan = {"simulate": "ok", "sharpe": 1.8}
 
     from Functions.auth.login import BrainLogin
     from Functions.auth.session_guard import SessionGuard

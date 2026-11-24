@@ -81,27 +81,20 @@ class ResultStore:
             }
         return self.save_results(
             metrics, item["source"], item["scope"], item["expression"],
-            None, outcome, simulated_at=simulated_at, reason=reason,
+            outcome, simulated_at=simulated_at, reason=reason,
         )
 
-    def save_results(self, metrics, source, scope, expression, check, outcome,
+    def save_results(self, metrics, source, scope, expression, outcome,
                      simulated_at=None, reason=None):
         """Store the result of one alpha in results/.
-
-        `check` is the result of `BrainAPI.check_submission`: it says whether
-        the alpha can be submitted and which checks failed. `submittable` is
-        empty when the check endpoint could not be reached (dead session) —
-        that is distinguishable from False (reached it and it was blocked).
 
         `simulated_at` is when we posted /simulations — passed in from outside
         because that moment happens in the slot, not here.
 
         `reason` is why the alpha could not be submitted, in words a reader
         understands. By default it comes from const.OUTCOME_REASON[outcome]; the
-        caller can pass a more specific reason (with the name of the failed
-        check, for instance).
+        caller can pass a more specific reason.
         """
-        check = check or {}
         row = {
             "simulated_at": simulated_at or datetime.now(const.TZ).isoformat(timespec="seconds"),
             "alpha_created_at": (metrics.get("raw") or {}).get("dateCreated"),
@@ -121,10 +114,8 @@ class ResultStore:
             "long_count": metrics.get("long_count"),
             "short_count": metrics.get("short_count"),
             "start_date": metrics.get("start_date"),
-            "submittable": check.get("submittable"),
             "outcome": outcome,
             "reason": reason or const.OUTCOME_REASON[outcome],
-            "failed_checks": ";".join(check.get("failed", [])),
             "expression": expression,
         }
         row = {key: _one_line(value) for key, value in row.items()}

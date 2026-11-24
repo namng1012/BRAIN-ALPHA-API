@@ -85,7 +85,7 @@ def test_progress_tracker_hook_into_dispatcher_counts_simulations(
     tracker = ProgressTracker()
     dispatcher = SubmitDispatcher(guard, slots=1, progress_tracker=tracker)
 
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 

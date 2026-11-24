@@ -27,16 +27,13 @@ from tqdm import tqdm
 from conftest import FakeLogin
 
 
-def make_profile(index=1, readable="/* original */\nadd(a, b)",
-                 reverse_readable="/* reverse */\nreverse(add(a, b))"):
+def make_profile(index=1, readable="/* original */\nadd(a, b)"):
     """An alpha profile as the worker produces it."""
     return {
         "expression": f"add(field_{index}, b)",
         "operator_count": 3,
         "readable_expression": readable,
-        "reverse_readable_expression": reverse_readable,
         "description": "description",
-        "reverse_description": "reverse description",
         "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
     }
 
@@ -81,16 +78,8 @@ def render(total=3, online=True):
                 slots=1,
             )
             dispatcher.pbar = pbar
-            reverse_item = {
-                "payload": {"type": "REGULAR", "settings": {},
-                            "regular": {"code": "reverse(add(a, b))"}},
-                "description": "reverse description",
-                "expression": "/* reverse */\nreverse(add(a, b))",
-                "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
-                "source": "reverse",
-            }
-            dispatcher.enqueue(reverse_item, reverse=True)
-            dispatcher._take()
+            # The dispatcher writes its own line through the same bar.
+            dispatcher._write("       -> alpha0001 sharpe=1.800 outcome=potential")
 
     return stream.getvalue()
 
@@ -115,7 +104,7 @@ def test_every_line_is_followed_by_a_redrawn_bar():
     chunks = [c for c in text.split("\n") if c.strip()]
     assert chunks, "nothing was rendered"
 
-    message_chunks = [c for c in chunks if "readable:" in c or "[PRIORITY]" in c]
+    message_chunks = [c for c in chunks if "readable:" in c or "outcome=potential" in c]
     assert message_chunks, "the messages never reached the terminal"
 
     for chunk in message_chunks:
@@ -145,7 +134,7 @@ def test_the_bar_is_redrawn_between_two_messages():
     chunks = [c for c in text.split("\n") if c.strip()]
     message_indexes = [
         i for i, c in enumerate(chunks)
-        if "readable:" in c or "[PRIORITY]" in c
+        if "readable:" in c or "outcome=potential" in c
     ]
     assert len(message_indexes) >= 4
 
@@ -155,7 +144,8 @@ def test_the_bar_is_redrawn_between_two_messages():
         chunk = chunks[index]
         message_at = min(
             chunk.index("readable:") if "readable:" in chunk else len(chunk),
-            chunk.index("[PRIORITY]") if "[PRIORITY]" in chunk else len(chunk),
+            chunk.index("outcome=potential") if "outcome=potential" in chunk
+            else len(chunk),
         )
         assert "Generating" in chunk[:message_at], (
             f"no bar drawing before the message at chunk {index}: {chunk!r}"
@@ -174,7 +164,7 @@ def test_no_line_is_written_over_a_half_drawn_bar():
         stripped = chunk.strip()
         if not stripped:
             continue
-        if "readable:" in stripped or "[PRIORITY]" in stripped:
+        if "readable:" in stripped or "outcome=potential" in stripped:
             # The chunk starts with a bar drawing, then the message on its
             # own line — the message itself is never glued to the bar.
             after_bar = chunk.split("\r")[-1]
@@ -186,26 +176,26 @@ def test_no_line_is_written_over_a_half_drawn_bar():
 # -- the content is there, in order ----------------------------------------
 
 
-def test_all_three_kinds_of_line_appear():
-    """The summary, the readable form and the reverse line are all shown."""
+def test_all_kinds_of_line_appear():
+    """The summary, the readable form and the outcome line are all shown."""
     text = render()
 
     assert "[1] N=2 ops=3 identical=True" in text
     assert "readable: /* original */" in text
-    assert "[PRIORITY] reverse: /* reverse */" in text
+    assert "outcome=potential" in text
 
 
 def test_the_lines_come_in_the_order_they_happened():
     """The original readable form comes before the reverse line.
 
-    The reverse belongs to a later round: it only exists once the original
-    came out with the wrong sign, so it cannot be shown first.
+    The outcome belongs to a later moment: it is only known once the
+    platform has measured the alpha.
     """
     text = render()
 
     original_at = text.index("readable: /* original */")
-    reverse_at = text.index("[PRIORITY] reverse:")
-    assert original_at < reverse_at
+    outcome_at = text.index("outcome=potential")
+    assert original_at < outcome_at
 
 
 def test_the_bar_ends_with_the_full_count():
@@ -243,19 +233,12 @@ def test_the_display_does_not_raise_when_two_threads_write():
             )
             dispatcher.pbar = pbar
 
-            def write_reverses():
+            def write_outcomes():
                 try:
                     for _ in range(5):
-                        dispatcher.enqueue({
-                            "payload": {"type": "REGULAR", "settings": {},
-                                        "regular": {"code": "reverse(add(a, b))"}},
-                            "description": "d",
-                            "expression": "/* reverse */\nreverse(add(a, b))",
-                            "scope": {"region": "GLB", "delay": 1,
-                                      "universe": "MINVOL1M"},
-                            "source": "reverse",
-                        }, reverse=True)
-                        dispatcher._take()
+                        dispatcher._write(
+                            "       -> alpha0001 sharpe=1.800 outcome=potential"
+                        )
                 except Exception as exc:  # pragma: no cover - the assert below
                     errors.append(exc)
 
@@ -267,7 +250,7 @@ def test_the_display_does_not_raise_when_two_threads_write():
                 except Exception as exc:  # pragma: no cover - the assert below
                     errors.append(exc)
 
-            threads = [threading.Thread(target=write_reverses),
+            threads = [threading.Thread(target=write_outcomes),
                        threading.Thread(target=write_main)]
             for t in threads:
                 t.start()
@@ -276,5 +259,5 @@ def test_the_display_does_not_raise_when_two_threads_write():
 
     assert not errors, f"the display raised while two threads wrote: {errors}"
     text = out.getvalue() + err.getvalue()
-    assert text.count("[PRIORITY] reverse:") == 5
+    assert text.count("outcome=potential") == 5
     assert text.count("identical=True") == 10

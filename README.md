@@ -2,7 +2,7 @@
 
 Sinh FASTEXPR cho nền tảng WorldQuant BRAIN, backtest chúng qua API, và ghi lại alpha nào đạt chuẩn.
 
-> **Dự án KHÔNG submit.** Nó simulate, đo, hỏi check của platform và ghi kết quả xuống CSV.
+> **Dự án KHÔNG submit.** Nó simulate, đo, so `abs(sharpe)` với ngưỡng và ghi kết quả xuống CSV.
 > Operator tự submit bằng tay trên web, từ file `success_submit.csv`.
 
 ## Chạy
@@ -129,7 +129,7 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | [Docs/data-description.md](Docs/data-description.md) | cấu trúc dữ liệu, scope, catalog |
 | [Docs/data-field-sampling.md](Docs/data-field-sampling.md) | cách lấy mẫu field, coverage, valueScore |
 | [Docs/expression-builder.md](Docs/expression-builder.md) | sinh FASTEXPR, ngân sách operator, profile, replicate |
-| [Docs/ace-simulation.md](Docs/ace-simulation.md) | simulation pipeline, 429, check của platform |
+| [Docs/ace-simulation.md](Docs/ace-simulation.md) | simulation pipeline, 429, cách đo alpha |
 | [Docs/all-operators.md](Docs/all-operators.md) | bảng operator của platform |
 | [Docs/readable-alpha.md](Docs/readable-alpha.md) | dựng bản đọc được của expression |
 | [Docs/alpha-description.md](Docs/alpha-description.md) | sinh description cho alpha |

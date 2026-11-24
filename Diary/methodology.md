@@ -3836,3 +3836,43 @@ The weights that come out: MINVOL10M 41.6 %, MINVOL1M 25.0 %, TOP3000 8.4 %, TOP
 **Impact on reported results:** None. The knob's meaning, its default, its legal values and the draw it produces are unchanged; only the *spelling a trigger may use* is widened. A mail that says `THEME=model` now sets `THEME_FIELD=['model']` instead of falling back to the default (empty = uniform over the whole catalog) - so a run started from an old mail is now the run the operator asked for, which is a change in behaviour of the trigger, not of the alpha generation.
 
 **Sentiment:** 7 - the alias itself is trivial; the reasoning that it must be applied at every entry point, and not where it was first noticed, is the part worth keeping.
+
+## 2026-11-24T09:46:35Z | methodology | score: 8
+
+**Decision:** Bỏ hoàn toàn hai cơ chế đắt — (1) `GET /alphas/{id}/check` (kèm thang retry 12×5 s) và (2) cơ chế reverse có slot ưu tiên (`queue_reverse` + `reverse(<expr>)` được LLM sinh trước khi đo) — và chuyển sang quyết định **duy nhất** bằng `abs(sharpe)` so với ngưỡng của mode.
+
+**Alternatives considered:**
+- Dùng `is.checks` (miễn phí, đã có trong `GET /alphas/{id}`) làm nguồn quyết định thay cho `/check` - rejected: `is.checks` chỉ chứa check in-sample (`LOW_SHARPE`, `LOW_FITNESS`), **không** chứa `PROD_CORRELATION`/`SELF_CORRELATION`; dùng nó sẽ bỏ sót đúng loại rủi ro mà `/check` bắt được, và user đã chốt xoá `/check` hoàn toàn.
+- Giữ `/check` nhưng bỏ retry - rejected: retry không phải nguồn chi phí, **endpoint** mới là; endpoint trả body rỗng khi check chưa tính xong là hành vi của platform, không phải lỗi client.
+- Giữ reverse nhưng không ưu tiên slot - rejected: user chốt "không cần phí tài nguyên để sim thêm 1 lần nào nữa" — bản thân việc POST `/simulations` + poll + measure cho alpha thứ hai là tài nguyên, không phải thứ tự ưu tiên.
+- Dùng `abs(sharpe)` nhưng đưa alpha âm vào cùng file với alpha dương - **accepted, có điều kiện**: cột `sharpe` giữ **nguyên dấu**, nên người đọc vẫn thấy alpha nào đang thua; file "potential" được định nghĩa là "alpha có tiềm năng về độ lớn của |sharpe|", không phải "alpha sẽ submit".
+
+**Rationale:** `/check` là thang retry riêng (12 lần × 5 s ⇒ tối đa ~60 s giữ slot) để hỏi thông tin mà body đã tải (`GET /alphas/{id}`) đã chứa; reference `ACE_API__Gold_/how_to_use.py:495` nói rõ không cần `get_check_submission` khi đã có test status. Reverse thì tốn **3** nguồn: 2 call LLM mỗi alpha (đọc `qwen3.5:0.8b` + `lfm3`, thời gian sinh alpha tăng ~1/3 khi thêm task thứ ba), 1 POST `/simulations` + poll + measure cho mỗi alpha sai dấu (lịch sử: run 93 alpha → 4 reverse), và một queue ưu tiên riêng. Bỏ cả hai biến một run thành: **sinh → simulate → đo → so `abs(sharpe)` với ngưỡng → ghi dòng**.
+
+**Impact on reported results:** (1) Outcome cũ `passed_check`, `check_failed`, `check_error`, `sharpe_negative` mất nghĩa vì không còn nguồn check và không còn reverse; file/taxonomy giữ **cấu trúc hiện có**, chỉ thay những outcome bắt buộc. (2) Cột `submittable` và `failed_checks` bị **xoá** ⇒ mọi script đọc CSV theo **chỉ số cột** phải đọc theo **tên** (đã khuyến nghị sẵn trong `Diary/methodology.md` về `stt`). (3) Chặn `NaN`/turnover-null phải được kiểm **trước** phép so `abs(sharpe)`, vì `abs(NaN) <= thr` là False và sẽ ghi một alpha hỏng metric vào file "fail" như một alpha hỏng bản chất. (4) Số alpha **đạt** trong các run tương lai không còn đồng nghĩa với "submit được": nó là "|sharpe| vượt ngưỡng" — phải đổi cách diễn đạt trong báo cáo.
+
+**Sentiment:** 8 — quyết định này đổi định nghĩa của "alpha đạt" trong toàn bộ báo cáo, nên nó chạm số liệu; nhưng nó được chốt trên lý do đo được (số request, số call LLM, số slot) chứ không phải trên tiện lợi, và cả hai nguồn chi phí đều là thứ không sinh ra thông tin mới.
+
+## 2026-11-24T10:40:04Z | methodology | score: 8
+
+**Decision:** Taxonomy outcome của pipeline sau khi gỡ `/check` và cơ chế reverse, ánh xạ vào **đúng cấu trúc file 5 nhánh có sẵn** (không phải taxonomy PLAN A):
+
+| Outcome | Điều kiện | File |
+|---|---|---|
+| `potential` | `abs(sharpe) > SUBMIT_SHARPE_THRESHOLD` (1.0) | `success_submit.csv` |
+| `sharpe_below_threshold` | `abs(sharpe) <= 1.0` hoặc `sharpe is None` | `failed_submit.csv` |
+| `measurement_error` | metrics hỏng (NaN sharpe / turnover null) hoặc fetch lỗi | `submitable.csv` |
+| `simulation_error` | POST `/simulations` hoặc poll lỗi | `failed_submit.csv` |
+| `simulation_cancelled` | platform huỷ simulation | `failed_submit.csv` |
+
+Cột `sharpe` giữ **nguyên dấu**: alpha âm vẫn là ứng viên, nhưng người đọc phải tự nhìn dấu.
+
+**Alternatives considered:**
+- Tách thêm file cho `abs(sharpe)` dương và âm - rejected: file "tiềm năng" được định nghĩa là "alpha có tiềm năng về độ lớn của |sharpe|"; tách làm hai file cùng nội dung khác dấu, và người đọc phải hợp hai file lại để biết tổng số ứng viên.
+- Bỏ hẳn cả `potential_submit.csv` và `passcheck_unsubmitable.csv` khỏi danh sách file - rejected: `OUTCOME_CSV_NAMES` là danh sách đọc file của `SessionReport`, xoá tên khỏi đó làm các archive cũ vẫn còn nhưng không đọc được trong báo cáo session; giữ nguyên danh sách, chỉ thay mapping.
+
+**Rationale:** Ngưỡng quyết định là **một** con số và **một** phép so, nên taxonomy không còn nhánh nào cần nguồn dữ liệu thứ hai (`/check`). Ba file còn lại (`submitable.csv`, `failed_submit.csv`, `success_submit.csv`) giữ đúng nghĩa cũ: "chưa đo được - đo lại", "đo rồi nhưng hỏng", "đo rồi và đủ mạnh". `success_submit.csv` giờ mang nghĩa "`|sharpe|` vượt ngưỡng" chứ không phải "pass check của platform" — đây là thay đổi **định nghĩa**, và mọi báo cáo phải diễn đạt lại theo nghĩa mới.
+
+**Impact on reported results:** Số alpha trong `success_submit.csv` của các run tương lai **không còn** là số alpha submit được; nó là số alpha có `|sharpe| > 1.0`. Tương lai của file là "operator mở ra và submit tay" — alpha vẫn có thể bị platform chặn khi submit, và điều đó **không** được ghi lại ở đâu trong hệ thống nữa, vì `/check` đã bị gỡ. Cột `submittable` và `failed_checks` bị xoá khỏi `METRICS_CSV_COLUMNS` ⇒ mọi script đọc CSV phải đọc theo **tên cột**, không theo chỉ số.
+
+**Sentiment:** 8 - nó đổi định nghĩa của "alpha đạt" trong mọi báo cáo, nên nó phải được nói rõ chứ không được để ngầm.

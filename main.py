@@ -314,10 +314,10 @@ class RunDisplay:
         for outcome, count in counts.most_common():
             print(f"    {outcome:26s} {count:4d}")
         if sharpes:
-            above = sum(1 for s in sharpes if s > const.SUBMIT_SHARPE_THRESHOLD)
-            below = sum(1 for s in sharpes if s < const.REVERSE_SHARPE_THRESHOLD)
-            print(f"  sharpe > {const.SUBMIT_SHARPE_THRESHOLD} (submit-eligible) : {above}")
-            print(f"  sharpe < {const.REVERSE_SHARPE_THRESHOLD} (wrong sign)      : {below}")
+            above = sum(1 for s in sharpes if abs(s) > const.SUBMIT_SHARPE_THRESHOLD)
+            below = sum(1 for s in sharpes if abs(s) <= const.SUBMIT_SHARPE_THRESHOLD)
+            print(f"  |sharpe| > {const.SUBMIT_SHARPE_THRESHOLD} (potential) : {above}")
+            print(f"  |sharpe| <= {const.SUBMIT_SHARPE_THRESHOLD} (failed)   : {below}")
         print(f"  session re-logins: {guard.refresh_count} "
               f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
         print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")
@@ -502,37 +502,23 @@ class RunLogic:
 
     @staticmethod
     def build_payloads(profile, expression, online):
-        """Build the simulation payloads of one alpha: the original and the reverse.
+        """Build the simulation payload of one alpha.
 
         The payload the platform would receive for this alpha is the expression
         under "regular", and the settings it is measured with. The readable form
         is what goes on the platform: it holds the same expression with named
         sub-calls and a comment, and its expansion is verified to have the
         original AST. Without it the raw expression is submitted.
-
-        The same expression under `reverse`, the platform's negation, is the
-        candidate to submit when the alpha's sign comes out wrong. It has its
-        own payload and its own description, because it is a different alpha.
         """
         readable = profile.get("readable_expression")
         payload = ExpressionBuilder.simulation_payload(
             profile, readable if readable else expression,
         )
-
-        reversed_readable = profile.get("reverse_readable_expression")
-        reversed_payload = None
-        if online and reversed_readable:
-            reversed_payload = ExpressionBuilder.simulation_payload(
-                profile, reversed_readable,
-            )
-        return payload, reversed_payload, reversed_readable
+        return payload
 
     @staticmethod
-    def enqueue_alpha(dispatcher, profile, expression, payload, reversed_payload, reversed_readable, run_state=None):
+    def enqueue_alpha(dispatcher, profile, expression, payload, run_state=None):
         """Put one alpha on the dispatcher's queue, waiting for a free slot.
-
-        The reverse is attached right away: the dispatcher only uses it when the
-        original shows a sharpe below the threshold.
 
         Reactive refill: maintain at most SUBMIT_SLOTS payloads pending.
         Wait if the queue is already full, until a slot finishes and takes the
@@ -553,19 +539,6 @@ class RunLogic:
             "expression": expression,
             "scope": profile["scope"],
             "source": "original",
-            "reverse": {
-                "payload": reversed_payload,
-                "description": profile.get("reverse_description", ""),
-                # The FASTEXPR of the negated alpha: `reverse(<expression>)`,
-                # the same call the description payload makes. It is one line
-                # and it is what the result CSV records. The readable form
-                # travels under "readable" — it is a presentation of the same
-                # alpha, and it is what the display shows.
-                "expression": f"reverse({expression})",
-                "readable": reversed_readable,
-                "scope": profile["scope"],
-                "source": "reverse",
-            } if reversed_readable else None,
         })
 
     @staticmethod
@@ -604,8 +577,8 @@ class RunLogic:
                     for n in field_counts for _ in range(alpha_count)
                 ]
                 with ProgressBar(total_futures, desc="Generating", unit="alpha") as pbar:
-                    # The dispatcher writes its own lines through this bar, so the
-                    # reverse that leaves the priority queue does not tear it.
+                    # The dispatcher writes its own lines through this bar, so a
+                    # line from a slot thread does not tear it.
                     if dispatcher is not None:
                         dispatcher.pbar = pbar
                     for done, future in enumerate(as_completed(futures), start=1):
@@ -638,14 +611,11 @@ class RunLogic:
                             pbar, done, n, profile, expression, identical, progress, online
                         )
 
-                        payload, reversed_payload, reversed_readable = RunLogic.build_payloads(
-                            profile, expression, online
-                        )
+                        payload = RunLogic.build_payloads(profile, expression, online)
 
                         if dispatcher is not None:
                             RunLogic.enqueue_alpha(
                                 dispatcher, profile, expression, payload,
-                                reversed_payload, reversed_readable,
                                 run_state=run_state,
                             )
             finally:

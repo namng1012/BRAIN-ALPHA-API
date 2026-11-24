@@ -315,9 +315,7 @@ def profile(**extra):
             "truncation": 0.05,
         },
         "readable_expression": "/* original */\nadd(a, b)",
-        "reverse_readable_expression": "/* reverse */\nreverse(add(a, b))",
         "description": "some description",
-        "reverse_description": "some reverse description",
     }
     base.update(extra)
     return base
@@ -325,9 +323,7 @@ def profile(**extra):
 
 def test_build_payloads_uses_the_readable_form_when_there_is_one():
     """The readable form is what the platform receives."""
-    payload, reversed_payload, reversed_readable = RunLogic.build_payloads(
-        profile(), "add(a, b)", online=True
-    )
+    payload = RunLogic.build_payloads(profile(), "add(a, b)", online=True)
 
     assert payload["type"] == "REGULAR"
     assert payload["regular"] == "/* original */\nadd(a, b)"
@@ -337,41 +333,11 @@ def test_build_payloads_uses_the_readable_form_when_there_is_one():
 
 def test_build_payloads_falls_back_to_the_raw_expression():
     """Without a readable form the raw expression is submitted."""
-    payload, _, _ = RunLogic.build_payloads(
+    payload = RunLogic.build_payloads(
         profile(readable_expression=None), "add(a, b)", online=True
     )
 
     assert payload["regular"] == "add(a, b)"
-
-
-def test_build_payloads_builds_the_reverse_when_online():
-    """Online the reverse gets its own payload: it is a different alpha."""
-    payload, reversed_payload, reversed_readable = RunLogic.build_payloads(
-        profile(), "add(a, b)", online=True
-    )
-
-    assert reversed_payload is not None
-    assert reversed_payload["regular"] == "/* reverse */\nreverse(add(a, b))"
-    assert reversed_readable == "/* reverse */\nreverse(add(a, b))"
-
-
-def test_build_payloads_builds_no_reverse_when_offline():
-    """Offline nothing is submitted, so the reverse payload is not built."""
-    _, reversed_payload, _ = RunLogic.build_payloads(
-        profile(), "add(a, b)", online=False
-    )
-
-    assert reversed_payload is None
-
-
-def test_build_payloads_builds_no_reverse_without_a_readable_reverse():
-    """A profile with no reverse has no reverse payload to build."""
-    _, reversed_payload, reversed_readable = RunLogic.build_payloads(
-        profile(reverse_readable_expression=None), "add(a, b)", online=True
-    )
-
-    assert reversed_payload is None
-    assert reversed_readable is None
 
 
 # -- the dispatcher's queue ------------------------------------------------
@@ -398,7 +364,7 @@ def test_enqueue_alpha_puts_the_payload_on_the_queue():
     payload = {"type": "REGULAR", "regular": "add(a, b)"}
 
     RunLogic.enqueue_alpha(
-        dispatcher, profile(), "add(a, b)", payload, None, None
+        dispatcher, profile(), "add(a, b)", payload
     )
 
     assert len(dispatcher.items) == 1
@@ -408,38 +374,6 @@ def test_enqueue_alpha_puts_the_payload_on_the_queue():
     assert item["description"] == "some description"
     assert item["scope"] == {"region": "GLB", "delay": 1, "universe": "MINVOL1M"}
     assert item["source"] == "original"
-
-
-def test_enqueue_alpha_attaches_the_reverse_when_there_is_one():
-    """The reverse is attached right away; the dispatcher uses it when needed."""
-    dispatcher = FakeDispatcher()
-    reversed_payload = {"type": "REGULAR", "regular": "reverse(add(a, b))"}
-
-    RunLogic.enqueue_alpha(
-        dispatcher, profile(), "add(a, b)", {"regular": "add(a, b)"},
-        reversed_payload, "/* reverse */",
-    )
-
-    reverse = dispatcher.items[0]["reverse"]
-    assert reverse is not None
-    assert reverse["payload"] == reversed_payload
-    # The FASTEXPR of the negated alpha is what the result CSV records: it
-    # is one line, and it is the same call the description payload makes.
-    assert reverse["expression"] == "reverse(add(a, b))"
-    # The readable form travels beside it, for the display.
-    assert reverse["readable"] == "/* reverse */"
-    assert reverse["source"] == "reverse"
-
-
-def test_enqueue_alpha_attaches_no_reverse_when_there_is_none():
-    """An alpha without a reverse has no reverse on the queue."""
-    dispatcher = FakeDispatcher()
-
-    RunLogic.enqueue_alpha(
-        dispatcher, profile(), "add(a, b)", {"regular": "add(a, b)"}, None, None
-    )
-
-    assert dispatcher.items[0]["reverse"] is None
 
 
 # -- the dispatcher lifecycle ---------------------------------------------

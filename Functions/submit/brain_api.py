@@ -342,67 +342,6 @@ class BrainAPI:
         self._trace(f"       [PATCH] {alpha_id} -> HTTP {r.status_code}")
         return r.status_code
 
-    def check_submission(self, alpha_id):
-        """Ask the platform whether this alpha can be submitted.
-
-        Endpoint: GET /alphas/{alpha_id}/check. Returns:
-          {"checks": [...], "failed": [...], "submittable": bool}
-
-        The rule of the platform: an alpha CANNOT be submitted if any of its
-        test results is marked as "FAIL" (how_to_use.py), and `result` is one of
-        `PASS`, `FAIL`, `PENDING`, `WARNING`.
-
-        This endpoint is not the same as `is.checks` (from GET /alphas/{id}):
-        `is.checks` are the in-sample tests, while `/check` is the readiness to
-        be submitted — it includes the correlation with production, which needs
-        an extra request.
-
-        The endpoint answers with an EMPTY body while the checks are still
-        being computed (measured on the platform: HTTP 200, body empty,
-        "Retry-After: 1" right after the alpha is created; the full body
-        comes a few seconds later). The reference waits on the Retry-After
-        header for exactly this reason (ace_lib.get_check_submission), so the
-        client does the same: it waits and asks again until the body is
-        there. A body that never arrives is a SYSTEM error — the alpha was
-        not judged, which is not the same as a failed check.
-
-        A body WITHOUT checks is also a system error, not a pass: the
-        reference reads the same shape (`result.json().get("is", 0) == 0`
-        means "cannot check", and it returns an empty frame). Reading "no
-        check failed" out of an empty check list would submit an alpha
-        nobody ever looked at.
-        """
-        r = self.guard.request("GET", "/alphas/" + alpha_id + "/check")
-        for attempt in range(const.SUBMIT_CHECK_RETRY_ATTEMPTS):
-            if r.status_code // 100 != 2:
-                self._trace(f"       [CHECK] {alpha_id} -> HTTP {r.status_code} "
-                            f"— endpoint unreachable, alpha not judged")
-                return {"checks": [], "failed": [], "submittable": None}
-            if r.text.strip():
-                break
-            # The body is empty: the platform asks to be asked again.
-            wait = retry_after_seconds(r.headers,
-                                       const.SUBMIT_CHECK_RETRY_WAIT_SECONDS)
-            self._trace(f"       [CHECK] empty body for {alpha_id} "
-                        f"(attempt {attempt + 1}/{const.SUBMIT_CHECK_RETRY_ATTEMPTS}) "
-                        f"— waiting {wait}s")
-            time.sleep(wait)
-            r = self.guard.request("GET", "/alphas/" + alpha_id + "/check")
-        else:
-            # The platform never produced a body: the alpha was NOT judged.
-            # That is a system error, not a failed check.
-            self._trace(f"       [CHECK] no body for {alpha_id} after "
-                        f"{const.SUBMIT_CHECK_RETRY_ATTEMPTS} attempts")
-            return {"checks": [], "failed": [], "submittable": None}
-        body = r.json()
-        checks = body.get("is", {}).get("checks", [])
-        if not checks:
-            # The body came, but it carries no check: the platform did not
-            # judge this alpha. Unknown, not a pass.
-            self._trace(f"       [CHECK] no checks in the body for {alpha_id}")
-            return {"checks": [], "failed": [], "submittable": None}
-        failed = [c.get("name") for c in checks if c.get("result") == "FAIL"]
-        return {"checks": checks, "failed": failed, "submittable": not failed}
 
 def retry_after_seconds(headers, default=0.0):
     """The number of seconds the `Retry-After` header asks the client to wait.

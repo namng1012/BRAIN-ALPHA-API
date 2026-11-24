@@ -188,7 +188,7 @@ Khối (1)–(2) và (7)–(10) được gom vào hai hàm riêng: `main()` (m�
 
 Ngoài `main()`, `main.py` còn chứa `RunTrigger` + `_build_trigger_app()` + `serve()` — server trigger, chạy bằng `uv run main.py --serve`. Xem [notify.md](notify.md).
 
-In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operator đã load hoặc ghi, scope cache hết hạn sớm nhất, pool field theo type, rồi từng alpha (expression, payload JSON, bản readable, description, và bản `reverse` tương ứng).
+In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operator đã load hoặc ghi, scope cache hết hạn sớm nhất, pool field theo type, rồi từng alpha (expression, payload JSON, bản readable, description).
 
 Để đổi tập scope: sửa key `scopes` trong `config/scopes.yaml`. File này là **snapshot** của `OPTIONS /simulations` — một scope mà platform đã bỏ sẽ làm request catalog fail chứ không bị bỏ qua âm thầm.
 

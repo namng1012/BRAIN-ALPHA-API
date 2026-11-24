@@ -20,7 +20,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from Functions import constants as const  # noqa: E402
-from Functions.display.display import ProgressTracker, display_lines, display_reverse_line  # noqa: E402
+from Functions.display.display import ProgressTracker, display_lines  # noqa: E402
 from Functions.submit.result_store import ResultStore  # noqa: E402
 from Functions.auth.session_guard import SessionGuard  # noqa: E402
 from Functions.submit.simulation_registry import SimulationRegistry  # noqa: E402
@@ -69,14 +69,11 @@ def results_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(const, "MEASURED_LOG_PATH", root / "measured_alphas.jsonl")
     monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", root / "measured_trace.log")
     monkeypatch.setattr(const, "OUTCOME_CSV_PATH", {
-        "passed_check": root / "success_submit.csv",
-        "check_failed": root / "potential_submit.csv",
+        "potential": root / "success_submit.csv",
         "sharpe_below_threshold": root / "failed_submit.csv",
-        "sharpe_negative": root / "failed_submit.csv",
         "simulation_error": root / "failed_submit.csv",
         "simulation_cancelled": root / "failed_submit.csv",
         "measurement_error": root / "submitable.csv",
-        "check_error": root / "submitable.csv",
     })
     # The retry waits are 30 s and 60 s in production; a test must not
     # spend a minute waiting for a 500.
@@ -99,12 +96,8 @@ def dispatcher(mock_brain, results_dir):
     )
 
 
-def run_dispatcher(dispatcher, items=1, timeout=60, reverse=None):
+def run_dispatcher(dispatcher, items=1, timeout=60):
     """Enqueue `items` payloads, run the dispatcher and wait for the end.
-
-    `reverse` is the payload attached to every item as its reverse
-    candidate; the dispatcher only uses it when the original comes out
-    with a sharpe below the threshold.
 
     Returns the list of the enqueued items.
     """
@@ -119,7 +112,6 @@ def run_dispatcher(dispatcher, items=1, timeout=60, reverse=None):
             "expression": "add(a, b)",
             "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
             "source": "original",
-            "reverse": reverse,
         }
         enqueued.append(item)
         dispatcher.enqueue(item)

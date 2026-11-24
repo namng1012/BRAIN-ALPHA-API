@@ -51,12 +51,12 @@ def test_a_record_with_a_multiline_expression_stays_on_one_line(results_dir):
 
     store.save_results(
         _metrics(), "reverse", _scope(),
-        "/* comment\n   more text */\nadd(a, b)", None, "check_failed",
+        "/* comment\n   more text */\nadd(a, b)", "potential",
     )
 
-    lines = (results_dir / "potential_submit.csv").read_text().splitlines()
+    lines = (results_dir / "success_submit.csv").read_text().splitlines()
     assert len(lines) == 2, "the header and one record, nothing else"
-    row = read_rows(results_dir / "potential_submit.csv")[0]
+    row = read_rows(results_dir / "success_submit.csv")[0]
     assert "\n" not in row["expression"]
     assert "add(a, b)" in row["expression"]
 
@@ -66,7 +66,7 @@ def test_a_reason_with_a_multiline_body_stays_on_one_line(results_dir):
     store = _store(results_dir)
 
     store.save_results(
-        _metrics(), "original", _scope(), "add(a, b)", None, "simulation_error",
+        _metrics(), "original", _scope(), "add(a, b)", "simulation_error",
         reason="HTTP 500:\n{\"message\": \"boom\"}\n",
     )
 
@@ -83,7 +83,7 @@ def test_an_empty_file_gets_the_header(results_dir):
     path.write_text("")
 
     _store(results_dir).save_results(
-        _metrics(), "original", _scope(), "add(a, b)", None,
+        _metrics(), "original", _scope(), "add(a, b)",
         "sharpe_below_threshold",
     )
 
@@ -97,11 +97,11 @@ def test_the_first_record_of_a_new_file_keeps_its_own_header(results_dir):
     store = _store(results_dir)
 
     store.save_results(
-        _metrics("aaa"), "original", _scope(), "add(a, b)", None,
+        _metrics("aaa"), "original", _scope(), "add(a, b)",
         "sharpe_below_threshold",
     )
     store.save_results(
-        _metrics("bbb"), "original", _scope(), "add(c, d)", None,
+        _metrics("bbb"), "original", _scope(), "add(c, d)",
         "sharpe_below_threshold",
     )
 
@@ -118,13 +118,12 @@ def test_the_rows_of_every_file_share_one_header(results_dir):
     store = _store(results_dir)
 
     store.save_results(_metrics("aaa"), "original", _scope(), "add(a, b)",
-                       None, "sharpe_below_threshold")
+                       "sharpe_below_threshold")
     store.save_results(_metrics("bbb"), "reverse", _scope(), "reverse(add(a, b))",
-                       {"submittable": False, "failed": ["LOW_SHARPE"]},
-                       "check_failed")
+                       "potential")
 
     headers = []
-    for name in ("failed_submit.csv", "potential_submit.csv"):
+    for name in ("failed_submit.csv", "success_submit.csv"):
         with (results_dir / name).open(newline="") as f:
             headers.append(next(csv.reader(f)))
     assert headers[0] == headers[1]

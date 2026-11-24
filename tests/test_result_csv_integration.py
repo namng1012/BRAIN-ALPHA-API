@@ -40,14 +40,13 @@ def test_a_record_with_the_readable_form_stays_on_one_line(
     mock_brain, results_dir
 ):
     """The readable form is what the platform receives; the row stays one line."""
-    mock_brain.plan = {"simulate": "ok", "check": "fail_correlation",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
     dispatcher = SubmitDispatcher(
         SessionGuard(login, requests.Session()),
         slots=1,
         store=ResultStore(results_dir, results_dir / "alphas", {
-            "check_failed": results_dir / "potential_submit.csv",
+            "potential": results_dir / "success_submit.csv",
         }),
         trace_path=results_dir / "measured_trace.log",
         measured_log_path=results_dir / "measured_alphas.jsonl",
@@ -60,58 +59,11 @@ def test_a_record_with_the_readable_form_stays_on_one_line(
         "expression": READABLE,
         "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
         "source": "original",
-        "reverse": None,
     })
 
-    path = results_dir / "potential_submit.csv"
+    path = results_dir / "success_submit.csv"
     lines = path.read_text().splitlines()
     assert len(lines) == 2, f"the record spread over {len(lines)} lines"
     row = read_rows(path)[0]
     assert "\n" not in row["expression"]
     assert "sum_component_1" in row["expression"]
-
-
-def test_the_reverse_row_carries_the_fastexpr_of_the_negated_alpha(
-    mock_brain, results_dir
-):
-    """The reverse row holds `reverse(<expression>)`, one line.
-
-    The reverse travels with two texts: the FASTEXPR of the negated alpha
-    (what the row records) and the readable form (what the display shows).
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": -2.0}
-    login = FakeLogin(mock_brain.base_url)
-    dispatcher = SubmitDispatcher(
-        SessionGuard(login, requests.Session()),
-        slots=1,
-        store=ResultStore(results_dir, results_dir / "alphas", {
-            "sharpe_negative": results_dir / "failed_submit.csv",
-            "passed_check": results_dir / "success_submit.csv",
-        }),
-        trace_path=results_dir / "measured_trace.log",
-        measured_log_path=results_dir / "measured_alphas.jsonl",
-    )
-
-    _run(dispatcher, results_dir, {
-        "payload": {"type": "REGULAR", "settings": {},
-                    "regular": {"code": "add(a, b)"}},
-        "description": "d",
-        "expression": "add(a, b)",
-        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
-        "source": "original",
-        "reverse": {
-            "payload": {"type": "REGULAR", "settings": {},
-                        "regular": {"code": "reverse(add(a, b))"}},
-            "description": "d",
-            "expression": "reverse(add(a, b))",
-            "readable": "/* reverse */\nreverse(add(a, b))",
-            "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
-            "source": "reverse",
-        },
-    })
-
-    submitted = read_rows(results_dir / "success_submit.csv")
-    assert len(submitted) == 1
-    assert submitted[0]["expression"] == "reverse(add(a, b))"
-    with (results_dir / "success_submit.csv").open(newline="") as f:
-        assert len(list(csv.reader(f))) == 2

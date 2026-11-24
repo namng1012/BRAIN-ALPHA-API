@@ -1035,7 +1035,7 @@ def test_the_session_csv_numbers_the_alphas_in_the_order_they_were_simulated(
         writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
         writer.writeheader()
         writer.writerow({"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "second",
-                         "outcome": "check_failed"})
+                         "outcome": "potential"})
 
     out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
 
@@ -1086,11 +1086,11 @@ def test_the_mail_carries_the_csv_of_every_branch_the_run_took(tmp_path, monkeyp
         writer.writeheader()
         writer.writerow({"simulated_at": "2026-01-02T12:00:00+00:00", "alpha_id": "aaa",
                          "outcome": "sharpe_below_threshold"})
-    with (root / "potential_submit.csv").open("w", newline="", encoding="utf-8") as f:
+    with (root / "success_submit.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=const.METRICS_CSV_COLUMNS)
         writer.writeheader()
         writer.writerow({"simulated_at": "2026-01-02T13:00:00+00:00", "alpha_id": "bbb",
-                         "outcome": "check_failed"})
+                         "outcome": "potential"})
 
     mailer = FakeMailer()
     notify = FakeNotify(mailer)
@@ -1098,7 +1098,7 @@ def test_the_mail_carries_the_csv_of_every_branch_the_run_took(tmp_path, monkeyp
 
     attachments = mailer.sent[0][2]
     names = [name for name, _ in attachments]
-    assert names == ["session_alphas.csv", "potential_submit.csv", "failed_submit.csv"]
+    assert names == ["session_alphas.csv", "success_submit.csv", "failed_submit.csv"]
 
 
 def test_the_branch_file_of_the_mail_holds_the_rows_of_the_run_only(
@@ -1377,7 +1377,7 @@ def test_a_run_without_the_feature_writes_no_login_log(monkeypatch, tmp_path):
     assert not (tmp_path / "login_log.txt").exists()
 
 
-def test_enqueue_alpha_still_works_with_six_arguments():
+def test_enqueue_alpha_still_works_with_four_arguments():
     """The old call of the old function is unchanged."""
     class FakeDispatcher:
         slots = 2
@@ -1399,7 +1399,7 @@ def test_enqueue_alpha_still_works_with_six_arguments():
     }
 
     main.RunLogic.enqueue_alpha(
-        dispatcher, profile, "add(a, b)", {"regular": "add(a, b)"}, None, None,
+        dispatcher, profile, "add(a, b)", {"regular": "add(a, b)"},
     )
 
     assert len(dispatcher.items) == 1

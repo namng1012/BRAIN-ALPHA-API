@@ -29,7 +29,6 @@ import pandas as pd
 
 from Functions.generation.llm.builder import ReadableAlphaBuilder
 from Functions.generation.llm.description import explain as explain_description
-from Functions.generation.llm.description import explain_reversed as explain_reversed_description
 from Functions.generation.operator_builders import Group, MatrixBinary, MatrixUnary, Variadic, Vector
 from Functions.utils.random import FloatSampler, IntegerSampler
 
@@ -660,11 +659,9 @@ class ExpressionBuilder:
         the drawn fields (see `draw_fields`); when it is None the profile lists
         the field ids without their metadata. When `llm` and `operators` are
         given, the readable form of the expression is attached to the profile
-        under "readable_expression", the same form under `reverse` under
-        "reverse_readable_expression", and the three-line description the
-        platform asks for under "description". The negated alpha carries its
-        own description, under "reverse_description". The four are computed
-        one after the other, by two different models (see `_explain`).
+        under "readable_expression", and the three-line description the
+        platform asks for under "description". The two are computed one after
+        the other, by two different models (see `_explain`).
         `description_llm` defaults to `llm`.
 
         The profile also carries the simulation settings the alpha is measured
@@ -735,14 +732,11 @@ class ExpressionBuilder:
                     }
                     profile = self._profile(expression, post, field_meta, settings, universe)
                     if llm is not None and operators is not None:
-                        (readable_text, reversed_text,
-                         description_text, reversed_description_text) = self._explain(
+                        readable_text, description_text = self._explain(
                             llm, description_llm, expression, profile, operators
                         )
                         profile["readable_expression"] = readable_text
-                        profile["reverse_readable_expression"] = reversed_text
                         profile["description"] = description_text
-                        profile["reverse_description"] = reversed_description_text
                     return profile
                 if allowance == 1:
                     break
@@ -755,37 +749,23 @@ class ExpressionBuilder:
 
     @staticmethod
     def _explain(llm, description_llm, expression, profile, operators):
-        """The readable form of the expression, its reversed form, then both descriptions.
+        """The readable form of the expression, then its description.
 
-        The four tasks do not depend on each other, so they could run at once.
+        The two tasks do not depend on each other, so they could run at once.
         They are run one after the other on purpose: the Ollama server holds
         the two models on one GPU and serializes the requests anyway, so
         running them together buys no time (measured: 1.13x, inside the noise;
         pool throughput unchanged at 0.43 alphas/s) while it does keep the
         GPU busy with two requests instead of one.
-
-        The reversed form is the same expression under `reverse`, the
-        platform's negation. It is what turns a negative correlation into a
-        positive one, so it is the candidate to submit when the alpha's sign
-        comes out wrong. It carries its own description, because the alpha
-        that gets submitted is the negated one and the text must describe
-        what is submitted.
         """
         readable_text = ReadableAlphaBuilder.explain(
-            llm, expression, profile, operators
-        )
-        reversed_text = ReadableAlphaBuilder.explain_reversed(
             llm, expression, profile, operators
         )
         description_text = explain_description(
             description_llm if description_llm is not None else llm,
             expression, profile, operators,
         )
-        reversed_description_text = explain_reversed_description(
-            description_llm if description_llm is not None else llm,
-            expression, profile, operators,
-        )
-        return readable_text, reversed_text, description_text, reversed_description_text
+        return readable_text, description_text
 
     def _profile(self, expression, tree, field_meta, settings, universe=None):
         """Assemble the profile of one built expression.

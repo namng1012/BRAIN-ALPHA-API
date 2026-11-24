@@ -1,7 +1,7 @@
 """What the terminal shows while a run is going on.
 
-The lines of one generated alpha, the line of a reverse payload that leaves
-the priority queue, the progress bar's status line, and the bar itself.
+The lines of one generated alpha, the progress bar's status line, and the
+bar itself.
 """
 
 import sys
@@ -14,15 +14,8 @@ def display_lines(done, n, profile, expression, identical, online):
     """The lines the terminal shows for one generated alpha.
 
     Kept separate from the printing so the wording can be asserted without
-    running a whole generation. Two rules decide what is shown:
-
-    - the ORIGINAL readable form belongs to the alpha that was just
-      generated, so it is printed with it;
-    - the REVERSE readable form belongs to a different alpha — the negated
-      one, which only exists once the original comes out with the wrong
-      sign. Printing it here would show an alpha that has not been
-      simulated yet, so it is printed later, when the reverse payload is
-      taken off the priority queue.
+    running a whole generation. The readable form belongs to the alpha that
+    was just generated, so it is printed with it.
     """
     scope = profile["scope"]
     lines = [
@@ -34,35 +27,9 @@ def display_lines(done, n, profile, expression, identical, online):
         lines.append(f"       readable: {readable}")
     if online:
         has_desc = "description" in profile
-        has_reverse = profile.get("reverse_readable_expression") is not None
-        reverse_str = " + reverse" if has_reverse else ""
         desc_str = " (with description)" if has_desc else ""
-        lines.append(f"       → Payload ready{desc_str}{reverse_str}")
+        lines.append(f"       → Payload ready{desc_str}")
     return lines
-
-
-def display_reverse_line(item):
-    """The line printed when a reverse payload leaves the priority queue.
-
-    `None` when the item carries no reverse expression.
-
-    Two shapes are accepted, because the reverse travels in two shapes:
-    an item that IS the reverse payload (its expression sits at the top
-    level, and that is what the dispatcher puts on the priority queue), and
-    an item that CARRIES a reverse payload (nested under "reverse", the
-    shape the original alpha uses). Only the second one is a wrapper.
-
-    The readable form is shown, not the FASTEXPR: the readable form is the
-    text a reader can act on, and it is what the reverse was built to be.
-    """
-    if item.get("reverse"):
-        reverse = item["reverse"]
-    else:
-        reverse = item
-    expression = reverse.get("readable") or reverse.get("expression") or ""
-    if not expression:
-        return None
-    return f"       [PRIORITY] reverse: {expression}"
 
 
 class ProgressBar:

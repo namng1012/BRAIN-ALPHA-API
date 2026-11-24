@@ -773,8 +773,8 @@ Outcome mới `submit_indeterminate` ⇒ `submitable.csv`: alpha **có** `alpha_
 
 | Điều trong tài liệu | Code của project |
 |---|---|
-| `GET /alphas/{id}/check` (POST trả 405) | đúng — dùng GET (**còn sống**) |
-| `PENDING` ≠ `PASS` | đúng — `check_submission()` phân biệt check chưa tính xong với check FAIL (**còn sống**) |
+| `GET /alphas/{id}/check` (POST trả 405) | đúng — dùng GET (**đã bỏ 2026-11-24**, cờ `[x]`) |
+| `PENDING` ≠ `PASS` | đúng — `check_submission()` phân biệt check chưa tính xong với check FAIL (**đã bỏ 2026-11-24**) |
 | `POST /alphas/{id}/submit` (no body) rồi poll `GET` cùng URL | đúng — nhưng dự án không dùng nữa |
 | 503 ở POST submit = queued, poll tiếp | đúng — nhưng dự án không dùng nữa |
 | 429 `{"detail":"THROTTLED"}` = nghẽn hạ tầng | đúng — nhưng dự án không dùng nữa |
@@ -784,7 +784,7 @@ Outcome mới `submit_indeterminate` ⇒ `submitable.csv`: alpha **có** `alpha_
 
 | Đề xuất trong tài liệu | Vì sao chưa làm |
 |---|---|
-| `GET /alphas/{id}/correlations/self` làm pre-submit gate | `/check` đã gộp correlation; thêm endpoint = thêm 1 request/alpha mà chưa chứng minh giá trị |
+| `GET /alphas/{id}/correlations/self` làm pre-submit gate | dự án không còn hỏi `/check` nữa; thêm endpoint = thêm 1 request/alpha mà chưa chứng minh giá trị |
 | Multi-Simulation batch ≤10 (sequential) | đổi kiến trúc của pipeline; batch ≠ song song, trần đồng thời là account-specific |
 | `GET /users/self/messages` phát hiện dataset mới | chưa có nhu cầu rõ ràng trong project |
 | Dedupe theo hash của expression + **mọi** settings | pipeline hiện sinh expression mới mỗi ngày, chưa có alpha trùng để dedupe |

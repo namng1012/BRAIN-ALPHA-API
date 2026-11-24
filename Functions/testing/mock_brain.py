@@ -13,9 +13,10 @@ So this module serves the protocol of BRAIN over HTTP, on localhost:
     GET    /simulations/{id}     -> 200 + Retry-After + {"status", "alpha"}
     GET    /alphas/{id}          -> 200, the full alpha JSON
     PATCH  /alphas/{id}          -> 200, echoes the description
-    GET    /alphas/{id}/check    -> 200, {"is": {"checks": [...]}}
 
     There is NO /submit endpoint: the project does not submit.
+    There is NO /check endpoint: the client no longer asks the platform
+    whether an alpha passes its checks.
 
 The behaviour is configured with a `plan` dict, not with code, so a
 scenario is one dict literal:
@@ -23,7 +24,6 @@ scenario is one dict literal:
     plan = {
         "simulate": "ok",        # ok | http_500 | no_alpha
                                # | session_401_once | session_401_always
-        "check": "pass",         # pass | fail_correlation | fail_ladder
         "sharpe": 1.8,           # the sharpe the alpha reports
         "retry_after": 0,        # the Retry-After of the simulation poll
     }
@@ -31,15 +31,13 @@ scenario is one dict literal:
 A scenario that mixes several outcomes in ONE run cannot be expressed with
 the single global modes above, so the plan also accepts:
 
-    "by_index": {3: {"check": "fail_ladder"}, ...}
+    "by_index": {3: {"sharpe": -2.0}, ...}
         Per-alpha overrides. The index is the number inside the expression
         of the payload ("add(field_3, b)") — the server reads it when the
         simulation is posted, so the index of an alpha does not depend on
         the order the slots happen to take the queue.
     "by_alpha": {"alpha0007": {...}}
         The same, keyed by the alpha id.
-    "all_check_fail": True
-        GET /alphas/{id}/check always answers FAIL.
     "session_401_at_poll": 2        (an index, an alpha id, or a list)
         The simulation poll of that alpha answers 401 — ONCE, so the client
         can recover with a re-login and poll again.
@@ -53,20 +51,11 @@ the single global modes above, so the plan also accepts:
     "metrics_error": {0: "NaN", 1: "null"}
         A broken metric of that alpha: "NaN" makes its sharpe a NaN,
         "null" makes its turnover None.
-    "check": "empty_body"    GET /alphas/{id}/check answers with an EMPTY
-        body and a Retry-After before it answers with the real body
-        (measured on the real platform). "no_checks" answers with a body
-        that carries no check at all.
     "fetch": "rate_limited_429" | "http_500" | "empty_body"
         The measurement of the alpha is refused by the platform: the GET
         of /alphas/{id} is throttled, answers an error, or answers 200
         with an empty body. The client has to wait it out, and an alpha
         that stays unreadable is written down as `measurement_error`.
-    "empty_check_calls": 1
-        How many empty bodies the check endpoint gives before the real one.
-    "check_pending": ["PROD_CORRELATION"]
-        The checks the platform has not computed yet: they come out
-        PENDING.
 
 Every request is recorded, so a test can assert on it ("PATCH description
 was called exactly once", "no alpha was simulated twice").
@@ -103,7 +92,6 @@ class MockBrain:
         self._alpha_index = {}   # alpha id -> the number inside its expression
         self._alpha_error = {}   # alpha id -> the broken metric ("NaN" / "null")
         self._poll_401_done = set()  # the simulations that already answered 401
-        self._empty_check_calls = {}  # alpha id -> how many empty check bodies it got
         self._fetch_refusals = {}  # alpha id -> how many times the measurement was refused
         self._server = None
         self._thread = None
@@ -311,14 +299,15 @@ class MockBrain:
     def _sharpe_for(self, payload, index=None):
         """The sharpe of the alpha that comes out of this payload.
 
-        A `reverse(...)` payload negates the same signal, so its sharpe is
-        the opposite sign of the original one. Without that, a reverse alpha
-        would come out with the same wrong sign and the queue would keep
-        producing reverses forever.
-
         `plan["sharpe_by_index"]` overrides the sharpe of one alpha: the
         index is the number inside the expression. It is how a scenario
         gives one alpha a different sharpe from the others.
+
+        The sharpe is NOT flipped when the expression contains the operator
+        `reverse`: the operator is drawn at random like any other, so an
+        expression that happens to contain it is not a negated twin of
+        another alpha, and flipping its sharpe would invent a number the
+        scenario never asked for.
         """
         sharpe = self.plan.get("sharpe", 1.8)
         by_index = self.plan.get("sharpe_by_index") or {}
@@ -327,9 +316,6 @@ class MockBrain:
                 if key in by_index:
                     sharpe = by_index[key]
                     break
-        code = self._code_of(payload)
-        if "reverse" in code:
-            return -sharpe
         return sharpe
 
     def _delay_for(self, sim_id):
@@ -421,8 +407,6 @@ def _make_handler(mock):
                 self._get_simulation(parts[1])
             elif len(parts) == 2 and parts[0] == "alphas":
                 self._get_alpha(parts[1])
-            elif len(parts) == 3 and parts[0] == "alphas" and parts[2] == "check":
-                self._get_check(parts[1])
             else:
                 self._send(404, {"detail": "not found"})
 
@@ -612,72 +596,5 @@ def _make_handler(mock):
                 self.end_headers()
                 return
             self._send(200, alpha)
-
-        def _get_check(self, alpha_id):
-            index = mock._index_of(alpha_id)
-            mode = mock.plan.get("check", "pass")
-            mode = mock._plan_for(alpha_id, index, kind="check").get("check", mode)
-            if mode == "http_500":
-                # The check endpoint is unreachable: a system error, not a
-                # verdict on the alpha.
-                self._send(500, {"detail": "internal error"})
-                return
-            if mode == "empty_body":
-                # The platform answers with an EMPTY body and a Retry-After
-                # while the checks are still being computed (measured on the
-                # real platform: HTTP 200, body empty, "Retry-After: 1").
-                # The client has to wait and ask again.
-                #
-                # `plan["empty_check_calls"]` is how many times the empty
-                # body is given before the real one; the default is 1, so
-                # the scenario "the platform needs a second look" is the
-                # one that is exercised by default.
-                empty_calls = mock.plan.get("empty_check_calls", 1)
-                with mock._lock:
-                    seen = mock._empty_check_calls.get(alpha_id, 0)
-                    mock._empty_check_calls[alpha_id] = seen + 1
-                if seen < empty_calls:
-                    mock.log_event("EmptyCheckBody", alpha_id=alpha_id)
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", "0")
-                    self.send_header("Retry-After", "1")
-                    self.end_headers()
-                    return
-            if mode == "no_checks":
-                # The body comes, but it carries no check at all: the
-                # platform did not judge this alpha. Unknown, not a pass.
-                self._send(200, {"is": {}})
-                return
-            if mock.plan.get("all_check_fail"):
-                # Every alpha fails the check: the expression itself is
-                # wrong, so nothing can be submitted.
-                checks = [
-                    {"name": "LOW_SHARPE", "result": "PASS", "value": 1.8, "limit": 1.25},
-                    {"name": "SELF_CORRELATION", "result": "FAIL", "value": 0.9, "limit": 0.7},
-                    {"name": "IS_LADDER_SHARPE", "result": "FAIL", "value": 1.0, "limit": 1.25},
-                ]
-            elif mode == "fail_correlation":
-                checks = [
-                    {"name": "LOW_SHARPE", "result": "PASS", "value": 1.8, "limit": 1.25},
-                    {"name": "SELF_CORRELATION", "result": "FAIL", "value": 0.9, "limit": 0.7},
-                ]
-            elif mode == "fail_ladder":
-                checks = [
-                    {"name": "IS_LADDER_SHARPE", "result": "FAIL", "value": 1.0, "limit": 1.25},
-                ]
-            else:
-                checks = [
-                    {"name": "LOW_SHARPE", "result": "PASS", "value": 1.8, "limit": 1.25},
-                    {"name": "SELF_CORRELATION", "result": "PASS", "value": 0.3, "limit": 0.7},
-                ]
-            # `plan["check_pending"]` names the checks the platform has not
-            # computed yet: they come out PENDING. Measured on the real
-            # platform, PROD_CORRELATION and SELF_CORRELATION stay PENDING
-            # for a while after the alpha is created.
-            for name in mock.plan.get("check_pending") or []:
-                checks = checks + [{"name": name, "result": "PENDING",
-                                    "value": None, "limit": 0.7}]
-            self._send(200, {"is": {"checks": checks}})
 
     return Handler

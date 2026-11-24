@@ -6010,3 +6010,62 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** `MODE` chưa có trong `Docs/Brain-Instruction-Code.md` (tài liệu API platform) — không cần, vì `MODE` là knob của dự án chứ không phải của platform. Mail báo "Bắt đầu simulate" (`pipeline.py:272`) vẫn in `REGION=…` nhưng **không** in `MODE` — có thể thêm nếu operator muốn thấy mode trong mail.
 
 **Sentiment:** 7 — mode là một knob *quyết định* chứ không phải một bộ lọc thêm, nên nó phải được áp ở một chỗ duy nhất sau khi mọi override đã đổ; nếu áp ở hai nơi thì scope và field có thể rút từ hai tập khác nhau — đó là lý do `apply_mode` là hàm riêng thay vì một nhánh rải trong pipeline.
+## 2026-11-24T09:00:53Z | chat-summary | score: 6
+
+**Request:** "bây giờ bạn tìm hiểu cơ chế check alpha và cơ chế ưu tiên reverse alpha được ưu tiên ở slot simulation. Chưa code vội"
+
+**Outcome:** Đọc `brain_api.py`, `dispatcher.py`, `main.py`, `expression_builder.py`, `mock_brain.py`, `simulation_registry.py` và reference `ACE_API__Gold_/ace_lib.py` + `how_to_use.py`. Báo cáo 2 phần: (A) cơ chế check — hai nguồn check (`is.checks` trong `GET /alphas/{id}` **không ai đọc**, và `GET /alphas/{id}/check` là nguồn quyết định duy nhất), rule chỉ `FAIL` chặn, lỗ hổng `ERROR` bị coi là pass, 3 nhánh `submittable=None`; (B) cơ chế reverse — reverse được LLM viết và payload compile **trước khi đo**, gắn vào item dưới key `"reverse"` cùng scope của bản gốc, đẩy lên `queue_reverse` khi `sharpe < -1.0`, và `_take()` phục vụ theo thứ tự reverse > normal > poll. Hai hệ quả đáng chú ý: reverse không đẻ ra reverse (chuỗi dừng ở bậc 1), và `enqueue(reverse=True)` bypass backpressure nên hàng đợi có thể tạm vượt 3.
+
+**Files touched:**
+- `Diary/code-technique.md` (2 entry mới)
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** Có nên coi `result == "ERROR"` của check là FAIL (tức chặn) không — hiện `submittable = not failed` nên ERROR bị đọc là pass. Có nên dùng `is.checks[].limit` (đã có sẵn trong payload, không mất request) thay hardcode `SUBMIT_SHARPE_THRESHOLD = 1.0` không.
+
+**Sentiment:** 6 — phần lớn là breadcrumb, nhưng phát hiện "đã tải sẵn ngưỡng của platform mà không dùng" và "ERROR bị đọc là pass" là hai điểm có thể đổi hành vi nếu không xử lý.
+
+## 2026-11-24T09:46:35Z | chat-summary | score: 7
+
+**Request:** "1) tìm cách an toàn để loại việc check alpha sau khi simulation, toàn bộ remove hết. 2) tìm cách để loại bỏ cơ chế ưu tiên reverse alpha có slot trong lượt simulation tới. Chúng ta không cần phí tài nguyên để sim thêm 1 lần nào nữa. Từ bây giờ chỉ cần quan sát abs(sharpe) xem có vượt ngưỡng hay không thôi. Bạn redteam và đề xuất phương án remove an toàn tận gốc rễ. Khoang code vội"
+
+**Outcome:** Redteam (chưa code) toàn bộ call-site của hai hệ thống. Phát hiện 6 điểm: (R1) `/check` là nguồn **đắt** trong khi `is.checks` (kèm `limit`) đã nằm sẵn trong `GET /alphas/{id}` — reference `ACE_API__Gold_/how_to_use.py:495` nói thẳng là không cần `get_check_submission` khi đã có test status; (R2) `abs(sharpe)` đưa alpha **âm** vào file "submit tay" là sai về mặt khoa học (operator sẽ submit alpha đang thua); (R3) `NaN` sharpe sẽ rơi sai nhánh khi đảo sang `abs()` — `is_broken_metrics()` phải kiểm trước; (R4) `mock_brain._sharpe_for()` đảo dấu khi code chứa chuỗi `"reverse"` — nhưng `reverse` cũng là operator ngẫu nhiên trong `UNARY_POOL`, nên expression thật `reverse(close)` bị đảo oan; (R5) cột `submittable`/`failed_checks` sẽ thành cột chết; (R6) `REVERSE_SHARPE_THRESHOLD` sẽ thành hằng chết. Đề xuất 5 nhóm gỡ (G1 `/check`, G2 reverse, G3 taxonomy, G4 test/mock, G5 docs) + ưu tiên đặc lượng tiết kiệm (mỗi alpha bỏ 1–13 HTTP request + tối đa ~60 s giữ slot; bỏ 1 POST `/simulations` + poll + measure cho mỗi alpha sai dấu; bỏ 2 call LLM/alpha). User chốt 3 quyết định: (1) `abs(sharpe) >= ngưỡng`, giữ nguyên dấu trong cột `sharpe`; (2) giữ cấu trúc file hiện có, chỉ đổi những gì bắt buộc vì hai hệ thống biến mất (**không** đụng PLAN A — user nhắc rõ "PLAN A chưa được yêu cầu, chỉ có 1 số thứ giống thôi"); (3) **xoá** cả cột `submittable` và `failed_checks`.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+- `Diary/methodology.md` (1 entry mới)
+- `Diary/code-technique.md` (1 entry mới)
+
+**Open questions:** (1) File `total_*` tích luỹ **cả ngày** hay **cả lịch sử** — user chốt: **cả ngày**. (2) `session_*` = của **session hiện tại** — user chốt.
+
+**Sentiment:** 7 — redteam làm lộ ra một mâu thuẫn khoa học thật (R2: `abs(sharpe)` + file "submit tay" = alpha thua) và một bug test-infra (R4) mà sẽ làm sai mọi test sharpe nếu không sửa cùng lúc với việc gỡ reverse.
+
+## 2026-11-24T09:52:00Z | chat-summary | score: 4
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." (sau khi 2 background `pytest` bị abort)
+
+**Outcome:** Xác định nguyên nhân 2 background run bị abort: **full suite bị treo, không phải test fail**. Chạy lại từng file với `timeout 90` → cả 36 file đều pass riêng lẻ. Chạy lại full suite với `-v` và `timeout 420` → **522 passed in 166 s**, exit 0. Vậy treo là do **tương tác giữa các test khi chạy chung một session** (đã biết: `test_two_runs_integration.py` là file flaky, bị bỏ trong mọi lần chạy trước), không phải do một file cụ thể.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** Còn 2 câu hỏi đang chờ user trả lời trước khi code: (1) `total_*` tích luỹ cả ngày hay cả lịch sử; (2) `session_*` = run hiện tại hay của ngày.
+
+**Sentiment:** 4 — routine breadcrumb, nhưng nó chốt được baseline đáng tin cậy (522 pass) để so sau khi gỡ code.
+
+## 2026-11-24T10:40:04Z | chat-summary | score: 7
+
+**Request:** "nhớ rõ không để plan A lấn vào đây. CHỈ CÓ 1 SỐ THỨ GIÒNG THÔI. TÔI CHƯA YÊU CẦU BẠN LÀM GÌ PLAN A CẢ" — nhắc lại ràng buộc trong khi hoàn tất phần code + test + docs của lượt gỡ `/check` và reverse.
+
+**Outcome:** Hoàn tất gỡ hai hệ thống. **Code:** xoá `BrainAPI.check_submission`, 3 hằng retry/threshold/reverse, route `/check` trong `MockBrain`, `queue_reverse`, `enqueue(reverse=)`, `display_reverse_line`, `ReadableAlphaBuilder.explain_reversed`, `description.explain_reversed`/`build_reversed_payload`, cột `submittable`/`failed_checks`. Quyết định duy nhất còn lại: `is_broken_metrics` kiểm trước, rồi `abs(sharpe) <= 1.0` → `sharpe_below_threshold`, ngược lại → `potential`. **Test:** sửa 12 file test, xoá `test_reverse_display.py` + `test_three_rounds_display.py` (17 test + 2 file thuần về reverse/check đã bị xoá khỏi hệ thống); **full suite 484 passed in 176 s** (baseline cũ 522, chênh 38 = 17 test xoá trong file bị xoá + 21 test check/reverse bị xoá trong các file còn lại). **Docs:** cập nhật `README.md`, `Docs/ace-simulation.md` (§10.1, §10.2, §10.3, §10.7, §11), `Docs/readable-alpha.md` (§1.1 xoá), `Docs/alpha-description.md` (§8.1), `Docs/data-description.md`, `Docs/notify.md`.
+
+**Files touched:**
+- `Functions/constants.py`, `Functions/submit/brain_api.py`, `Functions/submit/dispatcher.py`, `Functions/submit/result_store.py`
+- `Functions/generation/expression_builder.py`, `Functions/generation/llm/builder.py`, `Functions/generation/llm/description.py`
+- `Functions/display/display.py`, `Functions/testing/mock_brain.py`, `main.py`
+- `tests/` (12 file sửa, 2 file xoá)
+- `README.md`, `Docs/ace-simulation.md`, `Docs/readable-alpha.md`, `Docs/alpha-description.md`, `Docs/data-description.md`, `Docs/notify.md`
+- `Diary/code-technique.md`, `Diary/methodology.md`, `Diary/conversation-log.md`
+
+**Open questions:** (1) PLAN A (taxonomy `session_*`/`total_*` + `fail_alphas.csv`, mode-specific threshold theo theme/regular-D0/D1) **chưa** được yêu cầu và **chưa** làm — user nhắc lại rõ ràng lần này. (2) `potential_submit.csv` và `passcheck_unsubmitable.csv` còn trong `OUTCOME_CSV_NAMES` nhưng không outcome nào ghi vào; giữ để archive cũ đọc được.
+
+**Sentiment:** 7 - thay đổi chạm định nghĩa "alpha đạt" trong toàn bộ báo cáo, và việc phải giữ cấu trúc file cũ trong khi bỏ nguồn quyết định cũ là điểm dễ sai nhất của lượt này.

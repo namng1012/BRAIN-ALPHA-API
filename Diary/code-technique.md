@@ -3111,3 +3111,51 @@ The decision procedure is the second half: a precedence *list* says which rule w
 **Reusable in:** any config/CLI/mail rename that crosses a process boundary. The generalisation: an alias is not a convenience, it is a **compatibility contract**, and a compatibility contract is only as strong as its weakest entry point.
 
 **Sentiment:** 8 - the same silent-drop mechanism that made the rename dangerous is the reason the alias has to live in two places; the failure mode and the fix have one common cause.
+
+## 2026-11-24T09:00:53Z | code-technique | score: 7
+
+**Where:** `Functions/submit/brain_api.py` (`fetch_alpha`, `check_submission`), `Functions/submit/dispatcher.py` (`_process_completed`), `Functions/testing/mock_brain.py` (`_get_check`)
+
+**Pattern:** The platform gives the submission thresholds in two different places, and only the expensive one is read. `GET /alphas/{id}` carries `is.checks[]` with the `limit` of each quantitative check (`LOW_SHARPE`, `LOW_FITNESS`, ...); `GET /alphas/{id}/check` carries the readiness-to-submit vector including PROD_CORRELATION. The client downloads both and decides from the second one only.
+
+**Why:** `metrics["checks"]` is written by `fetch_alpha` and saved into `results/alphas/<id>.json`, but no decision anywhere reads it. The `/check` call has its own retry ladder (12 attempts, waiting on `Retry-After`) because the endpoint answers 200 with an empty body while the correlation checks are still being computed. So the project pays a request ladder to learn what the body it already downloaded said for free. The rule that decides submittability is also narrower than the platform's: only `result == "FAIL"` blocks, so a check that comes back `ERROR` (measured on a real 403 body: `LOW_GLB_AMER_SHARPE`, `LOW_GLB_APAC_SHARPE`, `CLUSTER_TEST` all ERROR) is read as a pass.
+
+**Reusable in:** every place that asks a platform "is this good enough" - the cheap source of the truth (the object we already fetched) should be read before paying for the derived endpoint, and a result code that is neither PASS nor FAIL must not be collapsed into PASS.
+
+**Sentiment:** 7 - a reviewer would ask why the project hardcodes a sharpe threshold while the platform's own limit sits unused in the payload it already downloaded.
+
+## 2026-11-24T09:00:53Z | code-technique | score: 7
+
+**Where:** `main.py` (`build_payloads`, `enqueue_alpha`), `Functions/submit/dispatcher.py` (`_take`, `_process_completed`), `Functions/generation/expression_builder.py` (`_explain`)
+
+**Pattern:** A negated twin is built BEFORE the measurement and travels inside the item. The LLM writes `reverse(<expr>)` in readable form at generation time (`reverse_readable_expression`, plus its own `reverse_description`), the payload is compiled from it, and it is attached under the item's `"reverse"` key with the SAME scope as the original. The priority queue is then nothing more than "the reverse item, enqueued when the original comes out wrong-signed" - `enqueue(item, reverse=True)` puts it on `queue_reverse`, and `_take()` serves `queue_reverse` before `queue_normal` before `poll_queue`.
+
+**Why:** the reverse is a different alpha (its own alpha_id, its own `source="reverse"` row), not a patch of the original, so it has to be a first-class payload with its own description and its own readable form - describing the original in the negated alpha's record would make the submitted alpha's text describe something else. Two consequences of the design that are worth knowing: the reverse item carries no `"reverse"` key of its own, so a reverse that comes out wrong-signed too does NOT spawn another reverse (the chain stops at depth one); and `enqueue(reverse=True)` is called by the slot directly, bypassing the `pending_count() >= slots` backpressure of the generator, so the queue can temporarily exceed three.
+
+**Reusable in:** any queue that ranks by "known value" rather than by arrival - the item that carries the alternative is built with the original and ranked at the moment the original proves wrong.
+
+**Sentiment:** 7 - the depth-one limit and the bypassed backpressure are both invisible from the code that spawns them, and both change what the run actually spends platform slots on.
+
+## 2026-11-24T09:46:35Z | code-technique | score: 8
+
+**Where:** `Functions/testing/mock_brain.py::_sharpe_for`, `Functions/generation/expression_builder.py` (`UNARY_POOL`)
+
+**Pattern:** A mock that infers the identity of a payload from a SUBSTRING of its code breaks as soon as that substring becomes a legal operator name. `mock_brain._sharpe_for()` negated the sharpe whenever `"reverse"` appeared in the FASTEXPR, on the assumption that only the reverse twin could produce that text. But `reverse` is also a randomly drawn member of `UNARY_POOL` (`expression_builder.py:103`), so an ordinary generated alpha whose leaf happens to be `reverse(close)` gets its sharpe negated by the mock - silently, and only in tests.
+
+**Why:** the mock and the generator shared a name for two different things: the *twin* `reverse(<alpha>)` and the *operator* `reverse(field)`. The substring test cannot tell them apart, and the failure is invisible: the mock still answers a plausible number, so every assertion about sharpe downstream is quietly wrong. The generalisation: a mock that recognises a payload by a substring must have that substring guaranteed unique to the payload class it means - otherwise the mock and the generator must agree on an explicit marker (a field, a key) instead.
+
+**Reusable in:** any fake platform or fake API whose behaviour switches on a fragment of the request body.
+
+**Sentiment:** 8 - this bug is invisible in the diff that introduced it and it silently invalidates the sharpe of every test that draws a `reverse` leaf; removing the reverse twin without fixing it would have left the corruption in place.
+
+## 2026-11-24T10:40:04Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py::_process_completed`, `Functions/submit/result_store.py::save_results`, `Functions/constants.py::METRICS_CSV_COLUMNS`
+
+**Pattern:** Gỡ một nhánh quyết định theo thứ tự ưu tiên, không phải theo thứ tự lỗi. Với quyết định duy nhất còn lại (`abs(sharpe) > ngưỡng`), điều kiện `is_broken_metrics(sharpe, turnover)` phải được kiểm **trước** phép so `abs(sharpe) <= ngưỡng`: `abs(NaN) <= thr` là `False`, nên NaN sẽ trượt qua nhánh "dưới ngưỡng" và bị ghi vào file fail như một alpha hỏng bản chất thay vì một alpha chưa đo được. Thứ tự kiểm là một phần của định nghĩa outcome, không phải chi tiết hiển thị.
+
+**Why:** khi hai tiêu chí quyết định cùng tồn tại, tiêu chí "tôi chưa biết" phải thắng tiêu chí "tôi biết nó không đủ". NaN không phải là một giá trị nhỏ, nó là một giá trị **không so sánh được**, và Python trả `False` cho mọi phép so với nó — đó là loại bug chỉ lộ ra ở dữ liệu thật.
+
+**Reusable in:** mọi nhánh phân loại kết quả có một tiêu chí "dữ liệu hỏng/missing" bên cạnh tiêu chí "giá trị nằm ngoài vùng" — và cả hai đều dẫn tới cùng một file fail nếu bị đảo thứ tự.
+
+**Sentiment:** 7 - thứ tự hai điều kiện là thứ reviewer sẽ hỏi, và nếu đảo thì hành vi sai chỉ xuất hiện khi platform trả metrics hỏng.

@@ -29,12 +29,9 @@ from conftest import (
 )
 
 CSVS = {
-    "passed_check": "success_submit.csv",
+    "potential": "success_submit.csv",
     "measurement_error": "submitable.csv",
-    "check_error": "submitable.csv",
-    "check_failed": "potential_submit.csv",
     "sharpe_below_threshold": "failed_submit.csv",
-    "sharpe_negative": "failed_submit.csv",
     "simulation_error": "failed_submit.csv",
     "simulation_cancelled": "failed_submit.csv",
 }
@@ -60,15 +57,14 @@ def assert_invariants(results_dir, mock, expected_outcomes):
         assert len(matching) == count, f"{outcome}: expected {count}, got {len(matching)}"
 
 
-def test_the_alpha_passes_every_check(mock_brain, dispatcher, results_dir):
-    """The plain path: simulation, check passes, the alpha is written down."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8}
+def test_the_alpha_clears_the_threshold(mock_brain, dispatcher, results_dir):
+    """The plain path: simulation, |sharpe| clears the threshold, the alpha is written down."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
-    assert_invariants(results_dir, mock_brain, {"passed_check": 1})
+    assert_invariants(results_dir, mock_brain, {"potential": 1})
     row = read_rows(results_dir / "success_submit.csv")[0]
-    assert row["submittable"] == "True"
     assert row["sharpe"] == "1.8"
     assert row["alpha_id"]
     assert mock_brain.count("PATCH", "/alphas/") == 1
@@ -76,61 +72,38 @@ def test_the_alpha_passes_every_check(mock_brain, dispatcher, results_dir):
     assert mock_brain.count("POST", "/alphas/") == 0
 
 
-def test_check_failed(mock_brain, dispatcher, results_dir):
-    """A failing check means the alpha itself is wrong."""
-    mock_brain.plan = {"simulate": "ok", "check": "fail_correlation", "sharpe": 1.8}
+def test_a_negative_sharpe_clears_the_threshold_by_its_magnitude(
+    mock_brain, dispatcher, results_dir
+):
+    """A sharpe of -2.0 is as strong a signal as one of +2.0.
+
+    The sign says which way the alpha bets, not how strong it is, so the
+    decision is made on `abs(sharpe)`. The row keeps the SIGNED value, so
+    the reader still sees that the alpha is currently losing.
+    """
+    mock_brain.plan = {"simulate": "ok", "sharpe": -2.0}
 
     run_dispatcher(dispatcher, items=1)
 
-    assert_invariants(results_dir, mock_brain, {"check_failed": 1})
-    row = read_rows(results_dir / "potential_submit.csv")[0]
-    assert row["submittable"] == "False"
-    assert "SELF_CORRELATION" in row["failed_checks"]
-    # The description is attached to the alphas that are KEPT for another
-    # try. A check FAIL means the alpha is wrong and has to be rebuilt, so
-    # no description is patched onto it.
-    assert mock_brain.count("PATCH", "/alphas/") == 0
-
-
-def test_sharpe_negative(mock_brain, dispatcher, results_dir):
-    """A sharpe below -1.25 is the wrong sign: the reverse is queued."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": -2.0}
-
-    reverse = {
-        "payload": {"type": "REGULAR", "settings": {},
-                    "regular": {"code": "reverse(add(a, b))"}},
-        "description": "reverse description",
-        "expression": "reverse(add(a, b))",
-        "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
-        "source": "reverse",
-    }
-    run_dispatcher(dispatcher, items=1, reverse=reverse)
-
-    # The original is written down as wrong-signed, and its reverse (the
-    # same signal negated, so the sharpe flips sign) comes out with a
-    # positive sharpe and passes the checks.
-    assert_invariants(results_dir, mock_brain,
-                      {"sharpe_negative": 1, "passed_check": 1})
-    reverse_row = read_rows(results_dir / "success_submit.csv")[0]
-    assert reverse_row["source"] == "reverse"
-    assert float(reverse_row["sharpe"]) > 0
+    assert_invariants(results_dir, mock_brain, {"potential": 1})
+    row = read_rows(results_dir / "success_submit.csv")[0]
+    assert row["sharpe"] == "-2.0"
 
 
 def test_sharpe_below_threshold(mock_brain, dispatcher, results_dir):
     """A sharpe inside the band is not eligible."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 0.5}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 0.5}
 
     run_dispatcher(dispatcher, items=1)
 
     assert_invariants(results_dir, mock_brain, {"sharpe_below_threshold": 1})
     row = read_rows(results_dir / "failed_submit.csv")[0]
-    # The check endpoint is never asked: the alpha is already out.
     assert mock_brain.count("GET", "/alphas/") == 1
 
 
 def test_simulation_http_error(mock_brain, dispatcher, results_dir):
     """A failing POST leaves a row without an alpha_id."""
-    mock_brain.plan = {"simulate": "http_500", "check": "pass", "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "http_500", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -143,14 +116,14 @@ def test_simulation_http_error(mock_brain, dispatcher, results_dir):
 
 def test_session_401_triggers_single_relogin(mock_brain, results_dir):
     """One 401 costs exactly one re-login, and the alpha is still measured."""
-    mock_brain.plan = {"simulate": "session_401_once", "check": "pass", "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "session_401_once", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     dispatcher = SubmitDispatcher(guard, slots=1)
 
     run_dispatcher(dispatcher, items=1)
 
-    assert_invariants(results_dir, mock_brain, {"passed_check": 1})
+    assert_invariants(results_dir, mock_brain, {"potential": 1})
     assert login.get_session_calls == 1
     assert guard.refresh_count == 1
     assert not dispatcher.session_dead
@@ -158,7 +131,7 @@ def test_session_401_triggers_single_relogin(mock_brain, results_dir):
 
 def test_second_401_stops_run(mock_brain, results_dir):
     """A permanent 401 stops the run instead of spamming the login."""
-    mock_brain.plan = {"simulate": "session_401_always", "check": "pass", "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "session_401_always", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     dispatcher = SubmitDispatcher(guard, slots=1)
@@ -174,7 +147,7 @@ def test_second_401_stops_run(mock_brain, results_dir):
 
 def test_persona_timeout_stops_run(mock_brain, results_dir):
     """A persona that cannot be verified stops the run at once."""
-    mock_brain.plan = {"simulate": "session_401_always", "check": "pass", "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "session_401_always", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url, session_available=False)
     guard = SessionGuard(login, requests.Session())
     dispatcher = SubmitDispatcher(guard, slots=1)
@@ -198,7 +171,7 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
     """
     delays = [0.1, 0.5, 1.0, 1.5, 2.0] * 2
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "sharpe": 1.8,
+        "simulate": "ok", "sharpe": 1.8,
         # The key is the index of the simulation, in the order it was posted.
         "response_delay": {str(i): d for i, d in enumerate(delays)},
     }
@@ -214,7 +187,6 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
             "expression": f"add(field_{i}, b)",
             "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
             "source": "original",
-            "reverse": None,
         }
         items.append(item)
         dispatcher.enqueue(item)
@@ -238,10 +210,9 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
         assert row["simulated_at"], "every row has to carry the simulate time"
         assert row["reason"], "every row has to say what happened to it"
         assert row["alpha_id"], "every row has to carry its alpha id"
-        assert row["outcome"] == "passed_check"
+        assert row["outcome"] == "potential"
         assert row["source"] == "original"
         assert row["sharpe"] == "1.8"
-        assert row["submittable"] == "True"
 
     # -- 3. The CSV is not interleaved: every line of every file is a
     #       complete row with the same number of fields as the header.
@@ -270,24 +241,6 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
     assert len([p for p in sim_paths if p == "/simulations"]) == 10
 
 
-def test_check_endpoint_unreachable_is_a_system_error(mock_brain, dispatcher, results_dir):
-    """A check endpoint that cannot be reached is NOT a failed check.
-
-    The alpha is not wrong — nobody could ask the platform about it. The
-    row belongs to submitable.csv (a system error), not to
-    potential_submit.csv ("the alpha itself is wrong"), or the report would
-    tell the reader to fix an expression that is perfectly fine.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "http_500", "sharpe": 1.8}
-
-    run_dispatcher(dispatcher, items=1)
-
-    assert_invariants(results_dir, mock_brain, {"check_error": 1})
-    row = read_rows(results_dir / "submitable.csv")[0]
-    assert row["submittable"] == ""      # the check was never reached
-    assert mock_brain.count("POST", "/alphas/") == 0
-
-
 def test_alpha_created_at_is_not_before_simulated_at(mock_brain, dispatcher, results_dir):
     """`alpha_created_at` (platform) must not be earlier than `simulated_at` (client).
 
@@ -297,7 +250,7 @@ def test_alpha_created_at_is_not_before_simulated_at(mock_brain, dispatcher, res
     the client asked for it — the two columns would not describe the same
     event.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -400,7 +353,6 @@ def _indexed_items(count):
             "expression": f"add(field_{i}, b)",
             "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
             "source": "original",
-            "reverse": None,
         })
     return items
 
@@ -419,42 +371,18 @@ def _run_items(dispatcher, items, timeout=60):
     return drained
 
 
-def test_all_check_fail(mock_brain, dispatcher, results_dir):
-    """Every alpha fails GET /check: nothing is good, everything is written down.
-
-    When the check endpoint says FAIL for every alpha, the run must produce
-    ten rows in potential_submit.csv ("the alpha itself is wrong") — a
-    check FAIL must never be read as a system error.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8,
-                        "all_check_fail": True}
-
-    _run_items(dispatcher, _indexed_items(10))
-
-    assert_invariants(results_dir, mock_brain, {"check_failed": 10})
-    rows = read_rows(results_dir / "potential_submit.csv")
-    assert len(rows) == 10
-    assert all(r["submittable"] == "False" for r in rows)
-
-
 def test_mixed_outcomes(mock_brain, results_dir):
     """Ten alphas, three different outcomes at the same time.
 
     The interesting part is that the classifier tells the branches apart:
-    the alphas whose check passes, the alphas whose check fails and the
-    alpha that is not good enough are in three different files.
+    the alphas whose |sharpe| clears the threshold, the alphas whose
+    sharpe is inside the band and the alphas whose measurement is broken
+    are in three different files.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "sharpe": 1.8,
-        "by_index": {
-            3: {"check": "fail_correlation"},
-            4: {"check": "fail_correlation"},
-            5: {"check": "fail_correlation"},
-        },
-        # The tenth alpha is not good enough: its sharpe is -1.0, which is
-        # ABOVE the reverse threshold of -1.25, so it is not wrong-signed
-        # (a reverse would not help) — it is just not eligible. It lands
-        # in failed_submit.csv.
+        "simulate": "ok", "sharpe": 1.8,
+        # Alpha 9 is not strong enough: its sharpe is -1.0, so |sharpe| is
+        # below the threshold. It lands in failed_submit.csv.
         "sharpe_by_index": {9: -1.0},
     }
     login = FakeLogin(mock_brain.base_url)
@@ -464,8 +392,7 @@ def test_mixed_outcomes(mock_brain, results_dir):
     _run_items(dispatcher, _indexed_items(10))
 
     assert_invariants(results_dir, mock_brain,
-                      {"passed_check": 6, "check_failed": 3,
-                       "sharpe_below_threshold": 1})
+                      {"potential": 9, "sharpe_below_threshold": 1})
     assert mock_brain.count("POST", "/alphas/") == 0
 
 
@@ -478,7 +405,7 @@ def test_session_401_then_recover(mock_brain, results_dir):
     out of it. If it posted a second time it would create a second alpha.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "sharpe": 1.8,
+        "simulate": "ok", "sharpe": 1.8,
         "session_401_at_poll": 2,
     }
     login = FakeLogin(mock_brain.base_url)
@@ -487,7 +414,7 @@ def test_session_401_then_recover(mock_brain, results_dir):
 
     _run_items(dispatcher, _indexed_items(5))
 
-    assert_invariants(results_dir, mock_brain, {"passed_check": 5})
+    assert_invariants(results_dir, mock_brain, {"potential": 5})
     # Exactly one re-login was spent.
     assert login.get_session_calls == 1
     assert guard.refresh_count == 1
@@ -508,7 +435,7 @@ def test_session_401_then_dead(mock_brain, results_dir):
     nothing is known about them.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "sharpe": 1.8,
+        "simulate": "ok", "sharpe": 1.8,
         "session_401_at_poll": 2,
         "persona_fail": True,
     }
@@ -535,190 +462,12 @@ def test_session_401_then_dead(mock_brain, results_dir):
     # One re-login was spent and it failed.
     assert login.get_session_calls == 1
     # The two alphas before the dead one were measured.
-    assert_invariants(results_dir, mock_brain, {"passed_check": 2})
+    assert_invariants(results_dir, mock_brain, {"potential": 2})
     # The three after it were never processed — no row.
     assert mock_brain.count("POST", "/alphas/") == 0
     # The log says WHY the run stopped: the persona is a human problem.
     log_text = (results_dir / "measured_alphas.jsonl").read_text()
     assert "Persona verification failed" in log_text
-
-
-def test_all_reverse_sharpe(mock_brain, dispatcher, results_dir):
-    """Every alpha is wrong-signed: the reverse queue fills up and is drained.
-
-    A sharpe below -1.25 is the wrong sign, so the reverse of the signal
-    is queued at the FRONT. With five wrong-signed alphas there are five
-    reverses, and the reverse of a reverse is wrong-signed again — the
-    queue must not grow without bound. The mock negates the sharpe of a
-    reverse payload, so the reverse of a negative sharpe comes out
-    positive and passes the checks.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": -2.0}
-
-    items = _indexed_items(5)
-    for item in items:
-        item["reverse"] = {
-            "payload": {"type": "REGULAR", "settings": {},
-                        "regular": {"code": f"reverse({item['expression']})"}},
-            "description": f"reverse of {item['expression']}",
-            "expression": f"reverse({item['expression']})",
-            "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
-            "source": "reverse",
-        }
-
-    _run_items(dispatcher, items)
-
-    # Five originals (wrong-signed) + five reverses (positive, good).
-    assert_invariants(results_dir, mock_brain,
-                      {"sharpe_negative": 5, "passed_check": 5})
-    failed = read_rows(results_dir / "failed_submit.csv")
-    assert len(failed) == 5
-    assert all(r["outcome"] == "sharpe_negative" for r in failed)
-    assert all(r["source"] == "original" for r in failed)
-    passed = read_rows(results_dir / "success_submit.csv")
-    assert len(passed) == 5
-    assert all(r["source"] == "reverse" for r in passed)
-    # The reverse of a negative sharpe is positive: the sign really flips.
-    assert all(float(r["sharpe"]) > 0 for r in passed)
-    # Ten alphas in all: five originals and five reverses.
-    assert mock_brain.count("POST", "/simulations") == 10
-
-
-def test_reverse_alpha_priority_queue(mock_brain, results_dir):
-    """The reverse of a wrong-signed alpha is dequeued BEFORE a normal alpha.
-
-    The rule of the dispatcher is a priority rule: `queue_reverse` is served
-    first, because the reverse of an alpha that came out with the wrong
-    sign (sharpe < -1.25) is known to be worth something, while a fresh
-    original alpha is a shot in the dark. The rule only matters when BOTH
-    queues hold something at the same time, so the scenario has to put an
-    item in each queue before anything is dequeued.
-
-    The order of the scenario:
-    1. alpha 1 comes out with sharpe -2.0 → wrong sign → its reverse is
-       pushed onto queue_reverse (source="reverse");
-    2. alpha 2 (a normal one) goes onto queue_normal;
-    3. the dequeue must hand out the reverse first, then alpha 2.
-
-    The two alphas are put back on their queues afterwards, so the run
-    finishes the whole pipeline: the outcomes and the order of the
-    simulations are checked on the real rows.
-    """
-    mock_brain.plan = {
-        "simulate": "ok", "check": "pass",
-        "sharpe": 1.8,
-        # Alpha 1 (the number inside its expression) is the wrong-signed one.
-        "sharpe_by_index": {1: -2.0},
-    }
-    login = FakeLogin(mock_brain.base_url)
-    guard = SessionGuard(login, requests.Session())
-    # One slot: the order of the queue has to be the order of the verdicts,
-    # so nothing can interleave and blur what is being measured.
-    dispatcher = SubmitDispatcher(guard, slots=1)
-
-    scope = {"region": "GLB", "delay": 1, "universe": "MINVOL1M"}
-    wrong_signed = {
-        "payload": {"type": "REGULAR", "settings": {},
-                    "regular": {"code": "add(field_1, b)"}},
-        "description": "alpha 1",
-        "expression": "add(field_1, b)",
-        "scope": scope,
-        "source": "original",
-        "reverse": {
-            "payload": {"type": "REGULAR", "settings": {},
-                        "regular": {"code": "reverse(add(field_1, b))"}},
-            "description": "reverse of alpha 1",
-            "expression": "reverse(add(field_1, b))",
-            "scope": scope,
-            "source": "reverse",
-        },
-    }
-    normal = {
-        "payload": {"type": "REGULAR", "settings": {},
-                    "regular": {"code": "add(field_2, b)"}},
-        "description": "alpha 2",
-        "expression": "add(field_2, b)",
-        "scope": scope,
-        "source": "original",
-        "reverse": None,
-    }
-
-    # -- 1. The wrong-signed alpha: its reverse lands on the priority queue.
-    dispatcher.enqueue(wrong_signed)
-    kind, taken = dispatcher._take()
-    assert kind == "payload" and taken is wrong_signed
-    dispatcher._run_slot(taken)
-    with dispatcher._lock:
-        dispatcher._active -= 1
-
-    assert len(dispatcher.queue_reverse) == 1, "the reverse was not queued"
-    assert len(dispatcher.queue_normal) == 0
-    reverse_item = dispatcher.queue_reverse[0]
-    assert reverse_item["source"] == "reverse"
-    assert reverse_item["expression"] == "reverse(add(field_1, b))"
-
-    # -- 2. A normal alpha joins the normal queue while the reverse waits.
-    dispatcher.enqueue(normal)
-    assert len(dispatcher.queue_normal) == 1
-    assert len(dispatcher.queue_reverse) == 1
-
-    # -- 3. The dequeue serves the reverse FIRST, even though the normal
-    #       alpha was queued before the reverse existed.
-    kind, first = dispatcher._take()
-    assert kind == "payload"
-    assert first["source"] == "reverse", (
-        f"the dequeue served {first['source']} first — the priority is broken"
-    )
-    with dispatcher._lock:
-        dispatcher._active -= 1
-
-    kind, second = dispatcher._take()
-    assert kind == "payload"
-    assert second["source"] == "original"
-    assert second["expression"] == "add(field_2, b)"
-    with dispatcher._lock:
-        dispatcher._active -= 1
-
-    # Put both back so the run finishes the pipeline on the very same
-    # alphas that the priority check was made on.
-    dispatcher.enqueue(first, reverse=True)
-    dispatcher.enqueue(second)
-
-    stop_event = threading.Event()
-    thread = threading.Thread(target=dispatcher.run, args=(stop_event,), daemon=True)
-    thread.start()
-    assert dispatcher.drain(timeout=60), "the dispatcher did not finish in 60 s"
-    stop_event.set()
-    thread.join(timeout=60)
-
-    # -- 4. The outcome of every alpha.
-    assert_invariants(results_dir, mock_brain, {"sharpe_negative": 1, "passed_check": 2})
-    failed = read_rows(results_dir / "failed_submit.csv")
-    assert len(failed) == 1
-    assert failed[0]["outcome"] == "sharpe_negative"
-    assert failed[0]["source"] == "original"
-    assert float(failed[0]["sharpe"]) < const.REVERSE_SHARPE_THRESHOLD
-
-    # -- 5. The simulation order: the reverse was simulated BEFORE alpha 2.
-    passed = read_rows(results_dir / "success_submit.csv")
-    assert [r["source"] for r in passed] == ["reverse", "original"]
-    assert [r["expression"] for r in passed] == [
-        "reverse(add(field_1, b))", "add(field_2, b)",
-    ]
-    assert float(passed[0]["sharpe"]) > 0, "the sign of the reverse did not flip"
-
-    # The same order, seen from the platform side: the simulations were
-    # posted in the order the queue was served.
-    sim_codes = [
-        r["body"]["regular"]["code"]
-        for r in mock_brain.requests
-        if r["method"] == "POST" and r["path"] == "/simulations"
-    ]
-    assert sim_codes == [
-        "add(field_1, b)",
-        "reverse(add(field_1, b))",
-        "add(field_2, b)",
-    ], f"the reverse did not jump ahead of the normal alpha: {sim_codes}"
 
 
 def test_poll_timeout(mock_brain, dispatcher, results_dir):
@@ -733,7 +482,7 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
     failed_submit.csv (a verdict on the alpha).
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "sharpe": 1.8,
+        "simulate": "ok", "sharpe": 1.8,
         # Alpha 2 and 3 take longer to simulate than the poll timeout.
         "alpha_delay": {2: 10.0, 3: 10.0},
         "poll_timeout": {2: 0.5, 3: 0.5},
@@ -748,7 +497,7 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
         const.SUBMIT_POLL_TIMEOUT_SECONDS = original
 
     assert_invariants(results_dir, mock_brain,
-                      {"passed_check": 3, "measurement_error": 2})
+                      {"potential": 3, "measurement_error": 2})
     errors = read_rows(results_dir / "submitable.csv")
     assert len(errors) == 2
     assert all("timeout" in r["reason"].lower() for r in errors)
@@ -767,7 +516,7 @@ def test_platform_metrics_error(mock_brain, dispatcher, results_dir):
     broken alpha.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "sharpe": 1.8,
+        "simulate": "ok", "sharpe": 1.8,
         "metrics_error": {0: "NaN", 1: "null"},
     }
 
@@ -776,11 +525,11 @@ def test_platform_metrics_error(mock_brain, dispatcher, results_dir):
     # The two broken alphas are system errors, the three healthy ones are
     # good.
     assert_invariants(results_dir, mock_brain,
-                      {"check_error": 2, "passed_check": 3})
+                      {"measurement_error": 2, "potential": 3})
     errors = read_rows(results_dir / "submitable.csv")
     assert len(errors) == 2
     # Neither broken alpha was filed as good.
     passed_ids = {r["alpha_id"] for r in read_rows(results_dir / "success_submit.csv")}
     for row in errors:
         assert row["alpha_id"] not in passed_ids
-        assert row["outcome"] == "check_error"
+        assert row["outcome"] == "measurement_error"

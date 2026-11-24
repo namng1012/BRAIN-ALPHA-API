@@ -320,14 +320,11 @@ PART_LIMIT = 400
 # spoil the whole batch. The platform's measured concurrency limit is 7.
 SUBMIT_SLOTS = 3
 
-# Sharpe threshold below which the original alpha is considered wrong-signed.
-# Its reverse (same signal, negated) is then worth more than a fresh alpha,
-# so it is pushed onto the priority queue.
-REVERSE_SHARPE_THRESHOLD = -1.0
-
-# Sharpe threshold an alpha has to clear to be worth keeping. This is a
-# necessary condition, not a sufficient one: the alpha also has to pass the
-# platform check.
+# Sharpe threshold an alpha has to clear to be worth keeping. The comparison
+# is made on `abs(sharpe)`: the sign of the sharpe says which way the alpha
+# bets, not how strong it is, so an alpha that is strong in the other
+# direction is a candidate with the same potential as one that is strong in
+# this direction.
 SUBMIT_SHARPE_THRESHOLD = 1.0
 
 # How many times an HTTP error of POST /simulations is retried (a platform
@@ -342,20 +339,6 @@ SUBMIT_RETRY_WAIT_SECONDS = 30
 # capped: the client asks again sooner and the platform either answers or
 # refuses again, and the refusal is written down as a system error.
 SUBMIT_FETCH_MAX_WAIT_SECONDS = 60
-
-# How many times GET /alphas/{id}/check is asked again while the platform
-# answers with an empty body and a Retry-After header. Measured on the
-# platform: right after the alpha is created the endpoint answers HTTP 200
-# with an EMPTY body and "Retry-After: 1", because the checks that need a
-# backtest (PROD_CORRELATION, SELF_CORRELATION) are not computed yet. The
-# same body comes back a few seconds later. The reference (ace_lib.
-# get_check_submission) waits on the Retry-After header for exactly this
-# reason; the client asks again until the body is there.
-SUBMIT_CHECK_RETRY_ATTEMPTS = 12
-
-# How long the client waits between two GET /alphas/{id}/check calls when
-# the platform gives no Retry-After of its own.
-SUBMIT_CHECK_RETRY_WAIT_SECONDS = 5
 
 # How long a single poll of a simulation may take before the request is
 # given up on. The platform answers the poll with a Retry-After, but a
@@ -441,45 +424,37 @@ METRICS_CSV_COLUMNS = [
     "region", "delay", "universe",
     "sharpe", "turnover", "fitness", "returns", "drawdown", "margin",
     "pnl", "book_size", "long_count", "short_count", "start_date",
-    "submittable", "outcome", "reason", "failed_checks", "expression",
+    "outcome", "reason", "expression",
 ]
 
 # The default human-readable reason of every outcome. The `reason` column of
-# the CSV comes from here; the finer detail (name of the failing check, its
-# value/limit) lives in the `failed_checks` column.
+# the CSV comes from here.
 OUTCOME_REASON = {
-    "passed_check": "Alpha đã pass toàn bộ check của BRAIN — đủ điều kiện để operator submit tay trên web.",
-    "check_failed": "Không pass GET /alphas/<alpha_id>/check — bản chất alpha không đạt tiêu chí nền tảng của BRAIN, cần sửa expression.",
-    "sharpe_below_threshold": "Sharpe không vượt ngưỡng 1.0 nên không đủ điều kiện submit.",
-    "sharpe_negative": "Sharpe âm (< -1.0) — sai dấu; đã nạp bản reverse vào hàng đợi ưu tiên cho lượt simulate sau.",
+    "potential": "|Sharpe| vượt ngưỡng 1.0 — alpha có tiềm năng về độ lớn của |Sharpe|. Dấu của Sharpe vẫn được giữ nguyên trong cột `sharpe`: alpha đang thua vẫn là một ứng viên, nhưng người đọc phải tự nhìn dấu trước khi dùng.",
+    "sharpe_below_threshold": "|Sharpe| không vượt ngưỡng 1.0 nên không đủ điều kiện submit.",
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
     "simulation_cancelled": "Simulation đã bị huỷ trên platform (DELETE /simulations) trước khi sinh ra alpha — không có alpha_id, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này.",
-    "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại và check lại, chưa có kết luận nào về alpha.",
-    "check_error": "Không gọi được GET /alphas/<alpha_id>/check (lỗi hệ thống) — chưa kết luận được alpha có đạt tiêu chí hay không; alpha vẫn tốt, đo lại được.",
+    "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại, chưa có kết luận nào về alpha.",
 }
 
-# Which file receives the row of every outcome. The boundary: an alpha the
-# platform judged GOOD goes to success_submit.csv (the file the operator
-# opens to pick what to submit by hand); an alpha the platform judged WRONG
-# (check FAIL) goes to potential_submit.csv; an alpha whose judgement never
-# came (the check endpoint was unreachable, or the measurement could not be
-# read) goes to submitable.csv; a sharpe below threshold goes to
-# failed_submit.csv.
+# Which file receives the row of every outcome. The boundary: an alpha whose
+# |sharpe| clears the threshold goes to success_submit.csv (the file the
+# operator opens to pick what to submit by hand); an alpha whose measurement
+# never came goes to submitable.csv; every other outcome is a failure and
+# goes to failed_submit.csv.
 #
-# passcheck_unsubmitable.csv stays in the taxonomy and keeps its name, but
-# nothing writes to it any more: the only outcome that ever filled it was
-# `policy_drift`, and a policy drift could only be observed by submitting.
-# The project does not submit, so it cannot see one. The file is left in
-# place so the archives that already carry it stay readable.
+# potential_submit.csv and passcheck_unsubmitable.csv stay in the taxonomy and
+# keep their names, but nothing writes to them any more: the only outcomes
+# that ever filled them were `check_failed` and `policy_drift`, and the
+# project no longer asks the platform whether an alpha passes its checks. The
+# files are left in place so the archives that already carry them stay
+# readable.
 OUTCOME_CSV_PATH = {
-    "passed_check": SUCCESS_CSV_PATH,
-    "check_failed": POTENTIAL_CSV_PATH,
+    "potential": SUCCESS_CSV_PATH,
     "sharpe_below_threshold": FAILED_CSV_PATH,
-    "sharpe_negative": FAILED_CSV_PATH,
     "simulation_error": FAILED_CSV_PATH,
     "simulation_cancelled": FAILED_CSV_PATH,
     "measurement_error": SUBMITABLE_CSV_PATH,
-    "check_error": SUBMITABLE_CSV_PATH,
 }
 
 # ---------------------------------------------------------------------------
@@ -541,14 +516,6 @@ characters.
 # ---------------------------------------------------------------------------
 # The prompt of the description builder
 # ---------------------------------------------------------------------------
-
-# What `reverse` does, stated plainly. The operator table's own description of
-# it is "- x", which is exact but says nothing about the effect on the alpha:
-# the negation flips the ranking, so the same alpha ranks the opposite stocks.
-REVERSE_DESCRIPTION = (
-    "reverse(x) is -x: it negates the signal, so the alpha ranks the same "
-    "stocks in the opposite order"
-)
 
 DESCRIPTION_PROMPT = """You write the description of a quantitative alpha for the platform.
 

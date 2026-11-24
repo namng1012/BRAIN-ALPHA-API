@@ -5,9 +5,10 @@ branches. The calls to the platform live in `BrainAPI`, the writing of the
 results in `ResultStore`, and the session in `SessionGuard` — this module is
 only about the order of things.
 
-The dispatcher does NOT submit. It simulates an alpha, measures it, asks the
-platform whether it passes the checks, and writes the verdict down. The
-operator submits the good ones by hand on the web.
+The dispatcher does NOT submit. It simulates an alpha, measures it, and
+writes the verdict down: an alpha whose |sharpe| clears the threshold is a
+candidate, every other one is not. The operator submits the candidates by
+hand on the web.
 """
 
 import json
@@ -23,7 +24,6 @@ from Functions.submit.brain_api import (
     is_broken_metrics,
     simulation_id,
 )
-from Functions.display.display import display_reverse_line
 from Functions.submit.result_store import ResultStore
 from Functions.submit.simulation_registry import SimulationRegistry
 
@@ -31,12 +31,8 @@ from Functions.submit.simulation_registry import SimulationRegistry
 class SubmitDispatcher:
     """Three simulation slots running in parallel; a new payload fills a free slot.
 
-    Two payload queues and one poll queue:
-    - `queue_reverse`: reverse payloads, highest priority — an original
-      alpha that came out with the wrong sign (sharpe < -1.0) makes its
-      reverse worth more than a fresh original alpha nobody knows anything
-      about.
-    - `queue_normal`: original payloads that have not been posted.
+    Two queues:
+    - `queue_normal`: payloads that have not been posted.
     - `poll_queue`: the progress_url of simulations that HAVE been posted —
       they only need polling again, not a new POST. This queue serves the
       recovery after a dead session: the simulation keeps running on the
@@ -54,7 +50,6 @@ class SubmitDispatcher:
                  store=None, trace_path=None, measured_log_path=None):
         self.guard = guard
         self.slots = const.SUBMIT_SLOTS if slots is None else slots
-        self.queue_reverse = deque()   # priority
         self.queue_normal = deque()
         self.poll_queue = deque()      # already posted, only poll again
         self.registry = SimulationRegistry()
@@ -95,9 +90,9 @@ class SubmitDispatcher:
         operations are atomic at the Python level. Used by main() to backpressure
         alpha generation when pending >= SUBMIT_SLOTS.
         """
-        return len(self.queue_reverse) + len(self.queue_normal)
+        return len(self.queue_normal)
 
-    def enqueue(self, item, reverse=False):
+    def enqueue(self, item):
         """Put a payload on the queue.
 
         A payload that arrives after the run was told to stop is refused:
@@ -107,7 +102,7 @@ class SubmitDispatcher:
         with self._lock:
             if self._draining:
                 return
-            (self.queue_reverse if reverse else self.queue_normal).append(item)
+            self.queue_normal.append(item)
 
     def begin_drain(self):
         """Stop taking new payloads, keep the simulations that are running.
@@ -121,7 +116,6 @@ class SubmitDispatcher:
         """
         with self._lock:
             self._draining = True
-            self.queue_reverse.clear()
             self.queue_normal.clear()
 
     def _enqueue_poll(self, progress_url):
@@ -138,14 +132,12 @@ class SubmitDispatcher:
                 self.poll_queue.append(progress_url)
 
     def _take(self):
-        """Take the next job: reverse, then normal, then poll.
+        """Take the next job: a payload first, then a poll.
 
-        The order mirrors how much is known about the value of each job:
-        - reverse: it is known to have value (it negates an alpha that came
-          out with the wrong sign)
-        - normal: a new payload, nothing is known about it yet
-        - poll: a simulation that has run, it will finish on its own — all
-          that is left is to take its result
+        The order is what the run owes the operator: a payload that has not
+        been simulated yet is work nobody has seen the result of, while a
+        simulation that has run finishes on its own — all that is left is to
+        take its result.
 
         Returns ("payload", item) for a payload, ("poll", progress_url) for a
         progress URL, or None when there is no work left or the session is
@@ -163,17 +155,7 @@ class SubmitDispatcher:
                 job = ("poll", self.poll_queue.popleft())
                 self._active += 1
                 return job
-            if self.queue_reverse:
-                job_item = self.queue_reverse.popleft()
-                # The reverse readable form is printed HERE, not when the
-                # original was generated: the reverse is a different alpha,
-                # and it only exists from the moment it leaves the priority
-                # queue.
-                line = display_reverse_line(job_item)
-                if line:
-                    self._write(line)
-                job = ("payload", job_item)
-            elif self.queue_normal:
+            if self.queue_normal:
                 job = ("payload", self.queue_normal.popleft())
             elif self.poll_queue:
                 job = ("poll", self.poll_queue.popleft())
@@ -521,11 +503,10 @@ class SubmitDispatcher:
         """Put the description of the alpha on the platform.
 
         The description is attached to every alpha that is KEPT — the ones
-        that go to submitable.csv, passcheck_unsubmitable.csv or
-        success_submit.csv — because those are read again on another day,
-        and whoever opens the alpha has to see what it is about. An alpha
-        that is written off (sharpe below the threshold, check FAIL) is
-        never read again, so it is not touched.
+        that go to submitable.csv or success_submit.csv — because those are
+        read again on another day, and whoever opens the alpha has to see
+        what it is about. An alpha that is written off (|sharpe| below the
+        threshold) is never read again, so it is not touched.
 
         The measurement was taken BEFORE the PATCH, so the description is
         put back into it: the local snapshot in results/alphas/ has to
@@ -555,12 +536,9 @@ class SubmitDispatcher:
         platform's `alpha_created_at` is the reference to compare it with.
 
         The decision branches:
-          sharpe < -1.0               → failed, the reverse goes to the front
-          -1.0 ≤ sharpe ≤ 1.0         → failed
-          sharpe > 1.0, check fail    → potential (the alpha itself is wrong)
-          sharpe > 1.0, check pass    → success (the operator submits by hand)
-          check unreachable           → submitable (a system error)
           broken metrics              → submitable (a system error)
+          |sharpe| > 1.0             → potential (the operator submits by hand)
+          |sharpe| ≤ 1.0             → failed
         """
         try:
             metrics = self.api.fetch_alpha(alpha_id)
@@ -583,114 +561,50 @@ class SubmitDispatcher:
         sharpe = metrics["sharpe"]
         turnover = metrics["turnover"]
         # The measurement is put on the item so that a failure AFTER this
-        # point (the check endpoint, the submit) still writes the numbers it
-        # obtained: an alpha written down with empty numbers reads as an
-        # alpha the platform never measured, which is a different thing from
-        # an alpha whose processing failed after it was measured.
+        # point still writes the numbers it obtained: an alpha written down
+        # with empty numbers reads as an alpha the platform never measured,
+        # which is a different thing from an alpha whose processing failed
+        # after it was measured.
         item["metrics"] = metrics
 
-        # -- 0. A broken measurement. A NaN sharpe compares False with
-        # every threshold, so it would slip through the sharpe tests and
-        # reach the submit step as if it were a good alpha. A missing
-        # turnover means the platform answered with an incomplete
-        # measurement. Neither is a verdict on the alpha, so the alpha is
-        # NOT submitted — but the platform's own check is still asked,
-        # because the platform knows whether its own metric is broken.
+        # -- 0. A broken measurement. A NaN sharpe compares False with every
+        # threshold, so it would slip through the sharpe test and be written
+        # down as a good alpha. A missing turnover means the platform answered
+        # with an incomplete measurement. Neither is a verdict on the alpha, so
+        # the alpha is KEPT: it goes to submitable.csv, to be measured again.
         broken_metrics = is_broken_metrics(sharpe, turnover)
-
-        # -- 1. Wrong sign: the reverse of this alpha is worth more than a
-        # fresh original alpha nobody knows anything about, so it gets
-        # priority on the queue. A NaN sharpe is not "wrong sign" — it is
-        # unknown, and `NaN < -1.0` is False, so it never reaches here
-        # by accident.
-        if sharpe is not None and sharpe < const.REVERSE_SHARPE_THRESHOLD:
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], None, "sharpe_negative",
-                                              simulated_at=simulated_at)
-            self._log(row)
-            reverse_item = item.get("reverse")
-            if reverse_item:
-                self.enqueue(reverse_item, reverse=True)
-            return
-
-        # -- 2. Below the sharpe threshold ⇒ it cannot be submitted.
-        # A broken sharpe is NOT "below the threshold": it is unknown, so it
-        # falls through to the check instead of being written off as a
-        # bad alpha.
-        if sharpe is not None and sharpe <= const.SUBMIT_SHARPE_THRESHOLD:
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], None, "sharpe_below_threshold",
-                                              simulated_at=simulated_at)
-            self._log(row)
-            return
-        if sharpe is None and not broken_metrics:
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], None, "sharpe_below_threshold",
-                                              simulated_at=simulated_at)
-            self._log(row)
-            return
-
-        # -- 3. Ask the platform whether the alpha passes its checks.
-        check = self.api.check_submission(alpha_id)
-        if check["submittable"] is None:
-            # The check endpoint could not be reached: a SYSTEM error, not a
-            # verdict on the alpha. It goes to submitable.csv (a system
-            # error), not to potential_submit.csv (the alpha is wrong) —
-            # calling an unreachable endpoint a failed check would put a
-            # perfectly good alpha into the "fix the expression" pile.
-            # It is KEPT, so it carries its description.
-            self._attach_description(alpha_id, item)
-            reason = ("Không gọi được GET /alphas/<alpha_id>/check (lỗi hệ thống) — "
-                      "chưa kết luận được alpha có đạt tiêu chí hay không. "
-                      "Alpha vẫn tốt, đo lại được.")
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], check, "check_error",
-                                              simulated_at=simulated_at, reason=reason)
-            self._log(row)
-            return
-        if not check["submittable"]:
-            # Check FAIL ⇒ the alpha itself is wrong. The expression or the
-            # data has to change.
-            reason = ("Không pass GET /alphas/<alpha_id>/check. Check đã FAIL: "
-                      + ("; ".join(check.get("failed", [])) or "không rõ")
-                      + ". Bản chất alpha không đạt tiêu chí nền tảng của BRAIN.")
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], check, "check_failed",
-                                              simulated_at=simulated_at, reason=reason)
-            self._log(row)
-            return
-
-        # -- 4. The platform says the alpha passes the checks, but the
-        # measurement itself is broken (a NaN sharpe, a missing turnover). A
-        # metric that cannot be computed with is not a basis for judging the
-        # alpha, so the row goes to submitable.csv (a system error): the
-        # alpha may be fine and the platform may answer with a complete
-        # measurement next time.
         if broken_metrics:
-            # It is KEPT, so it carries its description.
             self._attach_description(alpha_id, item)
             reason = ("Metric của platform bị lỗi (sharpe không phải số hữu hạn "
                       "hoặc turnover=null) — chưa kết luận được alpha có hợp lệ hay "
                       "không. Alpha vẫn tốt, đo lại được.")
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], check, "check_error",
+                                              item["expression"], "measurement_error",
                                               simulated_at=simulated_at, reason=reason)
             self._log(row)
             return
 
-        # -- 5. It passed every check. The alpha is written down in the file
-        # the operator opens to pick what to submit by hand. The project does
-        # NOT submit: the operator does that on the web.
+        # -- 1. Below the threshold ⇒ it is not a candidate.
+        # The comparison is on `abs(sharpe)`: the sign of the sharpe says which
+        # way the alpha bets, not how strong it is. A sharpe of -2.5 is as
+        # strong a signal as a sharpe of +2.5, so both are candidates.
+        # A sharpe the platform did not give (None) is not a candidate either.
+        if sharpe is None or abs(sharpe) <= const.SUBMIT_SHARPE_THRESHOLD:
+            with self._lock:
+                row = self.store.save_results(metrics, item["source"], item["scope"],
+                                              item["expression"], "sharpe_below_threshold",
+                                              simulated_at=simulated_at)
+            self._log(row)
+            return
+
+        # -- 2. |sharpe| clears the threshold. The alpha is written down in
+        # the file the operator opens to pick what to submit by hand. The
+        # project does NOT submit: the operator does that on the web.
         self._attach_description(alpha_id, item)
         with self._lock:
             row = self.store.save_results(metrics, item["source"], item["scope"],
-                                          item["expression"], check, "passed_check",
+                                          item["expression"], "potential",
                                           simulated_at=simulated_at)
         self._log(row)
 
@@ -754,10 +668,8 @@ class SubmitDispatcher:
         destination = path.name if path is not None else "?"
         source = record.get("source", "")
         source_str = f" ({source})" if source else ""
-        failed = record.get("failed_checks")
-        failed_str = f" failed_checks={failed}" if failed else ""
         return (f"       -> {alpha_id} sharpe={sharpe_str} outcome={outcome}"
-                f"{source_str} -> {destination}{failed_str}")
+                f"{source_str} -> {destination}")
 
     def _event(self, text):
         """Write one line of the run's events into the trace file.
@@ -883,7 +795,6 @@ class SubmitDispatcher:
             with self._lock:
                 idle = (
                     self._active == 0
-                    and not self.queue_reverse
                     and not self.queue_normal
                     and not self.poll_queue
                 )
