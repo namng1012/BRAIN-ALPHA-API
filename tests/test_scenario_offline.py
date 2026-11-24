@@ -418,36 +418,29 @@ def test_a_run_against_the_fake_platform_produces_alphas(
     """
     monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
     monkeypatch.setattr(const, "ALPHA_DIR", tmp_path / "alphas")
-    monkeypatch.setattr(const, "SUBMIT_LOG_PATH", tmp_path / "submitted_alphas.jsonl")
-    monkeypatch.setattr(const, "SUBMIT_QUOTA_LOG_PATH", tmp_path / "submit_quota.log")
-    monkeypatch.setattr(const, "SUBMIT_TRACE_LOG_PATH", tmp_path / "submit_trace.log")
+    monkeypatch.setattr(const, "MEASURED_LOG_PATH", tmp_path / "measured_alphas.jsonl")
+    monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", tmp_path / "measured_trace.log")
     monkeypatch.setattr(const, "SUBMIT_RETRY_WAIT_SECONDS", 0)
     monkeypatch.setattr(const, "SUBMIT_429_WAIT_SECONDS", 0)
     # The map of the outcomes is built when the module is imported, so it
     # has to be replaced as a whole — a `RESULTS_DIR` of the temporary
     # folder is not enough.
     monkeypatch.setattr(const, "OUTCOME_CSV_PATH", {
-        "submitted": tmp_path / "success_submit.csv",
-        "no_quota": tmp_path / "submitable.csv",
-        "submit_throttled": tmp_path / "submitable.csv",
-        "submit_error": tmp_path / "submitable.csv",
-        "policy_drift": tmp_path / "passcheck_unsubmitable.csv",
+        "passed_check": tmp_path / "success_submit.csv",
         "check_failed": tmp_path / "potential_submit.csv",
         "sharpe_below_threshold": tmp_path / "failed_submit.csv",
         "sharpe_negative": tmp_path / "failed_submit.csv",
         "simulation_error": tmp_path / "failed_submit.csv",
         "simulation_cancelled": tmp_path / "failed_submit.csv",
-        "submit_indeterminate": tmp_path / "submitable.csv",
         "measurement_error": tmp_path / "submitable.csv",
+        "check_error": tmp_path / "submitable.csv",
     })
     monkeypatch.setenv("BRAIN_API_URL", fake_platform.base_url)
-    fake_platform.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
-                           "sharpe": 1.8}
+    fake_platform.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8}
 
     from Functions.auth.login import BrainLogin
     from Functions.auth.session_guard import SessionGuard
     from Functions.submit.dispatcher import SubmitDispatcher
-    from Functions.submit.quota import SubmitQuota
     from Functions.submit.result_store import ResultStore
     import requests
 
@@ -460,9 +453,8 @@ def test_a_run_against_the_fake_platform_produces_alphas(
         guard,
         slots=2,
         store=ResultStore(tmp_path, tmp_path / "alphas", const.OUTCOME_CSV_PATH),
-        quota=SubmitQuota(path=tmp_path / "submit_quota.log"),
-        trace_path=tmp_path / "submit_trace.log",
-        submit_log_path=tmp_path / "submitted_alphas.jsonl",
+        trace_path=tmp_path / "measured_trace.log",
+        measured_log_path=tmp_path / "measured_alphas.jsonl",
     )
     item = {
         "payload": {"type": "REGULAR", "settings": {}, "regular": {"code": "add(a, b)"}},

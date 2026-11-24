@@ -10,6 +10,7 @@ alwaysApply: true
 - Read every file the user references before answering anything about it.
 - Never speculate about code that has not been opened.
 - Search the codebase before concluding something does or does not exist.
+- **Verify against the current code, not against the documentation of it.** A past artefact (the diary, a doc, an archive, a commit message) describes the code as it *was*. Read the constant, the function, the config — if the document and the code disagree, the code wins and the disagreement is reported (Rule 19 §1).
 
 ## Think before coding
 
@@ -28,6 +29,8 @@ For simple, single-step changes: act directly without a plan.
 - When the user asks for a change, make the change.
 - Do not stop at suggestions unless the user explicitly asks for recommendations only.
 - If the user's intent is unclear, infer the most useful likely action and proceed.
+
+**Exception (Rule 19).** "Default to action" governs **executing** the request. It does not cover the agent going *beyond* the request: when the agent notices it is spiralling — investigating what it was not asked about, producing artefacts nobody requested — it stops and asks the user instead. The test that separates the two: *if the request would still be satisfied if the agent stopped now, stopping is correct.*
 
 ## Surface tradeoffs and uncertainty
 

@@ -1,13 +1,15 @@
 ---
-description: ACE_API__Gold_/ is read-only reference code — read OK, never modify
+description: ACE_API__Gold_/, Reference-System/ and Reference-System-md/ are read-only reference code — read OK, never modify
 alwaysApply: true
 globs:
   - "ACE_API__Gold_/**"
+  - "Reference-System/**"
+  - "Reference-System-md/**"
 ---
 
 # Rule 16 — Reference Code: Read-Only
 
-`ACE_API__Gold_/` chứa code tham khảo từ WorldQuant BRAIN Alpha Creation Engine. Folder này thuộc **danh mục reference**, KHÔNG thuộc source code của dự án.
+`ACE_API__Gold_/` chứa code tham khảo từ WorldQuant BRAIN Alpha Creation Engine. `Reference-System/` và `Reference-System-md/` chứa các hệ thống tham khảo khác (miner, pipeline, tài liệu tổng hợp). Các folder này thuộc **danh mục reference**, KHÔNG thuộc source code của dự án.
 
 ## Quy tắc
 
@@ -34,6 +36,8 @@ Khi cần dùng reference để viết code mới:
 
 - Rule 12 (do only what's asked) và rule này cùng cấm sửa file user không yêu cầu — phù hợp.
 - Rule 13 (no silent control-flow) không ngoại lệ: reference code giữ nguyên cả `try/except` của họ, không "dọn".
+- Rule 18 (audit before edit) không ngoại lệ ở phần **audit**: đọc và red-team reference code để hiểu hành vi là được và khuyến nghị. Chỉ phần **edit** bị cấm.
+- Rule 19 §1 không ngoại lệ: reference code là **nguồn sự thật về API contract**, nên nó được phép dùng làm bằng chứng cho hành vi của platform — khác với diary/archive, là bản sao lịch sử của code đã đổi.
 - Nếu user **trực tiếp ra lệnh sửa** reference code, dừng và xác nhận lại trước khi làm.
 
 ## Khi phát hiện bug trong reference code

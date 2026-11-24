@@ -48,18 +48,13 @@ def test_the_folder_of_the_day_is_inside_the_root_of_the_tree():
     assert const.daily_results_dir(stamp).parent == const.RESULTS_ROOT
 
 
-def test_the_quota_log_stays_at_the_root_of_the_tree():
-    """The quota window crosses midnight, so the log cannot live in a folder of a day."""
-    assert const.SUBMIT_QUOTA_LOG_PATH == const.RESULTS_ROOT / "submit_quota.log"
-
-
-def test_everything_else_lives_in_the_folder_of_the_day():
-    """The five outcome CSVs, the alphas and the trace are of one day."""
+def test_everything_lives_in_the_folder_of_the_day():
+    """The five outcome CSVs, the alphas, the trace and the log are of one day."""
     day = const.RESULTS_DIR.name
 
     assert day == const.daily_results_dir().name
     for path in (const.SUCCESS_CSV_PATH, const.SUBMITABLE_CSV_PATH,
                  const.PASSCHECK_UNSUBMITABLE_CSV_PATH, const.POTENTIAL_CSV_PATH,
-                 const.FAILED_CSV_PATH, const.SUBMIT_TRACE_LOG_PATH,
-                 const.SUBMIT_LOG_PATH, const.ALPHA_DIR):
+                 const.FAILED_CSV_PATH, const.MEASURED_TRACE_LOG_PATH,
+                 const.MEASURED_LOG_PATH, const.ALPHA_DIR):
         assert path.parent == const.RESULTS_DIR, path

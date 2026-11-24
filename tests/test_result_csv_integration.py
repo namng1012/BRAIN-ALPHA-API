@@ -8,12 +8,10 @@ that carries newlines and that used to spread a record over 25 lines.
 
 import csv
 
-import pytest
 import requests
 
 from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
-from Functions.submit.quota import SubmitQuota
 from Functions.submit.result_store import ResultStore
 
 from conftest import FakeLogin, read_rows
@@ -43,7 +41,7 @@ def test_a_record_with_the_readable_form_stays_on_one_line(
 ):
     """The readable form is what the platform receives; the row stays one line."""
     mock_brain.plan = {"simulate": "ok", "check": "fail_correlation",
-                        "submit": "ok", "sharpe": 1.8}
+                        "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
     dispatcher = SubmitDispatcher(
         SessionGuard(login, requests.Session()),
@@ -51,9 +49,8 @@ def test_a_record_with_the_readable_form_stays_on_one_line(
         store=ResultStore(results_dir, results_dir / "alphas", {
             "check_failed": results_dir / "potential_submit.csv",
         }),
-        quota=SubmitQuota(path=results_dir / "submit_quota.log"),
-        trace_path=results_dir / "submit_trace.log",
-        submit_log_path=results_dir / "submitted_alphas.jsonl",
+        trace_path=results_dir / "measured_trace.log",
+        measured_log_path=results_dir / "measured_alphas.jsonl",
     )
 
     _run(dispatcher, results_dir, {
@@ -82,19 +79,17 @@ def test_the_reverse_row_carries_the_fastexpr_of_the_negated_alpha(
     The reverse travels with two texts: the FASTEXPR of the negated alpha
     (what the row records) and the readable form (what the display shows).
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
-                        "sharpe": -2.0}
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": -2.0}
     login = FakeLogin(mock_brain.base_url)
     dispatcher = SubmitDispatcher(
         SessionGuard(login, requests.Session()),
         slots=1,
         store=ResultStore(results_dir, results_dir / "alphas", {
             "sharpe_negative": results_dir / "failed_submit.csv",
-            "submitted": results_dir / "success_submit.csv",
+            "passed_check": results_dir / "success_submit.csv",
         }),
-        quota=SubmitQuota(path=results_dir / "submit_quota.log"),
-        trace_path=results_dir / "submit_trace.log",
-        submit_log_path=results_dir / "submitted_alphas.jsonl",
+        trace_path=results_dir / "measured_trace.log",
+        measured_log_path=results_dir / "measured_alphas.jsonl",
     )
 
     _run(dispatcher, results_dir, {

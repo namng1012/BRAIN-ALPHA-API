@@ -3040,3 +3040,52 @@ Two traps this creates:
 **Reusable in:** every scope that is drawn per object rather than per run — the group field (drawn per alpha, not once in `__init__`, because a field of one universe may not exist in another), the neutralization (drawn per alpha, because `COUNTRY` only exists for ASI/EUR/GLB). The test: if a value can differ between two objects of the same run, it must not be stored on the run.
 
 **Sentiment:** 8 — the rule generalises, and the failure it prevents (a whole run on one book) was invisible in the diff.
+
+## 2026-11-24T05:57:00Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py` — `SubmitDispatcher._process_completed`
+
+**Pattern:** Replace a multi-step irreversible action with a single verdict call, and let the outcome taxonomy carry the rest.
+
+**Why:** The old chain was `check_submission()` → `submit_alpha()` → poll `GET /alphas/{id}/submit` → `verify_submitted()` → quota commit. Removing the submit half collapses it to `check_submission()` → record `passed_check`. The quota bookkeeping (reserve before the action, commit on success, release on failure) existed only to bound an action that consumed a scarce platform resource; with no submit, there is nothing to reserve, so the whole three-phase lifecycle disappears and the dispatcher no longer needs to know about quotas at all.
+
+**Reusable in:** any pipeline that owns an irreversible remote action. The rule: the bookkeeping that guards a scarce resource is dead weight once the action is gone — delete it rather than leaving it at zero. The same applies to `MockBrain` (its `/submit` route existed only to serve the deleted path) and to the progress display (a "submitted" counter has no meaning without a submit).
+
+**Sentiment:** 7 — the quota lifecycle was three-phase state that a reviewer would otherwise ask why it vanished; the deletion is the correct answer but needs the reasoning on record.
+## 2026-11-24T06:05:00Z | code-technique | score: 8
+
+**Where:** `.cursor/rules/18-audit-before-edit.mdc` - section 1b (red-team pass)
+
+**Pattern:** Treat the docstring as a hypothesis and the function body as the evidence; classify every disagreement instead of silently trusting one side.
+
+**Why:** The agent reads the docstring first because it is the fastest description of the function, and a fluent docstring reads as authoritative. In a research codebase where the docstring often carries the *reasoning* for a magic constant, a stale docstring does not just mislead - it silently becomes the specification the next editor codes against. Forcing an explicit docstring-vs-body diff before the first edit turns a silent drift into a reported finding, and the three verdicts (Bug / Stale doc / Naming drift) force the agent to say which side is wrong rather than picking whichever is convenient to change.
+
+**Reusable in:** every language and every repo - the pattern is "the artifact that is cheap to write and easy to believe is not the artifact that is enforced". The same distinction applies to comments vs code, config docs vs config, and README claims vs CLI behaviour. The generalisation: for every claim that is *stated* but not *checked*, name who checks it.
+
+**Sentiment:** 8 - this is the single highest-yield pre-edit step in a research codebase, and the verdict taxonomy is what stops it from turning into a rewrite.
+## 2026-11-24T06:14:00Z | code-technique | score: 7
+
+**Where:** `.cursor/rules/19-no-history-heuristic-no-analysis-spiral.mdc` - section 1 va section 2
+
+**Pattern:** Turn "this is probably fine" into a one-line falsifiable test, and turn "I am going too deep" into a numeric signal with a mandatory stop.
+
+**Why:** The heuristic problem is not that the agent ignores history - it is that the agent accepts history at the same evidentiary weight as the code. History and code look different on the page (a prose diary entry vs. a constant) but the agent's confidence treats them the same. The fix is a test the agent can apply in one line: does the current code *enforce* this, or does only a document *claim* it? That forces a read of the code before the claim can be used.
+
+The spiral problem is not that the agent works a lot - it is that the work has no stopping criterion, so the agent cannot tell a legitimate deep investigation from a runaway one. The fix is to enumerate the signals *in advance* (7 of them, chosen so that two firing is unambiguous), and to make the response a question with a fork rather than a decision: finish now, or continue with X taking Y. Asking costs one turn; a spiral costs the session.
+
+**Reusable in:** any agent-instruction file, any research codebase, any long-running assistant session. The two generalisations: (a) for every claim, name who *enforces* it; (b) for every unbounded activity, define the numeric signal that triggers a check-in, and make the check-in a question, not a self-assessment.
+
+**Sentiment:** 7 - the spiral signal list is the reusable part; the "ask before using history" part overlaps Rule 18 §3 and could drift apart over time unless cross-referenced.
+## 2026-11-24T06:30:00Z | code-technique | score: 8
+
+**Where:** `.cursor/rules/RULES-INDEX.md` - "Known overlaps and their resolutions" + "Precedence, restated as a decision procedure"
+
+**Pattern:** Resolve a rule conflict by naming the distinction the two rules actually make, then state the resolution once in a table instead of in both rule files.
+
+**Why:** A conflict between two instruction files does not get fixed by adding a caveat to both of them - it gets fixed by identifying the axis on which they differ and writing that axis down once. The three real cases here were all of that kind: 11 vs 13 was form-vs-presence, 18 §3 vs 19 §1 was permission-vs-grounding, 02 vs 19 §2 was executing-vs-extending. Once the axis is named, the resolution is a single sentence an agent can apply without holding both files in mind. Putting the table in the INDEX (which is read first and cheap) also means the resolution is available before the expensive rule files are loaded.
+
+The decision procedure is the second half: a precedence *list* says which rule wins, but a precedence *procedure* says which question to ask first. The agent that knows the axis can resolve most conflicts alone; the axis list tells it which axis each conflict lives on.
+
+**Reusable in:** any multi-document instruction set (style guides, contributing rules, agent rule files). The generalisation: a conflict is cheap to fix when both sides agree on the goal and differ on the mechanism - name the mechanism difference instead of arbitrating the outcome.
+
+**Sentiment:** 8 - the table makes the rule set self-consistent without adding a single "read this first" caveat to every rule file.

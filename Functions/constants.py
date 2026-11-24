@@ -100,16 +100,25 @@ RESULTS_DIR = daily_results_dir()
 ALPHA_DIR = RESULTS_DIR / "alphas"
 
 # The five result files, split by the decision branch taken once the alpha
-# has an id. The boundary is who broke the result: the system, a policy
-# change on the platform, or the alpha itself.
-#   success_submit.csv   — submitted to the platform successfully
-#   submitable.csv       — passed the check, blocked by a system error
-#                          (no quota / 429): submit again tomorrow.
-#                          EVERY row here carries an alpha_id: it is an
-#                          alpha that EXISTS on the platform and is only
-#                          waiting to be submitted. A simulation that was
-#                          cancelled never produced an alpha, so it goes to
-#                          failed_submit.csv (outcome simulation_cancelled).
+# has an id. The boundary is who broke the result: the system, or the alpha
+# itself.
+#
+# The project does NOT submit. It simulates, measures, checks and writes the
+# alphas down; the operator submits them by hand on the web. So no branch of
+# this taxonomy is about a submission that happened — every file below holds
+# alphas the platform has measured, and the operator decides what to do with
+# them.
+#
+#   success_submit.csv   — the alpha passed every check of the platform. It
+#                          is the file the operator opens to pick what to
+#                          submit by hand. The name is historical: the file
+#                          has always been called this, and renaming it would
+#                          break every archive that names it.
+#   submitable.csv       — the alpha is good but the platform did not give a
+#                          verdict (the check endpoint was unreachable, the
+#                          measurement could not be read). Every row carries
+#                          an alpha_id: it is an alpha that EXISTS on the
+#                          platform and only its verdict is missing.
 #   passcheck_unsubmitable.csv — passed the check but blocked by a platform
 #                          policy that has changed since: kept so no alpha
 #                          ever goes missing
@@ -132,19 +141,10 @@ OUTCOME_CSV_NAMES = (
     "failed_submit.csv",
 )
 
-# History of every alpha that reached the submit step (one JSON line each,
-# appended).
-SUBMIT_LOG_PATH = RESULTS_DIR / "submitted_alphas.jsonl"
-
-# History of the submissions that consumed quota, so tomorrow's quota can be
-# counted. Each line is the UTC+7 timestamp of a successful submission.
-#
-# This one file stays at the root of the tree, NOT in the folder of the day:
-# the quota window is 24 h anchored at 15:00 UTC+7, so it crosses midnight.
-# A file per day would let a run before 15:00 and a run after 15:00 both
-# count a full quota of 4 — 8 submissions a day against a platform limit
-# of 4.
-SUBMIT_QUOTA_LOG_PATH = RESULTS_ROOT / "submit_quota.log"
+# History of every alpha that reached a verdict (one JSON line each,
+# appended). The file holds the alphas the platform MEASURED, not the alphas
+# that were submitted: the project does not submit.
+MEASURED_LOG_PATH = RESULTS_DIR / "measured_alphas.jsonl"
 
 # The trace of every alpha that reached a verdict, in the reading order of
 # the report: which alpha, how good it was, what was decided, where the
@@ -153,7 +153,7 @@ SUBMIT_QUOTA_LOG_PATH = RESULTS_ROOT / "submit_quota.log"
 # through the progress bar sit in the buffer and are overwritten by the
 # next bar redraw before they are flushed. The file is flushed on every
 # line, so the trace survives the run.
-SUBMIT_TRACE_LOG_PATH = RESULTS_DIR / "submit_trace.log"
+MEASURED_TRACE_LOG_PATH = RESULTS_DIR / "measured_trace.log"
 
 # ---------------------------------------------------------------------------
 # Login
@@ -312,7 +312,7 @@ LABELS = (IDEA, DATA, OPERATORS)
 PART_LIMIT = 400
 
 # ---------------------------------------------------------------------------
-# Submit pipeline
+# Simulation pipeline
 # ---------------------------------------------------------------------------
 
 # Number of simulations running in parallel. Each slot is its own single
@@ -325,19 +325,10 @@ SUBMIT_SLOTS = 3
 # so it is pushed onto the priority queue.
 REVERSE_SHARPE_THRESHOLD = -1.0
 
-# Sharpe threshold an alpha has to clear to be considered for submission.
-# This is a necessary condition, not a sufficient one: it also has to pass
-# the platform check and there has to be submission quota left for the day.
+# Sharpe threshold an alpha has to clear to be worth keeping. This is a
+# necessary condition, not a sufficient one: the alpha also has to pass the
+# platform check.
 SUBMIT_SHARPE_THRESHOLD = 1.0
-
-# Alphas submitted per day. The quota window is a fixed 24 h anchored at
-# 15:00 UTC+7 (3 AM US/Eastern, the hour BRAIN resets its daily counter).
-# The anchor does not slide: every run of the same day sees the same one.
-# 2 for the phase-C stress test: the quota has to run out inside the run,
-# so that the "no quota" branch and the "stop after the quota is gone"
-# behaviour are both observable.
-SUBMIT_DAILY_QUOTA = 4
-SUBMIT_QUOTA_HOUR_UTC7 = 15
 
 # How many times an HTTP error of POST /simulations is retried (a platform
 # status of ERROR is not retried: it surfaces during polling).
@@ -391,14 +382,6 @@ SUBMIT_POLL_TIMEOUT_SECONDS = 120
 # and the simulation is cancelled on the platform, so the run keeps going.
 SUBMIT_POLL_BUDGET_SECONDS = 5400
 
-# How long the whole verdict of one submission may take. The platform
-# answers 503 while the submission is being processed, and it answers 503
-# for as long as it likes when the submit system is congested. Without a
-# bound the submit slot is held for ever, the queue stops moving and the
-# run never finishes. The budget is for the whole poll loop, not for one
-# request.
-SUBMIT_VERDICT_TIMEOUT_SECONDS = 900
-
 # On 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED the platform gives no
 # Retry-After header, so the client has to wait on its own. Three slots sit
 # below the limit, but a slot stuck in a slow poll can push the total over.
@@ -442,13 +425,6 @@ SUBMIT_DRAIN_TIMEOUT_SECONDS = 3600
 # at once — the anti-hang mechanism keeps its speed.
 SUBMIT_SIMULATION_DEADLINE_SECONDS = 2700
 
-# The check in a 403 body that means "no submission quota left today". Only
-# this one counts as a system error (tomorrow it can be submitted again);
-# every other check in a 403 body is a policy change. We already check the
-# quota ourselves before posting, so a 403 REGULAR_SUBMISSION can only mean
-# a race with another slot — still a system error, not a policy change.
-SUBMIT_QUOTA_CHECK_NAME = "REGULAR_SUBMISSION"
-
 # Header of the result CSVs. The column order is the reading order, so it is
 # declared once here instead of being derived from a dict. All five files
 # share it, so they can be concatenated without fixing up columns.
@@ -458,7 +434,7 @@ SUBMIT_QUOTA_CHECK_NAME = "REGULAR_SUBMISSION"
 # (the ground truth, a few minutes later). Side by side they can be checked
 # against each other.
 #
-# `reason` = why the alpha was not submitted, in words a reader understands;
+# `reason` = what happened to the alpha, in words a reader understands;
 # `outcome` is the machine-readable code used to group rows.
 METRICS_CSV_COLUMNS = [
     "simulated_at", "alpha_created_at", "alpha_id", "source",
@@ -472,42 +448,38 @@ METRICS_CSV_COLUMNS = [
 # the CSV comes from here; the finer detail (name of the failing check, its
 # value/limit) lives in the `failed_checks` column.
 OUTCOME_REASON = {
-    "submitted": "Đã submit thành công lên platform (HTTP 200), và alpha đã được xác minh trên platform (status=ACTIVE, stage=OS, dateSubmitted đã có).",
-    "submit_indeterminate": "BRAIN nhận lệnh submit nhưng chưa xác minh được alpha đã lên platform — chưa rõ có submit thành công hay không, nên không tốn quota và không ghi là đã submit.",
-    "no_quota": "Đã pass check nhưng hết quota submit 4/ngày (quota chỉ trừ khi submit thành công, nên lần này không tốn quota).",
-    "submit_throttled": "Hệ thống submit của BRAIN đang nghẽn (HTTP 429 THROTTLED) — lỗi hạ tầng, không phải lỗi của alpha.",
-    "submit_error": "Lỗi HTTP khác khi gọi POST /alphas/<alpha_id>/submit — lỗi hệ thống, alpha vẫn tốt.",
-    "policy_drift": "Đã pass check nhưng bị BRAIN từ chối lúc submit (HTTP 403) vì chính sách đã đổi so với lúc check — payload không còn phù hợp tiêu chí hiện hành.",
+    "passed_check": "Alpha đã pass toàn bộ check của BRAIN — đủ điều kiện để operator submit tay trên web.",
     "check_failed": "Không pass GET /alphas/<alpha_id>/check — bản chất alpha không đạt tiêu chí nền tảng của BRAIN, cần sửa expression.",
     "sharpe_below_threshold": "Sharpe không vượt ngưỡng 1.0 nên không đủ điều kiện submit.",
     "sharpe_negative": "Sharpe âm (< -1.0) — sai dấu; đã nạp bản reverse vào hàng đợi ưu tiên cho lượt simulate sau.",
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
     "simulation_cancelled": "Simulation đã bị huỷ trên platform (DELETE /simulations) trước khi sinh ra alpha — không có alpha_id, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này.",
     "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại và check lại, chưa có kết luận nào về alpha.",
+    "check_error": "Không gọi được GET /alphas/<alpha_id>/check (lỗi hệ thống) — chưa kết luận được alpha có đạt tiêu chí hay không; alpha vẫn tốt, đo lại được.",
 }
 
-# Which file receives the row of every outcome. The boundary: a SYSTEM error
-# (no quota, 429) goes to submitable.csv; a POLICY change (a 403 that is not
-# about quota) goes to passcheck_unsubmitable.csv; a wrong alpha (check FAIL)
-# goes to potential_submit.csv; a sharpe below threshold goes to
+# Which file receives the row of every outcome. The boundary: an alpha the
+# platform judged GOOD goes to success_submit.csv (the file the operator
+# opens to pick what to submit by hand); an alpha the platform judged WRONG
+# (check FAIL) goes to potential_submit.csv; an alpha whose judgement never
+# came (the check endpoint was unreachable, or the measurement could not be
+# read) goes to submitable.csv; a sharpe below threshold goes to
 # failed_submit.csv.
+#
+# passcheck_unsubmitable.csv stays in the taxonomy and keeps its name, but
+# nothing writes to it any more: the only outcome that ever filled it was
+# `policy_drift`, and a policy drift could only be observed by submitting.
+# The project does not submit, so it cannot see one. The file is left in
+# place so the archives that already carry it stay readable.
 OUTCOME_CSV_PATH = {
-    "submitted": SUCCESS_CSV_PATH,
-    # The alpha exists and is still good, but the platform never confirmed
-    # that the submission went through. It goes back into the pile of
-    # alphas waiting to be submitted — with its id, so it can be submitted
-    # another day. It does NOT consume quota: nothing was confirmed.
-    "submit_indeterminate": SUBMITABLE_CSV_PATH,
-    "no_quota": SUBMITABLE_CSV_PATH,
-    "submit_throttled": SUBMITABLE_CSV_PATH,
-    "submit_error": SUBMITABLE_CSV_PATH,
-    "policy_drift": PASSCHECK_UNSUBMITABLE_CSV_PATH,
+    "passed_check": SUCCESS_CSV_PATH,
     "check_failed": POTENTIAL_CSV_PATH,
     "sharpe_below_threshold": FAILED_CSV_PATH,
     "sharpe_negative": FAILED_CSV_PATH,
     "simulation_error": FAILED_CSV_PATH,
     "simulation_cancelled": FAILED_CSV_PATH,
     "measurement_error": SUBMITABLE_CSV_PATH,
+    "check_error": SUBMITABLE_CSV_PATH,
 }
 
 # ---------------------------------------------------------------------------

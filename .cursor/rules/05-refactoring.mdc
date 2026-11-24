@@ -11,6 +11,8 @@ alwaysApply: true
 2. Identify: duplicated code, dead code, debug prints, unnecessary comments, unclear names, hidden side effects.
 3. State a brief refactor plan (which sections will change, which will not).
 
+Steps 1–3 are the minimum. Rule 18 adds two more for any edit: a **red-team pass** (diff the script against its own docstring — the code is the ground truth, the docstring is a claim) and a **containment check** (no component outside the request may change behaviour as a side effect).
+
 ## Refactor toward
 
 - Smaller functions with one clear responsibility.

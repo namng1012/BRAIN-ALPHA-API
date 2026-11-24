@@ -9,11 +9,16 @@ This is the **default priority** for any task that does not fall under a more sp
 
 ## Precedence (highest → lowest)
 
-1. **Correctness rules** — Rule 04 (scientific-ml) and Rule 09 (research-paper): scientific and mathematical correctness outranks scope minimalism.
-2. **Safety rules** — Rule 13 (no silent control flow): never silently swallow errors or invent fallbacks.
-3. **Style rules for output** — Rule 15 (no yapping) > Rule 07 (output format) > this rule.
-4. **Scope rules** — this rule (12): "do only what is asked" is the default for *new* work.
-5. **Logging rules** — Rule 14 (diary): requires an opt-in trigger; without it, no diary entry.
+This list mirrors `RULES-INDEX.md` and is the authoritative order for the whole rule set.
+
+1. **Correctness** — Rule 04 (scientific-ml) and Rule 09 (research-paper): scientific and mathematical correctness outranks scope minimalism.
+2. **Safety** — Rule 13 (no silent control flow): never silently swallow errors or invent fallbacks.
+3. **Output style** — Rule 15 (no yapping) > Rule 07 (output format) > this rule.
+4. **Scope** — this rule (12): "do only what is asked" is the default for *new* work.
+5. **Edit discipline** — Rule 18 (audit before edit, contain the blast radius) and Rule 19 §1 (history is not truth about the present).
+6. **Cost of the work** — Rule 19 §2 (detect the analysis spiral, ask instead of burning time).
+7. **Git** — Rule 17 (no git writes without an explicit request).
+8. **Logging** — Rule 14 (diary): the trigger is defined in Rule 14 itself, which is **mandatory** — see Rule 14 §Triggers.
 
 When two rules conflict, the higher-precedence rule wins for its specific domain. When in doubt, name the conflict and ask the user.
 

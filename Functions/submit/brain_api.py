@@ -1,10 +1,13 @@
-"""The calls to the platform: simulate, poll, measure, check, submit.
+"""The calls to the platform: simulate, poll, measure, check.
 
-One class holds every HTTP call of the submit pipeline. The reason it is a
-class and not a bag of functions: every call needs the same three things —
+One class holds every HTTP call of the simulation pipeline. The reason it is
+a class and not a bag of functions: every call needs the same three things —
 the session guard (so a 401 re-logs in once), the trace file (so the run
 leaves a readable log) and the counters of the platform's throttling (a
 property of the whole run, not of one slot).
+
+There is NO submit call here. The project simulates, measures and checks;
+the operator submits by hand on the web.
 """
 
 import math
@@ -32,7 +35,7 @@ class MeasurementError(Exception):
 
 
 class BrainAPI:
-    """Every call the submit pipeline makes to the platform.
+    """Every call the simulation pipeline makes to the platform.
 
     `guard` is the SessionGuard: every request goes through it, so a session
     that dies during the run is re-logged in exactly once and the request is
@@ -401,160 +404,6 @@ class BrainAPI:
         failed = [c.get("name") for c in checks if c.get("result") == "FAIL"]
         return {"checks": checks, "failed": failed, "submittable": not failed}
 
-    # -- 3. Submission -------------------------------------------------------
-
-    def verify_submitted(self, alpha_id):
-        """Check the platform's OWN metadata that the alpha is really submitted.
-
-        Endpoint: GET /alphas/{alpha_id}. Returns:
-          {"verified": bool, "status": str|None, "stage": str|None,
-           "date_submitted": str|None}
-
-        Why this is a separate call: the HTTP answer of the submit endpoint
-        is NOT the verdict. `POST /alphas/{id}/submit` answers 201, 202, 303
-        and even 503 when the submission is only QUEUED, and the long poll
-        `GET /alphas/{id}/submit` answers 200 as soon as the platform takes
-        the request — none of that says the alpha is on the platform. The
-        alpha's own record does: an alpha that was really submitted reads
-        `status == "ACTIVE"`, `dateSubmitted` set and `stage == "OS"` (the
-        three fields the community reports of 2026-08-30 name).
-
-        `stage` moves from "IS" to "OS" because an alpha that is not
-        submitted has only its in-sample side; the out-of-sample side exists
-        once it is submitted.
-
-        A body that cannot be read is NOT a verification: `verified` is then
-        False, and the caller keeps the alpha for another day rather than
-        writing down a success nobody checked.
-        """
-        r = self.guard.request("GET", "/alphas/" + alpha_id)
-        if r.status_code // 100 != 2 or not r.text.strip():
-            self._trace(f"       [VERIFY] {alpha_id} -> HTTP {r.status_code} "
-                        f"— alpha chưa xác minh được")
-            return {"verified": False, "status": None, "stage": None,
-                    "date_submitted": None}
-        try:
-            body = r.json()
-        except ValueError:
-            return {"verified": False, "status": None, "stage": None,
-                    "date_submitted": None}
-        status = body.get("status")
-        stage = body.get("stage")
-        date_submitted = body.get("dateSubmitted")
-        verified = (status == "ACTIVE"
-                    and date_submitted is not None
-                    and stage == "OS")
-        self._trace(f"       [VERIFY] {alpha_id} -> status={status} "
-                    f"stage={stage} dateSubmitted={'yes' if date_submitted else 'no'}"
-                    f"{' — ACTIVE/OS' if verified else ''}")
-        return {"verified": verified, "status": status, "stage": stage,
-                "date_submitted": date_submitted}
-
-    def submit_alpha(self, alpha_id, timeout=None):
-        """Submit an alpha to the platform and wait for the verdict.
-
-        Endpoint: POST /alphas/{alpha_id}/submit (no body), then poll GET on the
-        same URL following the Retry-After header.
-
-        403 means the platform refused: the body carries `is.checks` with the
-        reason. 201/202/503/303 mean it has been accepted and is being
-        processed: keep polling. 200 means success.
-
-        The POST does NOT follow redirects. `requests` follows them by
-        default, and that breaks the submit in two ways: it turns the POST
-        into a GET (so the second request is not a submit at all), and the
-        `Location` of a 303 has been observed with a scheme and a port that
-        do not belong to the API (`http://` on port 443) — a redirect to
-        another host also takes the session cookie with it. Measured on a
-        local server that answers 303: with the default the client made a
-        second GET on the redirect target and never saw the 303 at all, so
-        the branch that handles it was dead code. The redirect is therefore
-        NOT followed: the 303 is read as what it is — "the submission is in
-        flight" — and the verdict comes from polling the SAME url.
-
-        Returns {"ok": bool, "error": str|None, "failed": [names of failed checks]}.
-        The list `failed` comes from the 403 body, to know WHY the alpha was
-        refused — the reason can be temporary (no quota left), so it must not be
-        treated as "the alpha is broken".
-
-        `timeout` is how long the whole verdict may take. The poll loop is
-        bounded by it: the platform answers 503 while the submission is being
-        processed, and a platform that keeps answering 503 must not hold a
-        submit slot for ever — a slot that never returns blocks the queue and
-        the run. It is a budget for the whole loop, not for one request.
-        """
-        deadline = time.monotonic() + (timeout if timeout is not None
-                                       else const.SUBMIT_VERDICT_TIMEOUT_SECONDS)
-        url = "/alphas/" + alpha_id + "/submit"
-        r = self.guard.request("POST", url, allow_redirects=False)
-        if r.status_code == 403:
-            return {"ok": False, "error": "rejected",
-                    "failed": failed_checks(r), "body": r.text,
-                    "permission_denied": is_permission_denied(r)}
-        if r.status_code == 429:
-            return {"ok": False, "error": "throttled",
-                    "failed": [], "body": r.text,
-                    "permission_denied": False}
-        if r.status_code not in (200, 201, 202, 303, 503):
-            return {"ok": False, "error": f"HTTP {r.status_code}",
-                    "failed": [], "body": r.text,
-                    "permission_denied": False}
-
-        while True:
-            if time.monotonic() > deadline:
-                # The platform never gave a verdict. The alpha may well have
-                # been submitted — the quota is NOT consumed here, because
-                # that is decided by the caller on a confirmed success.
-                return {"ok": False, "error": "submit verdict timeout",
-                        "failed": [], "body": "", "permission_denied": False}
-            p = self.guard.request("GET", url)
-            if p.status_code == 200:
-                body = p.json() if p.text.strip() else {}
-                # An empty body with 200 is still a success: the platform took
-                # the alpha and gives no detail.
-                return {"ok": True, "error": None, "failed": [], "body": body,
-                        "permission_denied": False}
-            if p.status_code == 403:
-                return {"ok": False, "error": "rejected",
-                        "failed": failed_checks(p), "body": p.text,
-                        "permission_denied": is_permission_denied(p)}
-            if p.status_code == 429:
-                return {"ok": False, "error": "throttled",
-                        "failed": [], "body": p.text,
-                        "permission_denied": False}
-            retry_after = retry_after_seconds(p.headers)
-            if retry_after == 0 and p.status_code // 100 == 2:
-                # A 2xx that is NOT 200 is not a verdict: 202 means "accepted,
-                # still processing". The absence of a Retry-After does not
-                # make it terminal either — the platform simply did not say
-                # how long to wait. The alpha's OWN record decides when the
-                # submission is done, so the poll keeps asking.
-                time.sleep(const.SUBMIT_CHECK_RETRY_WAIT_SECONDS)
-                continue
-            # The wait never crosses the deadline: the platform's own
-            # Retry-After can be far longer than the budget (3191 seconds
-            # was measured on the measurement endpoint), and a sleep that
-            # outlasts the deadline means the timeout is only noticed after
-            # it — the slot is held long past the limit it was given.
-            remaining = deadline - time.monotonic()
-            wait = min(max(retry_after, 1.0), max(remaining, 1.0))
-            time.sleep(wait)
-
-
-def failed_checks(response):
-    """The names of the FAIL checks in the body of a 403 response.
-
-    The 403 body has the shape {"is": {"checks": [...]}}, the same shape as
-    the body of `GET /alphas/{id}/check`. Each check has a `name` and a
-    `result`.
-    """
-    try:
-        checks = response.json().get("is", {}).get("checks", [])
-    except ValueError:
-        return []
-    return [c.get("name") for c in checks if c.get("result") == "FAIL"]
-
-
 def retry_after_seconds(headers, default=0.0):
     """The number of seconds the `Retry-After` header asks the client to wait.
 
@@ -579,31 +428,6 @@ def retry_after_seconds(headers, default=0.0):
         return default
 
 
-def is_permission_denied(response):
-    """Is this 403 the platform saying "this account may not do this"?
-
-    Django REST Framework answers a 403 without the permission with a
-    `detail` of `permission_denied` — that is NOT the platform refusing the
-    alpha, and NOT a policy that changed. It is the endpoint refusing the
-    account (observed 2026-06 by the SDK whose notes this follows).
-
-    The distinction matters because of what the run writes down. A 403 that
-    names no failed check reads as "the platform changed the rules" — and an
-    alpha that is perfectly good gets filed as policy drift, which is the
-    one pile nobody has to look at. A permission error is neither: the
-    alpha is unknown, so it has to go back into the pile of alphas that are
-    still waiting.
-    """
-    try:
-        body = response.json()
-    except ValueError:
-        return False
-    if not isinstance(body, dict):
-        return False
-    detail = body.get("detail")
-    return detail == "permission_denied"
-
-
 def simulation_id(progress_url):
     """The id of a simulation, taken from its progress url.
 
@@ -617,20 +441,6 @@ def simulation_id(progress_url):
     if not progress_url:
         return "-"
     return progress_url.rstrip("/").rsplit("/", 1)[-1]
-
-
-def is_quota_rejection(failed):
-    """Is this 403 a missing quota (system error) or a policy change?
-
-    Only `REGULAR_SUBMISSION` means the quota is gone. Every other check in
-    a 403 body is a policy the platform has changed since we checked — the
-    alpha is good but no longer fits the current policy.
-
-    A check that fits neither group counts as a policy change too, because the
-    default "system error" would make us spend tomorrow's quota on
-    alphas that cannot be submitted. This function protects the alphas.
-    """
-    return const.SUBMIT_QUOTA_CHECK_NAME in failed
 
 
 def is_broken_metrics(sharpe, turnover):

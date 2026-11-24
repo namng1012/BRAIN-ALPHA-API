@@ -1,9 +1,13 @@
-"""Three submit slots running in parallel; a new payload fills a free slot.
+"""Three simulation slots running in parallel; a new payload fills a free slot.
 
 The dispatcher owns the three queues, the three slots and the decision
 branches. The calls to the platform live in `BrainAPI`, the writing of the
-results in `ResultStore`, the quota in `SubmitQuota`, and the session in
-`SessionGuard` — this module is only about the order of things.
+results in `ResultStore`, and the session in `SessionGuard` — this module is
+only about the order of things.
+
+The dispatcher does NOT submit. It simulates an alpha, measures it, asks the
+platform whether it passes the checks, and writes the verdict down. The
+operator submits the good ones by hand on the web.
 """
 
 import json
@@ -17,17 +21,15 @@ from Functions.submit.brain_api import (
     BrainAPI,
     MeasurementError,
     is_broken_metrics,
-    is_quota_rejection,
     simulation_id,
 )
 from Functions.display.display import display_reverse_line
 from Functions.submit.result_store import ResultStore
 from Functions.submit.simulation_registry import SimulationRegistry
-from Functions.submit.quota import SubmitQuota
 
 
 class SubmitDispatcher:
-    """Three submit slots running in parallel; a new payload fills a free slot.
+    """Three simulation slots running in parallel; a new payload fills a free slot.
 
     Two payload queues and one poll queue:
     - `queue_reverse`: reverse payloads, highest priority — an original
@@ -49,7 +51,7 @@ class SubmitDispatcher:
     """
 
     def __init__(self, guard, slots=None, progress_tracker=None, api=None,
-                 store=None, quota=None, trace_path=None, submit_log_path=None):
+                 store=None, trace_path=None, measured_log_path=None):
         self.guard = guard
         self.slots = const.SUBMIT_SLOTS if slots is None else slots
         self.queue_reverse = deque()   # priority
@@ -61,16 +63,12 @@ class SubmitDispatcher:
         # dispatcher writes its lines THROUGH it: a plain print() from the
         # slot thread would tear the bar that main() is still drawing.
         self.pbar = None
-        # The counter of the submission quota, 4 a day. One instance for the
-        # whole run, shared by the three slots — with one counter per slot
-        # the total would pass 4.
-        self.quota = SubmitQuota() if quota is None else quota
         # Where the results are written, and the calls to the platform.
         self.store = ResultStore() if store is None else store
         self.api = BrainAPI(guard, trace=self._trace_line) if api is None else api
-        self.trace_path = trace_path if trace_path is not None else const.SUBMIT_TRACE_LOG_PATH
-        self.submit_log_path = (submit_log_path if submit_log_path is not None
-                                else const.SUBMIT_LOG_PATH)
+        self.trace_path = trace_path if trace_path is not None else const.MEASURED_TRACE_LOG_PATH
+        self.measured_log_path = (measured_log_path if measured_log_path is not None
+                                  else const.MEASURED_LOG_PATH)
         # Set when the guard can no longer get a session: the re-login was
         # already used, or the persona could not be verified. The slots stop
         # and the run ends.
@@ -313,7 +311,7 @@ class SubmitDispatcher:
             if result["alpha_id"] is None:
                 # The simulation ran on the server and produced no alpha. It
                 # is NOT simulated again: that would create an extra alpha
-                # and waste quota.
+                # and take another slot of the platform.
                 #
                 # The claim: whoever takes the simulation out of the registry
                 # owns it and writes its row. Without this check the row
@@ -348,13 +346,13 @@ class SubmitDispatcher:
                     # simulation keeps running on its side, so the alpha
                     # may still be born — it is a SYSTEM error, not a
                     # verdict on the alpha. It goes to submitable.csv
-                    # ("try again tomorrow"), not to failed_submit.csv
-                    # ("the alpha is wrong").
+                    # ("the alpha exists, it has no verdict yet"), not to
+                    # failed_submit.csv ("the alpha is wrong").
                     reason = ("Poll simulation timeout — nền tảng không trả kết quả "
                               "trong thời hạn. Simulation vẫn chạy trên server, alpha "
                               "có thể vẫn được tạo; đây là lỗi hệ thống, không phải "
-                              "lỗi của alpha. Thử lại ngày mai.")
-                    outcome = "submit_error"
+                              "lỗi của alpha.")
+                    outcome = "measurement_error"
                 elif result.get("error") == "simulation gone (HTTP 404)":
                     # The simulation is gone from the platform: it was
                     # deleted (by the run that cancelled it, or by the
@@ -415,10 +413,10 @@ class SubmitDispatcher:
                 else:
                     # The alpha exists on the platform, so this is a system
                     # error, not a verdict on the alpha: keep its id and put
-                    # it in submitable.csv (try again later).
+                    # it in submitable.csv (it has no verdict yet).
                     self.store.save_failure(item, simulated_at,
                                              f"Alpha đã được tạo nhưng xử lý thất bại (lỗi hệ thống): {exc}",
-                                             outcome="submit_error", alpha_id=alpha_id,
+                                             outcome="measurement_error", alpha_id=alpha_id,
                                              metrics=metrics)
 
     def _run_poll(self, progress_url):
@@ -560,11 +558,9 @@ class SubmitDispatcher:
           sharpe < -1.0               → failed, the reverse goes to the front
           -1.0 ≤ sharpe ≤ 1.0         → failed
           sharpe > 1.0, check fail    → potential (the alpha itself is wrong)
-          sharpe > 1.0, no quota      → submitable (a system error)
-          sharpe > 1.0, submit 200    → success
-          sharpe > 1.0, submit 403 quota     → submitable (a system error)
-          sharpe > 1.0, submit 403 policy    → passcheck_unsubmitable
-          sharpe > 1.0, submit 429    → submitable (a system error)
+          sharpe > 1.0, check pass    → success (the operator submits by hand)
+          check unreachable           → submitable (a system error)
+          broken metrics              → submitable (a system error)
         """
         try:
             metrics = self.api.fetch_alpha(alpha_id)
@@ -637,7 +633,7 @@ class SubmitDispatcher:
             self._log(row)
             return
 
-        # -- 3. Ask the platform whether it can be submitted.
+        # -- 3. Ask the platform whether the alpha passes its checks.
         check = self.api.check_submission(alpha_id)
         if check["submittable"] is None:
             # The check endpoint could not be reached: a SYSTEM error, not a
@@ -648,18 +644,17 @@ class SubmitDispatcher:
             # It is KEPT, so it carries its description.
             self._attach_description(alpha_id, item)
             reason = ("Không gọi được GET /alphas/<alpha_id>/check (lỗi hệ thống) — "
-                      "chưa kết luận được alpha có submit được hay không. "
-                      "Alpha vẫn tốt, thử lại ngày mai.")
+                      "chưa kết luận được alpha có đạt tiêu chí hay không. "
+                      "Alpha vẫn tốt, đo lại được.")
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], check, "submit_error",
+                                              item["expression"], check, "check_error",
                                               simulated_at=simulated_at, reason=reason)
             self._log(row)
             return
         if not check["submittable"]:
-            # Check FAIL ⇒ the alpha itself is wrong. This is the only group
-            # that has to be looked at before submitting: the expression or
-            # the data has to change.
+            # Check FAIL ⇒ the alpha itself is wrong. The expression or the
+            # data has to change.
             reason = ("Không pass GET /alphas/<alpha_id>/check. Check đã FAIL: "
                       + ("; ".join(check.get("failed", [])) or "không rõ")
                       + ". Bản chất alpha không đạt tiêu chí nền tảng của BRAIN.")
@@ -670,177 +665,36 @@ class SubmitDispatcher:
             self._log(row)
             return
 
-        # -- 3b. The platform says the alpha is fine, but the measurement
-        # itself is broken (a NaN sharpe, a missing turnover). The alpha is
-        # NOT submitted — a metric that cannot be computed with is not a
-        # basis for spending a quota slot — and the row goes to
-        # submitable.csv (a system error), because the alpha may be fine
-        # and the platform may answer with a complete measurement next
-        # time.
+        # -- 4. The platform says the alpha passes the checks, but the
+        # measurement itself is broken (a NaN sharpe, a missing turnover). A
+        # metric that cannot be computed with is not a basis for judging the
+        # alpha, so the row goes to submitable.csv (a system error): the
+        # alpha may be fine and the platform may answer with a complete
+        # measurement next time.
         if broken_metrics:
             # It is KEPT, so it carries its description.
             self._attach_description(alpha_id, item)
             reason = ("Metric của platform bị lỗi (sharpe không phải số hữu hạn "
                       "hoặc turnover=null) — chưa kết luận được alpha có hợp lệ hay "
-                      "không, nên chưa submit. Alpha vẫn tốt, thử lại ngày mai.")
+                      "không. Alpha vẫn tốt, đo lại được.")
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], check, "submit_error",
+                                              item["expression"], check, "check_error",
                                               simulated_at=simulated_at, reason=reason)
             self._log(row)
             return
 
-        # -- 4. It passed the check: is there submission quota left today?
-        # Without quota the alpha is certainly submittable tomorrow, so it
-        # goes into submitable.csv.
-        if not self.quota.reserve():
-            # It is KEPT, so it carries its description.
-            self._attach_description(alpha_id, item)
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], check, "no_quota",
-                                              simulated_at=simulated_at)
-            self._log(row)
-            return
-
-        # -- 5. Attach the description and submit. The description has to
-        # be there BEFORE the submit: it is a field of the alpha, and the
-        # platform reads it when the alpha is submitted.
-        try:
-            self._attach_description(alpha_id, item)
-            verdict = self.api.submit_alpha(alpha_id)
-        except Exception:
-            # The slot would leak its quota slot if the submit raised.
-            self.quota.release()
-            raise
-        if verdict["ok"]:
-            # The HTTP answer of the submit endpoint is NOT the verdict: the
-            # platform answers 201/202/303/503 when the submission is only
-            # QUEUED, and the long poll answers 200 as soon as it takes the
-            # request. The alpha's OWN record is what says it is really on
-            # the platform: status == ACTIVE, dateSubmitted set, stage == OS.
-            #
-            # The quota is committed only on that proof. An alpha the
-            # platform has not confirmed does not consume a quota slot, and
-            # it keeps its id, so it can be submitted again another day.
-            verified = self.api.verify_submitted(alpha_id)
-            if verified["verified"]:
-                outcome = "submitted"
-                reason = None
-                self.quota.commit()
-                if self.progress_tracker:
-                    self.progress_tracker.update_submitted(1)
-            else:
-                outcome = "submit_indeterminate"
-                reason = (f"BRAIN nhận lệnh submit nhưng alpha chưa được xác minh "
-                          f"trên platform (status={verified['status']}, "
-                          f"stage={verified['stage']}, "
-                          f"dateSubmitted={'có' if verified['date_submitted'] else 'chưa'}). "
-                          "Chưa rõ alpha đã lên platform hay chưa, nên KHÔNG tốn quota "
-                          "và không ghi là đã submit. Alpha vẫn tốt, thử lại ngày mai.")
-                self.quota.release()
-                self._event(f"       [INDETERMINATE] {alpha_id} accepted but not "
-                            f"verified — no quota consumed")
-        elif verdict["error"] == "throttled":
-            # 429: the submit system of BRAIN is congested. A system error,
-            # not an error of the alpha — this alpha is still good and can
-            # be submitted tomorrow.
-            outcome = "submit_throttled"
-            reason = ("Hệ thống submit của BRAIN đang nghẽn (HTTP 429 THROTTLED) — "
-                      "lỗi hạ tầng, không phải lỗi của alpha. Lần này không tốn quota.")
-            self.quota.release()
-            self._event(f"       [429] submit throttled on {alpha_id} — "
-                        f"no quota consumed")
-        elif verdict["error"] == "rejected":
-            # 403: the body has is.checks with the reason. Only
-            # REGULAR_SUBMISSION (no quota) is a system error; any other
-            # check means the platform has changed its policy since we
-            # checked → policy drift, its own file.
-            failed = verdict["failed"]
-            # The failed checks of a 403 come from the BODY of the 403, not
-            # from the earlier /check call: the 403 is the final verdict and
-            # it is the only place that names the reason.
-            check = dict(check, failed=failed)
-            # The name of the check that refused the alpha is the fact the
-            # reader needs: REGULAR_SUBMISSION is a missing quota, every
-            # other name is a policy that changed since the check.
-            self._event(f"       [403] {alpha_id} refused by check: "
-                        + ("; ".join(failed) or "không rõ"))
-            if verdict.get("permission_denied"):
-                # `{"detail": "permission_denied"}`: the endpoint refused
-                # the ACCOUNT, not the alpha. Django REST Framework uses
-                # this body for "you may not do this here" — it is not a
-                # policy that changed and it is not a verdict on the
-                # alpha. Filing it as policy drift would blame the platform
-                # for a rule change that did not happen, and would hide a
-                # perfectly good alpha in the pile nobody has to look at.
-                outcome = "submit_error"
-                reason = ("BRAIN trả 403 permission_denied — endpoint không cho "
-                          "tài khoản này submit, KHÔNG phải lỗi của alpha và không "
-                          "phải chính sách đã đổi. Chưa có kết luận nào về alpha; "
-                          "lần này không tốn quota.")
-            elif is_quota_rejection(failed):
-                outcome = "no_quota"
-                # The platform says there is no quota left ⇒ the local
-                # counter disagrees with the platform. Stop trying, do not
-                # spam 403 until the end of the run.
-                self.quota.mark_platform_exhausted()
-                reason = ("BRAIN từ chối submit vì hết quota submit 4/ngày phía "
-                          "platform (HTTP 403 REGULAR_SUBMISSION). Lần này không tốn "
-                          "quota của ta; alpha vẫn tốt, submit lại ngày mai được.")
-            elif self._pending_at_check_time(check) & set(failed):
-                # The check that refused the alpha was still PENDING when we
-                # asked. It did not change policy: the platform had simply
-                # not finished computing it yet, and by the time of the
-                # submit it had come out as FAIL. Calling that a policy
-                # drift would blame the platform's own timing for a
-                # verdict that says the ALPHA is wrong — and would hide a
-                # bad alpha in the "the platform changed the rules" pile,
-                # which is the one pile nobody has to look at.
-                #
-                # Measured on the platform: PROD_CORRELATION and
-                # SELF_CORRELATION stay PENDING for a while after the
-                # alpha is created (they need a backtest against the
-                # production pool).
-                outcome = "check_failed"
-                reason = ("BRAIN từ chối submit (HTTP 403) vì check "
-                          + ("; ".join(sorted(self._pending_at_check_time(check) & set(failed))))
-                          + " chuyển từ PENDING sang FAIL — check này chưa tính xong "
-                          "lúc ta hỏi, và khi tính xong thì alpha không đạt. "
-                          "Đây là lỗi của alpha, không phải policy drift.")
-            else:
-                outcome = "policy_drift"
-                reason = ("BRAIN từ chối submit (HTTP 403) dù đã pass check — chính "
-                          "sách đã đổi giữa lúc check và lúc submit. Check bị FAIL: "
-                          + ("; ".join(failed) or "không rõ")
-                          + ". Payload không còn phù hợp tiêu chí hiện hành.")
-            self.quota.release()
-        else:
-            outcome = "submit_error"
-            reason = ("Lỗi khi gọi POST /alphas/<alpha_id>/submit: "
-                      + (verdict.get("error") or "không rõ")
-                      + ". Lỗi hệ thống, alpha vẫn tốt. Lần này không tốn quota.")
-            self.quota.release()
+        # -- 5. It passed every check. The alpha is written down in the file
+        # the operator opens to pick what to submit by hand. The project does
+        # NOT submit: the operator does that on the web.
+        self._attach_description(alpha_id, item)
         with self._lock:
             row = self.store.save_results(metrics, item["source"], item["scope"],
-                                          item["expression"], check, outcome,
-                                          simulated_at=simulated_at, reason=reason)
+                                          item["expression"], check, "passed_check",
+                                          simulated_at=simulated_at)
         self._log(row)
 
     # -- 5. The log of the run ------------------------------------------------
-
-    @staticmethod
-    def _pending_at_check_time(check):
-        """The names of the checks that were still PENDING when we asked.
-
-        The check endpoint reports the checks it has computed so far; the
-        ones it has not computed yet are PENDING. The set is what tells a
-        platform that was still working (the check came out FAIL later) from
-        a platform that changed its rules (the check was PASS and became
-        FAIL).
-        """
-        return {c.get("name") for c in (check or {}).get("checks", [])
-                if c.get("result") == "PENDING"}
 
     def _log(self, record):
         """Write one JSON line into the history file.
@@ -849,15 +703,15 @@ class SubmitDispatcher:
         a failure). That way a killed run still keeps the alphas that have
         an alpha_id.
 
-        The trace line is also written to `submit_trace.log` and printed
+        The trace line is also written to `measured_trace.log` and printed
         through the progress bar: the outcome of every alpha, with the file
         it landed in. Without it a long run is a black box — the reader
         only sees the final CSVs, and cannot tell which branch was taken
         while the run was happening.
         """
         with self._lock:
-            self.submit_log_path.parent.mkdir(parents=True, exist_ok=True)
-            with self.submit_log_path.open("a") as f:
+            self.measured_log_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.measured_log_path.open("a") as f:
                 f.write(json.dumps(record, default=str) + "\n")
             line = self._outcome_line(record)
             if line:
@@ -910,11 +764,9 @@ class SubmitDispatcher:
 
         The events are the things that are NOT a verdict on an alpha but a
         fact about the platform: a 401 and the re-login that answered it, a
-        429 and the wait it cost, a 403 and the check that refused the
-        alpha. They are written to the same file as the verdicts, in the
-        order they happened, because the order is what makes the run
-        readable: a 403 that comes after the quota ran out is a different
-        event from a 403 that comes before it.
+        429 and the wait it cost. They are written to the same file as the
+        verdicts, in the order they happened, because the order is what
+        makes the run readable.
         """
         self._trace_line(text)
         self._write(text)

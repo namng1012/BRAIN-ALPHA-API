@@ -245,13 +245,13 @@ class RunDisplay:
 
     @staticmethod
     def run_summary(dispatcher, guard, offsets=None):
-        """Print what the run did: the verdicts, the quota, the session.
+        """Print what the run did: the verdicts, the session.
 
         The reader of a long run needs the numbers of the run in one place:
-        how many alphas took which branch, how much quota was spent, whether
-        the session had to be replaced, and how often the platform throttled
-        the client. Every one of these is read back from the files the run
-        wrote, so the summary cannot disagree with the result.
+        how many alphas took which branch, whether the session had to be
+        replaced, and how often the platform throttled the client. Every one
+        of these is read back from the files the run wrote, so the summary
+        cannot disagree with the result.
 
         `offsets` is how many bytes each file held before the run wrote to
         it. The five files are appended, not truncated, so a file holds the
@@ -310,15 +310,13 @@ class RunDisplay:
             below = sum(1 for s in sharpes if s < const.REVERSE_SHARPE_THRESHOLD)
             print(f"  sharpe > {const.SUBMIT_SHARPE_THRESHOLD} (submit-eligible) : {above}")
             print(f"  sharpe < {const.REVERSE_SHARPE_THRESHOLD} (wrong sign)      : {below}")
-        print(f"  quota used today : {dispatcher.quota.used()}/{dispatcher.quota.daily}")
-        print(f"  quota remaining  : {dispatcher.quota.remaining()}")
         print(f"  session re-logins: {guard.refresh_count} "
               f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
         print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")
         print(f"  simulations 429  : {dispatcher.api.sim_429_count} "
               f"(waited {dispatcher.api.sim_429_wait_total}s)")
         print(f"  duplicate alphas : {len(alpha_ids) - len(set(alpha_ids))}")
-        print(f"  trace file       : {const.SUBMIT_TRACE_LOG_PATH}")
+        print(f"  trace file       : {const.MEASURED_TRACE_LOG_PATH}")
 
 
 # ---------------------------------------------------------------------------
@@ -452,7 +450,6 @@ class RunLogic:
             progress_tracker=progress,
             store=ResultStore(),
         )
-        progress.quota = dispatcher.quota
         stop_event = threading.Event()
         dispatcher_thread = threading.Thread(
             target=dispatcher.run, args=(stop_event,), daemon=True

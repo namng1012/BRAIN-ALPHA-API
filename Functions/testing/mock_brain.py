@@ -1,9 +1,9 @@
 """A fake BRAIN platform for the offline smoke tests.
 
 The real platform cannot be reached while the account is rate-limited, but
-the submit pipeline has ten decision branches, and each of them is a
+the simulation pipeline has decision branches, and each of them is a
 scientific decision on its own: which file the alpha lands in, which
-`outcome` it gets, whether it consumes quota. An error there is a
+`outcome` it gets. An error there is a
 classification error, and a classification error corrupts the report
 instead of breaking the run.
 
@@ -14,8 +14,8 @@ So this module serves the protocol of BRAIN over HTTP, on localhost:
     GET    /alphas/{id}          -> 200, the full alpha JSON
     PATCH  /alphas/{id}          -> 200, echoes the description
     GET    /alphas/{id}/check    -> 200, {"is": {"checks": [...]}}
-    POST   /alphas/{id}/submit   -> 200 / 201 / 303 / 403 / 429 / 503
-    GET    /alphas/{id}/submit   -> the long poll, then the verdict
+
+    There is NO /submit endpoint: the project does not submit.
 
 The behaviour is configured with a `plan` dict, not with code, so a
 scenario is one dict literal:
@@ -24,10 +24,6 @@ scenario is one dict literal:
         "simulate": "ok",        # ok | http_500 | no_alpha
                                # | session_401_once | session_401_always
         "check": "pass",         # pass | fail_correlation | fail_ladder
-        "submit": "ok",          # ok | quota_403 | policy_403
-                               # | permission_403 | throttled_429 | async_201
-                               # | redirect_303 | queued_503 | http_500
-                               # | never_verdict | no_verification
         "sharpe": 1.8,           # the sharpe the alpha reports
         "retry_after": 0,        # the Retry-After of the simulation poll
     }
@@ -35,7 +31,7 @@ scenario is one dict literal:
 A scenario that mixes several outcomes in ONE run cannot be expressed with
 the single global modes above, so the plan also accepts:
 
-    "by_index": {3: {"submit": "quota_403"}, ...}
+    "by_index": {3: {"check": "fail_ladder"}, ...}
         Per-alpha overrides. The index is the number inside the expression
         of the payload ("add(field_3, b)") — the server reads it when the
         simulation is posted, so the index of an alpha does not depend on
@@ -44,9 +40,6 @@ the single global modes above, so the plan also accepts:
         The same, keyed by the alpha id.
     "all_check_fail": True
         GET /alphas/{id}/check always answers FAIL.
-    "all_403_policy": True
-        POST /alphas/{id}/submit always answers 403. The names of the FAIL
-        checks come from "policy_checks" (a list).
     "session_401_at_poll": 2        (an index, an alpha id, or a list)
         The simulation poll of that alpha answers 401 — ONCE, so the client
         can recover with a re-login and poll again.
@@ -76,7 +69,7 @@ the single global modes above, so the plan also accepts:
         PENDING.
 
 Every request is recorded, so a test can assert on it ("PATCH description
-was called exactly once", "no alpha was submitted twice").
+was called exactly once", "no alpha was simulated twice").
 """
 
 import json
@@ -109,7 +102,6 @@ class MockBrain:
         self._alphas = {}        # alpha id -> the alpha JSON
         self._alpha_index = {}   # alpha id -> the number inside its expression
         self._alpha_error = {}   # alpha id -> the broken metric ("NaN" / "null")
-        self._submit_polls = {}  # alpha id -> how many times it was polled
         self._poll_401_done = set()  # the simulations that already answered 401
         self._empty_check_calls = {}  # alpha id -> how many empty check bodies it got
         self._fetch_refusals = {}  # alpha id -> how many times the measurement was refused
@@ -164,23 +156,6 @@ class MockBrain:
         with self._lock:
             return [e for e in self.events if e["event"] == event]
 
-    def _mark_submitted(self, alpha_id):
-        """Turn the alpha's own record into a submitted one.
-
-        The three fields a submitted alpha reads: `status == "ACTIVE"`,
-        `dateSubmitted` set and `stage == "OS"`. The client verifies them
-        with its own GET /alphas/{id} before it calls a submission a
-        success, so the mock has to produce them — otherwise every alpha of
-        every test would come out as "accepted but not verified".
-        """
-        with self._lock:
-            alpha = self._alphas.get(alpha_id)
-            if alpha is None:
-                return
-            alpha["status"] = "ACTIVE"
-            alpha["stage"] = "OS"
-            alpha["dateSubmitted"] = _now()
-
     # -- the scenario -------------------------------------------------------
 
     def next_id(self, prefix):
@@ -204,7 +179,7 @@ class MockBrain:
 
         The overrides are looked up by index and by alpha id, in the order
         "by_index", "by_alpha". `kind` narrows the lookup to one aspect
-        ("submit", "check", ...) when the caller only cares about that one.
+        ("check", ...) when the caller only cares about that one.
         """
         plan = {}
         by_index = self.plan.get("by_index") or {}
@@ -434,8 +409,6 @@ def _make_handler(mock):
                 self._post_simulation(body)
             elif path in ("/login", "/authentication"):
                 self._post_login()
-            elif path.startswith("/alphas/") and path.endswith("/submit"):
-                self._post_submit(path.split("/")[2])
             else:
                 self._send(404, {"detail": "not found"})
 
@@ -450,8 +423,6 @@ def _make_handler(mock):
                 self._get_alpha(parts[1])
             elif len(parts) == 3 and parts[0] == "alphas" and parts[2] == "check":
                 self._get_check(parts[1])
-            elif len(parts) == 3 and parts[0] == "alphas" and parts[2] == "submit":
-                self._get_submit(parts[1])
             else:
                 self._send(404, {"detail": "not found"})
 
@@ -708,93 +679,5 @@ def _make_handler(mock):
                 checks = checks + [{"name": name, "result": "PENDING",
                                     "value": None, "limit": 0.7}]
             self._send(200, {"is": {"checks": checks}})
-
-        def _post_submit(self, alpha_id):
-            index = mock._index_of(alpha_id)
-            mode = mock.plan.get("submit", "ok")
-            mode = mock._plan_for(alpha_id, index, kind="submit").get("submit", mode)
-            if mode == "quota_403":
-                self._send(403, {"is": {"checks": [
-                    {"name": "REGULAR_SUBMISSION", "result": "FAIL", "value": 4, "limit": 4},
-                ]}})
-                return
-            if mode == "policy_403" or mock.plan.get("all_403_policy"):
-                # The policy drift: the alpha passed the check but the
-                # platform refuses it with a check that is not about quota.
-                names = mock.plan.get("policy_checks") or ["SELF_CORRELATION"]
-                self._send(403, {"is": {"checks": [
-                    {"name": name, "result": "FAIL", "value": 0.95, "limit": 0.7}
-                    for name in names
-                ]}})
-                return
-            if mode == "permission_403":
-                # The endpoint refuses the ACCOUNT, not the alpha: Django
-                # REST Framework answers 403 with `detail:
-                # permission_denied` and NO check names.
-                self._send(403, {"detail": "permission_denied"})
-                return
-            if mode == "throttled_429":
-                self._send(429, {"detail": "THROTTLED"})
-                return
-            if mode == "http_500":
-                self._send(500, {"detail": "internal error"})
-                return
-            if mode == "async_201":
-                self._send(201, {"status": "queued"})
-                return
-            if mode == "redirect_303":
-                # The Location of a 303 has been observed with a scheme and
-                # a port that do not belong to the API (`http://` on port
-                # 443). The client must NOT follow it: a redirect to
-                # another host takes the session cookie with it.
-                self._send(303, {"status": "processing"},
-                           headers={"Location": "http://127.0.0.1:443/alphas/"
-                                                    + alpha_id + "/submit"})
-                return
-            if mode == "queued_503":
-                self._send(503, {"status": "queued"})
-                return
-            if mode == "never_verdict":
-                # The platform accepts the submission and never gives a
-                # verdict: the poll answers 503 for ever.
-                self._send(503, {"status": "queued"})
-                return
-            if mode == "no_verification":
-                # The platform accepts the submission and the poll answers
-                # 200, but the alpha's OWN record never changes: it stays
-                # UNSUBMITTED / IS. The HTTP answer was not the verdict.
-                self._send(200, {"status": "submitted"})
-                return
-            self._send(200, {"status": "submitted"})
-            mock._mark_submitted(alpha_id)
-
-        def _get_submit(self, alpha_id):
-            index = mock._index_of(alpha_id)
-            mode = mock.plan.get("submit", "ok")
-            mode = mock._plan_for(alpha_id, index, kind="submit").get("submit", mode)
-            if mode in ("async_201", "redirect_303", "queued_503"):
-                polls = mock._submit_polls.get(alpha_id, 0)
-                mock._submit_polls[alpha_id] = polls + 1
-                if polls < 1:
-                    self._send(202, {"status": "processing"},
-                               headers={"Retry-After": mock.plan.get("submit_retry_after", 1)})
-                    return
-            if mode == "never_verdict":
-                # The platform accepts the submission and never gives a
-                # verdict: the poll answers 503 for ever. The client has to
-                # give up on its own, or the submit slot is held for ever.
-                polls = mock._submit_polls.get(alpha_id, 0)
-                mock._submit_polls[alpha_id] = polls + 1
-                self._send(503, {"status": "queued"},
-                           headers={"Retry-After": mock.plan.get("submit_retry_after", 1)})
-                return
-            if mode == "no_verification":
-                # The poll says "submitted" but the alpha's own record
-                # never changes — the client must not take the poll for a
-                # proof.
-                self._send(200, {"status": "submitted"})
-                return
-            self._send(200, {"status": "submitted"})
-            mock._mark_submitted(alpha_id)
 
     return Handler

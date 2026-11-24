@@ -42,15 +42,13 @@ def _dispatcher(mock_brain, results_dir, slots=1):
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     from Functions.submit.dispatcher import SubmitDispatcher
-    from Functions.submit.quota import SubmitQuota
     from Functions.submit.result_store import ResultStore
     return SubmitDispatcher(
         guard,
         slots=slots,
         store=ResultStore(results_dir, results_dir / "alphas", const.OUTCOME_CSV_PATH),
-        quota=SubmitQuota(path=results_dir / "submit_quota.log"),
-        trace_path=results_dir / "submit_trace.log",
-        submit_log_path=results_dir / "submitted_alphas.jsonl",
+        trace_path=results_dir / "measured_trace.log",
+        measured_log_path=results_dir / "measured_alphas.jsonl",
     )
 
 

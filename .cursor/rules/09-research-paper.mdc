@@ -28,7 +28,7 @@ Before adding or changing any non-trivial piece of code:
 
 ## Clean, explicit code
 
-- **No dead code.** If a function is not called from any entry point, delete it.
+- **No dead code.** If a function is not called from any entry point, delete it — *when removing it is part of the task*. If it is merely **in the way** of the task, report it and leave it (Rule 05: "mention it, do not silently delete it"; Rule 12: do not expand the scope).
 - **No commented-out experiments.** Once an ablation is finished, keep the winner or remove the loser.
 - **No demo / debug prints left in the train loop.**
 - **No silent fallbacks.** If a tensor has the wrong shape, raise an informative error.
@@ -54,7 +54,7 @@ Before adding or changing any non-trivial piece of code:
 - Pin the seed at every entry point.
 - Log every hyperparameter that affects a reported number.
 - Cache deterministic intermediates by content hash, not by random filename.
-- Snapshot model state before any non-trivial change; diff snapshots before claiming a refactor preserves behaviour.
+- Snapshot model state before any non-trivial change; diff snapshots before claiming a refactor preserves behaviour. **Snapshot scope** is the same as Rule 05's: required when the change touches numerics (training loop, loss, model forward, evaluation metric), not required for data loaders, config blocks, file I/O, or pure refactoring.
 - Lock the environment (`uv.lock`); pin the Python minor version.
 - Pin CUDA index via `pyproject.toml` `[tool.uv.sources]` when CUDA builds matter.
 

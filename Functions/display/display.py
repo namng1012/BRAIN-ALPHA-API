@@ -160,12 +160,10 @@ class ProgressBar:
 
 
 class ProgressTracker:
-    """Tracks simulation + submission progress with tqdm + daily quota display."""
+    """Tracks the simulation progress with tqdm."""
 
-    def __init__(self, quota=None):
-        self.quota = quota
+    def __init__(self):
         self.simulated_count = 0
-        self.submitted_count = 0
         self.lock = threading.Lock()
 
     def update_simulated(self, inc=1):
@@ -173,23 +171,7 @@ class ProgressTracker:
         with self.lock:
             self.simulated_count += inc
 
-    def update_submitted(self, inc=1):
-        """Increment successful submission count."""
-        with self.lock:
-            self.submitted_count += inc
-
     def get_status(self):
-        """Return current status line.
-
-        The quota part names the slots used TODAY, not the slots this run
-        submitted: the quota is a daily budget, and an earlier run of the
-        same day already spent some of it. `quota.used()` reads the log, so
-        the number matches what the platform will see.
-        """
+        """Return current status line."""
         with self.lock:
-            quota_info = ""
-            if self.quota:
-                used = self.quota.used()
-                remaining = max(0, self.quota.daily - used)
-                quota_info = f" | Quota: {used}/{self.quota.daily} (còn {remaining})"
-            return f"Simulated: {self.simulated_count} | Submitted: {self.submitted_count}{quota_info}"
+            return f"Simulated: {self.simulated_count}"

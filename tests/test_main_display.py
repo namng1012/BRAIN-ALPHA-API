@@ -238,16 +238,6 @@ def test_generated_alpha_online_announces_the_payload():
 # -- the run summary -------------------------------------------------------
 
 
-class FakeQuota:
-    daily = 4
-
-    def used(self):
-        return 2
-
-    def remaining(self):
-        return 2
-
-
 class FakeApi:
     sim_429_count = 1
     sim_429_wait_total = 7
@@ -255,7 +245,6 @@ class FakeApi:
 
 class FakeDispatcher:
     def __init__(self):
-        self.quota = FakeQuota()
         self.api = FakeApi()
 
 
@@ -270,7 +259,7 @@ def test_run_summary_reads_the_result_files_back(tmp_path, monkeypatch):
     """The summary counts the verdicts from the CSVs the run wrote."""
     monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
     (tmp_path / "success_submit.csv").write_text(
-        "outcome,alpha_id,sharpe\nsubmitted,alpha1,1.5\nsubmitted,alpha2,-2.0\n"
+        "outcome,alpha_id,sharpe\npassed_check,alpha1,1.5\npassed_check,alpha2,-2.0\n"
     )
     (tmp_path / "failed_submit.csv").write_text(
         "outcome,alpha_id,sharpe\nsharpe_negative,alpha3,-1.2\n"
@@ -279,7 +268,7 @@ def test_run_summary_reads_the_result_files_back(tmp_path, monkeypatch):
     text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
 
     assert "alphas processed : 3" in text
-    assert "submitted" in text
+    assert "passed_check" in text
     assert "sharpe_negative" in text
     # One sharpe is above the submit threshold, one is below the reverse one.
     assert f"sharpe > {const.SUBMIT_SHARPE_THRESHOLD}" in text
@@ -290,7 +279,7 @@ def test_run_summary_counts_the_duplicate_alphas(tmp_path, monkeypatch):
     """An alpha id that appears twice is counted as a duplicate."""
     monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
     (tmp_path / "success_submit.csv").write_text(
-        "outcome,alpha_id,sharpe\nsubmitted,alpha1,1.5\nsubmitted,alpha1,1.6\n"
+        "outcome,alpha_id,sharpe\npassed_check,alpha1,1.5\npassed_check,alpha1,1.6\n"
     )
 
     text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
@@ -298,14 +287,12 @@ def test_run_summary_counts_the_duplicate_alphas(tmp_path, monkeypatch):
     assert "duplicate alphas : 1" in text
 
 
-def test_run_summary_reports_the_quota_and_the_session(tmp_path, monkeypatch):
-    """The quota and the session counters are on the summary."""
+def test_run_summary_reports_the_session(tmp_path, monkeypatch):
+    """The session counters are on the summary."""
     monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
 
     text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
 
-    assert "quota used today : 2/4" in text
-    assert "quota remaining  : 2" in text
     assert "session re-logins: 1" in text
     assert "401 seen: 2" in text
     assert "simulations 429  : 1" in text
@@ -330,11 +317,11 @@ def test_run_summary_counts_only_the_rows_of_this_run(tmp_path, monkeypatch):
     monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
     path = tmp_path / "success_submit.csv"
     header = "outcome,alpha_id,sharpe\n"
-    old = "submitted,alpha0,1.5\n"
+    old = "passed_check,alpha0,1.5\n"
     path.write_text(header + old)
     offset = len(header + old)
     with path.open("a") as f:
-        f.write("submitted,alpha1,1.6\n")
+        f.write("passed_check,alpha1,1.6\n")
 
     text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard(),
                    {"success_submit.csv": offset})
@@ -354,8 +341,8 @@ def test_run_summary_survives_a_row_that_was_cut_in_half(tmp_path, monkeypatch):
     monkeypatch.setattr(const, "RESULTS_DIR", tmp_path)
     (tmp_path / "success_submit.csv").write_text(
         "outcome,alpha_id,sharpe\n"
-        "submitted,alpha1,1.5\n"
-        "submitted,alpha2,1.6\n"
+        "passed_check,alpha1,1.5\n"
+        "passed_check,alpha2,1.6\n"
         "subm"
     )
 

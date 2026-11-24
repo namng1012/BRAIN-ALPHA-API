@@ -326,23 +326,24 @@ Bộ đếm "đã simulate" tăng ở `_run_slot` ngay sau khi `POST /simulation
 
 Hành vi trên được kiểm tra bằng `tests/test_submit_smoke.py` (mock) và các lần stress test online với `ALPHA_COUNT = 20` và `30`. Tôi chưa đo số simulation đồng thời thực sự trên platform trong lúc chạy (chỉ suy ra từ số slot), nên "không vượt 3" là bảo đảm của client, chưa phải số đo.
 
-### 10.7 Nhánh submit **chưa** được chứng minh end-to-end trên platform
+### 10.7 Dự án **không** submit
 
-Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đi tới nhánh submit thật. Lý do đã đo: phần lớn alpha có sharpe dưới ngưỡng `SUBMIT_SHARPE_THRESHOLD = 1.0`, và những alpha vượt ngưỡng thì **fail check của platform** (`LOW_FITNESS`, `IS_LADDER_SHARPE`, `LOW_GLB_AMER_SHARPE`…).
+Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `GET /alphas/{id}` (đo) → `GET /alphas/{id}/check` (hỏi check của platform) → ghi dòng vào CSV. Không có `POST /alphas/{id}/submit` ở đâu trong mã nguồn, và không có bộ đếm quota submit.
 
-Hệ quả cho tài liệu này: mọi mô tả về nhánh submit (payload `POST /alphas/<id>/submit`, xử lý 403 `REGULAR_SUBMISSION`, 429 `THROTTLED`) là **thiết kế theo tài liệu API và test mock**, chưa phải **hành vi quan sát trên platform**. Đây là ranh giới cần nói rõ khi trích dẫn tài liệu này.
+Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/success_submit.csv` — đó là file chứa những alpha đã pass toàn bộ check của platform.
 
-## 11. Bản đồ module của submit pipeline
+Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đạt ngưỡng `SUBMIT_SHARPE_THRESHOLD = 1.0` **và** pass check của platform (`LOW_FITNESS`, `IS_LADDER_SHARPE`, `LOW_GLB_AMER_SHARPE`…). Nghĩa là `success_submit.csv` trong các run đó rỗng — nhưng đó là kết quả đo của alpha, không phải lỗi của pipeline.
 
-Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`. Toàn bộ submit pipeline nằm trong `Functions/submit/`, mỗi module một concept:
+## 11. Bản đồ module của simulation pipeline
+
+Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`. Toàn bộ simulation pipeline nằm trong `Functions/submit/`, mỗi module một concept:
 
 | Module | Class / hàm | Concept |
 |---|---|---|
 | `Functions/constants.py` | hằng số | toàn bộ hằng số của dự án: đường dẫn, knob, ngưỡng, schema |
 | `Functions/auth/session_guard.py` | `SessionGuard` | một session BRAIN, re-login đúng một lần |
-| `Functions/submit/quota.py` | `SubmitQuota` | quota 4 submit/ngày, cửa sổ 24h neo 15:00 UTC+7 |
 | `Functions/submit/simulation_registry.py` | `SimulationRegistry` | các simulation đang chạy, phục hồi sau session chết |
-| `Functions/submit/brain_api.py` | `BrainAPI` | mọi lệnh gọi platform: simulate, poll, measure, check, submit |
+| `Functions/submit/brain_api.py` | `BrainAPI` | mọi lệnh gọi platform: simulate, poll, measure, check |
 | `Functions/submit/result_store.py` | `ResultStore` | ghi dòng CSV + JSON của từng alpha |
 | `Functions/display/display.py` | `display_lines`, `display_reverse_line`, `ProgressTracker` | cái hiện ra terminal |
 | `Functions/submit/dispatcher.py` | `SubmitDispatcher` | 3 slot, 3 hàng đợi, các nhánh quyết định |
@@ -355,7 +356,6 @@ Mọi thứ run ghi ra nằm trong `results/<YYYY-MM-DD>/` — ngày UTC+7, tứ
 
 ```
 results/
-├── submit_quota.log          # file DUY NHẤT ở gốc
 └── 2026-11-15/
     ├── success_submit.csv    # 5 CSV outcome, gộp theo nhánh quyết định
     ├── submitable.csv
@@ -363,15 +363,17 @@ results/
     ├── potential_submit.csv
     ├── failed_submit.csv
     ├── alphas/<alpha_id>.json
-    ├── submit_trace.log
-    ├── submitted_alphas.jsonl
+    ├── measured_trace.log
+    ├── measured_alphas.jsonl
     ├── session_alphas.csv
     └── session_<outcome>.csv
 ```
 
+**Tên file giữ nguyên từ trước khi bỏ auto-submit.** `success_submit.csv` là file của những alpha đã pass toàn bộ check của platform — đó là file operator mở ra để submit tay. `passcheck_unsubmitable.csv` không còn gì ghi vào nữa: outcome `policy_drift` (lệch chính sách) chỉ quan sát được khi submit, mà dự án không submit.
+
 **Vì sao chia theo ngày:** các file outcome được **append**, không truncate — một file chứa alpha của mọi run từ trước. Tách theo ngày cho phép đọc trọn vẹn file của một ngày mà không phải lọc theo timestamp, và alpha của hôm qua không bị đếm nhầm vào hôm nay.
 
-**Ngoại lệ duy nhất — `submit_quota.log` ở gốc:** cửa sổ quota là 24h neo 15:00 UTC+7, nên nó cắt qua nửa đêm. Nếu chia theo ngày, một run trước 15:00 và một run sau 15:00 sẽ cộng độc lập mỗi cửa sổ đủ 4 → **8 submit/ngày** trong khi platform chỉ cho 4.
+**Mọi thứ nằm trong folder của ngày:** không còn ngoại lệ nào. (`submit_quota.log` từng nằm ở gốc vì cửa sổ quota là 24h neo 15:00 UTC+7 nên cắt qua nửa đêm; dự án không còn quota submit nên file đó biến mất.)
 
 ### 11.1 Cây package của `Functions/`
 
@@ -383,7 +385,7 @@ results/
 | `Functions/auth/` | `login.py` (`BrainLogin`), `session_guard.py` (`SessionGuard`) |
 | `Functions/catalog/` | `cache.py` (`.npz` theo scope × field type), `data.py` (`CatalogAPI`/`BrainData`/`CatalogBuilder`), `operator_table.py` (`OperatorTable`) |
 | `Functions/generation/` | `expression_builder.py`, `operator_builders.py`, `alpha_worker.py`, `llm/` (`builder.py`, `description.py`, `readable.py`) |
-| `Functions/submit/` | `dispatcher.py`, `brain_api.py`, `quota.py`, `result_store.py`, `simulation_registry.py` |
+| `Functions/submit/` | `dispatcher.py`, `brain_api.py`, `result_store.py`, `simulation_registry.py` |
 | `Functions/display/` | `display.py` |
 | `Functions/utils/` | `random.py` (`IntegerSampler`, `FloatSampler`) |
 | `Functions/testing/` | `mock_brain.py` (fake platform cho test offline) |

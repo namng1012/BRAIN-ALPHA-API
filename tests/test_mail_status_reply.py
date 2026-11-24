@@ -200,7 +200,7 @@ TRACE = """2026-11-17T09:06:50+07:00 [POST] original -> HTTP 201 location=yes si
 
 
 def test_the_numbers_are_counted_from_the_trace(tmp_path):
-    trace = tmp_path / "submit_trace.log"
+    trace = tmp_path / "measured_trace.log"
     trace.write_text(TRACE, encoding="utf-8")
 
     metrics = status_report.run_metrics(trace_path=trace)
@@ -213,7 +213,7 @@ def test_the_numbers_are_counted_from_the_trace(tmp_path):
 
 def test_the_lines_of_the_run_are_the_only_ones_counted(tmp_path):
     """The trace holds every run of the day: only the lines of THIS run count."""
-    trace = tmp_path / "submit_trace.log"
+    trace = tmp_path / "measured_trace.log"
     trace.write_text(
         "2026-11-17T08:00:00+07:00 [POST] original -> HTTP 201 location=yes sim=old\n"
         + TRACE,
@@ -226,7 +226,7 @@ def test_the_lines_of_the_run_are_the_only_ones_counted(tmp_path):
 
 
 def test_the_answer_says_how_far_the_simulation_got(tmp_path):
-    trace = tmp_path / "submit_trace.log"
+    trace = tmp_path / "measured_trace.log"
     trace.write_text(TRACE, encoding="utf-8")
 
     lines = status_report.status_lines({

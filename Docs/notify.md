@@ -619,7 +619,7 @@ Cách sửa: khi drain **hết trần** mà vẫn còn slot đang làm việc, r
 |---|---|---|---|
 | 1 | `SUBMIT_SIMULATION_DEADLINE_SECONDS` (45 phút, **từ lúc POST**) | slot được trả lại, simulation bị huỷ | simulation bị cắt oan vì deadline của drain tới trước (§15.3) |
 | 2 | `SUBMIT_POLL_BUDGET_SECONDS` (90 phút) | slot được trả lại, simulation bị huỷ | run mất slot khi platform đẩy simulation vào `progress: 0.1` |
-| 3 | `SUBMIT_VERDICT_TIMEOUT_SECONDS` (15 phút) | submit slot được trả lại | platform trả 503 vô hạn lúc submit |
+| 3 | — | (đã bỏ: nhánh submit không còn tồn tại) | — |
 | 4 | `SUBMIT_DRAIN_TIMEOUT_SECONDS` (60 phút) | run kết thúc, **simulation còn treo bị huỷ** (§15.1.1), CSV + mail về | run treo lúc dừng; simulation treo giữ slot của platform |
 
 Test: `tests/test_anti_hang.py` (8 test) — poll hết ngân sách, simulation bị huỷ + row không có alpha, run vẫn đi tiếp sau một simulation treo, **drain hết trần thì huỷ simulation còn treo**, **deadline tính từ POST của chính nó** (simulation POST muộn không bị cắt), **simulation quá deadline riêng bị drain huỷ ngay**, và **trần cứng của drain dài hơn deadline riêng**.
@@ -634,7 +634,7 @@ Test: `tests/test_anti_hang.py` (8 test) — poll hết ngân sách, simulation 
 
 **Sửa.** Outcome mới `simulation_cancelled` ⇒ `failed_submit.csv` (cùng nhánh với `simulation_error`: không có alpha, không có metrics). Ba chỗ ghi nó: `cancel_pending()` (drain hết trần), nhánh `poll budget exceeded`, và nhánh `simulation gone (HTTP 404)`.
 
-Nhánh `timeout` (poll request timeout / 503) **giữ nguyên** là `submit_error` ⇒ `submitable.csv`: ở đó simulation **còn sống** trên platform, alpha **có thể** còn được sinh ra, nên "thử lại ngày mai" là đúng.
+Nhánh `timeout` (poll request timeout / 503) **giữ nguyên** là `measurement_error` ⇒ `submitable.csv`: ở đó simulation **còn sống** trên platform, alpha **có thể** còn được sinh ra, nên "đo lại được" là đúng.
 
 **Root cause tầng 2 — drain huỷ quá sớm.** Trần drain (900 s) được đo từ lúc drain **bắt đầu**, không phải từ lúc mỗi simulation được POST. Timeline thật của run 2026-11-19:
 
@@ -691,6 +691,8 @@ uv run pytest tests/test_scenario_offline.py tests/test_run_signals.py -q
 
 ## 17. HTTP answer ≠ verdict: 5 khoảng trống giữa câu trả lời của platform và sự thật (2026-11-20)
 
+> **Cập nhật 2026-11-24:** dự án **không submit** nữa, nên §17.1, §17.2 và §17.5 (mọi phần nói về `POST /alphas/{id}/submit`) chỉ còn là **lịch sử** của những gì đã từng sửa, không còn là hành vi của code. Phần còn sống: §17.3 (`Retry-After`) và §17.4 (timeout của mọi HTTP call).
+
 Nguồn tham khảo: `Ex_Docs/WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md` và `Ex_Docs/WQ_BRAIN_API_2026_LATEST_TIPS_ADDENDUM.md` — **tài liệu tổng hợp từ nguồn ngoài, KHÔNG phải OpenAPI chính thức của BRAIN**. Mỗi thay đổi dưới đây đều được **đo trên mock platform hoặc bằng một server cục bộ**, không phải chỉ đọc tài liệu.
 
 ### 17.1 Redirect của POST /submit (F1) — bug thật, nhánh xử lý chết
@@ -703,11 +705,15 @@ Nguồn tham khảo: `Ex_Docs/WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md` và `Ex_
 
 Test: `tests/test_submit_contract.py::test_the_submit_post_does_not_follow_the_redirect` — bỏ fix thì test **fail** với `Connection refused` tới `127.0.0.1:443` (chứng minh client đã đi theo redirect).
 
+**2026-11-24:** cả nhánh submit lẫn test này đã bị xoá. Bài học còn lại: `requests` **tự follow redirect**, nên bất kỳ endpoint nào của platform trả 3xx đều phải đọc với `allow_redirects=False` — redirect sang host khác **mang theo cookie session**.
+
 ### 17.2 403 `permission_denied` ≠ policy drift (F2)
 
 DRF trả 403 với `{"detail": "permission_denied"}` khi **endpoint** không cho account quyền — **không** phải verdict về alpha, **không** phải chính sách đã đổi. Body đó **không có** `is.checks` ⇒ `failed_checks()` trả `[]` ⇒ code cũ rơi vào nhánh `policy_drift` ⇒ alpha tốt bị ghi vào `passcheck_unsubmitable.csv` với lý do *"chính sách đã đổi"* — **sai**.
 
 ⇒ Sửa: `is_permission_denied()` phân biệt. Phân loại mới: `outcome=submit_error` ⇒ `submitable.csv` (alpha còn tốt, chưa có kết luận nào), **không** tốn quota.
+
+**2026-11-24:** nhánh submit không còn, nên `is_permission_denied()` và `failed_checks()` đã bị xoá. Bài học còn lại: một 403 của DRF với `{"detail": "permission_denied"}` là **endpoint** từ chối account, không phải verdict về alpha — phải phân biệt với một 403 mang `is.checks`.
 
 ### 17.3 `Retry-After` không phải lúc nào cũng là số (F3)
 
@@ -731,24 +737,28 @@ Bằng chứng trên chính alpha thật của project (`results/2026-11-19/alph
 
 ⇒ Sửa: `verify_submitted()` đọc `GET /alphas/{id}` sau khi poll. **Quota chỉ commit khi xác minh được.**
 
+**2026-11-24:** nhánh submit không còn, nên `verify_submitted()` đã bị xoá. Bài học còn lại vẫn dùng được khi operator submit tay: **câu trả lời HTTP của endpoint submit không phải verdict** — để biết alpha thật sự đã lên platform, phải đọc chính record của nó (`status == "ACTIVE"`, `dateSubmitted` có, `stage == "OS"`), không phải tin vào HTTP 200.
+
 | Tình huống | Trước | Sau |
 |---|---|---|
 | Submit thành công (alpha ACTIVE/OS) | `submitted`, tốn quota | `submitted`, tốn quota — **không đổi** |
 | Platform nhận nhưng alpha chưa ACTIVE | `submitted`, **tốn quota oan** | `submit_indeterminate` ⇒ `submitable.csv`, **không tốn quota**, giữ `alpha_id` |
 | Poll trả `202` (đang xử lý) | coi là **thành công** | **tiếp poll**, verdict lấy từ record của alpha |
 
-Outcome mới `submit_indeterminate` ⇒ `submitable.csv`: alpha **có** `alpha_id` (đã tồn tại trên platform), nên nó vẫn submit lại được ngày mai — đúng contract của file.
+**2026-11-24:** nhánh submit không còn tồn tại — bảng trên là **lịch sử** của thứ đã bị xoá. Cột "Sau" mô tả hành vi của phiên bản đã bỏ, không phải hành vi hiện tại. Bài học còn lại: **mọi lần "ghi nhận" một alpha đã lên platform phải dựa trên chính record của alpha** (`GET /alphas/{id}`), không dựa trên HTTP status của endpoint submit.
+
+Outcome mới `submit_indeterminate` ⇒ `submitable.csv`: alpha **có** `alpha_id` (đã tồn tại trên platform), nên nó vẫn submit lại được ngày mai — đúng contract của file. **2026-11-24:** outcome `submit_indeterminate` cũng không còn tồn tại.
 
 ### 17.6 Phần tài liệu xác nhận hệ thống **đã** làm đúng (không sửa)
 
 | Điều trong tài liệu | Code của project |
 |---|---|
-| `POST /alphas/{id}/submit` (no body) rồi poll `GET` cùng URL | đúng |
-| `GET /alphas/{id}/check` (POST trả 405) | đúng — dùng GET |
-| 503 ở POST submit = queued, poll tiếp | đúng |
-| 429 `{"detail":"THROTTLED"}` = nghẽn hạ tầng | đúng — `submit_throttled` |
-| Quota reset lúc **3 AM US/Eastern** | đúng — `SUBMIT_QUOTA_HOUR_UTC7 = 15` (UTC+7) |
-| `PENDING` ≠ `PASS` | đúng — `_pending_at_check_time()` phân biệt check vừa tính xong với policy drift |
+| `GET /alphas/{id}/check` (POST trả 405) | đúng — dùng GET (**còn sống**) |
+| `PENDING` ≠ `PASS` | đúng — `check_submission()` phân biệt check chưa tính xong với check FAIL (**còn sống**) |
+| `POST /alphas/{id}/submit` (no body) rồi poll `GET` cùng URL | đúng — nhưng dự án không dùng nữa |
+| 503 ở POST submit = queued, poll tiếp | đúng — nhưng dự án không dùng nữa |
+| 429 `{"detail":"THROTTLED"}` = nghẽn hạ tầng | đúng — nhưng dự án không dùng nữa |
+| Quota reset lúc **3 AM US/Eastern** | đúng — nhưng dự án không còn quota submit |
 
 ### 17.7 Chưa làm (cần quyết định riêng của operator)
 
@@ -760,5 +770,5 @@ Outcome mới `submit_indeterminate` ⇒ `submitable.csv`: alpha **có** `alpha_
 | Dedupe theo hash của expression + **mọi** settings | pipeline hiện sinh expression mới mỗi ngày, chưa có alpha trùng để dedupe |
 | Multi-sim/MCP (`mcp-server-worldquantbrain` 0.2.2) | chưa live-tested, tài liệu khuyên "không assume fully live-tested" |
 
-Test: `tests/test_submit_contract.py` (11 test).
+Test: `tests/test_submit_contract.py` (4 test — phần còn sống: `Retry-After` và timeout của mọi HTTP call).
 

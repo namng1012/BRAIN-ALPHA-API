@@ -91,6 +91,17 @@ This rule overrides parts of `03-code-quality.mdc` and `06-performance.mdc` *onl
 | Custom exceptions | encouraged | use built-ins, plain messages |
 | `logging` module | discouraged in research | **forbidden** in `main.py` |
 
+### Relationship with Rule 13 (`print`, `try/except`, `raise`)
+
+Rule 13 forbids adding `print`, `try/except` and `raise` **unless the user asked**. This rule *asks for* `print` and plain `try/except` in `main.py`. The two are reconciled as follows — **there is no contradiction**:
+
+- Rule 13's intent is **silence**: no silent control flow, no unrequested debugging output. Rule 11 does not ask for either — it asks for a *narrative* style in one specific file.
+- `print` in `main.py` is the **output channel of the script**, not a debugging statement. It is allowed where it *reports the run* (progress, the summary at the end, a decision the reader must see). It is still not allowed as a scratch pad ("loaded N rows", "done") that restates what the code already implies.
+- `try/except` in `main.py` is allowed where it **wraps a system boundary** (network, file, platform API) and re-raises or reports with context. It is not allowed as a catch-all that turns a bug into a `None`.
+- The deciding test stays Rule 13's: *would the user be surprised to see this line?* If the answer is no — because the file is the script's own console output — it belongs in `main.py`.
+
+**Precedence note.** Rule 13 sits at precedence level 2 (Safety) and this rule is a *scope* rule for one file. Where they overlap, Rule 13's **intent** wins and this rule's **style** applies: plain `print` and plain `try/except` are the *form* to use, and Rule 13 decides *whether* to use them at all.
+
 If `main.py` starts to need real engineering (tests, packaging, multiple users), graduate it into a module: move helpers to `data/loader.py`, config to `config.py`, CLI to `cli.py`. The new files return to default rules.
 
 ## Checklist before committing `main.py`

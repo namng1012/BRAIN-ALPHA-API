@@ -1,14 +1,9 @@
-"""Fixtures for the offline smoke test of the submit pipeline.
+"""Fixtures for the offline smoke test of the simulation pipeline.
 
 Every test gets its own mock server and its own temporary results
-directory. The isolation is not cosmetic: two flags of the pipeline are
+directory. The isolation is not cosmetic: the flags of the pipeline are
 cumulative over a whole run, so a scenario that ran before would change
 the result of the next one.
-
-| Flag | Effect |
-|---|---|
-| `mark_platform_exhausted` | After a 403 REGULAR_SUBMISSION every later submit stops. The 403-quota scenario would block every submit-success scenario after it. |
-| `SubmitQuota` | 4 submissions a day. Five alphas with a sharpe above the threshold in one run: the fifth lands in `no_quota` even when the mock answers 200 for all five. |
 
 `results/` on disk holds the real smoke-test data of the earlier sessions,
 so the tests must never write into it.
@@ -30,7 +25,6 @@ from Functions.submit.result_store import ResultStore  # noqa: E402
 from Functions.auth.session_guard import SessionGuard  # noqa: E402
 from Functions.submit.simulation_registry import SimulationRegistry  # noqa: E402
 from Functions.submit.dispatcher import SubmitDispatcher  # noqa: E402
-from Functions.submit.quota import SubmitQuota  # noqa: E402
 from Functions.testing.mock_brain import MockBrain  # noqa: E402
 
 
@@ -72,22 +66,17 @@ def results_dir(tmp_path, monkeypatch):
     root = tmp_path / "results"
     monkeypatch.setattr(const, "RESULTS_DIR", root)
     monkeypatch.setattr(const, "ALPHA_DIR", root / "alphas")
-    monkeypatch.setattr(const, "SUBMIT_LOG_PATH", root / "submitted_alphas.jsonl")
-    monkeypatch.setattr(const, "SUBMIT_QUOTA_LOG_PATH", root / "submit_quota.log")
-    monkeypatch.setattr(const, "SUBMIT_TRACE_LOG_PATH", root / "submit_trace.log")
+    monkeypatch.setattr(const, "MEASURED_LOG_PATH", root / "measured_alphas.jsonl")
+    monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", root / "measured_trace.log")
     monkeypatch.setattr(const, "OUTCOME_CSV_PATH", {
-        "submitted": root / "success_submit.csv",
-        "no_quota": root / "submitable.csv",
-        "submit_throttled": root / "submitable.csv",
-        "submit_error": root / "submitable.csv",
-        "policy_drift": root / "passcheck_unsubmitable.csv",
+        "passed_check": root / "success_submit.csv",
         "check_failed": root / "potential_submit.csv",
         "sharpe_below_threshold": root / "failed_submit.csv",
         "sharpe_negative": root / "failed_submit.csv",
         "simulation_error": root / "failed_submit.csv",
         "simulation_cancelled": root / "failed_submit.csv",
-        "submit_indeterminate": root / "submitable.csv",
         "measurement_error": root / "submitable.csv",
+        "check_error": root / "submitable.csv",
     })
     # The retry waits are 30 s and 60 s in production; a test must not
     # spend a minute waiting for a 500.
@@ -98,16 +87,15 @@ def results_dir(tmp_path, monkeypatch):
 
 @pytest.fixture
 def dispatcher(mock_brain, results_dir):
-    """A dispatcher wired to the mock platform, with the quota in tmp_path."""
+    """A dispatcher wired to the mock platform."""
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     return SubmitDispatcher(
         guard,
         slots=3,
         store=ResultStore(results_dir, results_dir / "alphas", const.OUTCOME_CSV_PATH),
-        quota=SubmitQuota(path=results_dir / "submit_quota.log"),
-        trace_path=results_dir / "submit_trace.log",
-        submit_log_path=results_dir / "submitted_alphas.jsonl",
+        trace_path=results_dir / "measured_trace.log",
+        measured_log_path=results_dir / "measured_alphas.jsonl",
     )
 
 
@@ -162,14 +150,6 @@ def all_rows(results_dir):
                  "failed_submit.csv"):
         rows.extend(read_rows(results_dir / name))
     return rows
-
-
-def quota_log_lines(results_dir):
-    """How many successful submissions the quota log holds."""
-    path = Path(results_dir) / "submit_quota.log"
-    if not path.exists():
-        return 0
-    return len([line for line in path.read_text().splitlines() if line.strip()])
 
 
 @pytest.fixture(autouse=True)

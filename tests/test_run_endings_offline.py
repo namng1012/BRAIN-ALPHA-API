@@ -199,9 +199,7 @@ def test_a_hard_halt_still_kills_the_guard():
 def test_the_dispatcher_refuses_new_payloads_while_draining():
     """A payload that arrives after the stop would be a new simulation."""
     dispatcher = SubmitDispatcher(guard=type("G", (), {"dead": False})(),
-                                  slots=1, quota=type("Q", (), {
-                                      "reserve": lambda s: False,
-                                  })())
+                                  slots=1)
 
     dispatcher.begin_drain()
     dispatcher.enqueue({"payload": {"regular": "add(a, b)"}})
@@ -212,9 +210,7 @@ def test_the_dispatcher_refuses_new_payloads_while_draining():
 def test_the_dispatcher_keeps_polling_the_simulations_that_are_running():
     """The stop does not throw away the alphas that are already on the platform."""
     dispatcher = SubmitDispatcher(guard=type("G", (), {"dead": False})(),
-                                  slots=1, quota=type("Q", (), {
-                                      "reserve": lambda s: False,
-                                  })())
+                                  slots=1)
     dispatcher.enqueue({"payload": {"regular": "add(a, b)"}})
     dispatcher._enqueue_poll("http://platform.test/simulations/1")
 

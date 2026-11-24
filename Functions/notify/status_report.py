@@ -5,7 +5,7 @@ process. What the server can read is what the run WROTE — the trace of
 the submissions and the log of the run — and those files are enough to
 say how far the simulation got.
 
-The counters are read from `submit_trace.log`, the file the run flushes
+The counters are read from `measured_trace.log`, the file the run flushes
 on every line:
 
 - `[POST] ... -> HTTP 201` — a simulation was put on the platform;
@@ -53,7 +53,7 @@ def _trace_path(started_at=None):
             day = const.daily_results_dir(datetime.fromisoformat(started_at))
         except ValueError:
             pass
-    return day / "submit_trace.log"
+    return day / "measured_trace.log"
 
 
 def _stamp(line):
@@ -210,13 +210,4 @@ def status_lines(status, log_path=None, trace_path=None):
         lines.append(f"Kết quả: {breakdown}")
     if metrics["errors"]:
         lines.append(f"Lỗi trong lúc chạy: {metrics['errors']}")
-    lines.append(_quota_line())
     return lines
-
-
-def _quota_line():
-    """The quota of the day: how many submissions are left."""
-    from Functions.submit.quota import SubmitQuota
-
-    quota = SubmitQuota()
-    return f"Quota submit hôm nay: {quota.used()}/{quota.daily} (còn {quota.remaining()})"

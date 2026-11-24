@@ -1,6 +1,9 @@
 # Brain-Alpha-API
 
-Sinh FASTEXPR cho nền tảng WorldQuant BRAIN, backtest chúng qua API, và submit khi alpha đạt chuẩn.
+Sinh FASTEXPR cho nền tảng WorldQuant BRAIN, backtest chúng qua API, và ghi lại alpha nào đạt chuẩn.
+
+> **Dự án KHÔNG submit.** Nó simulate, đo, hỏi check của platform và ghi kết quả xuống CSV.
+> Operator tự submit bằng tay trên web, từ file `success_submit.csv`.
 
 ## Chạy
 
@@ -68,7 +71,7 @@ Functions/
 ├── auth/               # BrainLogin (login + persona), SessionGuard (401 → re-login)
 ├── catalog/            # cache .npz theo scope × field type, CatalogBuilder, OperatorTable
 ├── generation/         # ExpressionBuilder, operator_builders, AlphaWorker, llm/
-├── submit/             # dispatcher (3 slot), brain_api, quota, result_store, registry
+├── submit/             # dispatcher (3 slot), brain_api, result_store, registry
 ├── display/            # những gì hiện ra terminal
 ├── notify/             # email persona, watchdog session, ngân sách login
 ├── pipeline/           # RunPipeline, StopHandler — thứ tự các bước của một run
@@ -78,9 +81,8 @@ Functions/
 config/scopes.yaml      # snapshot của OPTIONS /simulations (41 scope)
 cache/                  # catalog .npz + operators.csv (gitignored)
 results/                # CSV kết quả + trace, chia theo ngày (gitignored)
-│   ├── submit_quota.log   # file DUY NHẤT ở gốc: cửa sổ quota 24h cắt qua nửa đêm
 │   └── 2026-11-15/       # folder của một ngày (UTC+7): 5 CSV outcome, alphas/,
-│                          # submit_trace.log, submitted_alphas.jsonl, session_*.csv
+│                          # measured_trace.log, measured_alphas.jsonl, session_*.csv
 .brain/                 # session cookie, link persona, log login, run.lock (gitignored)
 Docs/                   # tài liệu kỹ thuật
 Diary/                  # nhật ký nghiên cứu (append-only)
@@ -111,7 +113,6 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 |---|---|---|
 | Login / ngày | platform 25, dự án dùng **15** | `LoginCounter` (`.brain/login_log.txt`, ngày UTC) |
 | Login / phút | platform 5 | không vượt 1 login mỗi lần cần |
-| Submit / ngày | **4** | `SubmitQuota` (cửa sổ 24h neo 15:00 UTC+7) |
 | Simulation đồng thời | platform 7, dự án dùng **3** | `SUBMIT_SLOTS` |
 | Operator / expression | platform 64, dự án dùng **14** | `OPERATOR_LIMIT` |
 | Tuổi link persona | **240 s** (đo trên platform) | `PERSONA_TIMEOUT_SECONDS` |
@@ -125,7 +126,7 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | [Docs/data-description.md](Docs/data-description.md) | cấu trúc dữ liệu, scope, catalog |
 | [Docs/data-field-sampling.md](Docs/data-field-sampling.md) | cách lấy mẫu field, coverage, valueScore |
 | [Docs/expression-builder.md](Docs/expression-builder.md) | sinh FASTEXPR, ngân sách operator, profile, replicate |
-| [Docs/ace-simulation.md](Docs/ace-simulation.md) | submit pipeline, quota, 429, check của platform |
+| [Docs/ace-simulation.md](Docs/ace-simulation.md) | simulation pipeline, 429, check của platform |
 | [Docs/all-operators.md](Docs/all-operators.md) | bảng operator của platform |
 | [Docs/readable-alpha.md](Docs/readable-alpha.md) | dựng bản đọc được của expression |
 | [Docs/alpha-description.md](Docs/alpha-description.md) | sinh description cho alpha |

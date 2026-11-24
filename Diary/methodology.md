@@ -3744,3 +3744,67 @@ The weights that come out: MINVOL10M 41.6 %, MINVOL1M 25.0 %, TOP3000 8.4 %, TOP
 **Impact on reported results:** A GLB run now spends about 25 % of its alphas on each of MINVOL10M, MINVOL1M, TOP3000, TOPDIV3000, instead of 100 % on one. Verified live: 9 alphas of the run of 2026-11-21 landed on TOP3000 ×5, MINVOL10M ×3, MINVOL1M ×1. Any per-universe pass-rate figure is now estimated on ~n/4 alphas per universe instead of n on one universe, so the confidence interval on each universe widens by roughly a factor of two; the pooled figures are unchanged. The old TOP3000-heavy archive is a sampling artefact of the previous architecture and cannot be pooled with new runs without stating this.
 
 **Sentiment:** 9 — this changes the composition of every future run and therefore every per-universe number reported from them.
+
+## 2026-11-24T05:57:00Z | methodology | score: 9
+
+**Decision:** The platform is re-scoped to **simulation + measurement only**. The pipeline ends at `GET /alphas/{id}/check`; an alpha that passes every platform check is recorded in `success_submit.csv` as a **candidate for the operator to submit by hand** on the BRAIN web UI. No automated submission to WorldQuant BRAIN exists anywhere in the codebase.
+
+**Alternatives considered:**
+- Keep auto-submit behind a feature flag — rejected: the quota lifecycle, the submit polling, the `verify_submitted()` re-read and the daily quota log are not a flag's worth of code; they are a second pipeline. A flag would leave the risk of accidental submission alive in the tree.
+- Keep `POST /alphas/{id}/submit` only for verification — rejected: `verify_submitted()` needed the submit to have happened; the correct verification of "is this alpha submittable" is `GET /alphas/{id}/check`, which is what the pipeline already calls.
+- Rename the five outcome CSVs — rejected by the user: the names are historical and renaming breaks every archive that names them; the semantics are re-documented instead.
+
+**Rationale:** The research question of this project is **which expressions produce alphas that pass the platform's checks**. That question is fully answered by simulation + `check`. Submission is an *account-level* action with a scarce daily quota and a policy surface that is not the project's business; automating it couples the experiment to the operator's quota and to a platform policy that can change under the run. The boundary that remains is defensible: `success_submit.csv` says "these passed every check", and the operator decides what to do with them.
+
+**Impact on reported results:** The outcome taxonomy is redefined, so **every per-outcome number computed from the old CSVs is not comparable with the new ones**. `success_submit.csv` now means "passed all checks" rather than "was submitted"; `submitable.csv` now means "no verdict yet (system error)" rather than "good but waiting for quota"; `potential_submit.csv` now means "check FAIL" rather than "submitted but failing a later check"; `failed_submit.csv` now absorbs `sharpe_below_threshold`, `sharpe_negative`, `simulation_error` and `simulation_cancelled`. Any archive before 2026-11-24 must be labelled with the taxonomy it was produced under. The set of alphas is unchanged — only the labelling changes — so per-alpha metrics (sharpe, turnover, fitness) are directly comparable; only the bucket assignment is not.
+
+**Sentiment:** 9 — the taxonomy boundary between "the platform judged it good" and "the account submitted it" is the thing a reviewer will ask about, and the fact that `success_submit.csv` now means "passed all checks" rather than "was submitted" needs to be stated in the paper.
+## 2026-11-24T06:05:00Z | methodology | score: 7
+
+**Decision:** Three gates before any edit to the system: (a) audit - read the whole file and grep every changed symbol; (b) red-team - diff the script against its own docstring and report the findings; (c) containment - no other component may change behaviour as a side effect. A fourth gate applies to *how the edit is justified*: when the agent wants to use a past measurement, a log, an archive, a diary entry or Git history to shape a change to the system code, it must stop and ask the user first, presenting the observation, the inference, the proposed edit and the no-code-change alternative.
+
+**Alternatives considered:**
+- Fold everything into Rule 12 (do only what is asked) - rejected: Rule 12 constrains *scope* but says nothing about *blast radius*; a scoped edit can still break an unrelated component. The two failure modes are different and need different instructions.
+- Put the "ask first" gate in Rule 02 (research behaviour) - rejected: Rule 02 is about investigating before answering; the gate is about *changing the system from past evidence*, which is a scope question, not an investigation question.
+- Require the red-team pass on the whole repository - rejected: cost scales with repo size while the yield is local. It is scoped to the script being edited and its direct dependencies.
+- Allow the agent to use past data silently when the change is "obviously correct" - rejected: this is precisely the case where the agent is least able to judge, because the evidence was collected under conditions the current code does not reproduce. The gate has no exceptions; the user can simply say yes.
+
+**Rationale:** The project is a research codebase that accompanies a paper, so every rule in it must be defensible to a reviewer. A rule chosen from one run - "run 2026-11-19 shows X, so the code should do Y" - is not derivable from the method; it is an observation of one sample. Recording the observation in the diary is the right place for it; encoding it in the system is a claim the paper would have to defend. The gate therefore separates *recording* (always allowed) from *encoding* (always asks).
+
+**Impact on reported results:** None directly - no code behaviour changed in this turn, only the instruction set that governs future edits. Indirectly, the gate reduces the risk of a single-sample observation silently becoming a permanent system rule, which is the main way a research codebase drifts away from its stated method without anyone noticing.
+
+**Sentiment:** 7 - the containment gate is a real constraint on the agent's freedom and will make some turns slower; the user asked for it explicitly, which is the point.
+## 2026-11-24T06:14:00Z | methodology | score: 6
+
+**Decision:** Two separate rules govern the agent's work, because they answer different questions and fail differently. Rule 18 (`audit-before-edit`) governs the **quality of an edit**: read before edit, red-team the script against its own docstring, contain the blast radius, ask before encoding a past observation into the system. Rule 19 (`no-history-heuristic-no-analysis-spiral`) governs the **grounding and the cost of the work**: a past artefact is a hypothesis about the past, and a runaway investigation must be interrupted with a question.
+
+**Alternatives considered:**
+- One combined rule - rejected: the two have different scopes (an edit vs. a whole turn) and different failure symptoms (a wrong change vs. a lost session). Merging them makes each harder to apply and easier to partially ignore.
+- Put the spiral rule into Rule 12 (do only what is asked) - rejected: Rule 12 forbids unrequested *output*; it does not give the agent a way to notice that its own investigation has become the output. The detection mechanism needs its own home.
+- Put the history rule into Rule 02 (research behaviour) - rejected: Rule 02's "investigate before answering" points the opposite way. A dedicated rule is needed to say that some of the available evidence must not be used.
+- Make the spiral signal "any single one" - rejected: signal 1 (more turns than asked) and signal 7 (not describable as the request) are individually ambiguous; requiring two keeps legitimate multi-step work from triggering a check-in on every turn.
+
+**Rationale:** The user asked for these as one request, but they are two mechanisms. The history rule is about **epistemic grounding** - the difference between what the code does and what a document says about the code. The spiral rule is about **cost** - the difference between an investigation that serves the request and one that has replaced it. Both matter for a research codebase, and both have a failure mode that is invisible until it has already consumed the session.
+
+**Impact on reported results:** None directly - no code behaviour changed. Indirectly, the history rule reduces the risk of a stale claim from the diary or the docs silently becoming an answer about the current system, which in a paper codebase is the mechanism by which an outdated number gets reported as a current one.
+
+**Sentiment:** 6 - the rules are sound; whether they actually hold depends on the agent noticing the spiral in itself, which is the hardest part of the mechanism and cannot be verified from the rule text.
+## 2026-11-24T06:30:00Z | methodology | score: 7
+
+**Decision:** The rule set is made internally consistent by **distinguishing the axis of each overlap** rather than by arbitrating which rule wins, and the resolutions are published once in `RULES-INDEX.md` in a table plus an eight-step decision procedure. Three of the four axes found are not "who is right" but "which question is each rule about":
+
+- Rule 11 vs 13: **form** (how it is written in `main.py`) vs **presence** (whether it is written at all).
+- Rule 18 §3 vs 19 §1: **permission** (may the system change?) vs **grounding** (is the claim even true about the present?).
+- Rule 02 vs 19 §2: **executing** the request vs **extending** it.
+
+**Alternatives considered:**
+- Delete the overlapping rule - rejected: each rule was written for a distinct failure the user had observed; deleting one re-opens that failure.
+- Add a caveat to both sides of every conflict - rejected: it doubles the surface for drift, and the two caveats drift apart from each other over time.
+- Keep a single precedence list only - rejected: a list says who wins but not why, so an agent still has to guess. The axis is what makes the resolution mechanical.
+- Merge Rules 18 and 19 into one file - rejected: 18 governs an edit, 19 governs a whole turn's cost. Different scopes, different triggers, and merging produces a 250-line rule that is expensive to load and easy to half-apply.
+
+**Rationale:** The user is both the researcher and the manager of this codebase. The rules have to work for an agent that reads them under context pressure and for a human who wants to know what the agent is allowed to do without reading nineteen files. The INDEX now serves the second audience directly (a "For the manager" section), and the decision procedure serves the first. The scientific content of the rule set is unchanged - no rule was weakened, only clarified - so the constraints the user asked for (audit before edit, no behaviour drift, ask before using past data, no spiral) are all still binding.
+
+**Impact on reported results:** None - no research code was touched in this turn, and no rule that constrains scientific behaviour was relaxed. The one rule whose text changed in substance is Rule 14's trigger, which removes a redundant opt-in phrase and adds the breadcrumb rule for no-op turns; the diary's role as the research record is unchanged.
+
+**Sentiment:** 7 - the consistency is now mechanical rather than a matter of my reading order, but whether an agent actually applies the decision procedure under a long session is not something the rule text can guarantee.

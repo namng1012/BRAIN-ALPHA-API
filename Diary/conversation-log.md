@@ -5826,3 +5826,99 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** the live run is heavily throttled by the platform (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`, retry every 60 s), so the per-universe sample in the first hours of 2026-11-21 is small and slow to grow; TOPDIV3000 has not yet appeared in the measured alphas. The run process was left alive (PID 1043728).
 
 **Sentiment:** 8 — the observation was correct and the cause was structural, not a sampler bug.
+
+## 2026-11-24T05:05:00Z | chat-summary | score: 6
+
+**Request:** Doc lai project (dat biet la diary nhung ngay gan nhat) de hieu context bai toan, sau khi `git reset --hard 477b3bd`.
+
+**Outcome:** Khong sua code. Doc lai commit graph va diary. HEAD sau reset = `477b3bd` (step 17 stage 2, 2026-11-21 20:58) — **beh** commit `614eb6d` (step 18 stage 2, 23/11) va `f4fd44e` (step 20 stage 2, 23/11 14:21), ca hai chi con trong reflog/stash. `stash@{0}` (b245df2, 24/11 11:57) chua **toan bo** phan lam viec 23-24/11: co che dung run bang co flag dung chung, 429 tra ve queue, quy tac parked, nguong dao chieu theo pool, `SUBMIT_REGION_SLOT_WEIGHT` (GLB an 2 slot). Diary 3 file tren dia hien tai chi den **2026-11-20T17:42Z** — cac entry 21-24/11 chi nam trong `b245df2` va `f4fd44e`.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry nay)
+
+**Open questions:** (1) 3 file test untracked tren dia (`test_reverse_threshold_and_throttle.py`, `test_run_mode_scoping.py`, `test_theme_field_column.py`) mo ta feature **chua ton tai** o `477b3bd` — chay tren tree hien tai: 21 fail + 1 collection error. (2) `Reference-System/` va `Reference-System-md/` dang **untracked** (gitignore) nen khong khoi phuc duoc bang git. (3) `f4fd44e` (xoa ha tang quota) khong con o branch nao — chi con qua stash.
+
+**Sentiment:** 6 — turn doc, khong co code moi; gia tri nam o bang do phien ban, va xac nhan rang reset da bo mat ~3 ngay cong viec.
+
+## 2026-11-24T05:57:00Z | chat-summary | score: 8
+
+**Request:** "chúng ta bây giờ tìm và ra soát các thành phần 'auto-submit' và XÓA TRIỆT ĐỂ. ĐỊNH HÌNH PLATFORM NÀY CHỈ SIMULATION ALPHA THÔI" — sau khi user cố ý `git reset --hard 477b3bd` và tự xoá các test của phiên bản cao hơn trong `tests/`.
+
+**Outcome:** Đã xoá triệt để toàn bộ đường auto-submit và biến platform thành **simulation-only**: (1) `Functions/submit/quota.py` bị `git rm` (`SubmitQuota`); (2) `BrainAPI` mất `submit_alpha()`, `verify_submitted()`, `failed_checks()`, `is_permission_denied()`, `is_quota_rejection()`; (3) `SubmitDispatcher` mất toàn bộ logic quota (reserve/commit/release) và bước "submit + poll", thay bằng ghi thẳng `passed_check` vào `ResultStore` khi `check_submission()` trả PASS; (4) hằng quota (`SUBMIT_DAILY_QUOTA`, `SUBMIT_QUOTA_HOUR_UTC7`, `SUBMIT_QUOTA_LOG_PATH`, `SUBMIT_VERDICT_TIMEOUT_SECONDS`) bị xoá, `SUBMIT_LOG_PATH` → `MEASURED_LOG_PATH`; (5) taxonomy outcome mới: `passed_check` → `success_submit.csv`, `check_failed` → `potential_submit.csv`, `sharpe_below_threshold`/`sharpe_negative`/`simulation_error`/`simulation_cancelled` → `failed_submit.csv`, `measurement_error`/`check_error` → `submitable.csv`; `passcheck_unsubmitable.csv` giữ trong schema nhưng không còn ai ghi; (6) `MockBrain` mất route `/submit`; (7) `ProgressTracker` chỉ còn `simulated_count`. Đổi tên `submit_trace.log` → `measured_trace.log` (`SUBMIT_TRACE_LOG_PATH` → `MEASURED_TRACE_LOG_PATH`) cho khớp ngữ nghĩa simulation-only. `Docs/notify.md` được đánh dấu ở từng mục là "lịch sử" thay vì hành vi hiện hành. **509 test pass.**
+
+**Files touched:**
+- `Functions/constants.py`
+- `Functions/submit/brain_api.py`
+- `Functions/submit/dispatcher.py`
+- `Functions/submit/result_store.py`
+- `Functions/submit/quota.py` (xoá)
+- `Functions/display/display.py`
+- `Functions/notify/status_report.py`
+- `Functions/testing/mock_brain.py`
+- `main.py`
+- `tests/conftest.py` + 12 file test khác
+- `README.md`, `Docs/ace-simulation.md`, `Docs/notify.md`
+
+**Open questions:** tên file 5 CSV outcome vẫn mang chữ "submit" (`success_submit.csv`, `submitable.csv`, `passcheck_unsubmitable.csv`, `potential_submit.csv`, `failed_submit.csv`) — user đã chọn giữ nguyên 5 file này để tương thích archive; `submitable.csv` giờ mang nghĩa "chưa có verdict" thay vì "chờ quota".
+
+**Sentiment:** 8 — thay đổi kiến trúc lớn nhất của project, nhưng mọi quyết định đều được user chốt trước bằng Q&A.
+## 2026-11-24T06:05:00Z | chat-summary | score: 7
+
+**Request:** "toi can ban cap nhat rule trong .cursor/ - CAN PHAI RA SOAT KY CODE SCRIPT TRUOC KHI EDIT, SUY NGHI THAT KY VA HAN CHE LAM THAY DOI BEHAVIOR CUA CAC THANH PHAN KHAC TRONG HE THONG. MOI LAN MUON PHAN TICH DU LIEU QUA KHU DE DUA VAO EDIT CODE HE THONG THI PHAI HOI Y TOI" + "THEM 1 PHAN NUA TRUOC KHI BAT DAU EDIT CODE LUON REDTEAM 1 LAN, DOCSTRING CO THE SAI NHUNG CODE SCRIPT KHONG SAI".
+
+**Outcome:** Tao moi `.cursor/rules/18-audit-before-edit.mdc` voi 4 phan: (1) audit - doc toan bo file + grep moi symbol + doc file ke ben + phat bieu 1-2 dong chat xem code dang lam gi va edit doi gi; (1b) red-team - docstring la gia thuyet, body la bang chung, phai so doi 5 mat (docstring vs body, comment vs code, ten vs hanh vi, nhanh khong toi/nhay, contract caller) va phan loai 3 phan quyet dinh: Bug / Stale doc / Naming drift; (2) khan phong bien do - danh sach cam 7 hanh vi khong duoc doi lam side effect cua edit khac, kem "the test" va cach xu ly rename/remove that la yeu cau that; (3) coi chung du lieu qua khu - trigger + obligation (dung lai, trinh bay quan sat / suy luận / edit de xuat / phuong an thay the, roi CHO); (4) blast radius trong final report. Cap nhat `RULES-INDEX.md`: them vao precedence (vi tri 5) va them dong 18 vao bang.
+
+**Files touched:**
+- `.cursor/rules/18-audit-before-edit.mdc` (moi)
+- `.cursor/rules/RULES-INDEX.md`
+
+**Open questions:** Rule 18 hien chua gan globs nao nen luon apply; neu user muon no chi ap dung khi edit code (khong phai khi tra loi cau hoi) thi can them `globs` va chuyen phan 1b thanh pre-edit step co dieu kien.
+
+**Sentiment:** 7 - quy tac phai dung, dac biet "docstring co the sai nhung code script khong sai" la mo hinh doc sai thuong gap trong codebase nghien cuu.
+## 2026-11-24T06:10:00Z | chat-summary | score: 5
+
+**Request:** "@results XOA CAC CONTENT BEN TRONG FOLER NAY DE BAN KHONG BI HEURISTIC DAN LOI" - xoa toan bo noi dung trong `results/` de agent khong duoc dinh huong boi du lieu qua khu.
+
+**Outcome:** Da xoa `results/` (13 MB, 881 file: 810 json, 43 csv, 18 log, 10 jsonl) va tao lai empty folder. Khong co file nao trong `results/` bi git track (`results*/` trong `.gitignore`), nen thao tac nay khong the khôi phuc qua git - dang chay o trang thai "khong the undo". Da kiem tra truoc khi xoa: khong co run nao dang ghi vao `results/` (chua ton tai folder `2026-11-24`, server PID 29766 dang `--serve --mail` nen idle), va khong ton tai folder `results_V0` hay bien the khac. `cache/` (45 MB, 124 file, danh sach data fields) da de nguyen - no khong phai ket qua alpha ma la cache sinh lai tu dong boi `main.py`.
+
+**Files touched:**
+- `results/` (da xoa noi dung, tao lai empty folder)
+
+**Open questions:** `cache/` van con 45 MB du lieu data fields cua cac region/universe. Khong phai ket qua alpha nen khong duoc xoa theo yeu cau nay, nhung neu user muon agent khong nhin thay bat ky du lieu lich su nao thi can xoa `cache/` too (regenerate duoc, chi ton thoi gian tai).
+
+**Sentiment:** 5 - thao tac don gian, nhung viec xoa khong the khôi phuc qua git can duoc nói ro trong report.
+## 2026-11-24T06:14:00Z | chat-summary | score: 6
+
+**Request:** "THEM 1 RULE NUA KHONG DE HEURISTIC TU CAC HISTORY DAN LOI. DUNG DI VAO VONG XOAY PHAN TICH VA DANH GIA NGO CUT LAM TON THOI GIAN, LUON LUON HOI Y KIEN CUA TOI NEU BAN NGHI BAN DANG ROI VAO TINH TRANG DO".
+
+**Outcome:** Tao moi `.cursor/rules/19-no-history-heuristic-no-analysis-spiral.mdc` voi 4 phan: (1) "History is not a source of truth about the present" - mot claim tu history la gia thuyet ve QUA KHU, phai verify lai code hien tai truoc khi anh huong den tra loi ve hien tai; khi code va history mau thuan thi code thang; bai kiem 1 dong: "code hien tai co enforce dieu nay hay chi co tai lieuoi no?"; (2) "The analysis spiral" - 7 tin hieu (so turn > yeu cau, findings khong lien quan, doc thu muc khong can, sap tao bang/summary khong ai hoi, plan da co phase 2-3, doc lai de tim goc khac, cong viec khong mo ta duoc bang "thu user hoi") - bat ky 2 tin hieu = DUNG, phai hoi user bang 4 muc (yeu cau / da lam / sap lam / fork: xong bay vs tiep tuc X ton Y) roi DUNG; kem "legitimate long analysis" de khong chan legit; (3) "Report the state, not the process" - mot plan mot phase, progress co so thay vi narrative, khong tao artefact khong ai hoi, khong chay lai test da pass; (4) checklist stop-and-ask 5 cau, trong do "tim thay cai thu vi ngoai pham vi -> bao 1 dong, khui duoi". Cap nhat `RULES-INDEX.md` (precedence vi tri 6, them dong 19) va them cross-reference trong Rule 18 §3.
+
+**Files touched:**
+- `.cursor/rules/19-no-history-heuristic-no-analysis-spiral.mdc` (moi)
+- `.cursor/rules/RULES-INDEX.md`
+- `.cursor/rules/18-audit-before-edit.mdc` (them cross-reference)
+
+**Open questions:** Rule 18 va Rule 19 co phan chong nhau (Rule 19 §2 "stop and ask" vs Rule 02 "default to action"). Da giai quyet bang cach gan Rule 19 precedence cao hon Rule 12 nhung thap hon Rule 04/09 - tranh hop nhat them vao mot file vi chung phuc vu muc tieu khac nhau: Rule 18 la chat luong EDIT, Rule 19 la chat luong THOI GIAN.
+
+**Sentiment:** 6 - quy tac phai dung va dac biet quan trong sau khi user vua xoa 13 MB du lieu history trong `results/`, voi y do agent "khong bi heuristic dan loi".
+## 2026-11-24T06:30:00Z | chat-summary | score: 8
+
+**Request:** "redteam @.cursor/ cac rule co bi loi va mau thuan cho nhau khong" -> "sua toan bo dam bao chung khong mau thuan va thanh thuan tien cho agent code va cung phu hop voi nguoi quan ly la toi".
+
+**Outcome:** Red-team toan bo 19 rule, tim ra **8 mau thuan/sai lech** va sua het. (M1) Rule 12 precedence ghi diary la "opt-in" trong khi Rule 14 noi bat buoc - da doi Rule 12 thanh tro toi Rule 14. (M2) Rule 14 tu mau thuan: trigger 1 "unconditional" vs trigger 2 "user says save diary" - da rut trigger 2 va them quy tac "turn khong doi gi = breadcrumb score 1-3". (M3) Rule 12 precedence thieu 17/18/19 - da dong bo 8 muc voi RULES-INDEX. (M4) Rule 19 "stop and ask" vs Rule 02 "default to action" - da them 2 ngoai le vao Rule 19 §2 va them Exception vao Rule 02. (M5) Rule 11 (main.py style) yeu cau print + try/except trong khi Rule 13 cam - da them phan "Relationship with Rule 13" phan biet FORM (Rule 11) voi PRESENCE (Rule 13). (M6) Rule 18 §3 gan nhan "Broader rule" sai - da viet lai thanh 2 co gate khac nhau. (M7) Rule 09 "delete dead code" vs Rule 05 "mention, don't delete" - da them ngoai le "khi xoa la mot phan cua task". (M8) Rule 09 "snapshot before any non-trivial change" vs Rule 05 "snapshot scope" - da them cum "Snapshot scope". Them 2 ngoai le moi: Rule 02 "verify against current code, not documentation" (Rule 19 §1) va Rule 16 reference code la nguon su that ve API contract (khong phai stale copy). `RULES-INDEX.md` duoc bo sung: bang "Known overlaps and their resolutions" (8 cap), quy trinh quyet dinh 8 buoc, va muc "For the manager" tom tat 3 rule ma nguoi quan ly can.
+
+**Files touched:**
+- `.cursor/rules/RULES-INDEX.md`
+- `.cursor/rules/02-research-behavior.mdc`
+- `.cursor/rules/05-refactoring.mdc`
+- `.cursor/rules/09-research-paper.mdc`
+- `.cursor/rules/11-main-py-style.mdc`
+- `.cursor/rules/12-do-only-what-asked.mdc`
+- `.cursor/rules/14-diary-logging.mdc`
+- `.cursor/rules/16-reference-code-readonly.mdc`
+- `.cursor/rules/18-audit-before-edit.mdc`
+- `.cursor/rules/19-no-history-heuristic-no-analysis-spiral.mdc`
+
+**Open questions:** Rule 18 va Rule 19 van la hai file tach biet du chung chu de (history + past-data). Neu agent doc chi INDEX thi duoc, nhung doc ca hai thi co mot phan trung lap. Chua gop vi gop se lam 2 file rat dai; da ghi ro phan nao la cua rule nao trong INDEX.
+
+**Sentiment:** 8 - 8 mau thuan co that deu la loai "agent se tu hieu sai neu doc ky" va deu duoc sua bang cach viet ro quyet dinh, khong phai bang cach xoa.

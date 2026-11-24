@@ -1,46 +1,37 @@
-from Functions.auth.session_guard import SessionGuard
-from Functions.submit.simulation_registry import SimulationRegistry
-from Functions.submit.dispatcher import SubmitDispatcher
-from Functions.submit.quota import SubmitQuota
-from Functions import constants as const
-"""The thirteen scenarios of the submit pipeline, each one an independent run.
+"""The scenarios of the simulation pipeline, each one an independent run.
 
-Every test asserts the same five things, whatever the scenario:
+Every test asserts the same three things, whatever the scenario:
 
 1. one row per alpha, in the right file;
 2. every row has a `simulated_at` and a `reason`;
-3. the `outcome` matches the file that holds it;
-4. the number of lines of the quota log equals the number of `submitted` rows;
-5. the alpha was not submitted twice (the mock counts the POSTs).
+3. the `outcome` matches the file that holds it.
 
-Assertions 4 and 5 are the ones that catch the expensive errors: a quota
-slot that leaks, or a submit retried on a 429 — on the real platform those
-errors can no longer be detected afterwards, the alpha is already in.
+The project does NOT submit: the alphas the platform judges good are
+written down in success_submit.csv and the operator submits them by hand.
 """
 
 import csv
 import threading
 from datetime import datetime
 
-import pytest
 import requests
+
+from Functions.auth.session_guard import SessionGuard
+from Functions.submit.simulation_registry import SimulationRegistry
+from Functions.submit.dispatcher import SubmitDispatcher
+from Functions import constants as const
 
 from conftest import (
     FakeLogin,
     all_rows,
-    quota_log_lines,
     read_rows,
     run_dispatcher,
 )
 
 CSVS = {
-    "submitted": "success_submit.csv",
-    "no_quota": "submitable.csv",
-    "submit_throttled": "submitable.csv",
-    "submit_error": "submitable.csv",
-    "submit_indeterminate": "submitable.csv",
+    "passed_check": "success_submit.csv",
     "measurement_error": "submitable.csv",
-    "policy_drift": "passcheck_unsubmitable.csv",
+    "check_error": "submitable.csv",
     "check_failed": "potential_submit.csv",
     "sharpe_below_threshold": "failed_submit.csv",
     "sharpe_negative": "failed_submit.csv",
@@ -50,13 +41,13 @@ CSVS = {
 
 
 def assert_invariants(results_dir, mock, expected_outcomes):
-    """The five assertions that every scenario has to satisfy."""
+    """The three assertions that every scenario has to satisfy."""
     rows = all_rows(results_dir)
     assert len(rows) == sum(expected_outcomes.values())
 
     for row in rows:
         assert row["simulated_at"], "every row has to carry the simulate time"
-        assert row["reason"], "every row has to say why it was not submitted"
+        assert row["reason"], "every row has to say what happened to it"
         assert row["outcome"] in CSVS
         # The file that holds the row is the one the outcome maps to.
         expected_file = CSVS[row["outcome"]]
@@ -68,84 +59,26 @@ def assert_invariants(results_dir, mock, expected_outcomes):
         matching = [r for r in rows if r["outcome"] == outcome]
         assert len(matching) == count, f"{outcome}: expected {count}, got {len(matching)}"
 
-    assert quota_log_lines(results_dir) == len(
-        [r for r in rows if r["outcome"] == "submitted"]
-    )
 
-    # No alpha was submitted twice. The count of the POSTs is not the count
-    # of the submitted rows: a rejected submission was POSTed too, it just
-    # did not land. What must never happen is the same alpha being POSTed
-    # twice.
-    submit_paths = [p for p in mock.paths("POST") if p.endswith("/submit")]
-    alpha_ids = [p.split("/")[2] for p in submit_paths]
-    assert len(alpha_ids) == len(set(alpha_ids)), f"an alpha was submitted twice: {submit_paths}"
-    # Every submitted row has its own POST.
-    for row in rows:
-        if row["outcome"] == "submitted":
-            assert f"/alphas/{row['alpha_id']}/submit" in submit_paths
-
-
-def test_submit_success(mock_brain, dispatcher, results_dir):
-    """The plain path: simulation, check passes, the platform accepts."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8}
+def test_the_alpha_passes_every_check(mock_brain, dispatcher, results_dir):
+    """The plain path: simulation, check passes, the alpha is written down."""
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
-    assert_invariants(results_dir, mock_brain, {"submitted": 1})
+    assert_invariants(results_dir, mock_brain, {"passed_check": 1})
     row = read_rows(results_dir / "success_submit.csv")[0]
     assert row["submittable"] == "True"
     assert row["sharpe"] == "1.8"
     assert row["alpha_id"]
     assert mock_brain.count("PATCH", "/alphas/") == 1
-
-
-def test_submit_quota_403(mock_brain, dispatcher, results_dir):
-    """403 REGULAR_SUBMISSION is a system error: the alpha stays submittable."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "quota_403",
-                        "sharpe": 1.8}
-
-    run_dispatcher(dispatcher, items=1)
-
-    assert_invariants(results_dir, mock_brain, {"no_quota": 1})
-    row = read_rows(results_dir / "submitable.csv")[0]
-    assert row["submittable"] == "True"
-    assert "REGULAR_SUBMISSION" in row["failed_checks"]
-    # A 403 does not consume quota: the alpha never reached the platform.
-    assert quota_log_lines(results_dir) == 0
-
-
-def test_submit_policy_403(mock_brain, dispatcher, results_dir):
-    """403 with another check is a policy change: its own file."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "policy_403",
-                        "sharpe": 1.8}
-
-    run_dispatcher(dispatcher, items=1)
-
-    assert_invariants(results_dir, mock_brain, {"policy_drift": 1})
-    row = read_rows(results_dir / "passcheck_unsubmitable.csv")[0]
-    assert row["submittable"] == "True"
-    assert "SELF_CORRELATION" in row["failed_checks"]
-    assert "REGULAR_SUBMISSION" not in row["failed_checks"]
-    assert quota_log_lines(results_dir) == 0
-
-
-def test_submit_throttled_429(mock_brain, dispatcher, results_dir):
-    """429 is a congested platform, not a broken alpha."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "throttled_429",
-                        "sharpe": 1.8}
-
-    run_dispatcher(dispatcher, items=1)
-
-    assert_invariants(results_dir, mock_brain, {"submit_throttled": 1})
-    row = read_rows(results_dir / "submitable.csv")[0]
-    assert row["submittable"] == "True"
-    assert quota_log_lines(results_dir) == 0
+    # The project does not submit: no POST /submit ever went out.
+    assert mock_brain.count("POST", "/alphas/") == 0
 
 
 def test_check_failed(mock_brain, dispatcher, results_dir):
     """A failing check means the alpha itself is wrong."""
-    mock_brain.plan = {"simulate": "ok", "check": "fail_correlation", "submit": "ok",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "check": "fail_correlation", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -153,13 +86,15 @@ def test_check_failed(mock_brain, dispatcher, results_dir):
     row = read_rows(results_dir / "potential_submit.csv")[0]
     assert row["submittable"] == "False"
     assert "SELF_CORRELATION" in row["failed_checks"]
-    # It is never submitted: the platform would refuse it anyway.
-    assert mock_brain.count("POST", "/alphas/") == 0
+    # The description is attached to the alphas that are KEPT for another
+    # try. A check FAIL means the alpha is wrong and has to be rebuilt, so
+    # no description is patched onto it.
+    assert mock_brain.count("PATCH", "/alphas/") == 0
 
 
 def test_sharpe_negative(mock_brain, dispatcher, results_dir):
     """A sharpe below -1.25 is the wrong sign: the reverse is queued."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok", "sharpe": -2.0}
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": -2.0}
 
     reverse = {
         "payload": {"type": "REGULAR", "settings": {},
@@ -173,17 +108,17 @@ def test_sharpe_negative(mock_brain, dispatcher, results_dir):
 
     # The original is written down as wrong-signed, and its reverse (the
     # same signal negated, so the sharpe flips sign) comes out with a
-    # positive sharpe and is submitted.
+    # positive sharpe and passes the checks.
     assert_invariants(results_dir, mock_brain,
-                      {"sharpe_negative": 1, "submitted": 1})
+                      {"sharpe_negative": 1, "passed_check": 1})
     reverse_row = read_rows(results_dir / "success_submit.csv")[0]
     assert reverse_row["source"] == "reverse"
     assert float(reverse_row["sharpe"]) > 0
 
 
 def test_sharpe_below_threshold(mock_brain, dispatcher, results_dir):
-    """A sharpe inside the band is not eligible for submission."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 0.5}
+    """A sharpe inside the band is not eligible."""
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 0.5}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -195,8 +130,7 @@ def test_sharpe_below_threshold(mock_brain, dispatcher, results_dir):
 
 def test_simulation_http_error(mock_brain, dispatcher, results_dir):
     """A failing POST leaves a row without an alpha_id."""
-    mock_brain.plan = {"simulate": "http_500", "check": "pass", "submit": "ok",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "http_500", "check": "pass", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -207,42 +141,16 @@ def test_simulation_http_error(mock_brain, dispatcher, results_dir):
     assert "500" in row["reason"]
 
 
-def test_quota_blocks_fifth(mock_brain, dispatcher, results_dir):
-    """Five alphas, four of them submitted: the fifth has no quota left."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8}
-
-    run_dispatcher(dispatcher, items=5)
-
-    assert_invariants(results_dir, mock_brain, {"submitted": 4, "no_quota": 1})
-    assert quota_log_lines(results_dir) == 4
-    # The fifth alpha never got a POST: the quota was checked first.
-    assert mock_brain.count("POST", "/alphas/") == 4
-
-
-def test_submit_async_201(mock_brain, dispatcher, results_dir):
-    """201 means accepted: the verdict comes from the long poll."""
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "async_201",
-                        "sharpe": 1.8, "submit_retry_after": 0}
-
-    run_dispatcher(dispatcher, items=1)
-
-    assert_invariants(results_dir, mock_brain, {"submitted": 1})
-    assert quota_log_lines(results_dir) == 1
-    # The poll happened: the verdict was waited for.
-    assert mock_brain.count("GET", "/alphas/") >= 2
-
-
 def test_session_401_triggers_single_relogin(mock_brain, results_dir):
-    """One 401 costs exactly one re-login, and the alpha is still submitted."""
-    mock_brain.plan = {"simulate": "session_401_once", "check": "pass", "submit": "ok",
-                        "sharpe": 1.8}
+    """One 401 costs exactly one re-login, and the alpha is still measured."""
+    mock_brain.plan = {"simulate": "session_401_once", "check": "pass", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     dispatcher = SubmitDispatcher(guard, slots=1)
 
     run_dispatcher(dispatcher, items=1)
 
-    assert_invariants(results_dir, mock_brain, {"submitted": 1})
+    assert_invariants(results_dir, mock_brain, {"passed_check": 1})
     assert login.get_session_calls == 1
     assert guard.refresh_count == 1
     assert not dispatcher.session_dead
@@ -250,8 +158,7 @@ def test_session_401_triggers_single_relogin(mock_brain, results_dir):
 
 def test_second_401_stops_run(mock_brain, results_dir):
     """A permanent 401 stops the run instead of spamming the login."""
-    mock_brain.plan = {"simulate": "session_401_always", "check": "pass", "submit": "ok",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "session_401_always", "check": "pass", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     dispatcher = SubmitDispatcher(guard, slots=1)
@@ -261,14 +168,13 @@ def test_second_401_stops_run(mock_brain, results_dir):
     assert dispatcher.session_dead
     assert login.get_session_calls == 1
     assert guard.dead
-    # Nothing was submitted, and no alpha was invented.
+    # Nothing was measured, and no alpha was invented.
     assert all_rows(results_dir) == []
 
 
 def test_persona_timeout_stops_run(mock_brain, results_dir):
     """A persona that cannot be verified stops the run at once."""
-    mock_brain.plan = {"simulate": "session_401_always", "check": "pass", "submit": "ok",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "session_401_always", "check": "pass", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url, session_available=False)
     guard = SessionGuard(login, requests.Session())
     dispatcher = SubmitDispatcher(guard, slots=1)
@@ -288,12 +194,11 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
     The mock holds every simulation back for a different time (0.1 s .. 2.0 s),
     so the three slots come back at different moments and the ordering of the
     results is not the ordering of the queue. That is what the assertions
-    below are about: nothing is lost, nothing is written twice, and the quota
-    is not overspent.
+    below are about: nothing is lost, nothing is written twice.
     """
     delays = [0.1, 0.5, 1.0, 1.5, 2.0] * 2
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8,
+        "simulate": "ok", "check": "pass", "sharpe": 1.8,
         # The key is the index of the simulation, in the order it was posted.
         "response_delay": {str(i): d for i, d in enumerate(delays)},
     }
@@ -331,9 +236,9 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
     # -- 2. Every row is complete and consistent.
     for row in rows:
         assert row["simulated_at"], "every row has to carry the simulate time"
-        assert row["reason"], "every row has to say why it was not submitted"
+        assert row["reason"], "every row has to say what happened to it"
         assert row["alpha_id"], "every row has to carry its alpha id"
-        assert row["outcome"] in ("submitted", "no_quota")
+        assert row["outcome"] == "passed_check"
         assert row["source"] == "original"
         assert row["sharpe"] == "1.8"
         assert row["submittable"] == "True"
@@ -360,16 +265,7 @@ def test_variable_response_times(mock_brain, dispatcher, results_dir):
             f"{name}: the file holds a fragment"
         )
 
-    # -- 4. The quota is not overspent: 10 alphas, 4 of them submitted.
-    assert_invariants(results_dir, mock_brain, {"submitted": 4, "no_quota": 6})
-    assert quota_log_lines(results_dir) == 4
-
-    # -- 5. No alpha was submitted twice.
-    submit_paths = [p for p in mock_brain.paths("POST") if p.endswith("/submit")]
-    assert len(submit_paths) == len(set(submit_paths))
-    assert len(submit_paths) == 4
-
-    # -- 6. The simulation ran once per alpha: no alpha was simulated twice.
+    # -- 4. The simulation ran once per alpha: no alpha was simulated twice.
     sim_paths = mock_brain.paths("POST")
     assert len([p for p in sim_paths if p == "/simulations"]) == 10
 
@@ -382,17 +278,14 @@ def test_check_endpoint_unreachable_is_a_system_error(mock_brain, dispatcher, re
     potential_submit.csv ("the alpha itself is wrong"), or the report would
     tell the reader to fix an expression that is perfectly fine.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "http_500", "submit": "ok",
-                        "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "check": "http_500", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
-    assert_invariants(results_dir, mock_brain, {"submit_error": 1})
+    assert_invariants(results_dir, mock_brain, {"check_error": 1})
     row = read_rows(results_dir / "submitable.csv")[0]
     assert row["submittable"] == ""      # the check was never reached
-    # The alpha was never submitted: the verdict was unknown.
     assert mock_brain.count("POST", "/alphas/") == 0
-    assert quota_log_lines(results_dir) == 0
 
 
 def test_alpha_created_at_is_not_before_simulated_at(mock_brain, dispatcher, results_dir):
@@ -404,7 +297,7 @@ def test_alpha_created_at_is_not_before_simulated_at(mock_brain, dispatcher, res
     the client asked for it — the two columns would not describe the same
     event.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8}
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8}
 
     run_dispatcher(dispatcher, items=1)
 
@@ -422,8 +315,8 @@ def test_registry_claim_gives_the_alpha_to_one_slot_only():
 
     The recovery sweep and the slot that owns the simulation can see the
     same finished simulation at the same moment. Without the claim, the
-    alpha would be measured, checked and submitted twice — two submissions
-    of the same alpha, and one more quota slot spent.
+    alpha would be measured and checked twice, and the report would hold
+    two rows for one alpha.
     """
     registry = SimulationRegistry()
     item = {"progress_url": "http://x/simulations/1"}
@@ -434,37 +327,6 @@ def test_registry_claim_gives_the_alpha_to_one_slot_only():
     # The second one finds nothing left to take.
     assert registry.complete("http://x/simulations/1") is False
     assert registry.pending_items() == []
-
-
-def test_quota_reserve_is_exclusive():
-    """`reserve()` counts the in-flight submissions, so three slots cannot overshoot."""
-    quota = SubmitQuota(path="/tmp/quota-test.log", daily=4)
-    quota.path.unlink(missing_ok=True)
-
-    reserved = [quota.reserve() for _ in range(6)]
-    assert sum(reserved) == 4, "more than 4 submissions were reserved"
-    assert quota.remaining() == 0
-    # The ones that were not reserved did not take a slot.
-    quota.release()
-    assert quota.reserve() is True
-    assert quota.remaining() == 0
-
-
-def test_a_quota_log_line_that_was_cut_in_half_is_skipped(tmp_path):
-    """A torn line of the quota log must not break the counter.
-
-    The log is appended, and a run that was killed while it was writing
-    leaves a fragment of a timestamp behind. That fragment cannot be read
-    as a timestamp, so it cannot be counted either — but it must not stop
-    the quota of every later run of the day from being counted.
-    """
-    path = tmp_path / "submit_quota.log"
-    now = datetime.now(const.TZ).isoformat(timespec="seconds")
-    path.write_text(f"{now}\n2026-11-13T10:0")
-    quota = SubmitQuota(path=path, daily=4)
-
-    assert quota.used() == 1
-    assert quota.remaining() == 3
 
 
 def test_refresh_does_not_stop_the_run_when_the_session_was_already_replaced():
@@ -508,18 +370,17 @@ def test_refresh_stops_the_run_when_the_token_was_revoked():
 
 
 # ---------------------------------------------------------------------------
-# The stress tests: eight negative scenarios.
+# The stress tests: negative scenarios.
 #
-# The thirteen scenarios above test the branches in isolation — one alpha,
-# one outcome. The scenarios below test the branches under load: ten alphas
-# at once, mixed outcomes, a session that dies in the middle of the run, a
+# The scenarios above test the branches in isolation — one alpha, one
+# outcome. The scenarios below test the branches under load: ten alphas at
+# once, mixed outcomes, a session that dies in the middle of the run, a
 # platform that stops answering. The failure mode they hunt is not a crash
-# but a MISCLASSIFICATION: an alpha in the wrong file, a quota slot that
-# leaks, a run that stops when it should not (or the other way round).
+# but a MISCLASSIFICATION: an alpha in the wrong file, a run that stops
+# when it should not (or the other way round).
 #
-# Every one of them leans on the same five invariants of `assert_invariants`:
-# one row per alpha, the outcome matches the file, the quota log holds one
-# line per submitted alpha, and no alpha is submitted twice.
+# Every one of them leans on the same invariants of `assert_invariants`:
+# one row per alpha, the outcome matches the file.
 # ---------------------------------------------------------------------------
 
 
@@ -527,7 +388,7 @@ def _indexed_items(count):
     """`count` items whose expression carries its own index.
 
     The index is what the mock uses to tell the alphas apart, so a
-    scenario can say "alpha 3 gets a policy 403" and mean the same alpha
+    scenario can say "alpha 3 is wrong-signed" and mean the same alpha
     whatever the order the three slots happen to take the queue in.
     """
     items = []
@@ -558,28 +419,15 @@ def _run_items(dispatcher, items, timeout=60):
     return drained
 
 
-def _open_quota(dispatcher, daily=20):
-    """Raise the daily quota of this dispatcher.
-
-    The production quota is 4 submissions a day. A scenario that submits
-    five alphas on purpose would hit that limit and the fifth alpha would
-    land in `no_quota` — a correct decision, but not the one the scenario
-    is about. The quota has its own scenario (test_quota_blocks_fifth).
-    """
-    dispatcher.quota.daily = daily
-
-
 def test_all_check_fail(mock_brain, dispatcher, results_dir):
-    """Every alpha fails GET /check: nothing is submittable, nothing is posted.
+    """Every alpha fails GET /check: nothing is good, everything is written down.
 
-    The check endpoint is the gate in front of the submit step. When it
-    says FAIL for every alpha, the run must produce ten rows in
-    potential_submit.csv ("the alpha itself is wrong"), zero submissions
-    and an empty quota log — a check FAIL must never be read as a quota
-    problem, and a quota problem must never be read as a check FAIL.
+    When the check endpoint says FAIL for every alpha, the run must produce
+    ten rows in potential_submit.csv ("the alpha itself is wrong") — a
+    check FAIL must never be read as a system error.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
-                        "sharpe": 1.8, "all_check_fail": True}
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": 1.8,
+                        "all_check_fail": True}
 
     _run_items(dispatcher, _indexed_items(10))
 
@@ -587,109 +435,38 @@ def test_all_check_fail(mock_brain, dispatcher, results_dir):
     rows = read_rows(results_dir / "potential_submit.csv")
     assert len(rows) == 10
     assert all(r["submittable"] == "False" for r in rows)
-    # The submit step was never reached: no PATCH, no POST /submit.
-    assert mock_brain.count("POST", "/alphas/") == 0
-    assert mock_brain.count("PATCH", "/alphas/") == 0
-    assert quota_log_lines(results_dir) == 0
-
-
-def test_all_policy_drift_403(mock_brain, dispatcher, results_dir):
-    """Every submit is refused with a policy check: ten rows of policy drift.
-
-    The alpha passed the check but the platform refuses it at submit time
-    with a check that is not about quota — the policy changed between the
-    two calls. This is the group that must be kept in its own file: these
-    alphas are good, they just do not fit the policy any more, and
-    reporting them as "no quota" would hide a policy change behind a
-    counter.
-    """
-    mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8,
-        "all_403_policy": True,
-        "policy_checks": ["SELF_CORRELATION", "PROD_CORRELATION", "IS_LADDER_SHARPE"],
-    }
-
-    _run_items(dispatcher, _indexed_items(10))
-
-    assert_invariants(results_dir, mock_brain, {"policy_drift": 10})
-    rows = read_rows(results_dir / "passcheck_unsubmitable.csv")
-    assert len(rows) == 10
-    # The names of the failing checks are carried in the row — that is what
-    # tells the reader WHICH policy changed.
-    for row in rows:
-        assert "SELF_CORRELATION" in row["failed_checks"]
-        assert "PROD_CORRELATION" in row["failed_checks"]
-        assert "IS_LADDER_SHARPE" in row["failed_checks"]
-        # A policy drift is not a quota problem.
-        assert "REGULAR_SUBMISSION" not in row["failed_checks"]
-    # A 403 does not consume quota: the alpha never reached the platform.
-    assert quota_log_lines(results_dir) == 0
 
 
 def test_mixed_outcomes(mock_brain, results_dir):
-    """Ten alphas, four different outcomes at the same time.
+    """Ten alphas, three different outcomes at the same time.
 
-    The interesting part is the quota: three alphas are submitted, three
-    hit the quota 403 and three are policy drifts, and only the three real
-    submissions may consume a quota slot. The quota log has to hold
-    exactly three lines, and the three alphas that failed on quota must
-    not have consumed one.
-
-    THE ORDER MATTERS, and it is not a detail of the test: a 403
-    REGULAR_SUBMISSION is a GLOBAL condition of the platform, so the
-    client marks the quota as exhausted and stops submitting for the rest
-    of the run (do not spam 403). Every alpha after that point is
-    classified `no_quota` from the local counter and never reaches the
-    submit step — it can therefore never be observed as a policy drift.
-
-    So the policy-drift alphas are submitted FIRST, while the quota is
-    still there, and the quota-403 alphas come after. Both verdicts are
-    then observable in one run, which is what this scenario is about: the
-    classifier tells "the quota is gone" from "the policy changed" apart.
-    One slot is used so the order of the queue is the order of the
-    verdicts — with three slots the two groups would interleave and the
-    verdict of the first quota 403 would swallow the rest.
+    The interesting part is that the classifier tells the branches apart:
+    the alphas whose check passes, the alphas whose check fails and the
+    alpha that is not good enough are in three different files.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8,
+        "simulate": "ok", "check": "pass", "sharpe": 1.8,
         "by_index": {
-            # The policy drifts: submitted while there is still quota.
-            3: {"submit": "policy_403"},
-            4: {"submit": "policy_403"},
-            5: {"submit": "policy_403"},
-            # The quota is exhausted here. The first one gets the 403 from
-            # the platform; the two after it are stopped by the local
-            # counter, which is what "the platform says there is no quota
-            # left" means for the rest of the run.
-            6: {"submit": "quota_403"},
-            7: {"submit": "quota_403"},
-            8: {"submit": "quota_403"},
+            3: {"check": "fail_correlation"},
+            4: {"check": "fail_correlation"},
+            5: {"check": "fail_correlation"},
         },
-        # The ninth alpha is wrong-signed in the sense of "not good enough":
-        # its sharpe is -1.0, which is ABOVE the reverse threshold of -1.25,
-        # so it is not wrong-signed (a reverse would not help) — it is just
-        # not submittable. It lands in failed_submit.csv.
+        # The tenth alpha is not good enough: its sharpe is -1.0, which is
+        # ABOVE the reverse threshold of -1.25, so it is not wrong-signed
+        # (a reverse would not help) — it is just not eligible. It lands
+        # in failed_submit.csv.
         "sharpe_by_index": {9: -1.0},
     }
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     dispatcher = SubmitDispatcher(guard, slots=1)
-    # The quota is raised so that the `no_quota` rows come from the
-    # platform's 403 and not from the local daily limit of 4.
-    _open_quota(dispatcher)
 
     _run_items(dispatcher, _indexed_items(10))
 
     assert_invariants(results_dir, mock_brain,
-                      {"submitted": 3, "no_quota": 3, "policy_drift": 3,
+                      {"passed_check": 6, "check_failed": 3,
                        "sharpe_below_threshold": 1})
-    # Only the three real submissions consumed a quota slot.
-    assert quota_log_lines(results_dir) == 3
-    # The not-good-enough alpha never reached the submit step, and the
-    # three no-quota alphas never reached it either (except the first one).
-    assert mock_brain.count("POST", "/alphas/") == 7
-    # The platform exhausted the quota, so the client stopped submitting.
-    assert dispatcher.quota._platform_exhausted
+    assert mock_brain.count("POST", "/alphas/") == 0
 
 
 def test_session_401_then_recover(mock_brain, results_dir):
@@ -698,23 +475,19 @@ def test_session_401_then_recover(mock_brain, results_dir):
     The alpha whose poll got the 401 is NOT simulated again — the
     simulation is still running on the server, so the client polls the
     SAME progress url with the new session and takes the alpha that comes
-    out of it. If it posted a second time it would create a second alpha
-    and spend a second quota slot on the same signal.
+    out of it. If it posted a second time it would create a second alpha.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8,
+        "simulate": "ok", "check": "pass", "sharpe": 1.8,
         "session_401_at_poll": 2,
     }
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     dispatcher = SubmitDispatcher(guard, slots=1)
-    # The quota is raised: this scenario is about the session, not about
-    # the daily limit of 4 submissions.
-    _open_quota(dispatcher)
 
     _run_items(dispatcher, _indexed_items(5))
 
-    assert_invariants(results_dir, mock_brain, {"submitted": 5})
+    assert_invariants(results_dir, mock_brain, {"passed_check": 5})
     # Exactly one re-login was spent.
     assert login.get_session_calls == 1
     assert guard.refresh_count == 1
@@ -722,7 +495,6 @@ def test_session_401_then_recover(mock_brain, results_dir):
     assert not dispatcher.session_dead
     # The interrupted simulation was polled again, not posted again.
     assert mock_brain.count("POST", "/simulations") == 5
-    assert quota_log_lines(results_dir) == 5
 
 
 def test_session_401_then_dead(mock_brain, results_dir):
@@ -730,13 +502,13 @@ def test_session_401_then_dead(mock_brain, results_dir):
 
     The platform allows 25 logins a day, so a persona that cannot be
     verified is NOT something to retry. The guard has used its one
-    re-login, so the run stops. The alphas that were already submitted
+    re-login, so the run stops. The alphas that were already measured
     keep their rows; the ones that were still queued are not processed —
     and, crucially, they are not written down as failures either, because
     nothing is known about them.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8,
+        "simulate": "ok", "check": "pass", "sharpe": 1.8,
         "session_401_at_poll": 2,
         "persona_fail": True,
     }
@@ -762,14 +534,12 @@ def test_session_401_then_dead(mock_brain, results_dir):
     assert guard.persona_failed
     # One re-login was spent and it failed.
     assert login.get_session_calls == 1
-    # The two alphas before the dead one were submitted.
-    assert_invariants(results_dir, mock_brain, {"submitted": 2})
-    assert quota_log_lines(results_dir) == 2
-    # The three after it were never processed — no row, no quota, no
-    # submit.
-    assert mock_brain.count("POST", "/alphas/") == 2
+    # The two alphas before the dead one were measured.
+    assert_invariants(results_dir, mock_brain, {"passed_check": 2})
+    # The three after it were never processed — no row.
+    assert mock_brain.count("POST", "/alphas/") == 0
     # The log says WHY the run stopped: the persona is a human problem.
-    log_text = (results_dir / "submitted_alphas.jsonl").read_text()
+    log_text = (results_dir / "measured_alphas.jsonl").read_text()
     assert "Persona verification failed" in log_text
 
 
@@ -781,13 +551,9 @@ def test_all_reverse_sharpe(mock_brain, dispatcher, results_dir):
     reverses, and the reverse of a reverse is wrong-signed again — the
     queue must not grow without bound. The mock negates the sharpe of a
     reverse payload, so the reverse of a negative sharpe comes out
-    positive and is submitted.
+    positive and passes the checks.
     """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
-                        "sharpe": -2.0}
-    # Five reverses have to be submitted: the quota is raised so the daily
-    # limit of 4 does not interfere.
-    _open_quota(dispatcher)
+    mock_brain.plan = {"simulate": "ok", "check": "pass", "sharpe": -2.0}
 
     items = _indexed_items(5)
     for item in items:
@@ -802,21 +568,20 @@ def test_all_reverse_sharpe(mock_brain, dispatcher, results_dir):
 
     _run_items(dispatcher, items)
 
-    # Five originals (wrong-signed) + five reverses (positive, submitted).
+    # Five originals (wrong-signed) + five reverses (positive, good).
     assert_invariants(results_dir, mock_brain,
-                      {"sharpe_negative": 5, "submitted": 5})
+                      {"sharpe_negative": 5, "passed_check": 5})
     failed = read_rows(results_dir / "failed_submit.csv")
     assert len(failed) == 5
     assert all(r["outcome"] == "sharpe_negative" for r in failed)
     assert all(r["source"] == "original" for r in failed)
-    submitted = read_rows(results_dir / "success_submit.csv")
-    assert len(submitted) == 5
-    assert all(r["source"] == "reverse" for r in submitted)
+    passed = read_rows(results_dir / "success_submit.csv")
+    assert len(passed) == 5
+    assert all(r["source"] == "reverse" for r in passed)
     # The reverse of a negative sharpe is positive: the sign really flips.
-    assert all(float(r["sharpe"]) > 0 for r in submitted)
+    assert all(float(r["sharpe"]) > 0 for r in passed)
     # Ten alphas in all: five originals and five reverses.
     assert mock_brain.count("POST", "/simulations") == 10
-    assert quota_log_lines(results_dir) == 5
 
 
 def test_reverse_alpha_priority_queue(mock_brain, results_dir):
@@ -836,11 +601,11 @@ def test_reverse_alpha_priority_queue(mock_brain, results_dir):
     3. the dequeue must hand out the reverse first, then alpha 2.
 
     The two alphas are put back on their queues afterwards, so the run
-    finishes the whole pipeline: the outcomes, the quota and the order of
-    the submissions are checked on the real rows.
+    finishes the whole pipeline: the outcomes and the order of the
+    simulations are checked on the real rows.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "submit": "ok",
+        "simulate": "ok", "check": "pass",
         "sharpe": 1.8,
         # Alpha 1 (the number inside its expression) is the wrong-signed one.
         "sharpe_by_index": {1: -2.0},
@@ -926,21 +691,21 @@ def test_reverse_alpha_priority_queue(mock_brain, results_dir):
     stop_event.set()
     thread.join(timeout=60)
 
-    # -- 4. The outcome of every alpha, and the quota.
-    assert_invariants(results_dir, mock_brain, {"sharpe_negative": 1, "submitted": 2})
+    # -- 4. The outcome of every alpha.
+    assert_invariants(results_dir, mock_brain, {"sharpe_negative": 1, "passed_check": 2})
     failed = read_rows(results_dir / "failed_submit.csv")
     assert len(failed) == 1
     assert failed[0]["outcome"] == "sharpe_negative"
     assert failed[0]["source"] == "original"
     assert float(failed[0]["sharpe"]) < const.REVERSE_SHARPE_THRESHOLD
 
-    # -- 5. The submission order: the reverse was submitted BEFORE alpha 2.
-    submitted = read_rows(results_dir / "success_submit.csv")
-    assert [r["source"] for r in submitted] == ["reverse", "original"]
-    assert [r["expression"] for r in submitted] == [
+    # -- 5. The simulation order: the reverse was simulated BEFORE alpha 2.
+    passed = read_rows(results_dir / "success_submit.csv")
+    assert [r["source"] for r in passed] == ["reverse", "original"]
+    assert [r["expression"] for r in passed] == [
         "reverse(add(field_1, b))", "add(field_2, b)",
     ]
-    assert float(submitted[0]["sharpe"]) > 0, "the sign of the reverse did not flip"
+    assert float(passed[0]["sharpe"]) > 0, "the sign of the reverse did not flip"
 
     # The same order, seen from the platform side: the simulations were
     # posted in the order the queue was served.
@@ -955,10 +720,6 @@ def test_reverse_alpha_priority_queue(mock_brain, results_dir):
         "add(field_2, b)",
     ], f"the reverse did not jump ahead of the normal alpha: {sim_codes}"
 
-    # -- 6. The quota: two real submissions, two lines in the quota log.
-    assert quota_log_lines(results_dir) == 2
-    assert dispatcher.quota.remaining() == const.SUBMIT_DAILY_QUOTA - 2
-
 
 def test_poll_timeout(mock_brain, dispatcher, results_dir):
     """The platform stops answering the poll: the slot must not hang.
@@ -972,7 +733,7 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
     failed_submit.csv (a verdict on the alpha).
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8,
+        "simulate": "ok", "check": "pass", "sharpe": 1.8,
         # Alpha 2 and 3 take longer to simulate than the poll timeout.
         "alpha_delay": {2: 10.0, 3: 10.0},
         "poll_timeout": {2: 0.5, 3: 0.5},
@@ -987,14 +748,12 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
         const.SUBMIT_POLL_TIMEOUT_SECONDS = original
 
     assert_invariants(results_dir, mock_brain,
-                      {"submitted": 3, "submit_error": 2})
+                      {"passed_check": 3, "measurement_error": 2})
     errors = read_rows(results_dir / "submitable.csv")
     assert len(errors) == 2
     assert all("timeout" in r["reason"].lower() for r in errors)
     # The platform logged the timeout.
     assert len(mock_brain.events_of("Timeout")) == 2
-    # A timeout does not consume quota.
-    assert quota_log_lines(results_dir) == 3
 
 
 def test_platform_metrics_error(mock_brain, dispatcher, results_dir):
@@ -1003,57 +762,25 @@ def test_platform_metrics_error(mock_brain, dispatcher, results_dir):
     A NaN sharpe compares False with every threshold, so a client that
     only compares would let it through as if it were a good alpha. A
     missing turnover means the measurement is incomplete. Neither is a
-    verdict on the alpha, so neither alpha may be submitted — and both
-    must be reported as a SYSTEM error (submitable.csv, "try again
-    tomorrow"), not as a broken alpha.
+    verdict on the alpha, so neither alpha may be filed as good — and
+    both must be reported as a SYSTEM error (submitable.csv), not as a
+    broken alpha.
     """
     mock_brain.plan = {
-        "simulate": "ok", "check": "pass", "submit": "ok", "sharpe": 1.8,
+        "simulate": "ok", "check": "pass", "sharpe": 1.8,
         "metrics_error": {0: "NaN", 1: "null"},
     }
 
     _run_items(dispatcher, _indexed_items(5))
 
     # The two broken alphas are system errors, the three healthy ones are
-    # submitted.
+    # good.
     assert_invariants(results_dir, mock_brain,
-                      {"submit_error": 2, "submitted": 3})
+                      {"check_error": 2, "passed_check": 3})
     errors = read_rows(results_dir / "submitable.csv")
     assert len(errors) == 2
-    # Neither broken alpha was submitted.
-    submitted_ids = {r["alpha_id"] for r in read_rows(results_dir / "success_submit.csv")}
+    # Neither broken alpha was filed as good.
+    passed_ids = {r["alpha_id"] for r in read_rows(results_dir / "success_submit.csv")}
     for row in errors:
-        assert row["alpha_id"] not in submitted_ids
-        assert row["outcome"] == "submit_error"
-    assert quota_log_lines(results_dir) == 3
-
-
-def test_a_platform_that_never_gives_a_verdict_does_not_hold_the_slot(mock_brain,
-                                                                    dispatcher,
-                                                                    results_dir):
-    """The submit poll is bounded: a platform that never answers must not hang.
-
-    The platform answers 503 while the submission is being processed, and
-    it answers 503 for as long as it likes when the submit system is
-    congested. A client that polls for ever holds the submit slot for
-    ever: the queue stops moving and the run never finishes.
-    """
-    mock_brain.plan = {"simulate": "ok", "check": "pass", "submit": "never_verdict",
-                        "sharpe": 1.8, "submit_retry_after": 0}
-
-    original = const.SUBMIT_VERDICT_TIMEOUT_SECONDS
-    const.SUBMIT_VERDICT_TIMEOUT_SECONDS = 2
-    try:
-        run_dispatcher(dispatcher, items=1, timeout=30)
-    finally:
-        const.SUBMIT_VERDICT_TIMEOUT_SECONDS = original
-
-    # The alpha is a system error: the platform may well have taken it.
-    rows = read_rows(results_dir / "submitable.csv")
-    assert len(rows) == 1
-    assert rows[0]["outcome"] == "submit_error"
-    assert "timeout" in rows[0]["reason"].lower()
-    # A timeout is NOT a confirmed success: no quota was spent.
-    assert quota_log_lines(results_dir) == 0
-
-
+        assert row["alpha_id"] not in passed_ids
+        assert row["outcome"] == "check_error"

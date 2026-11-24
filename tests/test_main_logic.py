@@ -445,21 +445,11 @@ def test_enqueue_alpha_attaches_no_reverse_when_there_is_none():
 # -- the dispatcher lifecycle ---------------------------------------------
 
 
-def test_start_dispatcher_starts_the_thread_and_hands_over_the_quota():
-    """The dispatcher runs in its own thread and the progress learns the quota."""
-    class FakeQuota:
-        daily = 4
-
-        def used(self):
-            return 0
-
-        def remaining(self):
-            return 4
-
+def test_start_dispatcher_starts_the_thread():
+    """The dispatcher runs in its own thread."""
     class FakeSubmitDispatcher:
         def __init__(self, guard, slots=None, progress_tracker=None, store=None):
             self.guard = guard
-            self.quota = FakeQuota()
             self.ran = False
 
         def run(self, stop_event):
@@ -478,7 +468,6 @@ def test_start_dispatcher_starts_the_thread_and_hands_over_the_quota():
     assert isinstance(stop_event, threading.Event)
     assert isinstance(thread, threading.Thread)
     assert thread.daemon is True
-    assert progress.quota is dispatcher.quota
 
     stop_event.set()
     thread.join(timeout=5)
