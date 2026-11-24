@@ -427,14 +427,16 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 | Knob | Kiểu | Ví dụ | Nguồn giá trị hợp lệ |
 |---|---|---|---|
 | `REGION` | list | `REGION=USA,EUR` | 11 region của `config/scopes.yaml` |
-| `THEME` | list | `THEME=model,news` | 16 `categoryid` của `Docs/categoryid.md` |
+| `THEME_FIELD` | list | `THEME_FIELD=model,news` | 16 `categoryid` của `Docs/categoryid.md` |
 | `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3 (n lá cần n-1 join, budget operator là 14) |
 | `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..60 (mỗi alpha tốn 1 slot simulate) |
 | `WORKERS` | int | `WORKERS=8` | 1..16 |
 
 Dòng khác không nằm trong danh sách này **không set được** — danh sách là toàn bộ bề mặt mà mail chạm tới.
 
-**Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme không có trong `categoryid.md`, `ALPHA_COUNT` vượt 60, `FIELD_COUNTS` vượt 3. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
+**Tên cũ vẫn chạy:** `THEME` là tên cũ của `THEME_FIELD` (knob lọc *field* theo `categoryid`, khác với "theme" của platform). Mail đã soạn sẵn trong hộp thư vẫn ghi `THEME=model` và vẫn set được `THEME_FIELD`. Tên cũ được quy về tên hiện hành ở **mọi** cửa vào: thân mail lẫn biến môi trường `BRAIN_RUN_OVERRIDES`. Lý do phải quy ở mọi cửa: tên knob lạ bị **bỏ qua im lặng**, không bị từ chối — nếu chỉ quy ở một cửa thì cửa kia sẽ âm thầm bỏ yêu cầu và chạy với giá trị mặc định.
+
+**Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme field không có trong `categoryid.md`, `ALPHA_COUNT` vượt 60, `FIELD_COUNTS` vượt 3. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
 
 **Đường đi của knob:** mail → `parse_mail_knobs()` → `RunTrigger.start(overrides=...)` → biến môi trường `BRAIN_RUN_OVERRIDES` của tiến trình con (JSON) → `main()` đọc lúc khởi động qua `run_overrides_from_env()` → `config.update(...)`.
 
@@ -443,11 +445,11 @@ JSON không có tuple, nên `FIELD_COUNTS` được đặt lại thành tuple kh
 Script mẫu có sẵn các cờ tương ứng:
 
 ```bash
-uv run scripts/send_trigger.py --region USA --theme model \
+uv run scripts/send_trigger.py --region USA --theme-field model \
     --field-counts 2,3 --alpha-count 20
 ```
 
-Lưu ý: `THEME` lọc pool theo scope, nên phải khớp với `REGION` — `option` chỉ có ở USA, `macro` chỉ có ở GLB, `earnings`/`socialmedia`/`shortinterest`/`institutions` chỉ có ở USA. Cặp không khớp ⇒ run ra 0 alpha (không crash, không tốn quota).
+Lưu ý: `THEME_FIELD` lọc pool theo scope, nên phải khớp với `REGION` — `option` chỉ có ở USA, `macro` chỉ có ở GLB, `earnings`/`socialmedia`/`shortinterest`/`institutions` chỉ có ở USA. Cặp không khớp ⇒ run ra 0 alpha (không crash, không tốn quota).
 
 **Đã kiểm:** gửi mail thật `REGION=USA, FIELD_COUNTS=2, ALPHA_COUNT=6` → watcher bắt được → `/proc/<pid>/environ` của tiến trình con có `BRAIN_RUN_OVERRIDES={"REGION": ["USA"], "FIELD_COUNTS": [2], "ALPHA_COUNT": 6}` ⇒ knob tới đúng tiến trình run.
 

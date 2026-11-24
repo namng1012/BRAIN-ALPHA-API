@@ -11,12 +11,14 @@ Three things live here, and they are the three ways a run is asked for:
 """
 
 from Functions.trigger.knobs import (
+    KNOB_ALIASES,
     MAIL_KNOBS,
     MAX_ALPHA_COUNT,
     MAX_FIELD_COUNT,
     MAX_WORKERS,
     RUN_OVERRIDES_ENV,
     TriggerKnobs,
+    canonical_knob,
 )
 from Functions.trigger.mail_trigger import (
     MAIL_POLL_SECONDS,
@@ -38,6 +40,7 @@ from Functions.trigger.server import TRIGGER_TOKEN_ENV, TriggerServer
 from Functions.trigger.service import SystemdService
 
 __all__ = [
+    "KNOB_ALIASES",
     "LOG_TAIL_LINES",
     "MAIL_KNOBS",
     "MAIL_POLL_SECONDS",
@@ -58,5 +61,6 @@ __all__ = [
     "SystemdService",
     "TriggerKnobs",
     "TriggerServer",
+    "canonical_knob",
     "default_lock_path",
 ]

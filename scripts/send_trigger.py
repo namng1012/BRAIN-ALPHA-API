@@ -7,19 +7,19 @@ thường; `Re:` và `Fwd:` không kích hoạt.
 Thân mail có thể chứa các knob của run, mỗi dòng một `KEY=VALUE`:
 
     REGION=USA,EUR
-    THEME=model
+    THEME_FIELD=model
     FIELD_COUNTS=2,3
     ALPHA_COUNT=20
     WORKERS=8
 
 Chạy thử mà không gửi (mặc định):
 
-    uv run scripts/send_trigger.py --region USA --theme model \
+    uv run scripts/send_trigger.py --region USA --theme-field model \
         --field-counts 2,3 --alpha-count 20
 
 Gửi thật:
 
-    uv run scripts/send_trigger.py --region USA --theme model \
+    uv run scripts/send_trigger.py --region USA --theme-field model \
         --field-counts 2,3 --alpha-count 20 --send
 
 Dừng run đang chạy (subject `BRAIN STOP`):
@@ -83,8 +83,8 @@ def main():
                         help=f"dừng run đang chạy (subject {TRIGGER_STOP_SUBJECT})")
     parser.add_argument("--region", default=None,
                         help="REGION — region codes, phân tách bằng dấu phẩy")
-    parser.add_argument("--theme", default=None,
-                        help="THEME — categoryid values, phân tách bằng dấu phẩy")
+    parser.add_argument("--theme-field", default=None,
+                        help="THEME_FIELD — categoryid values, phân tách bằng dấu phẩy")
     parser.add_argument("--field-counts", default=None,
                         help="FIELD_COUNTS — số lá của expression, phân tách bằng dấu phẩy")
     parser.add_argument("--alpha-count", type=int, default=None,
@@ -103,8 +103,8 @@ def main():
     knobs = []
     if args.region:
         knobs.append(f"REGION={args.region}")
-    if args.theme:
-        knobs.append(f"THEME={args.theme}")
+    if args.theme_field:
+        knobs.append(f"THEME_FIELD={args.theme_field}")
     if args.field_counts:
         knobs.append(f"FIELD_COUNTS={args.field_counts}")
     if args.alpha_count is not None:

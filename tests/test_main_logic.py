@@ -241,12 +241,12 @@ class FakeCatalog:
     def __init__(self):
         self.cache = self.FakeCache()
 
-    def drawable_positions(self, snapshot, theme):
+    def drawable_positions(self, snapshot, theme_field):
         import numpy as np
 
         return np.arange(100)
 
-    def sample_field_ids(self, region, delay, universe, data_type, n, theme=()):
+    def sample_field_ids(self, region, delay, universe, data_type, n, theme_field=()):
         import pandas as pd
 
         return pd.DataFrame({"fieldid": [f"{universe}_{data_type}_{i}" for i in range(n)]})

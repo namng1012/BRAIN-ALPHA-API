@@ -217,7 +217,7 @@ CONFIG = {
     "MIN_COVERAGE": 0.8,
     "MAX_VALUE_SCORE": 4,
     "MIN_VALUE_SCORE": 1,
-    "THEME": [],
+    "THEME_FIELD": [],
     "REGION": ["GLB"],
     "OPERATOR_LIMIT": 14,
     "JOIN_COST": 2,

@@ -379,7 +379,7 @@ class ExpressionBuilder:
     # The value used in a region the table above does not name.
     MAX_TRADE_DEFAULT = "OFF"
 
-    def __init__(self, catalog, scope, theme, operator_limit, join_cost, post_wrappers):
+    def __init__(self, catalog, scope, theme_field, operator_limit, join_cost, post_wrappers):
         if operator_limit > self.PLATFORM_OPERATOR_LIMIT:
             raise ValueError(
                 f"OPERATOR_LIMIT = {operator_limit} is over the platform limit "
@@ -392,7 +392,7 @@ class ExpressionBuilder:
         # `_draw_universe`), so one builder serves alphas of several
         # universes.
         self.scope = scope
-        self.theme = theme
+        self.theme_field = theme_field
         self.operator_limit = operator_limit
         self.join_cost = join_cost
         self.post_wrappers = post_wrappers
@@ -461,12 +461,12 @@ class ExpressionBuilder:
     def _sample(self, field_type, count, universe):
         return self.catalog.sample_field_ids(
             self.scope["region"], self.scope["delay"], universe,
-            field_type, count, theme=self.theme,
+            field_type, count, theme_field=self.theme_field,
         )
 
     def _pool_size(self, field_type, universe):
         snapshot = self.catalog.cache.open(self._scope_of(universe), field_type)
-        size = self.catalog.drawable_positions(snapshot, self.theme).size
+        size = self.catalog.drawable_positions(snapshot, self.theme_field).size
         snapshot.close()
         return size
 
@@ -547,7 +547,7 @@ class ExpressionBuilder:
             if queues[source].empty:
                 print(
                     f"No MATRIX and no VECTOR field available in "
-                    f"{self.catalog.cache.key(self._scope_of(universe))} (theme={self.theme}) "
+                    f"{self.catalog.cache.key(self._scope_of(universe))} (theme_field={self.theme_field}) "
                     f"— cannot sample fields."
                 )
                 break

@@ -3808,3 +3808,31 @@ The weights that come out: MINVOL10M 41.6 %, MINVOL1M 25.0 %, TOP3000 8.4 %, TOP
 **Impact on reported results:** None - no research code was touched in this turn, and no rule that constrains scientific behaviour was relaxed. The one rule whose text changed in substance is Rule 14's trigger, which removes a redundant opt-in phrase and adds the breadcrumb rule for no-op turns; the diary's role as the research record is unchanged.
 
 **Sentiment:** 7 - the consistency is now mechanical rather than a matter of my reading order, but whether an agent actually applies the decision procedure under a long session is not something the rule text can guarantee.
+## 2026-11-24T06:35:00Z | methodology | score: 7
+
+**Decision:** The knob that filters the field draw is named `THEME_FIELD`, not `THEME`. The name says **what it filters** (the fields the expression is drawn from) rather than reusing a business word that means something else in this domain (the platform's "themes", the concept behind the Power Pool Thematic tournament).
+
+**Alternatives considered:**
+- Keep `THEME` and document the difference - rejected: the two senses were already being confused. The knob and the tournament share a word and nothing else; a name that carries two meanings is how a pool rule gets written wrong without anyone seeing it (this is exactly the defect that commit `614eb6d`, later rolled back, had to fix alongside the rename).
+- Name it `CATEGORY` - rejected: it would be accurate about the *value* (`categoryid`) but would lose the fact that the knob filters the **draw**; `THEME_FIELD` keeps the "theme" ancestry while marking the layer.
+- Rename the platform concept instead - rejected: the platform's "theme" is not ours to rename, and `ACE_API__Gold_/ace_lib.py` uses `theme` as a bool parameter of `get_datasets`.
+
+**Rationale:** The name of a knob is a claim about what the knob does. When the name can be read two ways, the code that reads it can be written two ways. Putting the layer in the name (`_FIELD`) makes the disagreement impossible to hide: every reader sees immediately that this is about the fields, not about a tournament. The rename itself changes no behaviour - it is a pure disambiguation - which is what makes it safe to apply across the whole tree at once.
+
+**Impact on reported results:** None. The knob's meaning, its default (empty = uniform over the whole catalog), its legal values (the 16 `categoryid`) and the draw it produces are all unchanged; every draw is bit-exact with the pre-rename one. Two operational notes do change: mail triggers must now use `THEME_FIELD=` (a mail still saying `THEME=` is **silently ignored**, so the run falls back to the default), and the CLI flag is now `--theme-field`. The `theme` parameter of the platform's own `get_datasets` is a different thing entirely and was deliberately left alone.
+
+**Sentiment:** 7 - the scientific behaviour is provably untouched, but the silent-ignore of the old mail key is a live operational trap for any trigger already sitting in the mailbox.
+## 2026-11-24T06:47:00Z | methodology | score: 7
+
+**Decision:** The old knob name `THEME` is accepted as an alias of `THEME_FIELD` at every point where a knob name enters the system (the body of a trigger mail and the environment hand-over `BRAIN_RUN_OVERRIDES`), and the alias table lives beside `MAIL_KNOBS` as `KNOB_ALIASES`.
+
+**Alternatives considered:**
+- Alias only in `parse()` (the mail body) - rejected: it closes one of the two doors through which a knob name enters; the environment hand-over would still drop `THEME` in silence.
+- Put `THEME` into `MAIL_KNOBS` as a second knob - rejected: `MAIL_KNOBS` is the whole surface a trigger may reach, and two names for one value would mean two config keys to keep in sync (`main.py` reads only `THEME_FIELD`, so a `THEME` key reaching the config would be a no-op knob, not a knob).
+- Drop the alias entirely and tell the operator to resend the mail - rejected: the order is already in the mailbox; making the operator notice a rename is the platform's cost, not the operator's.
+
+**Rationale:** A knob name that is not known is IGNORED, not refused - the parser skips it, so the run starts with the default and there is nothing on screen to say the order was dropped. That silent drop is exactly what a rename must not leave behind. Resolving the alias at each entry point makes the old order behave like the new one, with the same validation (an illegal theme field is still refused).
+
+**Impact on reported results:** None. The knob's meaning, its default, its legal values and the draw it produces are unchanged; only the *spelling a trigger may use* is widened. A mail that says `THEME=model` now sets `THEME_FIELD=['model']` instead of falling back to the default (empty = uniform over the whole catalog) - so a run started from an old mail is now the run the operator asked for, which is a change in behaviour of the trigger, not of the alpha generation.
+
+**Sentiment:** 7 - the alias itself is trivial; the reasoning that it must be applied at every entry point, and not where it was first noticed, is the part worth keeping.

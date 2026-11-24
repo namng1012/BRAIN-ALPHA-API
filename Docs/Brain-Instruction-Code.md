@@ -460,7 +460,7 @@ Tham số `theme` có ba trạng thái:
 
 Sau khi nhận JSON: `pd.DataFrame(result.json()["results"])` rồi `expand_dict_columns` để tách các cột chứa dict thành cột phẳng.
 
-**Điểm cần biết:** đây là **một trong hai chỗ** trong file dùng tham số `theme` với nghĩa "lọc theo theme" (chỗ kia là `sample_field_ids` của dự án hiện tại, không thuộc file này).
+**Điểm cần biết:** đây là **một trong hai chỗ** trong file dùng tham số `theme` với nghĩa "lọc theo theme" (chỗ kia là `sample_field_ids` của dự án hiện tại với tham số `theme_field`, không thuộc file này).
 
 ### 8.2 `get_datafields(s, instrument_type="EQUITY", region="USA", delay=1, universe="TOP3000", search="") -> pd.DataFrame` — dòng 1245
 
@@ -621,7 +621,7 @@ Folder `ACE_API__Gold_/` là **mẫu tham khảo** từ WorldQuant BRAIN Alpha C
 | Rate limit | Chỉ 2 endpoint dùng `_check_rate_limit` | `Functions/catalog/data.py` ngủ theo `X-RateLimit-Remaining-Second` ở mọi GET |
 | Operator table | `get_operators` gọi API mỗi lần | `OperatorTable` cache thành một CSV |
 | Scope | `get_instrument_type_region_delay` trả (region, delay) + list universe | `config/scopes.yaml` chứa 16 cặp (region, delay), mỗi cặp một list universe; `CatalogBuilder` bung ra 41 scope |
-| Theme | `get_datasets` có tham số `theme` (bool) | `THEME` là list `categoryid`, áp cho MATRIX/VECTOR/GROUP |
+| Theme | `get_datasets` có tham số `theme` (bool) | `THEME_FIELD` là list `categoryid`, áp cho MATRIX/VECTOR/GROUP |
 | Chạy alpha | `simulate_alpha_list` / `_multi` | Chưa có trong dự án |
 
 ---

@@ -1,9 +1,15 @@
 """The knobs a trigger may set, and the values that are legal.
 
 The knobs are the values of the run that a trigger can change: the region,
-the theme, the number of leaves, the number of alphas, the number of
+the theme field, the number of leaves, the number of alphas, the number of
 workers. They travel from the trigger to the run through the environment
 of the run, as JSON, so a tuple keeps its shape.
+
+`THEME_FIELD` is the categoryid values the FIELD DRAW is restricted to. The
+name says "field" on purpose: the knob filters the **fields** the
+expression is drawn from, and it has nothing to do with the platform's
+"themes" (the business concept of a Power Pool Thematic tournament). The
+two share a word and nothing else.
 """
 
 import json
@@ -23,12 +29,35 @@ RUN_OVERRIDES_ENV = "BRAIN_RUN_OVERRIDES"
 # the platform (4 a day), and `FIELD_COUNTS` is bounded because n leaves
 # need n-1 joins and the operator budget is 14.
 MAIL_KNOBS = {
-    "THEME": "list",
+    "THEME_FIELD": "list",
     "REGION": "list",
     "FIELD_COUNTS": "ints",
     "ALPHA_COUNT": "int",
     "WORKERS": "int",
 }
+
+# The name each knob had before it was renamed. `THEME` became
+# `THEME_FIELD` when the knob was recognised as what it actually
+# filters: the FIELDS the expression is drawn from, not the platform's
+# tournament themes.
+#
+# An order that was already written keeps the old name, so the old name
+# is resolved wherever a knob name enters the system: the body of a
+# mail, and the environment of a run. The resolution has to happen at
+# every entry, because a knob name that is not known is IGNORED, not
+# refused — an unknown name means the order is dropped and the run
+# starts with the default instead, silently, with nothing on screen to
+# say so. Resolving in one place only would leave the other entry with
+# the same silent drop.
+KNOB_ALIASES = {
+    "THEME": "THEME_FIELD",
+}
+
+
+def canonical_knob(name):
+    """The current name of a knob, whatever spelling it arrived in."""
+    return KNOB_ALIASES.get(name, name)
+
 
 # The maximum of alphas one knob may ask for. It is a ceiling, not a
 # target: the batch of the project is FIELD_COUNTS=(2,3) with
@@ -58,8 +87,8 @@ class TriggerKnobs:
         return sorted({pair["region"] for pair in scopes})
 
     @staticmethod
-    def valid_themes():
-        """The categoryid values a theme may name (see Docs/categoryid.md)."""
+    def valid_theme_fields():
+        """The categoryid values a theme field may name (see Docs/categoryid.md)."""
         return (
             "model", "analyst", "other", "pv", "fundamental", "sentiment", "risk",
             "option", "news", "earnings", "socialmedia", "insiders", "macro",
@@ -75,6 +104,10 @@ class TriggerKnobs:
         legal is refused: the run would fail hours later, inside the
         platform, where the error is much harder to read.
 
+        An old spelling of a knob (`THEME` for `THEME_FIELD`) is resolved to
+        the current name before the lookup, so a mail written before the
+        rename still sets the knob it names.
+
         Returns `(knobs, error)`. Exactly one of the two is not None.
         """
         knobs = {}
@@ -83,7 +116,7 @@ class TriggerKnobs:
             if not line or "=" not in line:
                 continue
             key, _, value = line.partition("=")
-            key = key.strip().upper()
+            key = canonical_knob(key.strip().upper())
             if key not in MAIL_KNOBS:
                 continue
             kind = MAIL_KNOBS[key]
@@ -96,10 +129,10 @@ class TriggerKnobs:
                     if unknown:
                         return None, f"region unknown: {', '.join(unknown)}"
                     items = [r.upper() for r in items]
-                if key == "THEME":
-                    unknown = [t for t in items if t.lower() not in TriggerKnobs.valid_themes()]
+                if key == "THEME_FIELD":
+                    unknown = [t for t in items if t.lower() not in TriggerKnobs.valid_theme_fields()]
                     if unknown:
-                        return None, f"theme unknown: {', '.join(unknown)}"
+                        return None, f"theme field unknown: {', '.join(unknown)}"
                     items = [t.lower() for t in items]
                 knobs[key] = items
             elif kind == "ints":
@@ -128,11 +161,14 @@ class TriggerKnobs:
     def from_env():
         """The knobs the environment of the run carries, or nothing.
 
-        They arrive as JSON so a tuple and a list keep their shape: the
+        The knobs arrive as JSON so a tuple and a list keep their shape: the
         `FIELD_COUNTS=(2,3)` of a trigger must stay a tuple of two numbers and
         not become the string "2,3". JSON has no tuple, so the knobs that
         are a tuple of numbers are put back into one — otherwise the run
         would see a list where the default is a tuple.
+
+        A knob that arrives under an old name is read under its current
+        name, like the body of a mail is.
         """
         raw = os.environ.get(RUN_OVERRIDES_ENV)
         if not raw:
@@ -143,7 +179,11 @@ class TriggerKnobs:
             return {}
         if not isinstance(knobs, dict):
             return {}
-        overrides = {key: value for key, value in knobs.items() if key in MAIL_KNOBS}
+        overrides = {}
+        for key, value in knobs.items():
+            key = canonical_knob(key)
+            if key in MAIL_KNOBS:
+                overrides[key] = value
         if "FIELD_COUNTS" in overrides:
             overrides["FIELD_COUNTS"] = tuple(overrides["FIELD_COUNTS"])
         return overrides

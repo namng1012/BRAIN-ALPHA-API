@@ -5922,3 +5922,45 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** Rule 18 va Rule 19 van la hai file tach biet du chung chu de (history + past-data). Neu agent doc chi INDEX thi duoc, nhung doc ca hai thi co mot phan trung lap. Chua gop vi gop se lam 2 file rat dai; da ghi ro phan nao la cua rule nao trong INDEX.
 
 **Sentiment:** 8 - 8 mau thuan co that deu la loai "agent se tu hieu sai neu doc ky" va deu duoc sua bang cach viet ro quyet dinh, khong phai bang cach xoa.
+## 2026-11-24T06:35:00Z | chat-summary | score: 7
+
+**Request:** "bay gio hay ra soat lai doi @main.py (717-720) tat ca cac thanh phan lien quan tu 'THEME' SANG 'THEME FIELD'".
+
+**Outcome:** Doi ten knob `THEME` -> `THEME_FIELD` xuyen suot, chi doi TEN khong doi behavior. (1) `main.py`: key config `"THEME"` -> `"THEME_FIELD"`, param `RunDisplay.pool(theme)` -> `theme_field` + chuoi in `theme_field=`. (2) `Functions/pipeline/pipeline.py`: 2 choi `config["THEME"]` -> `config["THEME_FIELD"]`. (3) `Functions/trigger/knobs.py`: key `MAIL_KNOBS`, `valid_themes()` -> `valid_theme_fields()`, error "theme unknown" -> "theme field unknown", `parse()` kiem `THEME_FIELD`, + docstring module giai thich vi sao co "field" (khac voi "themes" cua platform). (4) `Functions/catalog/data.py`: param `theme` -> `theme_field` cua `drawable_positions()` va `sample_field_ids()`, kem sua 2 docstring (F2: "bit-exact with the draw before `theme` existed" -> "before the filter existed"; F3: "A theme category absent" -> "A category absent"). (5) `Functions/generation/expression_builder.py`: param constructor, attribute `self.theme` -> `self.theme_field`, 3 call site. (6) `scripts/send_trigger.py`: `--theme` -> `--theme-field`, `THEME=` -> `THEME_FIELD=`, docstring. (7) Docs: `notify.md` (bang knob + 2 doan), `expression-builder.md` (4 choi), `README.md` (4 choi), `categoryid.md`, `Brain-Instruction-Code.md` (dong 624 + 463). (8) Tests: `test_main_display.py`, `test_main_logic.py` (fake catalog), `test_mail_knobs.py` (2 test), `test_run_lifecycle_mail.py` (CONFIG). **509 test pass.**
+
+**Files touched:**
+- `main.py`, `Functions/pipeline/pipeline.py`, `Functions/trigger/knobs.py`, `Functions/catalog/data.py`, `Functions/generation/expression_builder.py`, `scripts/send_trigger.py`
+- `tests/test_main_display.py`, `tests/test_main_logic.py`, `tests/test_mail_knobs.py`, `tests/test_run_lifecycle_mail.py`
+- `Docs/notify.md`, `Docs/expression-builder.md`, `Docs/categoryid.md`, `Docs/Brain-Instruction-Code.md`, `README.md`
+
+**Open questions:** (1) `main_v0.py` da chet tu truoc (import `Functions.data` khong ton tai - da tach thanh `Functions/catalog/`); van doi ten cho grep sach nhung khong chay duoc. (2) `Docs/Brain-Instruction-Code.md` §8.1 (`get_datasets(theme=True/False)` cua `ACE_API__Gold_`) **khong** doi - do la tham so bool cua platform, khac nghia voi knob cua project. (3) **Mail trigger cu trong hop thu van ghi `THEME=`** => parser bo qua im lang (khong nam trong `MAIL_KNOBS`) => run di voi mac dinh. Operator phai dung `THEME_FIELD=` cho mail moi, hoac them alias `THEME` -> `THEME_FIELD` trong `parse()`. (4) Commit `614eb6d` (bi rollback) cung da lam doi nay + sua them "pool rule" (mode `theme` luon vao `theme_potential.csv`) - phan pool rule **khong** dua sang vi pham vi khong phai rename.
+
+**Sentiment:** 7 - rename thuan tuy nhung phat hien 3 thu khong ai noi: mot file chet, mot tham so platform cung ten, va mot tu khoa mail cu dang chay tren hop thu.
+## 2026-11-24T06:36:00Z | chat-summary | score: 2
+
+**Request:** Thông báo task chạy test nền hoàn tất.
+
+**Outcome:** Task `uv run pytest tests/ -q` kết thúc exit 0, `509 passed, 21 warnings in 207.52s`. Kết quả đã được báo ở turn trước; không có follow-up nào cần làm. Turn này chỉ là breadcrumb theo Rule 14.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** alias mail `THEME` → `THEME_FIELD` vẫn chờ quyết định của operator.
+
+**Sentiment:** 2 — breadcrumb thông báo, không có nội dung khoa học.
+## 2026-11-24T06:47:00Z | chat-summary | score: 6
+
+**Request:** "HÃY ĐỔI LUÔN" — thêm alias `THEME` → `THEME_FIELD` cho mail trigger cũ; sau đó yêu cầu làm triệt để thay vì alias cục bộ trong `parse()`.
+
+**Outcome:** Đặt bảng alias ở cấp module (`KNOB_ALIASES`) cùng `MAIL_KNOBS`, và quy tên knob ở **mọi** cửa vào: thân mail (`parse`) và biến môi trường `BRAIN_RUN_OVERRIDES` (`from_env`). Thêm 4 test: alias set đúng `THEME_FIELD`, alias vẫn bị validate (giá trị sai vẫn bị từ chối), `THEME` không phải knob riêng, alias hoạt động qua environment. `tests/test_mail_knobs.py`: 28 passed.
+
+**Files touched:**
+- `Functions/trigger/knobs.py` (`KNOB_ALIASES`, `canonical_knob()`, `parse()`, `from_env()`)
+- `Functions/trigger/__init__.py` (export `KNOB_ALIASES`, `canonical_knob`)
+- `tests/test_mail_knobs.py` (4 test mới)
+- `Docs/notify.md` §13, `README.md`
+- `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
+
+**Open questions:** full suite `uv run pytest tests -q` → `1 failed, 512 passed` (fail là `tests/test_two_runs_integration.py::test_the_server_survives_a_stopped_run_and_a_second_run`); chạy lại riêng file đó → `2 passed` ⇒ test flaky theo thời gian/fork, không liên quan thay đổi knob.
+
+**Sentiment:** 6 — yêu cầu "làm triệt để" đã dẫn tới một thay đổi kiến trúc nhỏ (một hàm dùng chung thay vì hai chỗ sửa rời), đúng ý nhưng vẫn là thay đổi cơ chế, không phải chỉ thêm 1 dòng.

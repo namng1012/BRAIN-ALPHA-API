@@ -44,7 +44,7 @@ Số `categoryid` có mặt theo type: MATRIX 16, VECTOR 14 (thiếu `option`, `
 
 Trên 41 scope đã cache, hợp các `categoryid` vẫn là 16 và `USA_1_TOP3000` có đủ cả 16. Nhưng chỉ **4** `categoryid` có mặt ở **mọi** scope: `analyst`, `model`, `news`, `other`.
 
-Các scope khác thiếu một số category, ví dụ `USA_0_*` thiếu `imbalance` và `macro`; `EUR_1_*` thiếu `earnings`, `imbalance`, `insiders`, `macro`, `option`, `shortinterest`. Một theme trỏ vào category vắng ở scope đang bốc sẽ không có field nào.
+Các scope khác thiếu một số category, ví dụ `USA_0_*` thiếu `imbalance` và `macro`; `EUR_1_*` thiếu `earnings`, `imbalance`, `insiders`, `macro`, `option`, `shortinterest`. Một theme field trỏ vào category vắng ở scope đang bốc sẽ không có field nào.
 
 ---
 

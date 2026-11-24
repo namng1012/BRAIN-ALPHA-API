@@ -3089,3 +3089,25 @@ The decision procedure is the second half: a precedence *list* says which rule w
 **Reusable in:** any multi-document instruction set (style guides, contributing rules, agent rule files). The generalisation: a conflict is cheap to fix when both sides agree on the goal and differ on the mechanism - name the mechanism difference instead of arbitrating the outcome.
 
 **Sentiment:** 8 - the table makes the rule set self-consistent without adding a single "read this first" caveat to every rule file.
+## 2026-11-24T06:35:00Z | code-technique | score: 8
+
+**Where:** `Functions/trigger/knobs.py`, `Functions/catalog/data.py`, `Functions/generation/expression_builder.py`, `main.py`, `scripts/send_trigger.py`
+
+**Pattern:** Rename a knob by renaming EVERY layer it crosses - the config key, the mail key, the CLI flag, the constructor parameter, the attribute, the keyword argument at the call site, the error message, the test fixture and the docs.
+
+**Why:** A knob is a single value that lives in six different namespaces at once. Renaming only the config key would leave the mail parser writing `THEME` into a config that reads `THEME_FIELD` - and the failure would be silent, because a trigger that names an unknown key is ignored, not rejected. The same is true of the CLI flag and of the keyword argument `theme=` on `sample_field_ids`: a keyword argument renamed on only one side raises `TypeError` at runtime, deep inside a run, hours after the change. The rule that makes a rename safe is: **grep the old token, and treat every hit as a call site until proven otherwise** - including the docstring, the error message and the test fixture, which are the three places a rename is usually forgotten.
+
+**Reusable in:** any rename that crosses a process boundary (config -> env -> subprocess -> mail -> CLI). The generalisation: the places a name lives are not the places the code lives - a name that crosses a boundary needs a table, and the table is the grep.
+
+**Sentiment:** 8 - the interesting part was not the rename but the three things the rename exposed: a dead file, a homonym in the platform API, and a mail key still in flight.
+## 2026-11-24T06:47:00Z | code-technique | score: 8
+
+**Where:** `Functions/trigger/knobs.py` (`KNOB_ALIASES`, `canonical_knob`), `Functions/trigger/__init__.py`
+
+**Pattern:** Resolve an old knob name at EVERY entry point that accepts a knob name, not at the one where it was noticed - mail body AND environment hand-over - behind one shared function.
+
+**Why:** An unknown knob name is IGNORED, not refused: the parser skips a key that is not in `MAIL_KNOBS`, so the run starts with the default and nothing on screen says the order was dropped. A rename therefore has two silent-drop doors - the mail body and `BRAIN_RUN_OVERRIDES`. Resolving the alias only in `parse()` closes one door and leaves the other open; the alias has to be applied at each place a name enters the system. Putting the resolution in one function (`canonical_knob`) is what makes "every entry" checkable by reading one place, instead of by grepping for `.get(` calls.
+
+**Reusable in:** any config/CLI/mail rename that crosses a process boundary. The generalisation: an alias is not a convenience, it is a **compatibility contract**, and a compatibility contract is only as strong as its weakest entry point.
+
+**Sentiment:** 8 - the same silent-drop mechanism that made the rename dangerous is the reason the alias has to live in two places; the failure mode and the fix have one common cause.

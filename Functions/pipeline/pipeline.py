@@ -220,7 +220,7 @@ class RunPipeline:
 
             # -- 6. The builder -------------------------------------------------------
             expressions = expression_class(
-                builder, scope, config["THEME"], config["OPERATOR_LIMIT"],
+                builder, scope, config["THEME_FIELD"], config["OPERATOR_LIMIT"],
                 config["JOIN_COST"], config["POST_WRAPPERS"],
             )
             # The pool is reported per universe: the universe of an alpha is
@@ -234,7 +234,7 @@ class RunPipeline:
                         "universe": universe,
                     }),
                     pools,
-                    config["THEME"],
+                    config["THEME_FIELD"],
                 )
             if expressions.empty:
                 display.empty_pool(expressions.empty)

@@ -8,7 +8,7 @@ Expression sinh ra ở đây được đưa sang dạng dễ đọc (tên biến
 
 ## 1. Vai trò và API
 
-Class nằm ở `Functions/generation/expression_builder.py`. `ExpressionBuilder(catalog, scope, theme, operator_limit, join_cost, post_wrappers)` gồm ba việc:
+Class nằm ở `Functions/generation/expression_builder.py`. `ExpressionBuilder(catalog, scope, theme_field, operator_limit, join_cost, post_wrappers)` gồm ba việc:
 
 | Method | Việc |
 | --- | --- |
@@ -29,7 +29,7 @@ Luồng trong `main()`:
 
 ```python
 expressions = ExpressionBuilder(
-    builder, scope, THEME, OPERATOR_LIMIT, JOIN_COST, POST_WRAPPERS
+    builder, scope, THEME_FIELD, OPERATOR_LIMIT, JOIN_COST, POST_WRAPPERS
 )
 field_types, field_ids, universe, drawn = expressions.draw_fields(n)
 profile = expressions.build(field_ids, field_types, field_meta=drawn, universe=universe)
@@ -315,11 +315,11 @@ Thay đổi (3) làm `config` của `Group` đổi hình dạng (thêm `bucket_r
 
 - Mọi lần rút (`IntegerSampler.sample`) dùng entropy mới của OS. `ExpressionBuilder` **không** nhận seed, nên hai lần `build` với cùng field cho hai expression khác nhau. Đây là chủ ý: mỗi alpha sinh ra là một mẫu độc lập.
 - Tái lập một expression cụ thể dùng **profile**, không dùng seed (mục 6).
-- `draw_fields` cũng dùng entropy mới (`theme` chỉ giới hạn pool, không cố định mẫu).
+- `draw_fields` cũng dùng entropy mới (`theme_field` chỉ giới hạn pool, không cố định mẫu).
 
 ## 8. Cấu hình hiện tại
 
-`OPERATOR_LIMIT`, `JOIN_COST`, `POST_WRAPPERS` **không** phải hằng số class — chúng là **knob của run** trong `main.py` (`config`), truyền vào `ExpressionBuilder(catalog, scope, theme, operator_limit, join_cost, post_wrappers)`. `VARIADIC_MAX_OPERANDS`, `VARIADIC_PROBABILITY`, `MIN_POOL_SIZE` và `max_wrappers` mới là hằng số của class.
+`OPERATOR_LIMIT`, `JOIN_COST`, `POST_WRAPPERS` **không** phải hằng số class — chúng là **knob của run** trong `main.py` (`config`), truyền vào `ExpressionBuilder(catalog, scope, theme_field, operator_limit, join_cost, post_wrappers)`. `VARIADIC_MAX_OPERANDS`, `VARIADIC_PROBABILITY`, `MIN_POOL_SIZE` và `max_wrappers` mới là hằng số của class.
 
 | Thông số | Giá trị | Ở đâu | Ý nghĩa |
 | --- | --- | --- | --- |

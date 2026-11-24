@@ -320,20 +320,20 @@ class CatalogBuilder:
             )
         return paths
 
-    def drawable_positions(self, cache: ScopeCache, theme: tuple[str, ...] | list[str] = ()) -> np.ndarray:
+    def drawable_positions(self, cache: ScopeCache, theme_field: tuple[str, ...] | list[str] = ()) -> np.ndarray:
         """Row positions of an archive a draw may pick.
 
-        `theme` keeps rows whose `categoryid` is in it (empty keeps all rows).
-        `max_value_score` keeps rows whose dataset `dataset_valueScore` is
-        strictly below it (None keeps all rows). `min_value_score` keeps rows
+        `theme_field` keeps rows whose `categoryid` is in it (empty keeps all
+        rows). `max_value_score` keeps rows whose dataset `dataset_valueScore`
+        is strictly below it (None keeps all rows). `min_value_score` keeps rows
         whose score is at least it (None keeps all rows). The score filters are
         applied here, on the stored column, rather than at fetch time, so they
         take effect on snapshots already on disk. A missing score is NaN and
         fails both comparisons.
         """
         mask = np.ones(cache.n_rows, dtype=bool)
-        if len(theme):
-            mask &= np.isin(cache.column("categoryid"), theme)
+        if len(theme_field):
+            mask &= np.isin(cache.column("categoryid"), theme_field)
         if self.max_value_score is not None:
             mask &= cache.column("dataset_valueScore") < self.max_value_score
         if self.min_value_score is not None:
@@ -348,7 +348,7 @@ class CatalogBuilder:
         data_type: str,
         n: int,
         seed: int | None = None,
-        theme: tuple[str, ...] | list[str] = (),
+        theme_field: tuple[str, ...] | list[str] = (),
     ) -> pd.DataFrame:
         """Draw `n` distinct fields at random from one scope's stored catalog.
 
@@ -364,12 +364,13 @@ class CatalogBuilder:
         more than the archive holds returns the whole archive instead of raising,
         because a smaller sample is still a valid answer.
 
-        `theme` is a collection of `categoryid` values. Empty keeps the draw
-        uniform over the whole archive, bit-exact with the draw before `theme`
-        existed. Non-empty restricts the draw to rows whose `categoryid` is in
-        the theme, still uniform over those rows: a category with more fields in
-        the scope is drawn proportionally more often. A theme category absent
-        from this scope and type matches no row and is skipped.
+        `theme_field` is a collection of `categoryid` values. Empty keeps the
+        draw uniform over the whole archive, bit-exact with the draw before
+        the filter existed. Non-empty restricts the draw to rows whose
+        `categoryid` is in the theme field, still uniform over those rows: a
+        category with more fields in the scope is drawn proportionally more
+        often. A category absent from this scope and type matches no row and
+        is skipped.
 
         `seed=None` draws fresh entropy from the OS CSPRNG, so the sample is not
         anchored to any fixed constant; the seed actually used is returned with
@@ -381,7 +382,7 @@ class CatalogBuilder:
         cache = self.cache.open(scope, data_type)
         if seed is None:
             seed = int.from_bytes(os.urandom(8), "big")
-        positions = self.drawable_positions(cache, theme)
+        positions = self.drawable_positions(cache, theme_field)
         picked = positions[
             np.random.default_rng(seed).choice(
                 positions.size, size=min(n, positions.size), replace=False

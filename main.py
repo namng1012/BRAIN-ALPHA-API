@@ -204,8 +204,8 @@ class RunDisplay:
         )
 
     @staticmethod
-    def pool(scope_key, pools, theme):
-        print(f"\nPool in {scope_key} (theme={theme}): {pools}")
+    def pool(scope_key, pools, theme_field):
+        print(f"\nPool in {scope_key} (theme_field={theme_field}): {pools}")
 
     @staticmethod
     def empty_pool(empty):
@@ -717,7 +717,7 @@ def main(overrides=None):
         # categoryid values the field draws are restricted to (see
         # Docs/categoryid.md). Empty keeps the draw uniform over the whole
         # catalog.
-        "THEME": [],
+        "THEME_FIELD": [],
         # Region codes the scope is drawn from (see config/scopes.yaml). Empty
         # draws the region uniformly over every region. Delay and universe are
         # not filtered: the delay is drawn among the region's (region, delay)

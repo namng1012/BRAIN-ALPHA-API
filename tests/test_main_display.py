@@ -121,11 +121,11 @@ def test_cache_expiry_says_expired_when_nothing_is_left():
 
 
 def test_pool_prints_the_scope_the_theme_and_the_sizes():
-    """The pool line names the scope, the theme and the size of every pool."""
+    """The pool line names the scope, the theme field and the size of every pool."""
     text = printed(RunDisplay.pool, "GLB_1_MINVOL1M", {"MATRIX": 10, "VECTOR": 2}, [])
 
     assert "Pool in GLB_1_MINVOL1M" in text
-    assert "theme=[]" in text
+    assert "theme_field=[]" in text
     assert "'MATRIX': 10" in text
     assert "'VECTOR': 2" in text
 

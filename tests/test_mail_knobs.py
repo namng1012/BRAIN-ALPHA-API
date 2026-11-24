@@ -1,7 +1,7 @@
 """The knobs a trigger mail sets: which ones, and which values are legal.
 
 The knobs are the values of `config` in `main()` that a mail may change:
-the region, the theme, the number of leaves and the number of alphas.
+the region, the theme field, the number of leaves and the number of alphas.
 They travel from the mail to the run through the environment of the run,
 as JSON, so a tuple keeps its shape.
 """
@@ -11,6 +11,8 @@ import json
 import pytest
 
 import main
+from Functions.trigger import knobs as knobs_module
+from Functions.trigger.knobs import TriggerKnobs
 
 
 # -- the knobs of a mail body ------------------------------------------------
@@ -30,11 +32,43 @@ def test_the_region_of_the_mail():
     assert knobs["REGION"] == ["USA", "EUR"]
 
 
-def test_the_theme_of_the_mail():
+def test_the_theme_field_of_the_mail():
+    knobs, error = main.parse_mail_knobs("THEME_FIELD=model,news")
+
+    assert error is None
+    assert knobs["THEME_FIELD"] == ["model", "news"]
+
+
+def test_the_old_name_of_the_theme_field_still_sets_the_knob():
+    """A mail written before the rename must not be ignored in silence."""
     knobs, error = main.parse_mail_knobs("THEME=model,news")
 
     assert error is None
-    assert knobs["THEME"] == ["model", "news"]
+    assert knobs["THEME_FIELD"] == ["model", "news"]
+    assert "THEME" not in knobs
+
+
+def test_the_old_name_of_the_theme_field_is_still_validated():
+    """The alias does not open a hole: a bad value is still refused."""
+    knobs, error = main.parse_mail_knobs("THEME=unicorns")
+
+    assert knobs is None
+    assert "theme field unknown" in error
+
+
+def test_the_old_name_of_the_theme_field_is_not_a_knob_of_its_own():
+    """`THEME` is a spelling of `THEME_FIELD`, not a second knob."""
+    assert "THEME" not in knobs_module.MAIL_KNOBS
+    assert knobs_module.KNOB_ALIASES["THEME"] == "THEME_FIELD"
+
+
+def test_the_old_name_of_the_theme_field_works_in_the_environment_too(monkeypatch):
+    """The order may reach the run by mail or by the environment."""
+    monkeypatch.setenv(main.RUN_OVERRIDES_ENV, json.dumps({"THEME": ["model"]}))
+
+    overrides = main.run_overrides_from_env()
+
+    assert overrides == {"THEME_FIELD": ["model"]}
 
 
 def test_the_field_counts_of_the_mail_stay_a_tuple():
@@ -103,11 +137,11 @@ def test_an_unknown_region_is_refused():
     assert "region unknown" in error
 
 
-def test_an_unknown_theme_is_refused():
-    knobs, error = main.parse_mail_knobs("THEME=unicorns")
+def test_an_unknown_theme_field_is_refused():
+    knobs, error = main.parse_mail_knobs("THEME_FIELD=unicorns")
 
     assert knobs is None
-    assert "theme unknown" in error
+    assert "theme field unknown" in error
 
 
 def test_a_region_that_is_not_a_number_is_refused():
