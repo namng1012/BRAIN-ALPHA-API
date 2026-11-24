@@ -104,6 +104,11 @@ class TriggerKnobs:
         legal is refused: the run would fail hours later, inside the
         platform, where the error is much harder to read.
 
+        A list knob with an empty value is NOT a missing value: it is the
+        order "do not narrow this down" — `REGION=` draws from every region,
+        `THEME_FIELD=` from every category. The run reads an empty list the
+        same way it reads the empty default of the config.
+
         An old spelling of a knob (`THEME` for `THEME_FIELD`) is resolved to
         the current name before the lookup, so a mail written before the
         rename still sets the knob it names.
@@ -123,7 +128,15 @@ class TriggerKnobs:
             if kind == "list":
                 items = [part.strip() for part in value.split(",") if part.strip()]
                 if not items:
-                    return None, f"{key} is empty"
+                    # An empty list knob is not a missing value: it is the
+                    # order "do not narrow this down". The run reads an
+                    # empty REGION as "draw from every region" and an
+                    # empty THEME_FIELD as "draw from every category" —
+                    # the same thing the defaults of the config mean, so
+                    # the operator writes what they mean instead of
+                    # having to know which lines to leave out.
+                    knobs[key] = []
+                    continue
                 if key == "REGION":
                     unknown = [r for r in items if r.upper() not in TriggerKnobs.valid_regions()]
                     if unknown:

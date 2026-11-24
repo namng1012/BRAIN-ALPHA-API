@@ -167,8 +167,40 @@ def test_a_field_count_beyond_the_operator_budget_is_refused():
     assert "between 1 and" in error
 
 
-def test_an_empty_region_is_refused():
+def test_an_empty_region_means_every_region():
+    """An empty value is not a missing value: it narrows nothing down."""
     knobs, error = main.parse_mail_knobs("REGION=")
+
+    assert error is None
+    assert knobs["REGION"] == []
+
+
+def test_an_empty_theme_field_means_every_category():
+    knobs, error = main.parse_mail_knobs("THEME_FIELD=")
+
+    assert error is None
+    assert knobs["THEME_FIELD"] == []
+
+
+def test_an_empty_region_is_kept_next_to_the_other_knobs():
+    """The empty value does not swallow the lines that follow it."""
+    body = "REGION=\nTHEME_FIELD=\nFIELD_COUNTS=2,3\nALPHA_COUNT=20\nWORKERS=8"
+
+    knobs, error = main.parse_mail_knobs(body)
+
+    assert error is None
+    assert knobs == {
+        "REGION": [],
+        "THEME_FIELD": [],
+        "FIELD_COUNTS": (2, 3),
+        "ALPHA_COUNT": 20,
+        "WORKERS": 8,
+    }
+
+
+def test_an_empty_number_is_still_refused():
+    """A number has no "every value" to mean: it must be a number."""
+    knobs, error = main.parse_mail_knobs("ALPHA_COUNT=")
 
     assert knobs is None
     assert error is not None

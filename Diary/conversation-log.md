@@ -5964,3 +5964,31 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** full suite `uv run pytest tests -q` → `1 failed, 512 passed` (fail là `tests/test_two_runs_integration.py::test_the_server_survives_a_stopped_run_and_a_second_run`); chạy lại riêng file đó → `2 passed` ⇒ test flaky theo thời gian/fork, không liên quan thay đổi knob.
 
 **Sentiment:** 6 — yêu cầu "làm triệt để" đã dẫn tới một thay đổi kiến trúc nhỏ (một hàm dùng chung thay vì hai chỗ sửa rời), đúng ý nhưng vẫn là thay đổi cơ chế, không phải chỉ thêm 1 dòng.
+## 2026-11-24T07:02:00Z | chat-summary | score: 6
+
+**Request:** (1) "BÂY GIỜ NẾU TÔI MUỐN GỬI MAIL TỪ WEBMAIL THÌ THEO TEMPLATE NÀO" — (2) "con bóng dáng nào của theme chưa chuyển sang thême_field không ?" — (3) chọn **xoá** `main_v0.py` khi được hỏi xử lý chỗ sót cuối.
+
+**Outcome:** (1) Đã trả lời template mail trigger từ webmail: gửi tới `SMTP_USER` (`namduy1012@gmail.com`), subject **chính xác** `BRAIN RUN`, body mỗi dòng một `KEY=VALUE`; mail phải **mới** (không phải reply — mail có `In-Reply-To` bị bỏ qua); liệt kê giá trị hợp lệ của 5 knob (11 region, 16 categoryid, trần số) và các phrase STOP/STATUS theo `STOP_PHRASES`/`STATUS_PHRASES`. (2) Rà toàn repo: chỉ còn `main_v0.py` dùng keyword `theme=` cũ (3 call site, dòng 115/197/206) — file chết vì `import Functions.data` không tồn tại. (3) Đã xoá `main_v0.py` (`git status` → `D main_v0.py`, chưa commit). Sau khi xoá, grep `theme=` trong `*.py` của dự án: **0 hit** (chỉ còn trong `Reference-System/` và `ACE_API__Gold_/` — read-only theo Rule 16). `import main` vẫn OK.
+
+**Files touched:**
+- `main_v0.py` (xoá)
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** `main_v0.py` đã bị xoá khỏi working tree nhưng **chưa commit** — user tự quyết định có `git rm`/commit hay không.
+
+**Sentiment:** 6 — phần lớn turn là tra cứu và báo cáo (không đổi hành vi), phần có giá trị là phát hiện keyword `theme=` cuối cùng và việc nó nằm trong một file chết.
+## 2026-11-24T07:11:00Z | chat-summary | score: 7
+
+**Request:** "có hãy edit điều chỉnh đảm bảo bạn hiểu 'rỗng' tức là tất cả không nhắm cụ thể vào đâu cả" — sửa parser để `REGION=` / `THEME_FIELD=` rỗng nghĩa là *không lọc gì cả* thay vì bị từ chối.
+
+**Outcome:** `TriggerKnobs.parse()`: nhánh `kind == "list"` với value rỗng nay set `knobs[key] = []` và `continue` (trước: `return None, f"{key} is empty"`). Kiểm runtime: `REGION=` → `[]`, `THEME_FIELD=` → `[]`, `ALPHA_COUNT=` vẫn bị từ chối (số không có nghĩa "mọi giá trị"). Empty list đi qua env hand-over `BRAIN_RUN_OVERRIDES` thành `{'REGION': [], 'THEME_FIELD': []}` — JSON giữ được list rỗng. Test: thay `test_an_empty_region_is_refused` bằng 4 test mới (`REGION=` → `[]`, `THEME_FIELD=` → `[]`, empty không nuốt dòng sau, `ALPHA_COUNT=` vẫn bị từ chối). `tests/test_mail_knobs.py`: 31 passed. Suite (bỏ `test_two_runs_integration.py` — flaky): **514 passed**.
+
+**Files touched:**
+- `Functions/trigger/knobs.py` (`parse()` — nhánh list rỗng; docstring)
+- `tests/test_mail_knobs.py` (1 test cũ → 4 test mới)
+- `Docs/notify.md` §13, `README.md`
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** Khác biệt giữa "rỗng" và "bỏ dòng" phải nói rõ với operator: bỏ dòng ⇒ dùng mặc định của config (`REGION=['GLB']` — chỉ GLB), `REGION=` rỗng ⇒ **mọi** region. Đã ghi trong `Docs/notify.md` §13 và `README.md`.
+
+**Sentiment:** 7 — thay đổi nhỏ về code nhưng chạm một câu hỏi thiết kế thật: "rỗng" có nghĩa "tất cả" hay "không set", và hai câu trả lời đó cho hai hành vi khác nhau với operator.

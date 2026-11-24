@@ -34,6 +34,8 @@ FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 ```
 
+Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config).
+
 Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme field không có trong `Docs/categoryid.md`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/notify.md` §13.
 
 Cài service để server sống qua reboot (đã chạy trên máy này):
