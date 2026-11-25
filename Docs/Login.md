@@ -128,11 +128,13 @@ Lần sau `load_session()` dựng lại `requests.Session` từ cookie cache.
 
 ### 4.4 Ngưỡng re-login trước khi session chết
 
-`RELOGIN_THRESHOLD_SECONDS = 1000` (~17 phút): session còn sống ≥ ngưỡng này thì tái dùng, ngược lại login mới.
+`RELOGIN_THRESHOLD_SECONDS = 500` (~8 phút): session còn sống ≥ ngưỡng này thì tái dùng, ngược lại login mới.
 
 Logic: re-auth **trước khi** session chết, chứ không phải sau — để không bao giờ gặp session chết giữa lúc chạy (giống `ace_lib.check_session_and_relogin`).
 
-`ace_lib.check_session_and_relogin` dùng 2000s. Ngưỡng của dự án là **1000s** — thấp hơn, để giảm số lần login (giới hạn 5 lần/phút và 25 lần/ngày) trong khi vẫn giữ ≥ 17 phút đệm cho một lần chạy.
+`ace_lib.check_session_and_relogin` dùng 2000s. Ngưỡng của dự án là **500s** — thấp hơn, để giảm số lần login (giới hạn 5 lần/phút và 25 lần/ngày) trong khi vẫn giữ ≥ 8 phút đệm cho một lần chạy.
+
+Ngưỡng này **chỉ** được đọc ở `get_session()`, tức là **một lần lúc khởi động run**. Nó không giới hạn đời sống của session đang chạy: việc đó là của **thang gia hạn** ở feature notify.
 
 `check_login()` bắt lỗi trả về `0` = coi như hết hạn → login lại.
 
@@ -142,9 +144,9 @@ Logic: re-auth **trước khi** session chết, chứ không phải sau — đ�
 |---|---|---|
 | Phản ứng | `SessionGuard` (stock) | 401 trả về → re-login **1 lần** rồi bỏ |
 | Phản ứng | `BudgetedSessionGuard` (notify) | 401 → re-login lại được, tới khi hết ngân sách ngày |
-| Chủ động | `SessionWatchdog` (notify) | đọc `GET /authentication` (read-only, **không** tốn login) mỗi 120 s; khi token còn `< 1000 s` thì renew trước khi nó chết |
+| Chủ động | `SessionWatchdog` (notify) | đọc `GET /authentication` (read-only, **không** tốn login) mỗi 30 s; khi token rơi vào cửa sổ 480 s thì đi trên thang 2 link |
 
-Watchdog renew **trước** khi session chết, không phải sau. Lý do: stock guard chỉ thấy 401 ⇒ phản ứng *sau* khi session đã chết, tức là giữa chừng một run có thể gặp session chết. Watchdog đọc thời gian còn lại nên đi trước. Xem `Docs/notify.md`.
+Watchdog renew **trước** khi session chết, không phải sau. Lý do: stock guard chỉ thấy 401 ⇒ phản ứng *sau* khi session đã chết, tức là giữa chừng một run có thể gặp session chết. Watchdog đọc thời gian còn lại nên đi trước. Xem `Docs/notify.md` §5.
 
 ### 4.5 `s.auth = (email, password)`
 

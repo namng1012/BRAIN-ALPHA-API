@@ -123,8 +123,7 @@ def build_notify(config, login, mailer_class=Mailer):
     )
     watchdog = SessionWatchdog(
         tracker, run_state=run_state,
-        interval=config["WATCHDOG_INTERVAL"],
-        cooldown=config["PROACTIVE_REFRESH_COOLDOWN"],
+        interval=config["SESSION_RENEW_POLL_SECONDS"],
     )
     watcher.start()
     watchdog.start()

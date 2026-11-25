@@ -327,8 +327,7 @@ def test_the_mail_goes_to_the_mailbox_of_the_account(monkeypatch):
         "LOGIN_DAILY_LIMIT": 15,
         "MAX_PERSONA_ATTEMPTS": 1,
         "PERSONA_POLL_INTERVAL": 0.05,
-        "WATCHDOG_INTERVAL": 3600,
-        "PROACTIVE_REFRESH_COOLDOWN": 1800,
+        "SESSION_RENEW_POLL_SECONDS": 30,
     }
 
     class FakeLogin:
@@ -374,8 +373,7 @@ def test_an_explicit_notify_email_still_wins(monkeypatch):
         "LOGIN_DAILY_LIMIT": 15,
         "MAX_PERSONA_ATTEMPTS": 1,
         "PERSONA_POLL_INTERVAL": 0.05,
-        "WATCHDOG_INTERVAL": 3600,
-        "PROACTIVE_REFRESH_COOLDOWN": 1800,
+        "SESSION_RENEW_POLL_SECONDS": 30,
     }
 
     class FakeLogin:
@@ -631,8 +629,7 @@ def test_the_mail_that_reaches_the_server_is_a_reply_to_the_trigger(monkeypatch,
             "LOGIN_DAILY_LIMIT": 15,
             "MAX_PERSONA_ATTEMPTS": 1,
             "PERSONA_POLL_INTERVAL": 0.05,
-            "WATCHDOG_INTERVAL": 3600,
-            "PROACTIVE_REFRESH_COOLDOWN": 1800,
+            "SESSION_RENEW_POLL_SECONDS": 30,
         }, FakeLogin())
         try:
             bundle.mailer.send_persona("https://example.test/persona")

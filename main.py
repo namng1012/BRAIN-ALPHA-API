@@ -717,19 +717,14 @@ def main(overrides=None):
         # How many times a persona may be asked for before the run gives up.
         # One: a second attempt would only spend another login of the day.
         "MAX_PERSONA_ATTEMPTS": 1,
-        # How often the watchdog looks at the time left on the token.
-        "WATCHDOG_INTERVAL": 120,
+        # How often the renewal ladder looks at the time left on the token.
+        # The read is a GET /authentication — read-only, it costs no login —
+        # but the ladder has to start the SECOND persona link while the
+        # token still has more than PERSONA_TIMEOUT_SECONDS left, or that
+        # link dies after the token and the two windows no longer meet.
+        "SESSION_RENEW_POLL_SECONDS": const.SESSION_RENEW_POLL_SECONDS,
         # How often the persona link file is read.
         "PERSONA_POLL_INTERVAL": 2,
-        # How long the watchdog waits before it tries to renew the session
-        # again, after a renewal (successful or not).
-        #
-        # The cooldown is the pause between two persona links. The platform
-        # keeps a link alive for PERSONA_TIMEOUT_SECONDS, so a link that was
-        # not confirmed is dead long before the next attempt — which is the
-        # point: the next attempt asks for a FRESH link, and the operator
-        # gets a mail with a link that can actually be opened.
-        "PROACTIVE_REFRESH_COOLDOWN": 1800,
         # The switch of the notify feature. None means "ask the environment":
         # the feature is on when BRAIN_NOTIFY=1 is set in the environment of
         # the process. It is deliberately NOT read from .env — a .env on the

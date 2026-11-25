@@ -147,23 +147,41 @@ Vì vậy file bị dọn ở **cả hai** đầu:
 
 Token sống **4 giờ**; một run có thể dài hơn. Guard của repo chỉ phản ứng với **401**, tức là session **đã chết**.
 
-`SessionWatchdog` đọc `GET /authentication` (read-only, **không** tốn login) mỗi 120 s. Khi token còn `< WATCHDOG_RENEW_THRESHOLD_SECONDS` (3600 s) thì nó renew **trước** khi session chết.
+`SessionWatchdog` đọc `GET /authentication` (read-only, **không** tốn login) mỗi 30 s. Khi token rơi vào **cửa sổ gia hạn** (`SESSION_RENEW_WINDOW_SECONDS` = 480 s), nó đi trên **thang**: **2 link persona**, mỗi link sống đúng `PERSONA_TIMEOUT_SECONDS` (240 s).
 
 | Thông số | Giá trị |
 |---|---|
-| `WATCHDOG_INTERVAL` | 120 s |
-| `WATCHDOG_RENEW_THRESHOLD_SECONDS` | 3600 s |
-| `PROACTIVE_REFRESH_COOLDOWN` | 1800 s |
+| `SESSION_RENEW_POLL_SECONDS` | 30 s |
+| `SESSION_RENEW_WINDOW_SECONDS` | 480 s (= 2 × 240) |
 
-**Vì sao watchdog có ngưỡng riêng.** `RELOGIN_THRESHOLD_SECONDS` (1000 s) là *biên an toàn của token* — dùng cho `get_session()` khi tái dùng session cache, và giữ nguyên như cũ. Watchdog dùng ngưỡng riêng, **1 giờ**, vì 16 phút không đủ cho một cú click persona mà người vận hành phải *thấy → mở → xác nhận*, và cũng không đủ cho **lần thứ hai**. Với ngưỡng 1 giờ, watchdog có chỗ cho nhiều lần thử, mỗi lần một link persona **mới**.
+### 5.1 Thang 480 s — hai link **tiếp kín**, không trùng không hở
 
-**Một lần renew thất bại KHÔNG dừng run.** Session của run vẫn sống sau một lần renew thất bại, nên dừng run lúc đó là vứt bỏ hàng giờ mô phỏng. Watchdog đi ngủ đúng `PROACTIVE_REFRESH_COOLDOWN` rồi thử lại; platform cấp **link persona mới** mỗi lần, nên một link bị bỏ lỡ chỉ là một link mà lần sau thay thế. Trần duy nhất là **ngân sách login trong ngày** (`LOGIN_DAILY_LIMIT`), không phải đếm số lần fail liên tiếp.
+```
+token còn 480 s → tạo link #1 (1 login)   link #1 sống [480 → 240]
+token còn 240 s → tạo link #2 (1 login)   link #2 sống [240 →   0]
+token còn   0 s → token chết → 401 → guard
+```
+
+Hai cửa sổ **tiếp kín**: từ lúc thang bắt đầu đến lúc token chết, người vận hành **luôn** giữ một link còn mở được. Đó là lý do cửa sổ phải là **bội số của 240** — một cửa sổ không tròn sẽ để lại một khoảng trống mà không có link nào dùng được.
+
+Vì sao **không** dùng ngưỡng (threshold): ngưỡng phải được **tính lại** mỗi lần một link chết, và mỗi lần tính lại là một cơ hội tạo link **sau khi token đã chết**. Thang không có ngưỡng: nó hỏi "đang ở bậc nào", không hỏi "còn bao lâu".
+
+Chu kỳ lặp lại = `14399 − 480` = **13919 s ≈ 3,87 h** ⇒ **6,2 lần gia hạn/ngày** (trước đây: 8,0 lần/ngày).
+
+### 5.2 Một lần renew thất bại KHÔNG dừng run
+
+Session của run vẫn sống sau một lần renew thất bại, nên dừng run lúc đó là vứt bỏ hàng giờ mô phỏng. Thang đi lên bậc kế tiếp; platform cấp **link persona mới** mỗi bậc, nên một link bị bỏ lỡ chỉ là một link mà bậc sau thay thế. Hết **2 bậc** thì token được để chết, và nhánh **401** của guard xử lý (1 login + 1 mail nữa).
+
+### 5.3 Nhắc lại link — 0 login
+
+`PersonaWatcher` gửi lại **chính link đó** kèm đếm ngược ở các mốc `PERSONA_REMIND_SECONDS` = (100 s, 200 s) kể từ lúc link được tạo. Link nhắc lại **không tốn login**: inquiry là cái platform đã tạo, và thread login vẫn đang poll nó. Đây là cách rẻ nhất để biến một cú click bị bỏ lỡ thành một cú click.
+
+### 5.4 Watchdog không gia hạn session của run đã kết thúc
+
+Khi `run_state.halted` đã đúng, watchdog **tắt mình** và không renew nữa. Một lần renew sau khi run đã kết thúc tốn 1 login của ngày (trong 25) và bắt người vận hành bấm link persona cho một run không còn sinh ra gì.
 
 > Lịch sử: trước đây `PROACTIVE_MAX_FAILURES = 1` — **một** lần click-miss là watchdog tắt vĩnh viễn (`_disabled = True`) và dừng run. Đây chính là nguyên nhân run 2026-11-18 (11:14 → 15:10) chết sau 3h55m dù email persona **đã** gửi đúng thread. Knob này đã bị bỏ.
 
-### 5.1 Watchdog không gia hạn session của run đã kết thúc
-
-Khi `run_state.halted` đã đúng, watchdog **tắt mình** và không renew nữa. Một lần renew sau khi run đã kết thúc tốn 1 login của ngày (trong 25) và bắt người vận hành bấm link persona cho một run không còn sinh ra gì.
 
 ## 6. RunState — vì sao run dừng
 

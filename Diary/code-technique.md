@@ -3245,3 +3245,167 @@ The decision procedure is the second half: a precedence *list* says which rule w
 **Reusable in:** bất kỳ bảng tra cứu nào trong dự án (`MODE_SHARPE_THRESHOLDS`, `OUTCOMES`, `FIELD_COUNTS`, từ điển knob) — luôn ép kiểu ở **hàm tra cứu**, vì đó là nơi mọi call site đi qua.
 
 **Sentiment:** 8 — bug "string key rơi vào fallback" là loại lỗi im lặng, không nổ ra cho tới khi có dữ liệu rơi vào khoảng ngưỡng sai; nó đã ở trong summary từ lâu và sẽ sai ngay khi có alpha delay 1 đạt khoảng [1.58, 2.0).
+
+## 2026-11-24T19:00:59Z | code-technique | score: 8
+
+**Where:** `Functions/catalog/data.py:439-460` (`fetch_scope`), `Functions/catalog/data.py` (`drawable_positions`, `sample_field_ids`), `Functions/generation/expression_builder.py:463` (`_sample`), `:539` (`_draw_theme_field`)
+
+**Pattern:** Bỏ 2 cột đo độ bão hoà (`alphaCount`, `userCount`) khi lưu cache, dù data đã có sẵn trong response.
+
+**Why:** `GET /data-fields` trả **19 cột**; `fetch_scope` chọn 17 cột bằng một list literal, nên `alphaCount` và `userCount` rơi khỏi cache. Hai cột này là cột **duy nhất** trong payload cho biết field đã bị khai thác bao nhiêu — không cần thêm request nào, không tốn quota. Việc bỏ rơi chỉ lộ ra khi đọc lại payload thô; từ cache thì không có dấu vết, nên rất dễ tồn tại lâu mà không ai thấy.
+
+**Cách phát hiện lại (tái dùng được):** so **số cột payload thô** với **số cột được giữ** trong `fetch_scope`. `BrainData._to_frame` (`data.py:276-281`) giữ *mọi* cột phẳng hóa — nên phần bị mất là do list chọn cột, không phải do parse.
+
+**Reusable in:** Mọi endpoint của platform trả về nhiều hơn cái dự án dùng. Cùng kiểu kiểm tra nên áp cho `/data-sets` (6 cột dataset-only: `dataset_coverage`, `dataset_dateCoverage`…), và cho `operators.csv` — cột `description` của platform đã trả lời chính xác câu hỏi domain (`sqrt`: *"for x < 0 the result is undefined"*, `log`: *"transform data that has positive values"*), tức là **operator catalog là nguồn kiểm chứng domain sẵn có**, không cần đoán.
+
+**Ghi chú liên quan:** `themes` cũng bị bỏ, nhưng đo trên 57 356 field thì **rỗng 100%** ⇒ bỏ là đúng, không phải lỗi.
+
+**Sentiment:** 8 — cột đo sẵn có bị bỏ là loại lỗi mà không có test nào bắt được; reviewer sẽ hỏi "tại sao không dùng `alphaCount`", và câu trả lời là "vì không ai để ý đến cột thứ 18".
+
+
+## 2026-11-25T00:17:43Z | code-technique | score: 7
+
+**Where:** `Functions/generation/llm/readable.py:117-136` (`Node`, `FastExprParser`), `:267-299` (`walk`, `postorder`, `node_size`, `operator_name`, `node_signature`)
+
+**Pattern:** Tái dùng parser FASTEXPR sẵn có để dựng skeleton hash, thay vì viết AST mới.
+
+**Why:** Đề xuất "novelty ở tầng expression" (AST novelty penalty theo AlphaAgent KDD 2025, và structural-similarity proxy cho self-correlation) cần biểu diễn **cấu trúc** của expression. Grep `Functions/` cho `skeleton|structural_hash|canonicaliz|normalize_exec|import ast` → **0 kết quả**: dự án ta không có AST nào. Nhưng `readable.py` **đã có** FASTEXPR parser riêng do FASTEXPR không phải Python: `Node` mang `kind`/`label`/`children`/`node_id`/`depth`, kèm `walk`/`postorder`/`node_size`/`operator_name`/`node_signature`.
+
+⇒ Skeleton hash = canonicalize `operator_name(node)` + hình dạng cây, bỏ qua tên field và hằng số cụ thể. Không cần thêm dependency, không cần `ast` của Python.
+
+**Reusable in:** (a) novelty penalty tầng expression; (b) chặn expression trùng cấu trúc trước khi tốn quota; (c) **giới hạn số biến thể của một core signal** — kinh nghiệm thực chiến từ `Ewan-Sutherland/WorldQuant---International-quant-competition-2026`: 4 biến thể của cùng một core đều tương quan và chỉ đốt quota self-correlation.
+
+**Lưu ý khi đọc code repo khác:** `rg` trong repo này hiển thị sai (bỏ chữ `n` trong `skeleton` → `n`, `normalize_exec` → `n`): output của `rg` bị mangle, phải dùng `grep -E` để kiểm chứng. Đã dùng `grep` cho các lần xác nhận trong entry này.
+
+**Sentiment:** 7 — không phải phát minh mới, nhưng tránh được việc viết lại một parser FASTEXPR (và tránh được cái bẫy dùng `ast` của Python cho ngôn ngữ không phải Python).
+
+
+## 2026-11-25T00:41:12Z | code-technique | score: 6
+
+**Where:** `Docs/next-direction.md` — 5 khối `mermaid`
+
+**Pattern:** Validate diagram bằng `mermaid-cli` + Chromium của puppeteer, trước khi giao tài liệu cho người khác.
+
+**Why:** Mermaid là **text**, nên cú pháp sai vẫn hiện ra bình thường trong editor — lỗi chỉ lộ khi render. 5 diagram viết tay (ký hiệu `&#40;`, `&lt;`, `\\b` trong label, `subgraph` lồng nhau) rất dễ sai mà không có compiler nào bắt.
+
+**Cách làm (không cần browser của máy):**
+```bash
+npx --yes puppeteer browsers install chrome
+export PUPPETEER_EXECUTABLE_PATH=<đường dẫn chrome vừa cài>
+echo '{"args":["--no-sandbox","--disable-setuid-sandbox","--disable-dev-shm-usage"]}' > pc.json
+npx --yes @mermaid-js/mermaid-cli -i d1.mmd -o d1.svg -p pc.json
+```
+Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Failed to launch the browser process"*.
+
+**Vì sao không dùng `@mermaid-js/parser`:** package đó **không** có initializer cho `flowchart` (thử `flowchart`, `flowchart-v2`, `graph`, `flowchart-elk` → đều *"Unknown diagram type"*). Chỉ `mermaid-cli` mới render được flowchart.
+
+**Reusable in:** Mọi tài liệu có diagram trong repo này nên qua bước validate này trước khi commit — 5/5 diagram render thành công sau khi validate (1 lần phải sửa: `-w` không phải option hợp lệ của `mermaid-cli`).
+
+**Sentiment:** 6 — thủ tục quen thuộc nhưng chắc chắn, và tránh được việc giao tài liệu có diagram vỡ.
+
+
+## 2026-11-25T12:32:34Z | code-technique | score: 7
+
+**Where:** `Functions/notify/watchers.py::SessionWatchdog._tick` (L167–L194), `Functions/auth/login.py::BrainLogin.check_login` (L58–L62), `Functions/auth/login.py::BrainLogin.start_session` (L106–L116)
+
+**Pattern:** Phân biệt **"hết hạn"** với **"không đọc được"** bằng cách trả về một giá trị khác 0 cho trường hợp lỗi, thay vì gộp cả hai về `0`.
+
+**Why:** `check_login` bọc `s.get(...)` trong `except Exception: return 0`, còn watchdog dùng `if expiry <= 0 or expiry >= self.threshold` ⇒ **một lần timeout hoặc 429 của `GET /authentication` bị đọc thành "token đã chết"** ⇒ watchdog đi vào nhánh renew ⇒ tạo inquiry persona mới ⇒ **tốn 1 login của ngày** cho một token vẫn còn sống. Đo hôm nay: `GET /authentication` ×25 liên tiếp → 200 hết (endpoint này không bị rate limit), nhưng mọi lỗi mạng/429 vẫn đi vào đúng nhánh đó.
+
+**Reusable in:** mọi nơi đọc "còn bao lâu" từ một endpoint có thể lỗi, và nơi giá trị 0 được dùng làm tín hiệu "hết hạn".
+
+**Sentiment:** 7 — im lặng và tốn login; không có test nào chặn vì test không mô phỏng được việc endpoint lỗi.
+
+## 2026-11-25T12:32:34Z.1 | code-technique | score: 6
+
+**Where:** `Functions/notify/watchers.py::SessionWatchdog` (L138–L139, L199–L202), `Functions/notify/summary.py::RunSummary.mail`
+
+**Pattern:** Bộ đếm nội bộ của một thread phải được **đưa vào báo cáo cuối**, nếu không nó vô hình với người vận hành.
+
+**Why:** `SessionWatchdog` có `self.renewals` và `self.failures`, nhưng `RunSummary.mail` chỉ in `guard.refresh_count` (đếm refresh theo 401) ⇒ **số lần renew chủ động của watchdog không bao giờ hiện ra**. Hôm nay `session re-logins: 2` trong mail tổng kết là của guard, không phải của watchdog ⇒ nhìn mail tổng kết **không thấy** rằng watchdog đã đốt 3 login. Đây là lý do bug bị phát hiện muộn: dấu vết duy nhất nằm ở `.brain/login_log.txt`.
+
+**Reusable in:** mọi thread nền của một run (watcher, watchdog) — số đếm của chúng phải nằm trong summary.
+
+## 2026-11-25T12:38:29Z | code-technique | score: 7
+
+**Where:** `Functions/constants.py:318` (`RELOGIN_THRESHOLD_SECONDS = 1000`), `Functions/auth/login.py:152`, `Functions/notify/login.py:142` (`force_login`)
+
+**Pattern:** Hai ngưỡng cùng nói về "còn bao lâu thì login lại" nhưng nằm ở **hai đường code khác nhau** — đường `get_session()` (tái dùng cache) và đường `force_login()` (luôn login mới) — nên **thứ tự của chúng quyết định hành vi**, không chỉ giá trị của chúng.
+
+**Why:** `get_session()` dùng cache khi `expiry > RELOGIN_THRESHOLD_SECONDS` (1000 s). `force_login()` — đường watchdog dùng — **không** qua `get_session()` nên **không** bị ngưỡng 1000 s chặn. Hệ quả: đặt ngưỡng watchdog là 500 s (< 1000) **không** bị "1000 s chặn ngược lại" như một người đọc nhanh có thể tưởng; nó **có tác dụng đúng như mong muốn** (chu kỳ renew 4 h thay vì 1 h). Ngược lại, nếu watchdog gọi `get_session()`, ngưỡng 500 s sẽ **vô hiệu** vì cache vẫn "đủ sống" theo 1000 s.
+
+**Reusable in:** mọi cặp ngưỡng cùng ý nghĩa nhưng khác đường gọi — cần vẽ sơ đồ đường gọi trước khi chọn con số, không chỉ nhìn giá trị.
+
+**Sentiment:** 7 — tránh được một "fix" vô hiệu nếu ai đó chỉ nhìn giá trị số mà không đọc đường gọi.
+
+## 2026-11-25T13:06:21Z | code-technique | score: 7
+
+**Where:** `Functions/auth/login.py:152` (`get_session`), `Functions/notify/login.py:142` (`force_login`), `Functions/notify/watchers.py:136` (`SessionWatchdog.__init__`)
+
+**Pattern:** Khi hai hằng số cùng đơn vị (giây) và cùng nói về "session", phải vẽ **đường gọi** trước khi gộp chúng — giá trị của hai hằng số không nói lên được chúng có thể gộp hay không.
+
+**Why:** `RELOGIN_THRESHOLD_SECONDS` chỉ được đọc trong `get_session()`; `SessionWatchdog` đi qua `force_login()` ⇒ ngưỡng watchdog **không** bị ngưỡng cache chặn. Nhưng **chiều ngược lại thì có**: nếu hạ `RELOGIN_THRESHOLD_SECONDS` xuống 900 cho khớp ngưỡng watchdog thì `get_session()` **không bao giờ** tái dùng cache nữa ⇒ mỗi lần bắt đầu run là **1 login thật**, kể cả khi token còn 3,5 h ⇒ đốt ngân sách 25 login/ngày của platform. Một thay đổi "cho nhất quán" đã đi ngược mục tiêu của nó.
+
+**Reusable in:** mọi cặp ngưỡng cùng đơn vị trong cùng hệ thống — đặc biệt là khi một ngưỡng nằm trên đường "tiết kiệm" và ngưỡng kia nằm trên đường "an toàn".
+
+**Sentiment:** 7 — ngăn được một thay đổi tiêu cực mà trông rất hợp lý.
+
+## 2026-11-25T13:47:59Z | code-technique | score: 7
+
+**Where:** `Functions/auth/login.py:152` (`get_session`), `Functions/notify/watchers.py:136`+`:167` (`SessionWatchdog._tick`), `Functions/notify/login.py:229` (`BudgetedSessionGuard.refresh`), `tests/test_notify_offline.py:866`
+
+**Pattern:** Khi hạ một ngưỡng cache, phải kiểm tra **đường gọi cụ thể** chứ không chỉ so số — ở đây `RELOGIN` (đọc trong `get_session`) và `WATCHDOG` (đọc trong watchdog, qua `force_login`) là hai ngưỡng độc lập, nên hạ `RELOGIN` 1000→500 **không** làm watchdog vô hiệu và **không** đổi quota.
+
+**Why:** Người đọc nhanh sẽ nghĩ "500 < 1000 nên watchdog bị chặn" hoặc "hạ xuống 500 thì mỗi run đều login mới" — cả hai đều sai, nhưng chỉ biết được sau khi đọc `force_login()` (không gọi `get_session()`) và `get_session()` (chỉ login mới khi `expiry <= 500`, tức dải (500, 1000] thì vẫn dùng cache).
+
+**Reusable in:** mọi cặp ngưỡng cùng đơn vị trong cùng hệ thống — vẽ đường gọi trước khi chọn con số; và kiểm tra bất biến thứ tự bằng **test** (`WATCHDOG > RELOGIN`), không bằng đọc mắt.
+
+**Sentiment:** 7 — ngăn được một "fix" vô hiệu và một "fix" đốt quota.
+
+## 2026-11-25T13:58:24Z | code-technique | score: 7
+
+**Where:** `Functions/notify/watchers.py:190-191` (`_last_attempt` set sau `force_login`), `main.py:732` (`PROACTIVE_REFRESH_COOLDOWN = 1800`), `Functions/constants.py:369` (`PERSONA_TIMEOUT_SECONDS = 240`), `Functions/notify/login.py:229` (`BudgetedSessionGuard.refresh` → `force_login`)
+
+**Pattern:** Khi một nhánh retry có **cả** timeout chờ bên ngoài lẫn cooldown, thời điểm attempt kế tiếp phải cộng **cả hai**, và cooldown phải được đo từ **cuối** lúc chờ (mốc được set sau khi hàm chờ trả về) — không phải từ đầu attempt.
+
+**Why:** `2040 = 240 + 1800`. Nếu đo cooldown từ đầu attempt thì attempt #2 sẽ bắt đầu ở t=1800 thay vì 2040 — sai 240 s, và trong trường hợp ngưỡng watchdog sát token chết thì sai đúng cái biên quyết định "còn cửa sổ hay không".
+
+**Reusable in:** mọi vòng lặp retry có wait + cooldown; vẽ timeline theo mốc thời gian thật của từng nhánh thay vì so số trừ chéo.
+
+**Sentiment:** 7 — sửa được một con số sai đã nói ra, và làm rõ biên quyết định của ngưỡng watchdog.
+
+## 2026-11-25T14:12:03Z | code-technique | score: 8
+
+**Where:** `main.py:732` (`PROACTIVE_REFRESH_COOLDOWN = 1800`), `Functions/notify/watchers.py:172-173` + `:190-194`, `Functions/constants.py:369` (`PERSONA_TIMEOUT_SECONDS = 240`), `Functions/notify/state.py:119` (`LoginCounter`, `limit=15`)
+
+**Pattern:** Khi một hằng số là **khoảng nghỉ giữa 2 lần thử**, không được hạ nó xuống dưới thời gian sống của **tài nguyên mà lần thử đó xin** — ở đây link persona sống 240 s, nên cooldown < 240 s là "hỏi lại trước khi lần trước kịp chết".
+
+**Why:** Mỗi lần watchdog thử = 1 login thật của platform. Cooldown 100 s ⇒ 4 login/chu kỳ renew với `T=1000` ⇒ 25,8 login/ngày (vượt cả `LOGIN_DAILY_LIMIT=15` lẫn hạn 25/ngày của platform). Ràng buộc thật sự là **ngân sách login/ngày**, không phải "cảm giác spam".
+
+**Reusable in:** mọi retry/backoff gắn với một tài nguyên hữu hạn (link, token, phiếu) — ràng buộc tối thiểu phải suy ra từ (a) độ dài sống của tài nguyên và (b) hạn mức quota, chứ không phải từ cảm giác.
+
+**Sentiment:** 8 — biến một câu hỏi "hạ được không" thành một ràng buộc định lượng có thể kiểm chứng bằng test.
+
+## 2026-11-25T14:12:38Z | code-technique | score: 6
+
+**Where:** `Functions/constants.py:318`, `:332`, `main.py:732`
+
+**Pattern:** Khi nhieu hang so cung don vi ma cau hoi khac nhau, gom chung vao MOT mo hinh vat ly (mot vat + mot tai nguyen han han + mot nguoi van hanh) roi gan moi hang so vao mot hanh dong cua mo hinh - nguoi doc hieu mo hinh thi hieu ca ba hang so.
+
+**Why:** "Binh xang" (token), "the quet" (link persona, song 240 s), "nguoi van hanh" (bam xac nhan). RELOGIN = luc khoi dong doi the; WATCHDOG = canh binh sap can; COOLDOWN = cho nghi giua 2 the. Sau khi co mo hinh, moi con so va moi so phai "long" vao nhau deu hien ra tu dong.
+
+**Reusable in:** moi gom hang so van hanh ma nguoi van hanh bao "khong hinh dung duoc".
+
+**Sentiment:** 6 - breadcrumb; an du nen duoc giu lai de dung lai.
+
+## 2026-11-25T15:16:51Z | code-technique | score: 7
+
+**Where:** `Functions/notify/watchers.py` (`SessionWatchdog._tick`, `PersonaWatcher._remind`), `Functions/constants.py:360-391`
+
+**Pattern:** Thang hai link "tile" mot cua so, khong dung ngay de. Watchdog nho **bac** hien tai (`_step`), khong so sanh voi ngay; moi link duoc tao reset dong ho (`_step_started`), va nhay sang bac sau khi het `PERSONA_TIMEOUT_SECONDS`. Khi token duoc gia han (`expiry >= window`), `_step` reset ve 0 ⇒ thang chay lai tu dau.
+
+**Why:** Ngay de ("con bao lau thi renew") phai **tinh lai** sau moi link chet ⇒ moi lan tinh lai la mot co hoi tao link *sau* khi token da chet. Thang hoi "dang o bac nao" ⇒ khong bao gio co dead time.
+
+**Reusable in:** moi co chu ky renew co dieu kien "gia han truoc khi het han" va nhung nguon tai nguyen co TTL co dinh.
+
+**Sentiment:** 7 - reviewer se hoi "vi sao khong dung expiry < threshold".

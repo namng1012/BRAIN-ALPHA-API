@@ -48,11 +48,12 @@ class BrainLogin:
         again. The expiry is read off the JWT the platform gave us, so it
         is the platform's own number and not a local estimate.
 
-        The read has a TIMEOUT. It is a read-only call, and the watchdog
-        makes one every WATCHDOG_INTERVAL to learn how much life the token
-        has left: a platform that answers slowly would block the watchdog
-        thread for ever, and a watchdog that is blocked renews nothing and
-        mails nothing — the run would lose its session without a word.
+        The read has a TIMEOUT. It is a read-only call, and the renewal
+        ladder makes one every SESSION_RENEW_POLL_SECONDS to learn how much
+        life the token has left: a platform that answers slowly would block
+        the ladder thread for ever, and a ladder that is blocked renews
+        nothing and mails nothing — the run would lose its session without
+        a word.
         """
         try:
             expiry = s.get(self.base_url + "/authentication",

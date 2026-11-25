@@ -252,7 +252,8 @@ class FailingLogin:
         self.session = "SESSION"
 
     def check_login(self, session):
-        return 500
+        # Inside the renewal window: 500 s is more than the window of 480 s.
+        return 400
 
     def force_login(self, fatal=True):
         self.attempts += 1
@@ -264,13 +265,13 @@ def test_a_failed_renewal_does_not_stop_the_run():
 
     The session of the run is still alive after a failed renewal, so
     stopping the run would throw away hours of simulation for nothing.
-    The watchdog asks again after the cooldown, and the platform hands
-    out a FRESH persona link every time.
+    The ladder moves on to the next link, and the platform hands out a
+    FRESH persona link every time.
     """
     login = FailingLogin()
     state = RunState()
     watchdog = main.SessionWatchdog(
-        login, run_state=state, interval=0.05, cooldown=0,
+        login, run_state=state, interval=0.05,
     )
 
     watchdog._tick()
@@ -290,7 +291,7 @@ def test_a_successful_renewal_does_not_stop_the_run():
     login = WorkingLogin()
     state = RunState()
     watchdog = main.SessionWatchdog(
-        login, run_state=state, interval=0.05, cooldown=0,
+        login, run_state=state, interval=0.05,
     )
 
     watchdog._tick()

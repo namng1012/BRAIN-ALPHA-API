@@ -6243,3 +6243,242 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** Chưa chạy run online với `MODE=theme-regular` (chưa có alpha nào vượt ngưỡng để kiểm chứng đường ghi file của mode mới). `EUR D0` và `GBR D1` chưa có mẫu alpha nào ⇒ ngưỡng của hai scope đó là suy ra từ quy tắc "trừ CHN", chưa đo trực tiếp.
 
 **Sentiment:** 7 — thay đổi không đổi con số báo cáo nào (0/38 alpha đổi phán quyết), nhưng bỏ được hai lỗi im lặng trong đường tính ngưỡng.
+
+## 2026-11-24T18:32:22Z | chat-summary | score: 7
+
+**Request:** "test 20 alpha online với mode theme-regular region usa".
+
+**Outcome:** Run online `MODE=theme-regular`, `REGION=USA`, `ALPHA_COUNT=20`, `FIELD_COUNTS=(2,)` → **20/20 alpha có kết quả, 0 lỗi hệ thống**, toàn bộ `mode=theme-regular` / `region=USA` / `outcome=sharpe_below_threshold`. 0 ứng viên (max |sharpe| 0.67, ngưỡng USA 2.69 D0 / 1.58 D1). Branch CSV mới `session_theme_regular_potential_D0/_D1.csv` được tạo đúng. Một lần 429 (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`) tự retry sau 60 s.
+
+**Sự cố trong lượt này:** chạy đầu tiên bằng biến môi trường (`MODE=theme-regular REGION=USA uv run python main.py`) — **`main.py` không đọc biến môi trường cho knob** (chỉ `TriggerKnobs.from_env()`, tức `BRAIN_RUN_OVERRIDES`), nên run đó rơi về config mặc định `MODE=theme`, `REGION=['GLB']` và ghi **1 dòng `region=GLB`** vào `total_fail_alphas.csv` (timestamp 01:11:40) trước khi bị dừng. Cách đúng: `main.main(overrides={...})`. Dòng GLB đó **không phải** của run USA — cần phân biệt bằng cột `mode` + `region` + timestamp khi đọc `total_*` (file append, gộp nhiều run).
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** `results/2026-11-25/total_fail_alphas.csv` còn 1 dòng rác của run sai (`01:11:40`, `mode=theme`, `region=GLB`) — chưa xoá (không được phép tự ý sửa dữ liệu).
+
+**Sentiment:** 7 — run đầu tiên sai cách gọi, nhưng đã phát hiện qua dấu hiệu branch CSV (thiếu branch của mode mới) trước khi nó làm hỏng kết quả; 20/20 alpha của run đúng thì sạch tuyệt đối.
+
+## 2026-11-24T18:34:13Z | chat-summary | score: 6
+
+**Request:** "cho tôi template email để gửi trên webmail yêu cầu phải đầy đủ các config name".
+
+**Outcome:** Tạo `Docs/email-template.md` — template mail đầy đủ 6 knob (`MODE`, `REGION`, `THEME_FIELD`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS`), kèm subject `BRAIN RUN`, địa chỉ gửi/nhận, bảng giá trị hợp lệ, bảng 3 mode, 3 mẫu tham chiếu và bảng lỗi thường gặp. Đã **kiểm chứng bằng chính parser** (`TriggerKnobs.parse`): cả template chính và template mở rộng đều parse với `err=None`, đúng giá trị.
+
+**Điểm dễ sai nhất được nêu rõ trong template:** `ALPHA_COUNT` là số alpha **mỗi entry** của `FIELD_COUNTS` (đo từ `generate_alphas`: `total_futures = len(field_counts) * alpha_count`), nên `FIELD_COUNTS=2,3` + `ALPHA_COUNT=20` ⇒ **40 alpha**, không phải 20. Bỏ dòng `ALPHA_COUNT` ⇒ mặc định 45 ⇒ 90 alpha.
+
+**Files touched:** `Docs/email-template.md` (mới), `Diary/conversation-log.md`
+
+**Open questions:** mail gửi **từ chính** `namduy1012@gmail.com` sẽ tạo reply loop (watcher đọc hộp thư đó) — template đã ghi rõ phải gửi từ địa chỉ khác. Chưa kiểm chứng end-to-end bằng mail thật trong lượt này.
+
+**Sentiment:** 6 — template hữu dụng và đã kiểm chứng bằng parser, nhưng chưa chạy thử mail thật.
+
+## 2026-11-24T19:00:59Z | chat-summary | score: 8
+
+**Request:** "TẬP TRUNG VÀO IDEA LẤY TỪ `Reference-System` `Reference-System-md`" + "BẠN PHẢI NHỚ RẰNG BẠN ĐANG LÀM NGƯỜI THAM KHẢO HỆ THỐNG CỦA NGƯỜI KHÁC, CÁI NÀO HAY THÌ HỌC HỎI KHÔNG THÌ PHẢI ĐÁNH GIÁ LOẠI BỎ. DỪNG BIAS" + "khi xong viết 1 file để xuất hướng đi trong folder Docs". Ngoài ra operator yêu cầu đăng nhập lại để có toàn quyền test.
+
+**Outcome:** Viết `Docs/next-direction.md` (~380 dòng, 9 mục). Đăng nhập lại thành công (persona flow, token hạn 14399s, đã lưu). Đo được trên API thật: `alphaCount`/`userCount` bị bỏ rơi khi ghi cache; ACTIVE set của account = 133 alpha với `cat_share` (pv 0.727, analyst 0.005); draw hiện tại lệch 5.8–51× so với ACTIVE set; 14 520 field (25.3%) chưa ai dùng.
+
+**Quyết định loại bỏ (có căn cứ, không mặc định học):**
+- **SQL** — không có nguồn SQL nào; `alphaCount` đã có sẵn trong payload.
+- **Local evaluator** (`quant-alpha-automation`) — chỉ 12 operator (thiếu `group_rank`/`trade_when`/vector), dữ liệu `yfinance` chứ không phải TOP3000 của platform, `decay_linear` **đảo chiều trọng số**, floor Fitness sai (0.05 vs 0.125 của platform).
+- **Tầng `datasetid`** — 156 giá trị ở D1, quá thô để học; HHI 0.0293 vs 0.2348 của `categoryid`.
+- **Fitness v2** — chưa có feedback loop để dùng reward.
+- **Số liệu pass rate theo data type** (`SKILL.md:197`: fundamental 40% > technical 5.3%) — không nêu sample size/market ⇒ không dùng làm định lượng.
+
+**Một claim của tài liệu reference bị đính chính:** `Reference-System-md/06` §4.3 nói `hypothesis_search` "đóng vòng lặp" còn `gp_tree` thì không — **sai**. Đọc code thật: `gp_tree/history.py:96` (`elites`) + `gp_tree/closed_loop.py:88-130` (`make_seed_fitness`, `build_field_weights` → `weights = 1.0 + min(mass, 12)`) ⇒ `gp_tree` **có** feedback loop. Bài học đúng không nằm ở "GP vs heuristic" mà ở chỗ mọi miner đều cần reward→generator, và đó là thứ dự án ta thiếu (đã xác minh: `Functions/generation/` không đọc `results/` ở đâu; `dispatcher.py:604-610` chỉ ghi log rồi `return`).
+
+**Phát hiện thêm (chưa sửa, cần operator quyết):** `log` đang được sinh trần (`operator_builders.py:829-831`, `f"log({x})"`) trong khi `sqrt` đã bọc đúng (`if_else(x>=0, sqrt(x), sign(x)*sqrt(abs(x)))`). Mô tả của platform (`cache/operators.csv`) xác nhận `log` cần đầu vào dương. `ts_min`/`ts_max` thì **không có** trong `operators.csv` ⇒ dự án ta đã loại đúng.
+
+**Files touched:** `Docs/next-direction.md` (mới), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** (1) `log` — bỏ khỏi `UNARY_POOL` hay giữ và chấp nhận rủi ro domain error? (2) β cho `w = 1 + β·novelty` (đề xuất 1.0). (3) `alphaCount` cập nhật bao lâu một lần trên platform. (4) Chưa đo được liệu novelty-aware draw có làm **tăng** share ACTIVE ở category novelty-cao hay không — cần ≥2 đợt chạy sau khi triển khai.
+
+**Sentiment:** 8 — tài liệu hướng đi dựa trên số đo API thật và chủ động loại bỏ 5 ý tưởng không vượt kiểm chứng, đồng thời đính chính một claim sai trong tài liệu reference.
+
+
+## 2026-11-24T19:00:59Z | chat-summary | score: 8
+
+**Request:** "TẬP TRUNG VÀO IDEA LẤY TỪ `Reference-System` `Reference-System-md`" + "BẠN PHẢI NHỚ RẰNG BẠN ĐANG LÀM NGƯỜI THAM KHẢO HỆ THỐNG CỦA NGƯỜI KHÁC, CÁI NÀO HAY THÌ HỌC HỎI KHÔNG THÌ PHẢI ĐÁNH GIÁ LOẠI BỎ. DỪNG BIAS" + "khi xong viết 1 file để xuất hướng đi trong folder Docs". Ngoài ra operator yêu cầu đăng nhập lại để có toàn quyền test.
+
+**Outcome:** Viết `Docs/next-direction.md` (~380 dòng, 9 mục). Đăng nhập lại thành công (persona flow, token hạn 14399s, đã lưu). Đo được trên API thật: `alphaCount`/`userCount` bị bỏ rơi khi ghi cache; ACTIVE set của account = 133 alpha với `cat_share` (pv 0.727, analyst 0.005); draw hiện tại lệch 5.8–51× so với ACTIVE set; 14 520 field (25.3%) chưa ai dùng.
+
+**Quyết định loại bỏ (có căn cứ, không mặc định học):**
+- **SQL** — không có nguồn SQL nào; `alphaCount` đã có sẵn trong payload.
+- **Local evaluator** (`quant-alpha-automation`) — chỉ 12 operator (thiếu `group_rank`/`trade_when`/vector), dữ liệu `yfinance` chứ không phải TOP3000 của platform, `decay_linear` **đảo chiều trọng số**, floor Fitness sai (0.05 vs 0.125 của platform).
+- **Tầng `datasetid`** — 156 giá trị ở D1, quá thô để học; HHI 0.0293 vs 0.2348 của `categoryid`.
+- **Fitness v2** — chưa có feedback loop để dùng reward.
+- **Số liệu pass rate theo data type** (`SKILL.md:197`: fundamental 40% > technical 5.3%) — không nêu sample size/market ⇒ không dùng làm định lượng.
+
+**Một claim của tài liệu reference bị đính chính:** `Reference-System-md/06` §4.3 nói `hypothesis_search` "đóng vòng lặp" còn `gp_tree` thì không — **sai**. Đọc code thật: `gp_tree/history.py:96` (`elites`) + `gp_tree/closed_loop.py:88-130` (`make_seed_fitness`, `build_field_weights` → `weights = 1.0 + min(mass, 12)`) ⇒ `gp_tree` **có** feedback loop. Bài học đúng không nằm ở "GP vs heuristic" mà ở chỗ mọi miner đều cần reward→generator, và đó là thứ dự án ta thiếu (đã xác minh: `Functions/generation/` không đọc `results/` ở đâu; `dispatcher.py:604-610` chỉ ghi log rồi `return`).
+
+**Phát hiện thêm (chưa sửa, cần operator quyết):** `log` đang được sinh trần (`operator_builders.py:829-831`, `f"log({x})"`) trong khi `sqrt` đã bọc đúng (`if_else(x>=0, sqrt(x), sign(x)*sqrt(abs(x)))`). Mô tả của platform (`cache/operators.csv`) xác nhận `log` cần đầu vào dương. `ts_min`/`ts_max` thì **không có** trong `operators.csv` ⇒ dự án ta đã loại đúng.
+
+**Files touched:** `Docs/next-direction.md` (mới), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** (1) `log` — bỏ khỏi `UNARY_POOL` hay giữ và chấp nhận rủi ro domain error? (2) β cho `w = 1 + β·novelty` (đề xuất 1.0). (3) `alphaCount` cập nhật bao lâu một lần trên platform. (4) Chưa đo được liệu novelty-aware draw có làm **tăng** share ACTIVE ở category novelty-cao hay không — cần ≥2 đợt chạy sau khi triển khai.
+
+**Sentiment:** 8 — tài liệu hướng đi dựa trên số đo API thật và chủ động loại bỏ 5 ý tưởng không vượt kiểm chứng, đồng thời đính chính một claim sai trong tài liệu reference.
+
+
+## 2026-11-25T00:17:43Z | chat-summary | score: 8
+
+**Request:** "ELI5 đề xuất @Docs/next-direction.md hướng 'tiến hóa' là gì ? bạn viết loãng quá" → chọn: (1) viết cả 2 hướng, novelty-weighted draw **và** tiến hóa, kèm phần tiến hóa giải thích ELI5; (2) "Tập trung vào mô tả proposed method và vẽ mermaid thật chi tiết, citation các code script. Chúng ta làm vậy để lúc code có cở sở không bịa. TÔI NGHĨA CẦN SEARCH THÊM IDEA ONLINE ĐỂ TÌM KIẾM THÊM IDEA TRÁNH CHO SYSTEM ĐI THEO HƯỚNG HEURISTIC NGÕ CỤT".
+
+**Outcome:** Viết lại `Docs/next-direction.md` (370 → 371 dòng, cấu trúc mới 8 mục). Ba việc đã làm:
+1. **Tách 2 đề xuất** thành §3 (draw theo novelty) và §4 (tiến hóa) — bảng so sánh ở §0. Trước đó tài liệu gộp chúng vào một bảng verdict 12 dòng, đọc như 1 hướng duy nhất, trong khi §5 cũ **không nói gì** về feedback loop ⇒ chỗ tự mâu thuẫn đã sửa.
+2. **§4.1 giải thích tiến hóa ELI5**: "bốc → simulate → ghi điểm → lưu 'cái này thắng' → lần sau ưu tiên nó hơn". Không DNA, không lai ghép.
+3. **Mermaid** cho vòng lặp tiến hóa (§4.6.2) + **citation `file:line`** ở mọi khẳng định về code.
+
+**Search online (4 nguồn mới, ngoài `Reference-System/`):** `Ewan-Sutherland/WorldQuant---International-quant-competition-2026` (evolution 27% hit rate vs 11% trộn tín hiệu mù; *"empirical penalties beat theoretical boosts"*; structural similarity proxy cho self-correlation), `anky2002/worldquant-swarm-alphas` (AST novelty penalty theo AlphaAgent KDD 2025), `eslazarev/alphawinnow`, `zl3311/alpha-mining` (postmortem: nút thắt là decorrelation).
+
+**Phát hiện mới về chính dự án ta:** `Functions/generation/llm/readable.py` **đã có** FASTEXPR parser riêng (`FastExprParser:136`, `Node:117`, `walk/postorder/operator_name/node_signature:267-299`) ⇒ có thể dựng skeleton hash cho novelty tầng expression **mà không cần viết parser mới**. Grep `Functions/` cho `skeleton|structural_hash|canonicaliz|normalize_expr|import ast` → 0 kết quả.
+
+**Một lưu ý về quy trình:** `rg` trong repo này **mangle output** (bỏ chữ `n`: `skeleton` → `n`, `normalize_exec` → `n`) nên các lần xác nhận phải dùng `grep -E`. Ghi vào diary code-technique.
+
+**Files touched:** `Docs/next-direction.md` (viết lại toàn bộ), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** (1) `/data-fields` có nhận filter `alpha_count` không — **chưa kiểm chứng được** vì dính 429 rate limit (đã thử 3 lần); nếu có thì S1 rẻ hơn nhiều. (2) `log` — bỏ khỏi pool hay giữ (§5.1). (3) β cho trọng số novelty. (4) Chưa đo được hiệu quả thực tế của cả 2 đề xuất.
+
+**Sentiment:** 8 — đã sửa được chỗ tài liệu tự mâu thuẫn và thêm nguồn ngoài reference để có lựa chọn thật; nhưng 2 câu hỏi mở (đặc biệt là filter `alpha_count`) chưa đóng được vì rate limit.
+
+
+## 2026-11-25T00:41:12Z | chat-summary | score: 7
+
+**Request:** "@Docs/next-direction.md CHƯA THẤY MERMAID CHO PROPOSED PIPELINE NHỈ"
+
+**Outcome:** Đúng — trước đó chỉ có mermaid cho **vòng lặp tiến hóa** (§4.6.2), **không** có diagram cho pipeline tổng thể. Đã thêm 4 diagram (tổng 5), tài liệu 418 → 610 dòng:
+- **§0.1** pipeline hiện tại 10 bước, lấy từ `Functions/pipeline/pipeline.py:131-305` (`RunPipeline.run`) — **thứ tự thật**, không phải sơ đồ lý thuyết. Đánh dấu 2 chỗ cắm: 🟠 `draw_fields` (Đề xuất 1) và 🔴 `sharpe_below_threshold` (Đề xuất 2).
+- **§0.2** so sánh open loop vs closed loop — thấy rõ vòng "bốc lại từ đầu" biến thành "bốc lại nhưng đã biết lần trước thắng ở đâu".
+- **§3.6** cơ chế trọng số chi tiết (nguồn → novelty → w → bốc), kèm 3 ràng buộc khi code.
+- **§4.6.1.1** cấu trúc ledger + luồng ghi/đọc, file layout, và lý do tách `attempts` khỏi `outcome`.
+
+**Kiểm chứng:** cả 5 diagram **render thành công** bằng `mermaid-cli` + Chromium của puppeteer (cần `pc.json` với `--no-sandbox`, không có thì lỗi *"Failed to launch the browser process"*). Đã xem PNG của d1 (pipeline), d2 (so sánh), d4 (ledger) để xác nhận nội dung hiển thị đúng.
+
+**Files touched:** `Docs/next-direction.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** không đóng thêm — các câu hỏi mở (§7) giữ nguyên, trong đó `alpha_count` filter vẫn **chưa kiểm chứng được** vì 429.
+
+**Sentiment:** 7 — bổ sung đúng phần còn thiếu và có validate thật thay vì tin "mermaid là text thì chắc ổn".
+
+
+## 2026-11-25T12:32:34Z | chat-summary | score: 8
+
+**Request:** "hãy kiểm tra thread mail gần đây nhất hiện tại, đang có 1 bug liên quan đến tính thời gian verify persona. trong vòng chưa đầy 6 tiếng mà đã có 3 email yêu cầu persona / chưa code vội phân tích trước" + "@results/2026-11-25/triggered_run.log hãy tra thử trong này".
+
+**Outcome:** Điều tra bằng **mailbox thật (IMAP)** + **log run thật** + **code hiện tại**, chưa sửa gì. Kết luận: **3 mail persona hôm nay là 3 login THẬT, mỗi login một link persona riêng — không phải mail trùng**. Nhưng 2 trong 3 link **đã chết** (HTTP 410 Gone) và cả 3 mail đều **không kịp được bấm trong 240 s**, nên 3 login đều vô ích. Nguyên nhân gốc: watchdog renew theo ngưỡng **3600 s** trong khi session chỉ sống ~**14399 s (4 h)** ⇒ sau mỗi lần renew thành công, token mới lại có ~4 h ⇒ watchdog lại renew tiếp sau 1 h ⇒ **vòng lặp renew vô hạn theo chu kỳ ~1 h**, mỗi vòng 1 login + 1 mail persona, và người vận hành phải bấm link trong 240 s.
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
+
+**Open questions:** (1) `check_login` trả **0** khi `GET /authentication` lỗi (timeout/429) ⇒ watchdog coi đó là "hết hạn" và renew — cần tách "hết hạn" khỏi "không đọc được". (2) `SessionWatchdog.renewals`/`failures` **không được ghi ra** summary mail ⇒ không thấy được số lần renew từ phía operator. (3) Ngưỡng 3600 s có nên là phần trăm tuổi thọ session thay vì hằng số tuyệt đối. (4) Chưa quyết định có nên bỏ `force_login` khỏi nhánh renew (chỉ renew khi token thực sự sắp chết, dùng `RELOGIN_THRESHOLD_SECONDS`).
+
+**Bổ sung sau turn kế tiếp:** câu hỏi mở của `Docs/next-direction.md` về filter `alpha_count` của `/data-fields` **đã đóng**: `GET /data-fields?instrumentType=EQUITY&region=USA&delay=1&universe=TOP3000&limit=5&alpha_count=0,100` → **HTTP 400 `["Invalid query"]`**, trong khi cùng query **không** có filter → 200 (`count=10000`). ⇒ Endpoint này **không** hỗ trợ filter `alpha_count`/`user_count` ⇒ phải tải unfiltered rồi lọc local (đúng như `Docs/data-field-sampling.md` §1.3 đã kết luận). S1 (giữ cột `alphaCount`/`userCount` khi ghi cache) **là đủ**, không cần server-side filter.
+
+**Sentiment:** 8 — bug là thật và đo được (410 trên 3/3 link), nhưng nằm ở **ngân sách login** chứ không phải ở logic mail; không sửa gì theo đúng yêu cầu.
+
+## 2026-11-25T12:38:29Z | chat-summary | score: 8
+
+**Request:** Chọn hướng sửa: **(C)** chỉ relogin khi còn **< 500 s**; và phía mail chọn **notify** (cảnh báo rõ link chết sau 240 s, sẽ có link mới). "Redteam chưa code".
+
+**Outcome:** Red-team hướng (C) **không đứng vững** — phát hiện mâu thuẫn giữa `RELOGIN_THRESHOLD_SECONDS` (1000 s) và ngưỡng mới 500 s, cộng 2 lỗi ẩn khác. **Chưa sửa gì.**
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
+
+**Open questions:** (1) 500 s < `RELOGIN_THRESHOLD_SECONDS` = 1000 s ⇒ `get_session()` sẽ **không** tái dùng session cache nữa mà **login mới** ⇒ ngưỡng 500 s của watchdog sẽ **vô hiệu** vì `force_login` bỏ qua `get_session`. (2) `BudgetedSessionGuard.MAX_REFRESH_PER_REQUEST = 3` ⇒ 1 run có thể đốt **3 login** khi 401 liên tiếp, chưa tính watchdog. (3) Chưa chốt: 500 s có đủ cho 1 lần bấm persona không.
+
+**Sentiment:** 8 — red-team phát hiện mâu thuẫn thật trong lựa chọn (C) trước khi nó thành code, đúng như yêu cầu.
+
+## 2026-11-25T13:06:21Z | chat-summary | score: 7
+
+**Request:** "tôi chọn B NHƯNG VẪN CHƯA HIỂU NẾU ĐÃ CÓ RELOGIN_THRESHOLD_SECONDS THÌ SET NÓ LÀ 900 LUÔN. REDTEAM" + "GỬI LẠI LINK TOKEN đó sau 100s và thông báo thời gian còn lại (240-100)" + "bạn đừng test nữa cứ xem như con số 100s và 240s là magic, tôi sẽ tự điều chỉnh nếu không ổn".
+
+**Outcome:** Đã red-team câu hỏi "đã có `RELOGIN_THRESHOLD_SECONDS` thì set 900 luôn?". **Trả lời: KHÔNG** — hai ngưỡng này phục vụ hai mục đích khác nhau và **không thể gộp**. Đã dừng mọi test API (probe TTL link persona bị kill, file tạm đã xoá) theo chỉ dẫu.
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
+
+**Open questions:** (1) Cơ chế "gửi lại link sau 100s" — cần chốt: gửi lại **cùng link** (đã chết ở t=240s, vô dụng) hay **link mới** (tốn 1 login)? (2) Ngưỡng 900s có đủ cho 1 lần bấm persona không khi link sống 240s.
+
+**Sentiment:** 7 — trả lời được câu hỏi thiết kế mà không cần thêm test.
+
+## 2026-11-25T13:26:48Z | chat-summary | score: 7
+
+**Request:** (1) "giải thích eli5 sự khác nhau giữa 2 constant này" (RELOGIN_THRESHOLD_SECONDS vs WATCHDOG_RENEW_THRESHOLD_SECONDS); (2) chốt cơ chế "nhắc lại cùng link kèm đếm ngược" để không tốn login.
+
+**Outcome:** Đã giải thích bằng ẩn dụ "2 quyền khác nhau trên cùng một cái chìa khóa" và chốt phương án (2): `PersonaWatcher` gửi lại **cùng link** kèm đếm ngược "còn N giây", **không** tạo link mới ⇒ **0 login** tiêu thêm. Chưa viết code.
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/methodology.md`
+
+**Open questions:** (1) Ngưỡng watchdog 3600 → 900 **chưa** được user chốt bằng lời (mới chỉ đồng ý với hướng "relogin < 900" ở câu hỏi trước, chưa xác nhận con số cuối). (2) Với ngưỡng 900 s: bấm trượt ⇒ token còn ~660 s rồi chết ⇒ run chết — cần xác nhận đây là đánh đổi được chấp nhận, vì nó **khác** hành vi hiện tại (3600 s ⇒ còn cửa sổ cho lần thứ hai).
+
+**Sentiment:** 7 — 2 câu hỏi được trả lời dứt khoát, không sửa code.
+
+## 2026-11-25T13:47:59Z | chat-summary | score: 7
+
+**Request:** "RELOGIN_THRESHOLD_SECONDS = 500 và WATCHDOG_RENEW_THRESHOLD_SECONDS = 1000 ???" — đánh giá red-team cặp ngưỡng mới trước khi code.
+
+**Outcome:** Xác nhận cặp này **nhất quán** (bất biến bắt buộc `WATCHDOG > RELOGIN` giữ được) và **độc lập** (đã đọc cả hai đường gọi: `RELOGIN` chỉ ở `get_session()`; `WATCHDOG` chỉ ở `SessionWatchdog._tick()` qua `force_login()` — không qua `get_session()`). Chu kỳ renew 3,00 h → 3,72 h (−19 % login/ngày). Đánh đổi: sau 1 lần bấm trượt, token còn 760 s < 2040 s (240 wait + 1800 cooldown) ⇒ **không còn cửa sổ cho lần thứ 2 của watchdog**; lần thứ 2 phải đi qua nhánh 401 của `BudgetedSessionGuard` (1 login + 1 mail thêm). `RELOGIN = 500` không tiết kiệm quota, chỉ dời thời điểm login và thu hẹp dải token được chấp nhận lúc start. **Chưa sửa code.**
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
+
+**Open questions:** (1) Có chấp nhận "bấm trượt 1 lần ⇒ run chết" với `WATCHDOG = 1000` không, hay giữ 3600? (2) Ngưỡng 100 s của cơ chế nhắc lại link chưa có hằng số trong `constants.py`.
+
+**Sentiment:** 7 — trả lời được bằng đường gọi thật, không đoán, và nêu rõ cái giá của đề xuất.
+
+## 2026-11-25T13:58:24Z | chat-summary | score: 7
+
+**Request:** "TẠI SAO BẤM TRƯỢT 1 LẦN LÀ CHẾT, LẦN LÀ 2040s ??" — hỏi lại cơ chế 2040 s vì câu trả lời lượt trước nói "bấm trượt 1 lần là chết" (sai).
+
+**Outcome:** Sửa lại: bấm trượt 1 lần **không** giết run. `2040 = 240 (PERSONA_TIMEOUT_SECONDS, lúc chờ persona) + 1800 (PROACTIVE_REFRESH_COOLDOWN, đo từ CUỐI lúc chờ vì `_last_attempt` được set sau `force_login` trả về)` ⇒ attempt #2 của watchdog chỉ bắt đầu được ở t=2040. Với `WATCHDOG=1000` token chết lúc t=1000 ⇒ watchdog hết phần, nhưng guard 401 vẫn cứu được (1 login + 1 mail). Số cơ hội bấm: 3600 ⇒ **3**, 1000 ⇒ **2**. Cái giá thật của 1000 là **mất 1 cơ hội bấm**, không phải chết ngay.
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
+
+**Open questions:** Chưa chốt `WATCHDOG = 1000` (mất 1 cơ hội bấm) so với giữ 3600 (3 cơ hội).
+
+**Sentiment:** 7 — sửa được một tuyên bố sai của chính mình bằng timeline đọc từ code.
+
+## 2026-11-25T14:12:03Z | chat-summary | score: 7
+
+**Request:** "PROACTIVE_REFRESH_COOLDOWN ?? là gì hạ xuống 100s được không".
+
+**Outcome:** Giải thích: cooldown là khoảng nghỉ giữa 2 lần watchdog gửi mail persona (đo từ CUỐI lúc chờ 240 s) — mỗi lần thử tốn 1 login thật. **Trả lời: KHÔNG hạ xuống 100 s**, vì (a) link sống 240 s nên cooldown 100 s khiến mail chồng mail và người vận hành không kịp; (b) worst-case login/ngày vỡ: `T=1000, cool=100` ⇒ 4 login/chu kỳ ⇒ **25,8 login/ngày** (vượt cả local 15 lẫn platform 25), `T=3600, cool=100` ⇒ 96/ngày; (c) trùng nghĩa với cơ chế nhắc lại link 100 s đã chốt (cơ chế đó 0 login, cooldown tạo link mới). Đề xuất: giữ cooldown 1800, dùng `WATCHDOG=1000` + cơ chế nhắc lại link 100 s.
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
+
+**Open questions:** Chưa chốt giá trị cuối của `WATCHDOG_RENEW_THRESHOLD_SECONDS` (1000 hay 1800 hay giữ 3600).
+
+**Sentiment:** 7 — câu hỏi dẫn tới phát hiện 1 ràng buộc ngân sách login mà chưa có trong diary.
+
+## 2026-11-25T14:12:38Z | chat-summary | score: 7
+
+**Request:** "edi5 3 đại lượng này tôi thật sự chưa hình dung ra".
+
+**Outcome:** Giải thích bằng ẩn dụ "bình xăng + thẻ quẹt + người vận hành": token = nhiên liệu trong bình (4 h); gia hạn = xin thẻ (1 login) và người vận hành bấm trong 240 s. Ba hằng số là ba câu hỏi khác nhau: `RELOGIN` = "bình còn nhiêu thì xin thẻ mới" (1 lần lúc khởi động), `WATCHDOG` = "bình sắp cạn thì báo tôi xin thẻ" (mỗi 120 s), `COOLDOWN` = "thẻ vừa đưa không ai quẹt, bao lâu sau mới đưa thẻ mới" (đồng hồ báo nghỉ, không phải ngưỡng bình). Nêu rõ chu kỳ lặp = 14399 - WATCHDOG, và điều kiện lồng nhau RELOGIN < WATCHDOG, COOLDOWN >= 240.
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
+
+**Open questions:** Chưa chốt giá trị cuối của `WATCHDOG_RENEW_THRESHOLD_SECONDS`.
+
+**Sentiment:** 6 - breadcrumb; ghi lại ẩn dụ đã dùng để không phải giải thích lại lần sau.
+
+## 2026-11-25T15:16:51Z | chat-summary | score: 8
+
+**Request:** "1. đồng ý 2. đồng ý 3 hạ xuống 500 4. 2 lần" (xac nhan 4 muc: bo 2 hang so, cua so 480, `RELOGIN_THRESHOLD_SECONDS = 500`, 2 lan nhac lai moi link).
+
+**Outcome:** Da xoa `WATCHDOG_RENEW_THRESHOLD_SECONDS` va `PROACTIVE_REFRESH_COOLDOWN`; them `SESSION_RENEW_WINDOW_SECONDS = 480`, `SESSION_RENEW_POLL_SECONDS = 30`, `PERSONA_REMIND_SECONDS = (100, 200)`; `RELOGIN_THRESHOLD_SECONDS = 500`. `SessionWatchdog` chay thang 2 link, `PersonaWatcher` nhac lai cung link kem dem nguoc. Cap nhat `Docs/notify.md` §5 va `Docs/Login.md` §4.4. Full suite: **540 passed, 1 skipped**.
+
+**Files touched:** `Functions/constants.py`, `Functions/notify/watchers.py`, `Functions/notify/mailer.py`, `Functions/notify/bundle.py`, `main.py`, `tests/test_notify_offline.py`, `tests/test_watchdog_regression.py`, `tests/test_run_endings_offline.py`, `tests/test_scenario_offline.py`, `tests/test_mail_thread.py`, `Docs/notify.md`, `Docs/Login.md`, `Diary/*.md`
+
+**Open questions:** Chua do duoc ty le bam trong 240 s sau khi doi kien; so renew/ngay 6,2 la **uoc luong** tu 14399 − 480, chua xac nhan tren run that.
+
+**Sentiment:** 8 - quyet dinh kien truc, da dong code + tai lieu + test.
+
+## 2026-11-25T15:26:00Z | chat-summary | score: 3
+
+**Request:** "tại sao có 1 skip".
+
+**Outcome:** Skip duy nhat la `tests/test_scope_refresh.py::test_the_project_snapshot_matches_the_platform` — no session (dung `pytest.skip("no session to check the platform against")`). Ly do goc: fixture autouse `state_dir` trong `tests/conftest.py` monkeypatch `const.STATE_DIR` sang tmp_path, nen `BrainLogin.load_session()` khong tim thay `session.json` cua project ⇒ `session is None` ⇒ skip. Skip nay co san tu truoc (baseline 511/533 passed, 1 skipped), khong phai do thay doi cua thang 480.
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** Test nay luon skip trong suite vi fixture con lap ly — neu muon no chay that, can doc session tu `BRAIN_STATE_DIR` thay vi tmp.
+
+**Sentiment:** 3 - breadcrumb routine.

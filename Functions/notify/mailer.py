@@ -88,6 +88,15 @@ class Mailer:
     # operator the session was dead, when in fact it did not exist yet.
     EXPIRY_LINE = "Session còn: {expiry}s\n"
 
+    # The opening of a reminder. The model is not asked for it: a reminder
+    # is the same mail as the first one, and a second model call would
+    # only make the two mails of the same link differ for no reason.
+    REMINDER_INTRO = (
+        "Nhắc lại: link xác minh persona bên dưới vẫn dùng được, "
+        "nhưng sắp hết hạn. Mở nó trong trình duyệt và xác minh; "
+        "run sẽ tiếp tục ngay sau đó."
+    )
+
     PROMPT = (
         "Bạn viết đoạn mở đầu của một email báo cho người vận hành của một "
         "chương trình nghiên cứu định lượng rằng nền tảng BRAIN đang chờ một "
@@ -287,6 +296,26 @@ class Mailer:
             logins_used=stats.get("logins_used", 0),
             login_limit=stats.get("login_limit", 0),
             link_ttl=const.PERSONA_TIMEOUT_SECONDS,
+        )
+        return self._send(self._reply_subject(self.SUBJECT_TEMPLATE), body)
+
+    def send_persona_reminder(self, link, remaining, stats=None):
+        """Mail the persona link AGAIN, with the time that is left on it.
+
+        The link is the one the platform already made: the reminder asks
+        for nothing, so it costs no login. The only thing it adds is the
+        countdown, so the operator knows how long the link is still good
+        for — a link without a deadline looks like a link that never dies.
+        """
+        stats = stats or {}
+        body = self.BODY_TEMPLATE.format(
+            tag=self.PERSONA_TAG,
+            intro=self.REMINDER_INTRO,
+            link=link,
+            expiry_line=self._expiry_line(stats),
+            logins_used=stats.get("logins_used", 0),
+            login_limit=stats.get("login_limit", 0),
+            link_ttl=remaining,
         )
         return self._send(self._reply_subject(self.SUBJECT_TEMPLATE), body)
 

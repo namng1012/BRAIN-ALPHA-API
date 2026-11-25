@@ -71,6 +71,12 @@ class FakeMailer:
         self.sent.append(("persona", link, stats))
         return True
 
+    def send_persona_reminder(self, link, remaining, stats=None):
+        if self.fail:
+            return False
+        self.sent.append(("reminder", link, remaining))
+        return True
+
     def send_summary(self, lines, attachments=None):
         if self.fail:
             return False
@@ -643,6 +649,24 @@ def test_the_mail_always_carries_the_link_and_the_numbers():
     assert "3/15" in body
 
 
+def test_the_reminder_carries_the_same_link_and_the_time_left_on_it():
+    """The reminder asks for nothing: it mails the SAME link again.
+
+    The only thing it adds is the countdown, so the operator knows how long
+    the link is still good for — a link without a deadline looks like a link
+    that never dies.
+    """
+    transport = RecordingTransport()
+    mailer = main.Mailer(transport=transport, llm=lambda prompt: "a")
+
+    mailer.send_persona_reminder("https://brain.test/persona/1", 140)
+
+    body = body_of(transport.messages[0])
+    assert "https://brain.test/persona/1" in body
+    assert "140" in body
+    assert transport.messages[0]["Subject"] == main.Mailer.SUBJECT_TEMPLATE
+
+
 def test_a_mail_server_that_is_down_does_not_raise():
     """A failure of the SMTP conversation is a False, not an exception."""
     transport = RecordingTransport(fail=True)
@@ -734,6 +758,61 @@ def test_the_watcher_mails_the_same_link_only_once(tmp_path):
         watcher.join(timeout=5)
 
     assert len(mailer.sent) == 1
+
+
+def test_the_watcher_reminds_the_link_while_it_is_alive(tmp_path, monkeypatch):
+    """The link is mailed AGAIN, with the time that is left on it.
+
+    A reminder costs no login: the inquiry is the one the platform already
+    made and the login thread is still polling it. It is the cheapest way
+    to turn a missed click into a click.
+    """
+    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
+    mailer = FakeMailer()
+    link_file = tmp_path / "persona_url.txt"
+    link_file.write_text("https://brain.test/persona/1\n")
+
+    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher.start()
+    try:
+        deadline = time.monotonic() + 5
+        while len(mailer.sent) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+    finally:
+        watcher.stop()
+        watcher.join(timeout=5)
+
+    kinds = [entry[0] for entry in mailer.sent]
+    assert kinds[0] == "persona"
+    assert "reminder" in kinds
+    # The reminder carries the SAME link: no new inquiry, no new login.
+    for entry in mailer.sent:
+        assert entry[1] == "https://brain.test/persona/1"
+    # The remaining time of the link is what the reminder says.
+    remaining = [entry[2] for entry in mailer.sent if entry[0] == "reminder"]
+    assert all(0 < r <= const.PERSONA_TIMEOUT_SECONDS for r in remaining)
+
+
+def test_the_watcher_does_not_remind_a_link_it_already_reminded(tmp_path, monkeypatch):
+    """Each reminder is sent once: the link is not mailed over and over."""
+    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1,))
+    mailer = FakeMailer()
+    link_file = tmp_path / "persona_url.txt"
+    link_file.write_text("https://brain.test/persona/1\n")
+
+    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher.start()
+    try:
+        deadline = time.monotonic() + 5
+        while len(mailer.sent) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.4)
+    finally:
+        watcher.stop()
+        watcher.join(timeout=5)
+
+    reminders = [entry for entry in mailer.sent if entry[0] == "reminder"]
+    assert len(reminders) == 1
 
 
 def test_the_watcher_survives_a_file_that_is_deleted(tmp_path):
@@ -840,13 +919,15 @@ class WatchdogLogin:
         self.renewals += 1
         if self.fail:
             return None
+        # A renewed token has its whole life ahead of it, like the platform.
+        self.expiry = 14400
         return "NEW-SESSION"
 
 
 def test_the_watchdog_renews_a_session_that_is_about_to_die():
     """A token with less than the watchdog's own threshold left is renewed."""
-    login = WatchdogLogin(expiry=500)
-    watchdog = main.SessionWatchdog(login, interval=0.05, cooldown=1800)
+    login = WatchdogLogin(expiry=400)
+    watchdog = main.SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
@@ -854,29 +935,82 @@ def test_the_watchdog_renews_a_session_that_is_about_to_die():
     assert watchdog.renewals == 1
 
 
-def test_the_watchdog_renews_early_enough_for_a_second_attempt():
-    """The watchdog wakes up an hour before the token dies.
+def test_the_window_of_the_renewal_is_two_persona_links():
+    """The window is exactly two links, so the two halves of it MEET.
 
-    The margin of the token (RELOGIN_THRESHOLD_SECONDS, 16 min) is not
-    enough for a persona click the operator has to see, open and confirm —
-    and not enough for a SECOND attempt either. So the watchdog has its
-    own threshold, an hour, and it has room for several attempts.
+    The first link covers the first half of the window and the second one
+    the second half. A window that is not a multiple of the life of a link
+    would leave a gap in which the operator holds no link that can be
+    opened.
     """
-    assert const.WATCHDOG_RENEW_THRESHOLD_SECONDS == 3600
-    assert const.WATCHDOG_RENEW_THRESHOLD_SECONDS > const.RELOGIN_THRESHOLD_SECONDS
+    assert const.SESSION_RENEW_WINDOW_SECONDS == 2 * const.PERSONA_TIMEOUT_SECONDS
+    assert const.SESSION_RENEW_WINDOW_SECONDS == 480
 
-    login = WatchdogLogin(expiry=1800)
-    watchdog = main.SessionWatchdog(login, interval=0.05, cooldown=1800)
+
+def test_the_watchdog_creates_the_second_link_when_the_first_one_dies():
+    """The two links of the ladder meet: the second one starts with the first.
+
+    The first link is created when the token enters the window; the second
+    one is created PERSONA_TIMEOUT_SECONDS later, which is exactly when the
+    first one dies. The operator is never left without a link.
+    """
+    login = WatchdogLogin(expiry=400)
+    login.fail = True
+    watchdog = main.SessionWatchdog(login, interval=0.05, window=480)
+
+    watchdog._tick()
+    assert login.renewals == 1
+
+    # The first link is still alive: no second link yet.
+    watchdog._tick()
+    assert login.renewals == 1
+
+    # The first link has died: the second one is created.
+    watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
+    watchdog._tick()
+    assert login.renewals == 2
+
+
+def test_the_ladder_stops_after_its_two_links():
+    """The window is spent after two links: the token is left to die.
+
+    The third link would be created after the token is dead, and a link
+    that outlives the token is a login of the day spent for nothing.
+    """
+    login = WatchdogLogin(expiry=400)
+    login.fail = True
+    watchdog = main.SessionWatchdog(login, interval=0.05, window=480)
+
+    watchdog._tick()
+    watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
+    watchdog._tick()
+    watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
+    watchdog._tick()
+
+    assert login.renewals == 2
+
+
+def test_the_ladder_starts_over_when_the_session_is_renewed():
+    """A renewed token has its whole life ahead: the ladder starts over.
+
+    Counting the link that renewed the session against the NEW token would
+    create the next link far too early — the new token has four hours, not
+    eight minutes.
+    """
+    login = WatchdogLogin(expiry=400)
+    watchdog = main.SessionWatchdog(login, interval=0.05, window=480)
 
     watchdog._tick()
 
-    assert login.renewals == 1
+    assert watchdog.renewals == 1
+    assert watchdog._step == 0
+    assert watchdog._step_started is None
 
 
 def test_the_watchdog_leaves_a_session_that_is_alive_alone():
     """A token with plenty of life left is not renewed."""
     login = WatchdogLogin(expiry=5000)
-    watchdog = main.SessionWatchdog(login, interval=0.05, cooldown=1800)
+    watchdog = main.SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
@@ -886,17 +1020,17 @@ def test_the_watchdog_leaves_a_session_that_is_alive_alone():
 def test_the_watchdog_leaves_a_dead_session_to_the_guard():
     """A token that is already dead is the branch of the 401, not this one."""
     login = WatchdogLogin(expiry=0)
-    watchdog = main.SessionWatchdog(login, interval=0.05, cooldown=1800)
+    watchdog = main.SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
     assert login.renewals == 0
 
 
-def test_the_watchdog_waits_for_the_cooldown_before_renewing_again():
-    """A renewal is not repeated right away."""
-    login = WatchdogLogin(expiry=500)
-    watchdog = main.SessionWatchdog(login, interval=0.05, cooldown=1800)
+def test_the_watchdog_does_not_renew_twice_in_a_row():
+    """A renewal is not repeated right away: the link of the last one is alive."""
+    login = WatchdogLogin(expiry=400)
+    watchdog = main.SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
     watchdog._tick()
@@ -904,27 +1038,27 @@ def test_the_watchdog_waits_for_the_cooldown_before_renewing_again():
     assert login.renewals == 1
 
 
-def test_the_watchdog_stops_renewing_after_three_failures():
-    """Three renewals in a row that fail stop the watchdog — and the run.
+def test_the_ladder_spends_its_links_when_every_renewal_fails():
+    """A renewal that fails costs a link, and the run goes on.
 
-    The watchdog gives up on the session when it cannot renew it, and the
-    run stops the graceful way: no new expression, and the simulations
-    that are already on the platform are waited for. The guard is NOT
-    marked dead — the session of the run is still alive, so the results
-    that are still coming can still be collected.
+    The ladder has two links and no more: a third one would be created
+    after the token is dead. The run is NOT stopped by a failed renewal —
+    the session of the run is still alive, so the results that are still
+    coming can still be collected.
     """
-    login = WatchdogLogin(expiry=500)
+    login = WatchdogLogin(expiry=400)
     login.fail = True
     state = main.RunState()
     watchdog = main.SessionWatchdog(
-        login, run_state=state, interval=0.05, cooldown=0,
+        login, run_state=state, interval=0.05,
     )
 
     for _ in range(5):
         watchdog._tick()
+        watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
 
-    assert login.renewals == 5
-    assert watchdog.failures == 5
+    assert login.renewals == 2
+    assert watchdog.failures == 2
     assert state.halted is False
 
 
@@ -933,15 +1067,15 @@ def test_a_failed_renewal_leaves_the_run_alone():
 
     The session of the run is still alive after a failed renewal, so
     stopping the run would throw away hours of simulation for nothing.
-    The watchdog goes back to sleep for the cooldown and asks again: the
-    platform hands out a FRESH persona link every time, so a link the
-    operator missed is a link the next attempt replaces.
+    The ladder moves on to the next link: the platform hands out a FRESH
+    persona link every time, so a link the operator missed is a link the
+    next step replaces.
     """
-    login = WatchdogLogin(expiry=500)
+    login = WatchdogLogin(expiry=400)
     login.fail = True
     state = main.RunState()
     watchdog = main.SessionWatchdog(
-        login, run_state=state, interval=0.05, cooldown=0,
+        login, run_state=state, interval=0.05,
     )
 
     watchdog._tick()
@@ -953,11 +1087,11 @@ def test_a_failed_renewal_leaves_the_run_alone():
 
 def test_the_watchdog_hands_the_new_session_to_the_guard():
     """The submit slots use the guard's session: it must be the new one."""
-    login = WatchdogLogin(expiry=500)
+    login = WatchdogLogin(expiry=400)
     guard = main.BudgetedSessionGuard(login, FakeSession([200]))
     state = main.RunState()
     state.attach(guard=guard)
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05, cooldown=0)
+    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
 
     watchdog._tick()
 
@@ -971,10 +1105,10 @@ def test_the_watchdog_renews_nothing_after_the_run_has_ended():
     would spend one of the 25 logins of the day and ask the operator to
     click a persona link for a run that produces nothing any more.
     """
-    login = WatchdogLogin(expiry=500)
+    login = WatchdogLogin(expiry=400)
     state = main.RunState()
     state.halt("stopped")
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05, cooldown=0)
+    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
 
     watchdog._tick()
 
@@ -1141,7 +1275,7 @@ def test_the_feature_is_off_when_the_environment_does_not_ask_for_it(monkeypatch
     monkeypatch.delenv("BRAIN_NOTIFY", raising=False)
     config = {"NOTIFY_ENABLED": None, "LOGIN_DAILY_LIMIT": 15,
               "MAX_PERSONA_ATTEMPTS": 1, "PERSONA_POLL_INTERVAL": 2,
-              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800}
+              "SESSION_RENEW_POLL_SECONDS": 30}
 
     assert main.build_notify(config, FakeBaseLogin()) is None
 
@@ -1152,7 +1286,7 @@ def test_the_feature_is_on_when_the_environment_asks_for_it(monkeypatch, tmp_pat
     monkeypatch.setattr(const, "STATE_DIR", tmp_path)
     config = {"NOTIFY_ENABLED": None, "LOGIN_DAILY_LIMIT": 15,
               "MAX_PERSONA_ATTEMPTS": 1, "PERSONA_POLL_INTERVAL": 2,
-              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800}
+              "SESSION_RENEW_POLL_SECONDS": 30}
 
     bundle = main.build_notify(config, FakeBaseLogin())
     try:
@@ -1168,7 +1302,7 @@ def test_the_config_overrides_the_environment(monkeypatch, tmp_path):
     monkeypatch.setattr(const, "STATE_DIR", tmp_path)
     config = {"NOTIFY_ENABLED": False, "LOGIN_DAILY_LIMIT": 15,
               "MAX_PERSONA_ATTEMPTS": 1, "PERSONA_POLL_INTERVAL": 2,
-              "WATCHDOG_INTERVAL": 120, "PROACTIVE_REFRESH_COOLDOWN": 1800}
+              "SESSION_RENEW_POLL_SECONDS": 30}
 
     assert main.build_notify(config, FakeBaseLogin()) is None
 
@@ -1261,14 +1395,14 @@ def test_the_watchdog_renews_the_session_and_writes_the_new_one(platform, tmp_pa
     of the renewal is written to the cache like any other login.
     """
     platform.approve.set()
-    platform.expiry = 500
+    platform.expiry = 400
     base = _platform_login(platform, tmp_path)
     tracker = main.LoginTracker(
         base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),
         main.RunState(),
     )
     tracker.force_login()
-    watchdog = main.SessionWatchdog(tracker, interval=0.05, cooldown=0)
+    watchdog = main.SessionWatchdog(tracker, interval=0.05)
 
     watchdog._tick()
 
@@ -1282,8 +1416,8 @@ def test_a_persona_that_is_not_verified_in_the_renewal_leaves_the_run_alone(
     """T14: the proactive branch does not stop the run when the renewal fails.
 
     The persona of a renewal is not verified in time. The session of the
-    run is still alive, so the run goes on: the watchdog asks again after
-    the cooldown, and the platform hands out a FRESH link — a link the
+    run is still alive, so the run goes on: the ladder moves on to the
+    next link, and the platform hands out a FRESH link — a link the
     operator can still open. Stopping the run here would throw away hours
     of simulation over a click that did not arrive in time.
     """
@@ -1296,8 +1430,8 @@ def test_a_persona_that_is_not_verified_in_the_renewal_leaves_the_run_alone(
     tracker.force_login()
     # The person does not confirm the link of the renewal.
     platform.approve.clear()
-    platform.expiry = 500
-    watchdog = main.SessionWatchdog(tracker, run_state=state, interval=0.05, cooldown=0)
+    platform.expiry = 400
+    watchdog = main.SessionWatchdog(tracker, run_state=state, interval=0.05)
 
     watchdog._tick()
 

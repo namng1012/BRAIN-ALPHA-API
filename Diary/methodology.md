@@ -4046,3 +4046,260 @@ Mode `theme` **giữ nguyên** 1.0 ở mọi delay — nó là theme power pool,
 **Điểm yếu còn lại (nói thẳng):** n=4 cho CHN, chỉ một universe (`TOP2000U`); **EUR D0** và **GBR D1** chưa có mẫu nào ⇒ dùng ngưỡng chuẩn theo quy tắc "trừ CHN". Archive hiện có chỉ 38 alpha (2 ngày chạy), không phải 993 như entry diary cũ ghi.
 
 **Sentiment:** 9 — con số này quyết định alpha nào được coi là ứng viên; lấy từ payload của chính platform thay vì ước lượng là thay đổi có bằng chứng, và ba check độc lập cùng limit là bằng chứng mạnh hơn một con số đơn.
+
+## 2026-11-24T19:00:59Z | methodology | score: 9
+
+**Decision:** Đo mức bão hoà dữ liệu (data-source saturation) theo `categoryid` để định hướng draw field, dùng **ACTIVE set của chính account** làm chuẩn, **không** dùng `results/*.csv`.
+
+**Observation (đo trên API thật, 2026-11-25):**
+- `GET /data-fields` trả **19 cột**; `fetch_scope` (`Functions/catalog/data.py:439-460`) chỉ giữ **17** ⇒ bỏ rơi `alphaCount`, `userCount` (và `themes`, rỗng 100% ⇒ vô dụng).
+- `alphaCount` là số alpha **toàn platform** đã dùng field: `close`=797 336, `returns`=543 401, `volume`=485 186, `assets`=207 694 ⇒ ngữ nghĩa xác nhận. **14 520 field (25.3%) có `alphaCount==0`** (chưa ai dùng).
+- `GET /users/self/alphas?status=ACTIVE` ⇒ **133 ACTIVE**. Trích field từ `regular.code` (regex `\b([a-z][a-z0-9_]{2,})\b`, map qua 79 015 field của 2 scope USA) ⇒ 100 alpha khớp, 396 field-hit. `cat_share`: pv **0.727** / fundamental 0.172 / model 0.068 / option 0.015 / analyst,news,sentiment 0.005 / other 0.003 ⇒ `source_novelty = 1 − share`: pv **0.273**, analyst **0.995**.
+
+**Inference:** Draw hiện tại uniform trên toàn bộ row ⇒ xác suất chọn một field ∝ **số field của category nó thuộc về**. Đo trên 41 scope cache (394 919 field MATRIX): `model` chiếm **39.6%** draw (chỉ 6.8% ACTIVE ⇒ 5.8×), `other` 15.3% (51×), `analyst` 15.2% (30×), trong khi `pv` — category bão hoà nhất — chỉ 15.5% (0.2×). Draw đã đi đúng hướng (75.4% rơi vào category novelty≥0.99) nhưng **sai tỷ lệ**.
+
+**Rationale:**
+- **Vì sao không dùng `results/`:** n=59, phân phối lệch ⇒ nhiễu chứ không tín hiệu. `Reference-System-md/05` §5.3 nói thẳng: ledger đọc *giữa các run*, không học trong run.
+- **Vì sao tầng `categoryid`, không phải `datasetid`:** HHI (`Σ share²` = xác suất 2 lá rơi cùng nhóm) — `categoryid` 0.2348 (3.8× uniform trên 16 nhóm), `datasetid` 0.0293 (4.6× uniform trên 156). Ở D1 có **156** `datasetid` ⇒ mỗi giá trị được vẽ vài lần trong run 20 alpha ⇒ không đủ dữ liệu để học. Reference cũng **không bao giờ** làm ở tầng field cụ thể (`acquisition.py:320-376`).
+- **Vì sao `novelty` ở tầng category vẫn đúng dù 2 lá có thể trùng category:** trùng category **không phải lỗi** (reference cố tình trộn 2 category để giảm tương quan: `HYP_BLEND_QUALITY_*`). Vấn đề không phải "né trùng" mà là **"né category đã bão hoà"**.
+- **Vì sao trọng số `w = 1 + β·novelty` (luôn ≥ 1) chứ không phải `w = novelty`:** nếu dùng thuần, `pv` (novelty 0.273) gần biến mất — mất trọn nguồn có thanh khoản và turnover thấp nhất. Mẫu cùng loại trong reference: `gp_tree/closed_loop.py:129` → `weights[g] = 1.0 + min(mass, 12)` (weight ≥ 1 luôn, chỉ boost thêm).
+
+**Alternatives considered:**
+- Thêm SQL để làm giàu dữ liệu — rejected: **không có nguồn SQL nào**. Toàn bộ dữ liệu là catalog BRAIN (đã tải đủ vào `cache/`), kết quả alpha (`results/`), và ACTIVE set (1 request). `alphaCount`/`userCount` **đã có sẵn trong payload** — chỉ là bị bỏ khi lưu cache. Mọi phép tính cần (group-by, HHI, share, novelty) là một dòng `pandas` trên DataFrame sẵn có; thêm SQL = thêm dependency + nguồn sự thật thứ hai cho cùng dữ liệu.
+- Dùng `alphaCount` toàn platform thay vì ACTIVE set — giữ làm **bước khởi đầu** (offline, dùng được từ cache): share theo `alphaCount` cho `pv` 0.320 / fundamental 0.222 / analyst 0.188 / model 0.052 ⇒ **thứ tự khớp** ACTIVE set. Nhược điểm: đo bão hoà toàn platform nên bớt sắc, và `alphaCount` là cột *cộng hưởng* (field tốt cũng có `alphaCount` cao).
+- Học trọng số field từ reward lịch sử (mẫu `gp_tree/closed_loop.py:98-130`) — **chưa làm**: cần feedback loop mà dự án ta chưa có (§ chat-log tương ứng).
+
+**Impact on reported results:** **Chưa có** — đây là đề xuất, chưa có code. Hiện tại mọi alpha vẫn được vẽ uniform; đề xuất cần ≥2 đợt chạy để đo, và bộ đếm quyết định là **share ACTIVE của các category novelty-cao phải tăng**, không phải pass rate trong `results/`.
+
+**Điểm cần cẩn thận (ghi lại để không quên):** cơ chế novelty có **phản hồi ngược** — draw theo novelty → ACTIVE đổi → novelty đổi. Phải theo dõi để chắc nó **hội tụ** chứ không dao động.
+
+**Sentiment:** 9 — con số này quyết định alpha nào bị chặn bởi `SELF_CORRELATION`; đo trên ACTIVE set **thật của account** thay vì suy ra từ `results/` là bằng chứng không thể tranh cãi, và phát hiện `alphaCount`/`userCount` đang bị bỏ rơi trong code của chính dự án là một lỗi lớt cấp độ.
+
+
+## 2026-11-25T00:17:43Z | methodology | score: 9
+
+**Decision:** Tách "tiến hóa" (feedback loop) khỏi "draw theo novelty" thành **hai đề xuất riêng**, và bổ sung bằng chứng từ nguồn online ngoài reference.
+
+**Observation (search online 2026-11-25, nguồn độc lập với `Reference-System/`):**
+- `Ewan-Sutherland/WorldQuant---International-quant-competition-2026` (repo công khai, ~25 version, vài chục nghìn simulation) ghi 4 kết luận thực chiến: (1) *"Decorrelation beats individual quality"* — điểm lớn nhất đến từ category chưa ai dùng, một số field `fn_` cho **+175/+198** điểm gần như toàn bộ nhờ khác biệt; (2) self-correlation là ràng buộc thật, dùng **structural similarity làm proxy** (sim > ~0.5 ⇒ PnL corr > 0.7); (3) *"Empirical penalties beat theoretical boosts"* — bản đầu boost family "trông trang điểm" chỉ dồn compute vào family có eligible rate < 0.1%, thay bằng **saturation penalty theo số submission thực tế** thì tốt hơn; (4) **evolution (mutate alpha mạnh) hit rate 27%** so với 11% khi trộn tín hiệu mù.
+- `anky2002/worldquant-swarm-alphas` (`microfish_swarm_v4.py`): `_novelty_penalty` theo **AlphaAgent (KDD 2025)** — exact-duplicate penalty 0.5 + Frequent Subtree Avoidance (phạt dần theo tần suất subtree).
+- `zl3311/alpha-mining` (postmortem): nút thắt là **decorrelation**, không phải sinh expression.
+- `958136706-create/worldquant-brain-skill`: quy trình khảo sát field mới — coverage → non-zero coverage → update frequency → distribution.
+
+**Inference:** (3) xác nhận novelty phải đến từ **đếm thực tế** (không phải heuristic "trông có vẻ tốt"); (4) xác nhận mutation là động lực mạnh nhất ⇒ **tiến hóa** là hướng đúng, không phải mẹo vặt.
+
+**Rationale vì sao tách 2 đề xuất:** trước đó tài liệu gộp "novelty-weighted draw" (§5) và "feedback loop" (§6.2) vào một bảng verdict 12 dòng, đọc như **một** hướng duy nhất trong khi §5 **không nói gì** về feedback loop. Sai lệch này làm người đọc tưởng đề xuất chỉ là "đổi trọng số bốc".
+
+**Alternatives considered:**
+- Giữ nguyên cấu trúc cũ, chỉ thêm mục "tiến hóa" — rejected: vấn đề không phải thiếu nội dung mà là **2 đề xuất khác nhau về bản chất** (rẻ/rủi ro thấp vs đắt/cần ledger) bị chôn trong cùng một danh sách.
+- Vẽ method bằng prose dài — rejected (chỉ đạo operator): method phải có **mermaid** + **citation `file:line`** để khi code thay đổi thì thấy ngay chỗ nào sai.
+
+**Impact on reported results:** Chưa có — vẫn là đề xuất, chưa có code. Nhưng nó **thay đổi thứ tự ưu tiên**: trước đây §7 xếp feedback loop ở "giai đoạn sau" với lý do chung chung; nay có con số 27% vs 11% làm căn cứ định lượng cho việc xếp S6–S7 (mutation) lên trên S5 (ledger).
+
+**Hạn chế của bằng chứng mới:** repo `Ewan-Sutherland` có **2 stars**, không có peer review, và số liệu (27%, +175/+198) **không kèm dataset công khai** để tái lập ⇒ coi là **chỉ báo định hướng**, không phải định lượng chuẩn. Cùng cảnh báo cho `SKILL.md:197` và `SKILL.md:155` (không nêu nguồn số liệu).
+
+**Sentiment:** 9 — bổ sung nguồn ngoài reference đã làm đổi cả thứ tự ưu tiên, và tách 2 đề xuất đã sửa được chỗ tài liệu tự mâu thuẫn.
+
+
+## 2026-11-25T12:32:34Z | methodology | score: 9
+
+**Decision (quan sát, chưa sửa code):** Ngưỡng renew của watchdog phải được đặt theo **tuổi thọ thật của session**, không theo một hằng số tuyệt đối, và mỗi lần renew phải **kèm một cửa sổ đủ rộng để người vận hành bấm link**.
+
+**Observation (đo trên mailbox + log thật, 2026-11-25):**
+
+| Giờ | Login # | Link inquiry | Mail | Kết quả |
+|---|---|---|---|---|
+| 12:10:48 | 1/15 | `inq_AUAgjsU8Qx9rCVz3uvYtmamJermtQ1` | có | session còn — nhưng run sau đó **tái dùng session** (10505 s) |
+| 15:12:51 | 2/15 | `inq_AUAgjsU26ACzD6H8toiUPzZfxLtdxK` | có | **không ai bấm** → `Biometrics authentication timed out after 240s` (log dòng 3941) |
+| 15:47:02 | 3/15 | `inq_AUAgjsUa1CgScQ8162a52NAm2yWLxQ` | có | **không ai bấm** (log dòng 4693) |
+| 18:48:56 | 4/15 | `inq_AUAgjsUc1pNhbfxanNuVBD4FLAg1Mj` | có | **không ai bấm** (log dòng 9493) |
+
+Cả 3 link đã kiểm bằng `POST <inquiry_url>` lúc 19:12 → **HTTP 410 `{"detail":"Gone"}`** cho cả 3. Nghĩa là cả 3 lượt login hôm nay đều **vô ích**, dù `LOGIN_DAILY_LIMIT = 15` và platform cho 25/ngày.
+
+**Inference:** token BRAIN sống **~14399 s (4 h)** (đo 2026-11-25: `expiry` mới = 14399). Watchdog renew khi `expiry < WATCHDOG_RENEW_THRESHOLD_SECONDS = 3600`. Sau khi renew thành công, token **mới** lại có ~4 h ⇒ `expiry ≈ 14400 > 3600` ⇒ watchdog **không** renew ngay, nhưng sau ~3 h token cũ xuống dưới 3600 ⇒ renew. Chu kỳ lặp lại ≈ **1 h + 240 s chờ persona + 1800 s cooldown**. Mỗi vòng tiêu **1 login + 1 mail persona**, và link chỉ sống **240 s** (`PERSONA_TIMEOUT_SECONDS`) ⇒ nếu người vận hành không bấm trong 4 phút thì lượt login đó mất trắng.
+
+Ba lần trong ~6,5 h (15:12 → 15:47 → 18:48) khớp với chu kỳ này. `cooldown = 1800 s` không chặn được vì nó chỉ chặn **hai lần liên tiếp quá gần**, còn các lần cách nhau 35 phút và 3 giờ.
+
+**Alternative considered:**
+- Tăng `PERSONA_TIMEOUT_SECONDS` (240 → 600) — rejected: 240 s là **tuổi thọ của link** trên platform (đo 2026-11-11; xác nhận lại hôm nay bằng 410), chờ lâu hơn chỉ poll một link chết thêm.
+- Tăng `WATCHDOG_RENEW_THRESHOLD_SECONDS` (3600 → 14400) — rejected như lời giải: nếu ngưỡng ≥ tuổi thọ token thì watchdog **không bao giờ** renew ⇒ run dài hơn 4 h chết session. Ngưỡng phải **nhỏ hơn** tuổi thọ, nhưng **phải** đủ lớn để người vận hành kịp bấm link.
+- Tính ngưỡng theo **phần trăm tuổi thọ token** (renew khi còn < 25 % ⇒ ~1 h với token 4 h) — đây là hướng đúng: ngưỡng **tự co lại theo tuổi thọ thật**, không phải hằng số tuyệt đối.
+
+**Impact on reported results:** chưa có — nhưng nó quyết định **run dài hơn 4 h có sống hay không**, và nó ăn vào **ngân sách login 25/ngày của platform**. Run hôm nay (13:16 → 19:10, 400 alpha, `session re-logins: 2`) vẫn chạy được vì session cache còn sống tới 21:11; nhưng 2 link persona của nó đã chết.
+
+**Hạn chế:** chưa đo được tần suất thật của việc người vận hành bấm link trong 240 s (chỉ có 1/8 link được bấm trong toàn bộ lịch sử quan sát: 11-21 10:36 và 11-25 12:10). Cần nhiều mẫu hơn trước khi chốt con số.
+
+## 2026-11-25T12:38:29Z | methodology | score: 9
+
+**Decision:** Chọn hướng (C) — **chỉ relogin khi token còn < 500 s** — nhưng kèm **sửa bắt buộc** để hướng này thực sự có tác dụng. Chưa code.
+
+**Vấn đề phát hiện khi red-team (mâu thuẫn thật trong lựa chọn (C)):**
+
+`RELOGIN_THRESHOLD_SECONDS = 1000` (`Functions/constants.py:318`) là ngưỡng **dùng lại session cache** trong `get_session()`:
+
+```python
+# Functions/auth/login.py:152
+if expiry > const.RELOGIN_THRESHOLD_SECONDS:
+    print(f"Reusing cached session, valid for {expiry}s")
+```
+
+Ngưỡng watchdog mới (500 s) **nhỏ hơn** ngưỡng cache (1000 s). Nhưng hai ngưỡng này ở **hai đường code khác nhau**:
+- `get_session()` (dùng khi run bắt đầu, hoặc guard refresh theo 401) → **tái dùng cache** nếu `expiry > 1000`.
+- `force_login()` (`Functions/notify/login.py:142`) → **luôn** login mới, **không** qua `get_session()` ⇒ **không** bị ngưỡng 1000 s chặn.
+
+⇒ Với hướng (C), ngưỡng 500 s **có tác dụng**: watchdog gọi `force_login()` ⇒ token mới sống 4 h ⇒ watchdog không renew cho tới khi token còn < 500 s ⇒ **chu kỳ renew ≈ 4 h thay vì ≈ 1 h** ⇒ từ 3 login/6,5 h xuống **~1 login/4 h**. Đây chính là điều (C) muốn.
+
+**Nhưng còn 2 lỗi ẩn phải sửa cùng lúc, nếu không (C) chỉ sửa nửa vấn đề:**
+
+1. **`check_login` trả 0 khi lỗi** (`Functions/auth/login.py:61-62`): `except Exception: return 0`. Watchdog đọc `expiry <= 0` là "token chết" ⇒ **một lần timeout/429 của `GET /authentication` sẽ kích hoạt renew** ⇒ đốt 1 login cho token vẫn sống. Với ngưỡng 500 s, hậu quả nặng hơn trước: watchdog sẽ renew **đúng lúc token sắp chết** ⇒ nếu lỗi mạng xảy ra đúng thời điểm đó, lượt login đó gần như chắc chắn vô ích. Cần tách "hết hạn" (token thật sự chết) khỏi "không đọc được" (lỗi mạng) — ví dụ trả `-1` cho lỗi, và watchdog **bỏ qua** khi giá trị < 0.
+2. **Nhánh 401 của guard có trần riêng**: `BudgetedSessionGuard.MAX_REFRESH_PER_REQUEST = 3` (`Functions/notify/login.py:183`) ⇒ 1 run có thể đốt **3 login** khi gặp 401 liên tiếp, **cộng** thêm các login của watchdog. Tổng ngân sách ngày 15 phải chia cho **cả hai** nguồn. Cần một con số tổng hiển thị trong mail tổng kết (hiện `Login hôm nay: 4/15` — nhưng **không** có `watchdog.renewals`/`failures`).
+
+**Impact on reported results:**
+- Số login/ngày giảm mạnh (chu kỳ renew 1 h → 4 h) ⇒ **nhiều alpha hơn cho mỗi lượt login**.
+- Nhưng **nguy cơ mới**: khi token thật sự còn < 500 s mà người vận hành **không** bấm persona trong 240 s ⇒ **run chết** (session hết hạn, không còn đường gia hạn) thay vì chạy tiếp được. Đây là đánh đổi **được chấp nhận có chủ đích**: 500 s = 8,3 phút trước khi token chết, và link persona sống 240 s ⇒ người vận hành có **1 cửa sổ 240 s** để bấm; nếu bỏ lỡ, run chết cả thay vì chỉ mất 1 login.
+- Với ngưỡng 3600 s (hiện tại), người vận hành có **1 h** để bấm ⇒ tỉ lệ bấm trúng cao hơn, nhưng phải đốt 1 login **mỗi giờ** cho mỗi lần bỏ lỡ. Đây là đánh đổi **login ↔ sống của run**, và (C) đổi sang ưu tiên **sống của run** + **tiết kiệm login**.
+
+**Hạn chế:** chưa đo được tỉ lệ người vận hành bấm link trong 240 s (1/8 link trong toàn bộ lịch sử quan sát được bấm). Nếu tỉ lệ thực tế thấp, hướng (C) sẽ làm run chết thay vì chỉ mất login — cần đo thêm trước khi chốt.
+
+## 2026-11-25T13:06:21Z | methodology | score: 9
+
+**Decision:** **Không gộp** `RELOGIN_THRESHOLD_SECONDS` và `WATCHDOG_RENEW_THRESHOLD_SECONDS` thành một. Hai ngưỡng trả lời **hai câu hỏi khác nhau**, và gộp chúng làm sai cả hai.
+
+**Observation (đọc lại code hiện tại, không cần test thêm):**
+
+| Ngưỡng | Hằng số | Dùng ở đâu | Câu hỏi nó trả lời |
+|---|---|---|---|
+| cache | `RELOGIN_THRESHOLD_SECONDS = 1000` | `Functions/auth/login.py:152` (`get_session`) | "Session cache còn dùng được không?" |
+| watchdog | `WATCHDOG_RENEW_THRESHOLD_SECONDS = 3600` | `Functions/notify/watchers.py:136` (`SessionWatchdog._tick`) | "Có cần **gia hạn chủ động** session sắp chết không?" |
+
+**Inference (vì sao set 900 luôn là SAI):**
+
+1. **Chúng nằm ở hai đường code khác nhau.** `get_session()` (dùng lúc run bắt đầu, và khi guard refresh theo 401) **tái dùng cache** khi `expiry > RELOGIN_THRESHOLD_SECONDS`. `SessionWatchdog` gọi `force_login()` (`Functions/notify/login.py:142`) — đường này **luôn** login mới và **không** đi qua `get_session()` ⇒ **không** bị ngưỡng 1000 s chặn. Nếu gộp về 900: `get_session()` sẽ **không bao giờ** tái dùng cache ⇒ **mỗi lần bắt đầu run là 1 login thật**, kể cả khi token cache còn 3,5 h ⇒ **đốt ngân sách 25 login/ngày của platform** vô ích. Đây là hậu quả nghiêm trọng nhất của việc gộp.
+
+2. **Ý nghĩa khác nhau về hậu quả.** Ngưỡng cache = "biên an toàn của token": dưới mức đó thì coi token là không dùng được, login lại. Ngưỡng watchdog = "mốc cảnh báo": còn nhiều hơn mốc này thì **đừng** đụng vào session của người khác. Gộp chúng ⇒ hoặc watchdog quá tham (đốt login) hoặc cache quá bám (dùng token sắp chết).
+
+3. **Ngưỡng 900 s là một con số không có cơ sở đo.** Token sống ~14399 s (đo 2026-11-25). 900 s = 6,3 % tuổi thọ. Con số này **không** suy ra từ tuổi thọ link persona (240 s) một cách tự nhiên — 240 s là **tuổi thọ của link**, không phải ngưỡng. Ngưỡng duy nhất có cơ sở đo là "đủ lâu để người vận hành bấm link" ⇒ ngưỡng phải ≥ `PERSONA_TIMEOUT_SECONDS` (240 s) + độ trễ đọc mail + độ trễ bấm.
+
+**Alternatives considered:**
+- Set `RELOGIN_THRESHOLD_SECONDS = 900` cho cả hai — rejected: xem (1) — mỗi lần bắt đầu run mất 1 login, và ngân sách 25/ngày là tài nguyên **khan hiếm**.
+- Bỏ `RELOGIN_THRESHOLD_SECONDS`, chỉ giữ một ngưỡng — rejected: `get_session()` **cần** một ngưỡng riêng để quyết định "dùng cache hay login"; bỏ nó thì `get_session()` hoặc luôn dùng cache (token chết) hoặc luôn login mới (đốt quota).
+- Set `RELOGIN_THRESHOLD_SECONDS = 1000` **và** `WATCHDOG_RENEW_THRESHOLD_SECONDS = 900` — **đây là phương án đúng**: hai ngưỡng tách bạch, watchdog dùng con số của riêng nó, và `get_session()` vẫn tái dùng cache an toàn.
+
+**Impact on reported results:** ngưỡng watchdog 3600 → 900 **không** đổi số alpha của các run đã chạy (đã chạy xong). Nó đổi: (a) số login/ngày (chu kỳ renew ≈ `14399 − 900` ≈ 3,75 h thay vì ≈ 3 h ⇒ **ít login hơn**); (b) **rủi ro run chết** — với ngưỡng 900 s, nếu người vận hành không bấm link trong 240 s, token còn ~660 s rồi chết ⇒ **run chết**; với 3600 s, còn ~3360 s ⇒ còn cửa sổ cho lần thứ hai.
+
+**Cơ chế "gửi lại link sau 100 s" — điều kiện tiên quyết:** link persona sống 240 s. Gửi lại **cùng link** ở t=100 s là **vô dụng** về mặt vật lý (link chết ở t=240 s) — nhưng nó **vẫn hữu ích** nếu mục tiêu là **nhắc nhở**: "còn 140 s, hãy bấm". Gửi lại **link mới** thì tốn 1 login ⇒ trái với mục tiêu tiết kiệm login. ⇒ chọn **nhắc lại link cũ + đếm ngược**, và **không** tạo link mới.
+
+**Hạn chế:** chưa đo được tỉ lệ người vận hành bấm link trong 240 s (quan sát: 1/8 link trong toàn bộ lịch sử được bấm). Nếu tỉ lệ thật thấp, ngưỡng 900 s sẽ làm run chết thay vì chỉ mất 1 login — đây là đánh đổi mà người vận hành đã chọn (tiết kiệm login, chấp nhận rủi ro chết run).
+
+
+## 2026-11-25T13:26:48Z | methodology | score: 8
+
+**Decision:** Hai nguong khac nhau giu chung mot khia "so luoi thoi gian con lai cua token" nhung phuc vu hai muc dich KHAC NHAU, va co me "nhac lai cung link kem dem nguoc" de khong ton login.
+
+**Anh du (ELI5):** token cua run la mot **qua khoa**. `RELOGIN_THRESHOLD_SECONDS` va `WATCHDOG_RENEW_THRESHOLD_SECONDS` la **hai quyen khac nhau tren cung mot qua khoa**:
+
+- Quyen 1 ("token con duoi hon 1000 giay thi co dung duoc chua?"): dung khi **moi chay run**, xem token cache con dung khong de tai dung hay phai login moi. Goc do cua no: **tiet kiem login** (platform chi cho 25 lan/ngay).
+- Quyen 2 ("token con duoi hon 3600 giay thi lien he lai chu?"): dung khi **run dang chay**, canh xem token sap chet chua de **gia han truoc khi no chet**. Goc do cua no: **khong de run chet giua chung**.
+
+Hai quyen do **khong the gop** vi chung o hai duong code khac nhau: quyen 1 duoc doc trong `get_session()` (`Functions/auth/login.py:152`), quyen 2 trong `SessionWatchdog._tick()` (`Functions/notify/watchers.py:167`) qua `force_login()` — duong nay **khong** di qua `get_session()`.
+
+**Hau qua neu gop (do bang cach dung nguoc):** ha `RELOGIN_THRESHOLD_SECONDS` xuong 900 de khop voi nguong watchdog thi `get_session()` **khong bao gio** tai dung cache nua => **moi lan bat dau run la 1 login that**, ke ca khi token cache con 3,5 gio => dot ngan sach 25 login/ngay. Chiều nguoc lai thi **vo hai**: nguong 1000 khong chan nguong watchdog.
+
+**Co che "nhac lai cung link" (da chot):** `PersonaWatcher` gui lai **CHUNG link** kem dem nguoc ("con N giay"), **khong** tao link moi => **0 login** ton them. Link persona song `PERSONA_TIMEOUT_SECONDS` (240 s) nen link moi **khong** giup gi: no la link moi, ton 1 login, va lam nguoi van hanh phai bam lai tu dau. Nhac lai link cu chi can 1 thao tac.
+
+**Impact on reported results:** khong doi so alpha cua cac run da chay. No doi (a) so login/ngay — chu ky renew = `14399 - T`: T=3600 cho 3,00 h (khop quan sat 2026-11-25: 15:47 -> 18:48 = 3h01m), T=900 cho **3,75 h**; (b) **rui ro run chet** — T=900 thi bo loi 1 lan con ~660 s roi token chet, **run chet**; T=3600 thi con ~3360 s, con cua so cho lan thu hai. Day la **doi doi luu doi voi so song cua run**, va nguoi van hanh da chon phia tiet kiem login.
+
+**Ha che:** chua do duoc ti le nguoi van hanh bam link trong 240 s (quan sat: 1/8 link trong toan bo lich su duoc bam). Neu ti le thuc te thap, nguong 900 lam run chet thay vi chi mat 1 login.
+
+## 2026-11-25T13:47:59Z | methodology | score: 8
+
+**Decision:** Đánh giá cặp `RELOGIN_THRESHOLD_SECONDS = 500` + `WATCHDOG_RENEW_THRESHOLD_SECONDS = 1000` — **chấp nhận về cấu trúc**, **nêu rõ đánh đổi vận hành**, chưa code.
+
+**Alternatives considered:**
+- Giữ `(1000, 3600)` — rejected như lựa chọn "an toàn": chu kỳ renew 3,00 h, ~8 login/ngày, và người vận hành nhận mail persona mỗi ~3 h dù token còn 1 h.
+- Gộp về một ngưỡng — rejected: hai ngưỡng ở hai đường gọi khác nhau; hạ `RELOGIN` xuống 900 làm `get_session()` không bao giờ tái dùng cache ⇒ mỗi lần bắt đầu run là 1 login thật.
+- `WATCHDOG = 900` — rejected: sau 1 lần bấm trượt token còn 660 s, cần 2040 s cho lần thứ 2 ⇒ tệ hơn 1000 mà không đổi gì về chu kỳ (13,499 vs 13,399 s).
+
+**Rationale:**
+- Bất biến bắt buộc: `WATCHDOG_RENEW_THRESHOLD_SECONDS > RELOGIN_THRESHOLD_SECONDS` (assert ở `tests/test_notify_offline.py:866`). Cặp (500, 1000) giữ được.
+- Độc lập đã kiểm chứng bằng code: `RELOGIN` chỉ được đọc ở `Functions/auth/login.py:152` (`get_session`); `WATCHDOG` chỉ ở `Functions/notify/watchers.py:136` → `:167` qua `force_login()` — `force_login` **không** đi qua `get_session()`, nên hạ `RELOGIN` không làm ngưỡng watchdog vô hiệu và ngược lại ngưỡng watchdog không chặn `get_session`.
+- Chu kỳ renew = `L − T` với `L = 14399` (đo 2026-11-25). T=3600 ⇒ 3,00 h (khớp quan sát 15:47→18:48); T=1000 ⇒ 3,72 h ⇒ **~6,4 renew/ngày thay vì ~8** (−19 % quota login).
+- Đánh đổi: sau 1 lần bấm trượt, token còn `1000 − 240 = 760` s; lần thứ 2 của watchdog cần `240 + 1800 = 2040` s ⇒ **không kịp**. Với 3600 s còn 3360 s ⇒ còn cửa sổ. Ở 1000 s, lần thứ 2 phải đi qua nhánh 401 của `BudgetedSessionGuard.refresh()` (`Functions/notify/login.py:229`, `fatal=True`) ⇒ **thêm 1 login + 1 mail**, và bấm trượt lần nữa thì `_halt("persona_timeout")` ⇒ run dừng.
+
+**Impact on reported results:** không đổi số alpha của các run đã chạy. Nó đổi (a) số login/ngày (−19 %); (b) số mail persona/ngày (8 → ~6,4); (c) **rủi ro run chết** — 1 lần bấm trượt ở T=3600 còn cửa sổ cho lần 2, ở T=1000 thì không (phải trải qua 401 guard); (d) `RELOGIN = 500` **không** đổi quota, chỉ dời thời điểm login (từ "chặn lúc start" sang "bất đồng bộ ≤ 120 s sau") và thu hẹp dải token còn sống được chấp nhận lúc start — đánh đổi an toàn, không phải quota.
+
+**Hạn chế:** chưa đo được tỉ lệ người vận hành bấm link trong 240 s (quan sát: 1/8 link trong lịch sử được bấm). Nếu tỉ lệ thật thấp, T=1000 làm run chết nhanh hơn. Đây là đánh đổi đã được người vận hành chọn hướng (tiết kiệm login), nhưng **chưa được xác nhận bằng lời** cho con số 1000 cụ thể.
+
+## 2026-11-25T13:58:24Z | methodology | score: 8
+
+**Decision:** Sửa lại phát biểu sai "bấm trượt 1 lần là chết" ⇒ bấm trượt 1 lần **không** giết run; cái giá của `WATCHDOG_RENEW_THRESHOLD_SECONDS = 1000` là **mất 1 cơ hội bấm** (3 → 2).
+
+**Alternatives considered:**
+- Nói "1 lần trượt = chết" — rejected: sai; nhánh 401 của `BudgetedSessionGuard.refresh()` (`Functions/notify/login.py:229`) vẫn cấp 1 login + 1 mail persona sau khi token chết, và chỉ chết khi lần đó cũng trượt.
+- Không sửa lại, giữ con số cũ — rejected: con số sai sẽ dẫn tới quyết định sai (đánh đổi bị định giá quá nặng).
+
+**Rationale:** công thức 2040 = 240 + 1800 có hai nguồn, đều đọc từ code:
+- 240 s = `PERSONA_TIMEOUT_SECONDS` — watchdog block chờ trình duyệt trong `force_login`.
+- 1800 s = `PROACTIVE_REFRESH_COOLDOWN` — mốc `_last_attempt` được set **sau** khi `force_login` trả về ⇒ cooldown đo từ **cuối** lúc chờ, không phải từ đầu attempt.
+⇒ attempt #2 chỉ bắt đầu được ở t = 2040 kể từ lúc attempt #1 bắt đầu.
+
+**Impact on reported results:** số cơ hội xác minh persona trước khi run chết: `WATCHDOG=3600` ⇒ **3** (watchdog#1, watchdog#2 t=2040, guard t=3600); `WATCHDOG=1000` ⇒ **2** (watchdog#1, guard t=1000). Cơ chế "nhắc lại cùng link sau 100 s" nhắm vào lần trượt đầu (0 login) nên nó **giảm xác suất trượt lần 1**, không đổi số cơ hội.
+
+**Hạn chế:** tỉ lệ bấm trong 240 s chưa đo được (quan sát: 1/8 link lịch sử được bấm) ⇒ chưa biết "mất 1 cơ hội" có đáng không.
+
+## 2026-11-25T14:12:03Z | methodology | score: 8
+
+**Decision:** `PROACTIVE_REFRESH_COOLDOWN` **giữ nguyên 1800 s**; **không** hạ xuống 100 s. Đề xuất cặp `WATCHDOG_RENEW_THRESHOLD_SECONDS = 1000` + `RELOGIN_THRESHOLD_SECONDS = 500` + cơ chế nhắc lại cùng link sau 100 s (0 login).
+
+**Alternatives considered:**
+- `cooldown = 100` — rejected vì 3 lý do (xem rationale).
+- `cooldown = 600` — rejected: với `T=3600` worst-case đã 24 login/ngày (vượt local 15); `T=1000` + 600 cho 3 login/chu kỳ ⇒ 19,3/ngày (vượt 15).
+- `T=1800` — chưa đề xuất chính thức: chu kỳ `14399−1800` = 3,50 h, 2 cơ hội bấm, worst-case 3 login/chu kỷ ⇒ 18,5/ngày (vượt local 15).
+
+**Rationale:**
+- Cooldown là **khoảng nghỉ giữa 2 lần watchdog gửi mail persona**, đo từ **cuối** lúc chờ (`_last_attempt` set sau `force_login` trả về, `Functions/notify/watchers.py:194`). Mỗi lần thử = **1 login thật** + 1 mail.
+- Link persona sống `PERSONA_TIMEOUT_SECONDS = 240 s` ⇒ cooldown 100 s ⇒ attempt kế tiếp ở t=340 s, tức link mới tới **sau khi** link cũ chết 100 s; và người vận hành nhận 2 mail cách nhau 100 s trong khi mỗi link cần bấm trong 240 s ⇒ mail chồng mail, không kịp xử lý.
+- Ngân sách login (giới hạn local `LOGIN_DAILY_LIMIT = 15`, platform 25/ngày): chu kỳ renew = `14399 − T`. Worst case = mọi lần trượt:
+  - `T=1000, cool=1800` ⇒ 2 login/chu kỳ ⇒ **12,9/ngày** ✓ (vừa khớp: 6,4/ngày)
+  - `T=1000, cool=100` ⇒ 4 login/chu kỳ ⇒ **25,8/ngày** ✗ (vượt cả 15 lẫn 25)
+  - `T=3600, cool=1800` ⇒ 3 login/chu kỳ ⇒ **24,0/ngày** ✗ (vượt 15)
+  - `T=3600, cool=100` ⇒ 12 login/chu kỳ ⇒ **96,0/ngày** ✗✗
+- Cooldown là thuộc tính **đường watchdog**; nhánh 401 của `BudgetedSessionGuard` **không** có cooldown ⇒ hạ cooldown là điều chỉnh duy nhất đường watchdog, không phải hạ cooldown chung.
+- Trùng nghĩa: cơ chế "nhắc lại cùng link sau 100 s" **0 login** (cùng inquiry URL, đếm ngược `240 − elapsed`); cooldown tạo inquiry **mới** (1 login). Hai "100 s" khác loại ⇒ không nên trùng số.
+
+**Impact on reported results:** không đổi số alpha của các run đã chạy. Đổi (a) số login/ngày: 8,0 → 6,4 khi vừa khớp; (b) số mail persona/ngày tương ứng; (c) số cơ hội bấm trước khi run chết: 3 → **2**; (d) `RELOGIN=500` không đổi quota, chỉ dời thời điểm login và thu hẹp dải token còn sống được chấp nhận lúc start.
+
+**Hạn chế:** tỉ lệ bấm trong 240 s chưa đo được (quan sát: 1/8 link lịch sử được bấm) ⇒ chưa biết có chấp nhận mất 1 cơ hội bấm hay không; và worst-case 12,9/ngày vẫn gần giới hạn local 15 ⇒ một ngày nhiều lần trượt có thể chạm trần.
+
+## 2026-11-25T14:12:38Z | methodology | score: 7
+
+**Decision:** Chot lai 3 dac luong bang mot an du duy nhat de moi lai giai thich duoc: "binh xang + the quet + nguoi van hanh".
+
+**Alternatives considered:**
+- Giai thich rieng tung hang so voi do thi — rejected: nguoi doc da thay "3 hang so" va khong hinh dung duoc; van can mot mo hinh vat ly chung.
+- Bo qua `PROACTIVE_REFRESH_COOLDOWN` khi giai thich — rejected: no la thu ba va nguoi van hanh hoi "3 dai luong" ⇒ no la mot phan cua mau hinh.
+
+**Rationale:** token = nhien lieu trong binh (do day 14399 s = 4 h); gia han token = xin the moi (1 login that) + nguoi van hanh quet (link song 240 s). Ba hang so la ba cau hoi ve cung mot he:
+- `RELOGIN_THRESHOLD_SECONDS` = "binh con bao nhieu thi xin the moi?" (1 lan, luc khoi dong) — neu binh con > nguong thi dung binh cu, 0 login.
+- `WATCHDOG_RENEW_THRESHOLD_SECONDS` = "binh sap can thi bao toi xin the?" (moi 120 s) — binh con < nguong thi gui mail xin the (1 login).
+- `PROACTIVE_REFRESH_COOLDOWN` = "the vua dua khong ai quet, bao lau sau moi dua the MOI?" (dong ho bo nghi giua 2 lan xin the) — KHONG phai nguong cua binh xang.
+Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong); COOLDOWN >= 240 (mail khong chong mail + khong dot login); chu ky lap = 14399 - WATCHDOG.
+
+**Impact on reported results:** khong doi gi - chi la cach dien dat cho cac quyet dinh da duoc phan tich o cac entry truoc.
+
+**Hạn chế:** an du gia dinh nguoi van hanh "bi xem" ma khong bam - thuc te do la nguon can cua moi rui ro da luu y.
+
+## 2026-11-25T15:16:51Z | methodology | score: 9
+
+**Decision:** Thay hai ngưỡng (`WATCHDOG_RENEW_THRESHOLD_SECONDS`, `PROACTIVE_REFRESH_COOLDOWN`) bang **mot thang gia han 2 link**, cua so = `SESSION_RENEW_WINDOW_SECONDS = 2 * PERSONA_TIMEOUT_SECONDS = 480 s`; poll 30 s; 2 lan nhac lai moi link tai `(100 s, 200 s)`; `RELOGIN_THRESHOLD_SECONDS = 500`.
+
+**Alternatives considered:**
+- Giu ngay de 3600 s + cooldown 1800 s (cu) — rejected: tao cac link moi *sau* khi token da gan chet (dead time) va sinh 8,0 renew/ngay.
+- Dung 1 link, gia han lai lien tuc — rejected: khi link chet thi het 240 s de xac nhan, khong co link nao dung duoc.
+- Cua so 500 s (khop `RELOGIN_THRESHOLD_SECONDS`) — rejected: 500 khong phai boi so cua 240 ⇒ 20 s trong window khong co link; phai chon 480.
+
+**Rationale:** 240 s la **quy dinh platform** (TTL cua persona inquiry). Thang phai la **boi so cua 240** de hai lien ke phu kin toan bo window: link #1 phu `[480 → 240] s`, link #2 phu `[240 → 0] s`. Vong lap = 14399 − 480 = 13919 s ≈ 3,87 h ⇒ 6,2 renew/ngay (giam tu 8,0). Nhac lai link **khong ton login** (cung mot inquiry dang poll) ⇒ bien mot click-bi-miss thanh mot click, chi ton mail.
+
+**Impact on reported results:** So renew/ngay giam 8,0 → 6,2. Worst case (ca 2 lan proactive bi miss) = 2 login proactive + 1 login guard 401 = 3 login/chu ky ≈ 18,6 login/ngay — **vuot** han muc 25/ngay? khong, 18,6 < 25 nhung sat tran. Co 3 co hoi xac nhan (2 link + 1 guard) thay vì 1.
+
+**Sentiment:** 9 — thay doi so luong renew/ngay va cau truc phat sinh login; reviewer se hoi "vi sao 480".
