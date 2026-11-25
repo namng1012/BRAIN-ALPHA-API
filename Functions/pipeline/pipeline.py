@@ -279,9 +279,18 @@ class RunPipeline:
                 # The operator is told that the simulation starts, and with
                 # which knobs: a run of forty-five alphas takes hours, and a
                 # silence of that length reads as a dead server.
+                #
+                # `MODE` and `THEME_FIELD` are in the line because they
+                # DECIDE the run — the mode is the threshold the alphas are
+                # judged by, the theme field is the pool the expressions are
+                # drawn from. A knob that is not echoed here is a knob whose
+                # loss nobody can see: the run goes on with its default and
+                # the operator is told nothing.
                 notify.mailer.send_answer([
                     "Bắt đầu simulate.",
-                    f"REGION={config['REGION']}, FIELD_COUNTS={config['FIELD_COUNTS']}, "
+                    f"MODE={config.get('MODE', 'theme')}, REGION={config['REGION']}, "
+                    f"THEME_FIELD={config['THEME_FIELD']}, "
+                    f"FIELD_COUNTS={config['FIELD_COUNTS']}, "
                     f"ALPHA_COUNT={config['ALPHA_COUNT']}, WORKERS={config['WORKERS']}.",
                 ])
             logic.generate_alphas(

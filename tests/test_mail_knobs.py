@@ -100,6 +100,45 @@ def test_the_old_name_of_the_theme_field_works_in_the_environment_too(monkeypatc
     assert overrides == {"THEME_FIELD": ["model"]}
 
 
+# -- the old name of the mode ------------------------------------------------
+
+def test_the_old_name_of_the_mode_still_sets_the_knob():
+    """`THEME_MODE` is the name the mode had before the rename.
+
+    A mail written before the rename must not be ignored in silence: the
+    mode decides the threshold the alphas are judged by, so a lost mode
+    is a run scored with the wrong threshold.
+    """
+    knobs, error = main.parse_mail_knobs("THEME_MODE=theme-regular")
+
+    assert error is None
+    assert knobs["MODE"] == "theme-regular"
+    assert "THEME_MODE" not in knobs
+
+
+def test_the_old_name_of_the_mode_is_still_validated():
+    """The alias does not open a hole: a bad value is still refused."""
+    knobs, error = main.parse_mail_knobs("THEME_MODE=unicorns")
+
+    assert knobs is None
+    assert "MODE unknown" in error
+
+
+def test_the_old_name_of_the_mode_is_not_a_knob_of_its_own():
+    """`THEME_MODE` is a spelling of `MODE`, not a second knob."""
+    assert "THEME_MODE" not in knobs_module.MAIL_KNOBS
+    assert knobs_module.KNOB_ALIASES["THEME_MODE"] == "MODE"
+
+
+def test_the_old_name_of_the_mode_works_in_the_environment_too(monkeypatch):
+    """The order may reach the run by mail or by the environment."""
+    monkeypatch.setenv(main.RUN_OVERRIDES_ENV, json.dumps({"THEME_MODE": "theme-regular"}))
+
+    overrides = main.run_overrides_from_env()
+
+    assert overrides == {"MODE": "theme-regular"}
+
+
 def test_the_field_counts_of_the_mail_stay_a_tuple():
     """`FIELD_COUNTS=(2,3)` must not become the string "2,3"."""
     knobs, error = main.parse_mail_knobs("FIELD_COUNTS=2,3")
@@ -141,12 +180,27 @@ def test_a_line_that_is_not_a_knob_is_ignored():
     assert knobs == {"REGION": ["USA"]}
 
 
-def test_a_knob_that_is_not_on_the_list_cannot_be_set():
-    """The list of the knobs is the whole surface a mail can reach."""
+def test_a_knob_that_is_not_on_the_list_is_refused():
+    """A name that is not a knob is a mistake to report, not to swallow.
+
+    A knob that is ignored is a knob the run does with its DEFAULT: the
+    operator asked for one thing and the run did another, in silence.
+    """
     knobs, error = main.parse_mail_knobs("LOGIN_ALLOW=False")
 
-    assert knobs == {}
+    assert knobs is None
+    assert "knob unknown" in error
+    assert "LOGIN_ALLOW" in error
+
+
+def test_a_line_of_prose_that_carries_an_equal_sign_is_ignored():
+    """A mail may greet, and may sign itself: prose is not a knob."""
+    body = "Hi,\nplease run this, thanks=alot\nREGION=USA\n"
+
+    knobs, error = main.parse_mail_knobs(body)
+
     assert error is None
+    assert knobs == {"REGION": ["USA"]}
 
 
 def test_the_spaces_around_a_knob_are_ignored():

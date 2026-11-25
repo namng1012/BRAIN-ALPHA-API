@@ -4303,3 +4303,59 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 **Impact on reported results:** So renew/ngay giam 8,0 → 6,2. Worst case (ca 2 lan proactive bi miss) = 2 login proactive + 1 login guard 401 = 3 login/chu ky ≈ 18,6 login/ngay — **vuot** han muc 25/ngay? khong, 18,6 < 25 nhung sat tran. Co 3 co hoi xac nhan (2 link + 1 guard) thay vì 1.
 
 **Sentiment:** 9 — thay doi so luong renew/ngay va cau truc phat sinh login; reviewer se hoi "vi sao 480".
+
+## 2026-11-25T15:53:39Z | methodology | score: 9
+
+**Decision:** Phat hien mot **drop im lang cua knob**: mail trigger viet `THEME_MODE=theme-regular` nhung `THEME_MODE` khong con la knob (da bi doi ten thanh `MODE` tu commit `8724a4c`/`9832aff`) va khong co alias ⇒ `TriggerKnobs.parse` **bo qua** dong do ⇒ run chay mode mac dinh `theme` (nguong 1.0) thay vi `theme-regular` (nguong platform 2.69/1.58).
+
+**Bang chung (do tren mailbox + file ket qua, khong suy doan):**
+- Mail 25/11 12:10 va 13:15 (Message-ID `CAE-grg0urp0r...`, `CAE-grg1yjMhgN...`) deu viet `THEME_MODE=theme-regular`; body con la **mau cu** cua `TriggerKnobs.template()` (da xoa o commit `8724a4c`).
+- `uv run` parse body that ⇒ `{'THEME_FIELD': [], 'REGION': ['USA'], 'FIELD_COUNTS': (1,2), 'ALPHA_COUNT': 200, 'WORKERS': 8}` — **khong co `MODE`**.
+- `triggered_run.log:3` va `:1012` in `Run mode: theme`; `measured_alphas.jsonl` co 439 dong `theme` + 20 dong `theme-regular` (20 dong `theme-regular` la run 01:15 cu, **khong** phai run 12:10/13:15).
+- Hieu ung: 14 alpha duoc danh `potential` theo nguong 1.0, trong do **10 alpha khong dat nguong platform** (chi 4 con lai) ⇒ `session_theme_potential.csv` chua 9 dong "potential" sai.
+
+**Alternatives considered:**
+- Sua `MAIL_KNOBS` de them `THEME_MODE` lai - rejected: `MODE` va `THEME_MODE` la hai ten cho mot mode; them ca hai nghia la hai config key phai giu dong bo. Lien quan `knobs.py:71` (`MODE_ALIASES`).
+- Chi sua tai lieu - rejected: mail **da gui** trong hop thu van ghi `THEME_MODE`; ma khong doc => lenh bi bo qua, chay sai mode. Xem `Diary/methodology.md` 2026-11-24 (alias `THEME` -> `THEME_FIELD`) cho ly do tu quy tung diem vao **moi cua vao**.
+
+**Rationale:** Mot knob la l **`MAIL_KNOBS` la toan bo be mat ma trigger cham toi**. Mot ten bi bo qua im lang (khong bi tu choi) la dang nguy hiem nhat: run chay bang gia tri mac dinh va nguoi van hanh tin la minh da yeu cau khac. Mode quyet dinh nguong cham diem ⇒ sai mode = sai ket qua bao cao.
+
+**Impact on reported results:** Run 12:10 (40 alpha) va 13:15 (400 alpha) tren 25/11 chay **mode `theme`**, khong phai `theme-regular`. `session_theme_potential.csv` (13 dong) va `total_theme_potential.csv` (14 dong) chua **9/13 dong potential sai** theo ngay platform; chi 4/13 dung. `session_theme_regular_potential_D0/D1.csv` rong (0 byte) vi mode that la `theme`.
+
+**Sentiment:** 9 - anh huong truc tiep den so duoc bao cao (ung vien sai) va la loai bug ma "test xanh" khong bat duoc: parser bo qua ten lạ, khong bao loi.
+
+## 2026-11-25T16:14:30Z | methodology | score: 9
+
+**Decision:** Fix bug drop im lang `THEME_MODE` theo 3 lop, va doi hanh vi "knob la" tu **bo qua im lang** sang **tu choi co loi**.
+
+1. **Alias** `THEME_MODE` -> `MODE` trong `KNOB_ALIASES` (ap cho ca thân mail lan bien moi truong, vi `canonical_knob` duoc goi o ca hai cua vao).
+2. **Mail mo dau run** ("Bắt đầu simulate.") **echo `MODE` va `THEME_FIELD`** — hai knob quyet dinh run: mode la nguong cham diem, theme field la pool rut expression. Khong echo ⇒ mat knob khong ai thay.
+3. **Tu choi** dong `KEY=VALUE` co ten la, chi khi ten co hinh dang knob (HOA hoac co gach duoi); prose co `=` van bi bo qua.
+
+**Alternatives considered:**
+- Sua `MAIL_KNOBS` de them lai `THEME_MODE` — rejected: hai ten cho mot mode ⇒ hai config key phai giu dong bo.
+- Chi sua tai lieu — rejected: mail **da gui** trong hop thu van ghi `THEME_MODE`; ma khong doc => lenh bi bo qua.
+- Giu nguyen hanh vi im lang, chi them alias + echo MODE — rejected: con nguy co typo (`ALPHA_COUNTS`) bi nuot, cung loai bug, cung im lang.
+- Relabel/xoá 9 dong potential sai trong CSV 25/11 — rejected (user chon (a)): file do mo ta trung thuc chay sai mode; sua lai la sua lich su do.
+
+**Rationale:** Mot knob bi bo qua la knob mà run **làm bằng gia tri mac dinh**, va nguoi van hanh khong duoc bao gi. Mode quyet dinh nguong cham diem ⇒ sai mode = sai ket qua bao cao. Do la ly do ma test mau ("test xanh") khong bat duoc bug nay: parser khong bao loi.
+
+**Impact on reported results:** Run 25/11 12:10 (40 alpha) va 13:15 (400 alpha) chay **mode `theme`**, khong phai `theme-regular`. `session_theme_potential.csv` (13 dong) va `total_theme_potential.csv` (14 dong) chua **9/13 dong potential sai** theo nguong platform (chi 4/13 dung). File audit rieng `results/2026-11-25/audit_mode_mismatch.csv` (10 dong) danh sach cac dong sai theo nguong platform — **CSV goc khong sua**. Sau fix, mail dang co `THEME_MODE` se chay dung mode, va mail sai ten se bi tu choi co loi thay vi chay sai.
+
+**Sentiment:** 9 - anh huong truc tiep den so duoc bao cao (ung vien sai) va la loai bug ma "test xanh" khong bat duoc: parser bo qua ten la, khong bao loi.
+
+## 2026-11-25T16:25:00Z | methodology | score: 9
+
+**Decision:** Fix bug drop `THEME_MODE` da duoc **xac nhan end-to-end tren mail that** — hieu luc sau khi restart server (23:18:49 +07) va gui mail tu webmail luc 23:20:18.
+
+**Bang chung (do tren mailbox that + file ket qua):**
+- Mail trigger 23:20:18 (`Message-ID <CAE-grg2qZP2cOc59g34ipZxxuKJXr9jbSeua_Uhpx0X2h+TeQw@mail.gmail.com>`) van ghi **`THEME_MODE=theme-regular`** (ten cu) + `THEME_FIELD=` + `REGION=USA` + `FIELD_COUNTS=1,2` + `ALPHA_COUNT=10` + `WORKERS=8`.
+- `TriggerKnobs.parse(body)` tren chinh body do ⇒ `{'MODE': 'theme-regular', 'THEME_FIELD': [], 'REGION': ['USA'], 'FIELD_COUNTS': (1, 2), 'ALPHA_COUNT': 10, 'WORKERS': 8}` — **co `MODE`**.
+- `triggered_run.log:10015` in **`Run mode: theme-regular → REGION=['USA'], THEME_FIELD=[]`** (truoc fix la `Run mode: theme`).
+- Mail "Bắt đầu simulate." (23:21:52) gui ra: **`MODE=theme-regular, REGION=['USA'], THEME_FIELD=[], FIELD_COUNTS=(1, 2), ALPHA_COUNT=10, WORKERS=8.`**
+- `session_fail_alphas.csv` moi ghi `mode=theme-regular` (truoc fix: `theme`).
+- `session_theme_regular_potential_D0/D1.csv` duoc **clear luc run bat dau** (23:21:52) — dau hieu run dung mode (chi mode `theme-regular` moi co 2 file potential D0/D1).
+
+**Impact on reported results:** Run 25/11 12:10 va 13:15 (440 alpha) van chay sai mode `theme`; 9/13 dong potential trong `session_theme_potential.csv` la potential sai theo nguong platform. Cac run **sau** 23:18:49 chay dung mode theo mail. File audit rieng `results/2026-11-25/audit_mode_mismatch.csv` (10 dong) danh sach dong sai; CSV goc khong sua.
+
+**Sentiment:** 9 - xac nhan truc tiep tren he thong that, khong phai tren test.

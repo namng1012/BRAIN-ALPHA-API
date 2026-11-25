@@ -3409,3 +3409,27 @@ Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Fail
 **Reusable in:** moi co chu ky renew co dieu kien "gia han truoc khi het han" va nhung nguon tai nguyen co TTL co dinh.
 
 **Sentiment:** 7 - reviewer se hoi "vi sao khong dung expiry < threshold".
+
+## 2026-11-25T15:53:39Z | code-technique | score: 8
+
+**Where:** `Functions/trigger/knobs.py::TriggerKnobs.parse` (dong 165: `if key not in MAIL_KNOBS: continue`), `Functions/trigger/knobs.py::canonical_knob`
+
+**Pattern:** Mot ten knob **da bi doi** phai co **alias**, va alias phai duoc quy o **MOI cua vao** (than mail + bien moi truong). Parser bo qua ten lạ bang `continue` (khong tu choi) ⇒ lenh bi nuot.
+
+**Why:** `THEME_MODE` -> `MODE` (24/11) khong kèm alias. Mail cu trong hop thu (da soan san tu `TriggerKnobs.template()` cu) van ghi `THEME_MODE=theme-regular` ⇒ parse tra ve khong co `MODE` ⇒ run chay mode mac dinh `theme`. Da ton tai truoc ca quy tac "ten cu van chay" (alias `THEME` -> `THEME_FIELD`) — quy tac duoc lap dat sau khi gap loi tuong tu, lan nay thi quy tac co san va **khong duoc dung**.
+
+**Reusable in:** moi he thong co bang bam ten tham so (env var, header, config key) co the doi ten; viec doi ten phai kem bang alias + test bao phu ca hai cua vao.
+
+**Sentiment:** 8 - reviewer se hoi "tai sao khong co `MODE` trong log cua run"; cau tra loi la parser bo qua ten la.
+
+## 2026-11-25T16:14:30Z | code-technique | score: 8
+
+**Where:** `Functions/trigger/knobs.py::TriggerKnobs.parse` (dong ~168-180), `Functions/trigger/knobs.py::is_knob_name`
+
+**Pattern:** Phan biet **"ten knob sai"** va **"prose co `=`"** bang **hinh dang ten** (HOA hoac co gach duoi), roi **tu choi** ten la thay vi bo qua im lang.
+
+**Why:** Parser bo qua dong ten la bang `continue` ⇒ lenh bi nuot, run chay bang gia tri mac dinh, nguoi van hanh khong duoc bao gi. Sau khi `THEME_MODE` co alias, con nguy co chung van con: mot typo (`ALPHA_COUNTS`) van bi nuot. Quy tac moi: dong co `=` ma ten khong phai knob ⇒ `knob unknown: <TEN>` va **khong co run nao chay**. De khong bat nham prose (`thanks=alot`), chi dong co `=` ma ten **khong** co hinh dang knob moi bi bo qua.
+
+**Reusable in:** moi parser "KEY=VALUE" tu nhan gia tri tu van ban (config, env, HTTP header) — tach "gia tri sai" (tu choi) khoi "dong van ban" (bo qua) bang hinh dang, khong bang im lang.
+
+**Sentiment:** 8 - reviewer se hoi "tai sao mot dong sai lai bi bo qua, sao khong bao loi?"; cau tra loi la im lang khong bao gi cho nguoi van hanh.

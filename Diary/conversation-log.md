@@ -6482,3 +6482,63 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** Test nay luon skip trong suite vi fixture con lap ly — neu muon no chay that, can doc session tu `BRAIN_STATE_DIR` thay vi tmp.
 
 **Sentiment:** 3 - breadcrumb routine.
+
+## 2026-11-25T15:53:39Z | chat-summary | score: 8
+
+**Request:** "bây giờ điều tra xem webmail có nhận mode=theme-regular không ??? hay nó nhận nhầm mode=theme. Bằng chứng rằng @results/2026-11-25/session_theme_potential.csv abs(sharpe) được vào 'potential' ở đây không đúng" (khoan code).
+
+**Outcome:** Xac nhan **run sai mode**. Hai mail trigger cua 25/11 (12:10 va 13:15) deu viet `THEME_MODE=theme-regular` — ten knob cu, da bi doi thanh `MODE` tu 24/11 ma khong co alias, nen `parse` bo qua im lang ⇒ run chay mode mac dinh `theme` (nguong 1.0) thay vi `theme-regular` (2.69/1.58). Bang chung: `triggered_run.log` in `Run mode: theme` (dong 3, 1012); mail "Bắt đầu simulate" chi bao REGION/FIELD_COUNTS/ALPHA_COUNT/WORKERS (khong bao MODE); `measured_alphas.jsonl` 439 dong `theme` + 20 dong `theme-regular` (20 dong `theme-regular` la run 01:15, khong phai hai run nay). Hieu ung do so: 9/13 dong trong `session_theme_potential.csv` la potential sai theo nguong platform.
+
+**Files touched:** `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md` (khong sua code theo yeu cau "khoan code")
+
+**Open questions:** Chua quyet dinh fix: them alias `THEME_MODE` -> `MODE` hay doi ten nguoc lai; va co nen **bao MODE** trong mail "Bắt đầu simulate" de loi sai khong con im lang. Cac file CSV cua 25/11 co can relabel khong.
+
+**Sentiment:** 8 - bug im lang lam sai nguong cham diem va sai so ung vien bao cao.
+
+## 2026-11-25T16:14:30Z | chat-summary | score: 8
+
+**Request:** "VAY DE XUAT CUA BAN DE FIX LA GI ?? CHAUW CODE" — sau khi xac nhan run 25/11 chay sai mode (`theme` thay vi `theme-regular`) do `THEME_MODE` bi parser bo qua im lang.
+
+**Outcome:** User chot 2 quyet dinh: (Q1) knob la **tu choi** thay vi im lang; (Q2) CSV 25/11 **giu nguyen**, sinh file audit rieng. Da implement: alias `THEME_MODE` -> `MODE` trong `KNOB_ALIASES`; mail "Bắt đầu simulate." echo them `MODE` va `THEME_FIELD`; `parse` tu choi dong `KEY=VALUE` co ten la (chi khi ten co hinh dang knob: HOA hoac co gach duoi, prose co `=` van bi bo qua). Test: 6 test moi trong `test_mail_knobs.py` (alias 2 cua vao + tu choi ten la + prose) va 1 test moi trong `test_run_lifecycle_mail.py` (mail mo dau run co `MODE=`). Docs: `Docs/notify.md` §13 va `Docs/email-template.md` cap nhat. Audit: `results/2026-11-25/audit_mode_mismatch.csv` (10 dong potential sai theo nguong platform). Suite: **546 passed, 1 skipped** (baseline 546/1 — khong test nao bi phá, 1 test cu bi doi tu im-lang sang tu-choi).
+
+**Files touched:** `Functions/trigger/knobs.py`, `Functions/pipeline/pipeline.py`, `tests/test_mail_knobs.py`, `tests/test_run_lifecycle_mail.py`, `Docs/notify.md`, `Docs/email-template.md`, `results/2026-11-25/audit_mode_mismatch.csv`, `Diary/*.md`
+
+**Open questions:** Server dang chay (systemd) van dung code cu — can restart de alias + tu choi co hien luc. Chua gui mail that de xac nhan end-to-end.
+
+**Sentiment:** 8 - bug im lang lam sai nguong cham diem va sai so ung vien bao cao; fix 3 lop dong thoi.
+
+## 2026-11-25T16:15:10Z | chat-summary | score: 2
+
+**Request:** Thong bao ket qua job nen (hai lenh `sleep` phu, output rong) + follow-up.
+
+**Outcome:** Hai job nen la lenh `sleep` de poll, khong mang thong tin mau — ket qua suite da bi bao o turn truoc (546 passed, 1 skipped). Khong co follow-up nao can lam them; server systemd van chay code cu, can restart de alias + tu choi co hieu luc (da ghi o open questions).
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** Restart server khi nao?
+
+**Sentiment:** 2 - breadcrumb routine.
+
+## 2026-11-25T16:19:30Z | chat-summary | score: 4
+
+**Request:** "CO HAY RESTART" — restart trigger server de alias `THEME_MODE` + tu choi knob la co hieu luc.
+
+**Outcome:** `systemctl --user restart brain-trigger.service` thanh cong. Server moi (PID 325210, start 23:18:49 +07) chay code moi: file `knobs.py` sua luc 23:09:34, `pipeline.py` 23:05:00 ⇒ server dung sau khi sua. `/health` tra `state: idle` (run 400 alpha truoc do da ket thuc 23:18:44, exit 0). Journal xac nhan uvicorn startup thanh cong, khong loi.
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** Chua gui mail that de xac nhan end-to-end (mail `THEME_MODE=theme-regular` → run mode `theme-regular`; mail ten la → `knob unknown`).
+
+**Sentiment:** 4 - breadcrumb routine, thao tac thuoc dien.
+
+## 2026-11-25T16:25:00Z | chat-summary | score: 9
+
+**Request:** "TÔI SẼ GỬI MAIL TỪ WEBMAIL BẠN HÃY QUAN SÁT KĨ" → "đã gửi và verify xong".
+
+**Outcome:** Fix da **xac nhan end-to-end** tren mail that tu webmail (23:20:18): mail ghi ten cu `THEME_MODE=theme-regular` ⇒ parse tra ve `MODE=theme-regular` ⇒ log in `Run mode: theme-regular` (truoc: `theme`) ⇒ mail "Bắt đầu simulate." co **`MODE=theme-regular`** ⇒ CSV ghi `mode=theme-regular` ⇒ 2 file `session_theme_regular_potential_D0/D1.csv` duoc clear luc run bat dau. Run dang chay (PID 325926, 10 alpha). Cũng kiem tra: dong comment `#ALPHA_COUNT=30` van bi bo qua (khong phai knob), `ALPHA_COUNTS=30` bi tu choi `knob unknown`.
+
+**Files touched:** `Diary/methodology.md`, `Diary/conversation-log.md`
+
+**Open questions:** Run 10 alpha dang chay; can theo doi de xac nhan `session_theme_regular_potential_D*.csv` nhung dong potential that (|sharpe| >= 2.69 D0 / 1.58 D1).
+
+**Sentiment:** 9 - bug im lang da dong va fix da kiem chung tren he thong that.

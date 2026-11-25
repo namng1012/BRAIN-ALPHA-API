@@ -400,6 +400,26 @@ def test_the_run_says_that_the_simulation_starts_with_its_knobs(
     assert "FIELD_COUNTS=(2, 3)" in body
 
 
+def test_the_run_says_which_mode_it_uses(monkeypatch, tmp_path):
+    """The mode decides the threshold: a lost mode is a wrong score.
+
+    The mail that opens the run is the only place where the operator can
+    see the mode the run really uses, so it has to carry it.
+    """
+    patch_the_pipeline(monkeypatch, tmp_path)
+    patch_the_summary(monkeypatch)
+    tracker = FakeTracker(reused=True, expiry=14400)
+    mailer = FakeMailer()
+    notify = make_notify(tracker, mailer)
+    config = dict(CONFIG, MODE="theme-regular")
+
+    main._run_the_pipeline(
+        config, tracker, notify, True, "2026-01-02T00:00:00+00:00",
+    )
+
+    assert "MODE=theme-regular" in mailer.body_of("answer")
+
+
 # -- 4. the three endings --------------------------------------------------
 
 def test_a_persona_timeout_sends_a_notice_and_no_csv(monkeypatch, tmp_path):

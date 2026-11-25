@@ -451,7 +451,11 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 | `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..200 (mỗi alpha tốn 1 slot simulate) |
 | `WORKERS` | int | `WORKERS=8` | 1..16 |
 
-Dòng khác không nằm trong danh sách này **không set được** — danh sách là toàn bộ bề mặt mà mail chạm tới.
+Dòng khác không nằm trong danh sách này **không set được** — danh sách là toàn bộ bề mặt mà mail chạm tới. Dòng có `=` mà tên **không phải knob** thì **bị từ chối**: mail trả lời `Không chạy được: knob unknown: <TÊN>` và không có run nào chạy.
+
+Phân biệt "tên lạ" với "prose có `=`" bằng **hình dạng tên**: tên viết HOA (`ALPHA_COUNT`) hoặc có gạch dưới (`THEME_MODE`) là tên knob; `thanks=alot` là prose và bị bỏ qua.
+
+Lý do từ chối chứ không bỏ qua: knob bị bỏ qua là knob mà run **làm bằng giá trị mặc định**, và người vận hành không được báo gì. Mode quyết định ngưỡng chấm điểm ⇒ mất mode là sai toàn bộ kết quả của run. Sự cố đo được ngày 25/11/2026: mail ghi `THEME_MODE=theme-regular` (tên cũ, chưa có alias) bị nuốt ⇒ run chạy mode `theme` (ngưỡng 1.0) thay vì `theme-regular` (2.69/1.58).
 
 **Ba mode của run:**
 
@@ -469,9 +473,11 @@ Tên mode cũng có alias: `theme_regular` và `theme-regular` là **cùng một
 
 **Giá trị rỗng = không lọc gì cả.** `REGION=` ⇒ rút region từ **mọi** region. `THEME_FIELD=` ⇒ rút field từ **mọi** category. Khác với bỏ hẳn dòng: bỏ dòng thì run dùng **mặc định của config** (`REGION=['GLB']` — chỉ GLB), còn `REGION=` rỗng thì là *tất cả*. Người vận hành viết đúng ý mà không phải nhớ dòng nào nên bỏ.
 
-**Tên cũ vẫn chạy:** `THEME` là tên cũ của `THEME_FIELD` (knob lọc *field* theo `categoryid`, khác với "theme" của platform). Mail đã soạn sẵn trong hộp thư vẫn ghi `THEME=model` và vẫn set được `THEME_FIELD`. Tên cũ được quy về tên hiện hành ở **mọi** cửa vào: thân mail lẫn biến môi trường `BRAIN_RUN_OVERRIDES`. Lý do phải quy ở mọi cửa: tên knob lạ bị **bỏ qua im lặng**, không bị từ chối — nếu chỉ quy ở một cửa thì cửa kia sẽ âm thầm bỏ yêu cầu và chạy với giá trị mặc định.
+**Tên cũ vẫn chạy:** `THEME` là tên cũ của `THEME_FIELD` (knob lọc *field* theo `categoryid`, khác với "theme" của platform), và `THEME_MODE` là tên cũ của `MODE`. Mail đã soạn sẵn trong hộp thư vẫn ghi `THEME=model` và `THEME_MODE=theme-regular` và vẫn set được knob hiện hành. Tên cũ được quy về tên hiện hành ở **mọi** cửa vào: thân mail lẫn biến môi trường `BRAIN_RUN_OVERRIDES`. Lý do phải quy ở mọi cửa: tên knob lạ bị **từ chối** — nếu chỉ quy ở một cửa thì cửa kia sẽ âm thầm bỏ yêu cầu và chạy với giá trị mặc định.
 
-**Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme field không có trong `categoryid.md`, `ALPHA_COUNT` vượt 200, `FIELD_COUNTS` vượt 3. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
+**Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme field không có trong `categoryid.md`, `ALPHA_COUNT` vượt 200, `FIELD_COUNTS` vượt 3, và **tên knob không có trong danh sách**. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
+
+**Mail mở đầu run báo `MODE` và `THEME_FIELD`.** Hai knob đó *quyết định* run: mode là ngưỡng mà alpha bị chấm, theme field là pool mà expression được rút ra. Mail "Bắt đầu simulate." ghi `MODE=…, REGION=…, THEME_FIELD=…, FIELD_COUNTS=…, ALPHA_COUNT=…, WORKERS=…` — đó là nơi duy nhất người vận hành thấy được run thực sự chạy mode nào.
 
 **Đường đi của knob:** mail → `parse_mail_knobs()` → `RunTrigger.start(overrides=...)` → biến môi trường `BRAIN_RUN_OVERRIDES` của tiến trình con (JSON) → `main()` đọc lúc khởi động qua `run_overrides_from_env()` → `config.update(...)`.
 

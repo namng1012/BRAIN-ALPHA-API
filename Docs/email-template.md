@@ -32,7 +32,7 @@ Dòng trống `THEME_FIELD=` là **ý nghĩa**: *không lọc category nào cả
 
 | Knob | Kiểu | Giá trị hợp lệ | Ghi chú |
 |---|---|---|---|
-| `MODE` | enum | `theme` / `regular` / `theme-regular` | `theme_regular` cũng chạy (alias). Xem bảng mode bên dưới. |
+| `MODE` | enum | `theme` / `regular` / `theme-regular` | `theme_regular` và `THEME_MODE` cũng chạy (alias). Xem bảng mode bên dưới. |
 | `REGION` | list | `AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA` | nhiều region cách nhau bằng dấu phẩy. Rỗng = mọi region. |
 | `THEME_FIELD` | list | `model, analyst, other, pv, fundamental, sentiment, risk, option, news, earnings, socialmedia, insiders, macro, shortinterest, institutions, imbalance` | rỗng = mọi category. |
 | `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. |
@@ -106,11 +106,14 @@ Subject `BRAIN STOP` (riêng một mail), hoặc trả lời trong thread của 
 | `region unknown: XXX` | region không có trong `config/scopes.yaml` |
 | `theme field unknown: XXX` | categoryid không có trong `Docs/categoryid.md` |
 | `MODE unknown: XXX` | mode không hợp lệ (chỉ 3 mode ở trên) |
+| `knob unknown: XXX` | tên knob không có trong danh sách — viết sai tên, hoặc dùng tên cũ (`THEME_MODE` → dùng `MODE`) |
 | `FIELD_COUNTS must be between 1 and 3` | ngoài trần |
 | `ALPHA_COUNT must be between 1 and 200` | ngoài trần |
 | `WORKERS must be between 1 and 16` | ngoài trần |
 
-Giá trị sai bị **từ chối ngay**, run không bắt đầu — không phải báo lỗi sau vài tiếng bên trong platform.
+Giá trị sai bị **từ chối ngay**, run không bắt đầu — không phải báo lỗi sau vài tiếng bên trong platform. Tên knob lạ cũng bị từ chối theo cùng cách: một knob bị nuốt là knob mà run **chạy bằng giá trị mặc định**, và người vận hành không được báo gì.
+
+Tên cũ vẫn chạy: `THEME` (→ `THEME_FIELD`) và `THEME_MODE` (→ `MODE`) được quy về tên hiện hành.
 
 ---
 
