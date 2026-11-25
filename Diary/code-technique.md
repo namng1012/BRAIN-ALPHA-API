@@ -3433,3 +3433,51 @@ Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Fail
 **Reusable in:** moi parser "KEY=VALUE" tu nhan gia tri tu van ban (config, env, HTTP header) — tach "gia tri sai" (tu choi) khoi "dong van ban" (bo qua) bang hinh dang, khong bang im lang.
 
 **Sentiment:** 8 - reviewer se hoi "tai sao mot dong sai lai bi bo qua, sao khong bao loi?"; cau tra loi la im lang khong bao gi cho nguoi van hanh.
+
+## 2026-11-25T16:52:14Z | code-technique | score: 8
+
+**Where:** `Docs/research/methodology/data-field-sampling.md` -> 3 file, `Docs/system/notify.md` §17 -> `Docs/research/results/notify-http-lessons.md` + `Docs/research/concept/notify-open-questions.md`
+
+**Pattern:** Tach 1 doc thanh 3 theo **trang thai quyet dinh** (implemented / measured / undecided) — khong tach theo chu de.
+
+**Why:** Mot file bao gio "tinh trang" cua mot quyet dinh research, nhung ba phan do tra loi 3 cau hoi khac nhau: cai gi da lam (methodology), cai gi do do duoc (results), cai gi con dang nghi (concept). Khi gop, nguoi doc khong phan biet duoc "da chot" va "de xem" ⇒ ton tai quyet dinh sai. Sau khi tach, moi file co **mot trang thai**, va section renumber khong lan sang file nao.
+
+**Reusable in:** moi doc mo ta pipeline research: tach khi mot section chua quyet dinh (idea) chen giua cac section da chot.
+
+**Sentiment:** 8 - reviewer se hoi "tai sao ba file cho mot pipeline"; cau tra loi la trang thai quyet dinh khac nhau.
+
+## 2026-11-25T16:52:14Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py`, `Functions/submit/brain_api.py`, `Functions/constants.py`, `Functions/notify/state.py`, `Functions/auth/session_guard.py`, `main.py`
+
+**Pattern:** Docstring audit — doi chieu **moi claim** trong docstring voi code hien tai, dung reference implementation (`ACE_API__Gold_/`) lam nguon API contract.
+
+**Why:** Docstring la **gia thuyet** ve code, khong phai bang chung. `dispatcher.py` va `brain_api.py` van mo ta `submitable.csv` / `failed_submit.csv` / `/check` / `check_submission()` — nhung endpoint do da bi go trong code. Docstring sai la doc nho tim nguoi doc tin tuong do la "co tinh" — mot gi doc sai hon mot dong comment sai.
+
+**Reusable in:** moi lan doi API contract hoac bien doi ten file output: quet lai docstring cua file touched, doc reference implementation de chot endpoint nao that su con.
+
+**Sentiment:** 7 - reviewer se hoi "tai sao docstring van nhac endpoint da xoa"; cau tra loi la audit docstring chay dinh ky theo doi contract.
+
+## 2026-11-25T16:58:00Z | code-technique | score: 7
+
+**Where:** `Functions/notify/session_report.py:22` — `BRANCHES`
+
+**Pattern:** Danh sach nhanh cua report **phai khop** danh sach nhanh ma pipeline ghi; su khac bi an trong email, khong loi.
+
+**Why:** `main.py` duyet 6 nhanh (`theme_potential`, `regular_potential_D0/D1`, `theme_regular_potential_D0/D1`, `fail_alphas`) de tong hop ket qua, nhung `session_report.py` chi co 4 ⇒ run mode `theme-regular` **khong** dinh kem 2 file CSV potential trong email. Loi doc: email ve van "co 1 run", nguoi doc khong thay danh sach ung vien — chi biet sau khi mo file.
+
+**Reusable in:** moi noi doc file CSV theo nhanh (email, bao cao tong hop, script tinh tong): lay danh sach nhanh tu mot noi duy nhat (`const.potential_branch` + `FAIL_BRANCH`), khong hard-code lai.
+
+**Sentiment:** 7 - loi im lang trong kenhai bao cao, reviewer se hoi "tai sao email thieu attachment".
+
+## 2026-11-26T00:05:00Z | code-technique | score: 8
+
+**Where:** `Functions/constants.py::all_branches` (moi), `main.py:274`, `Functions/notify/session_report.py:22`
+
+**Pattern:** Danh sach "vong doi" (cau truc lap lai) phai co **mot nguon su that**, va nguon do phai sinh ra danh sach chu khong phai hard-code.
+
+**Why:** Mot danh sach bi hard-code o hai cho se lech ngay khi co them mot muc — va lech **im lang**: cho ghi dung, cho doc sai, khong test nao bat. `all_branches()` sinh danh sach tu `potential_branch(mode, delay)` + `FAIL_BRANCH`, nen them mode moi chi can sua ham nay.
+
+**Reusable in:** moi danh sach "cau truc" duoc lap lai o nhieu cho (ten file output, danh muc API, danh sach nhanh, danh muc UI) — sinh tu mot ham, khong hard-code lan 2.
+
+**Sentiment:** 8 - reviewer se hoi "tai sao co hai danh sach branch"; cau tra loi la nay da loai bo danh sach thu hai.

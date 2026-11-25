@@ -147,7 +147,7 @@ Endpoint huỷ có thật trên platform (đo 2026-11-17):
 
 **Vì sao phải huỷ chứ không bỏ đi.** Giới hạn đồng thời của platform là **7 simulation đang chạy** (§9.5), tính trên số simulation **còn nằm trong queue**. Một simulation bị bỏ đi vẫn chiếm 1 slot của platform cho tới khi nó xong hoặc bị đuổi ⇒ mọi simulation mới của run phải trả giá bằng `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED`.
 
-**Trong dự án này:** `BrainAPI.cancel_simulation(progress_url)` gọi `DELETE` qua `SessionGuard` (nên 401 vẫn re-login một lần như mọi request khác), và trả về HTTP status để ghi xuống trace. Chỉ được gọi khi ngân sách poll hết hạn — xem `Docs/notify.md` §15.2.
+**Trong dự án này:** `BrainAPI.cancel_simulation(progress_url)` gọi `DELETE` qua `SessionGuard` (nên 401 vẫn re-login một lần như mọi request khác), và trả về HTTP status để ghi xuống trace. Chỉ được gọi khi ngân sách poll hết hạn — xem `../system/notify.md` §15.2.
 
 ## 8. Dùng cho dự án này
 
@@ -416,7 +416,9 @@ results/
 | `Functions/catalog/` | `cache.py` (`.npz` theo scope × field type), `data.py` (`CatalogAPI`/`BrainData`/`CatalogBuilder`), `operator_table.py` (`OperatorTable`) |
 | `Functions/generation/` | `expression_builder.py`, `operator_builders.py`, `alpha_worker.py`, `llm/` (`builder.py`, `description.py`, `readable.py`) |
 | `Functions/submit/` | `dispatcher.py`, `brain_api.py`, `result_store.py`, `simulation_registry.py` |
+| `Functions/pipeline/` | `pipeline.py` (`RunPipeline`, `StopHandler`) — thứ tự các bước của một run |
+| `Functions/trigger/` | `knobs.py` (`TriggerKnobs`), `mail_trigger.py` (`MailTrigger`), `process.py` (`RunTrigger`), `server.py` (`TriggerServer`), `service.py` (`SystemdService`) |
 | `Functions/display/` | `display.py` |
 | `Functions/utils/` | `random.py` (`IntegerSampler`, `FloatSampler`) |
 | `Functions/testing/` | `mock_brain.py` (fake platform cho test offline) |
-| `Functions/notify/` | feature notify: `bundle.py` (`build_notify`), `state.py` (`LoginCounter`, `RunState`), `login.py` (`LoginTracker`, `BudgetedSessionGuard`), `mailer.py` (`Mailer`), `watchers.py` (`PersonaWatcher`, `SessionWatchdog`), `session_report.py` (`SessionReport`) — xem [notify.md](notify.md) |
+| `Functions/notify/` | feature notify: `bundle.py` (`build_notify`), `state.py` (`LoginCounter`, `RunState`), `login.py` (`LoginTracker`, `BudgetedSessionGuard`), `mailer.py` (`Mailer`), `watchers.py` (`PersonaWatcher`, `SessionWatchdog`), `session_report.py` (`SessionReport`), `summary.py` (`RunSummary`), `status_report.py` — xem [notify.md](../system/notify.md) |

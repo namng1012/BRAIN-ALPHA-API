@@ -19,12 +19,7 @@ from Functions import constants as const
 
 # The branches a report reads, in the order they are read: the candidates
 # of the run first, the alphas that did not make it last.
-BRANCHES = (
-    "theme_potential",
-    "regular_potential_D0",
-    "regular_potential_D1",
-    const.FAIL_BRANCH,
-)
+BRANCHES = const.all_branches()
 
 
 def _created_at_key(row):

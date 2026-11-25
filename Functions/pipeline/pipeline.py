@@ -242,7 +242,7 @@ class RunPipeline:
                             config["THEME_FIELD"],
                         )
 
-            # -- 7. The submit pipeline -----------------------------------------------
+            # -- 7. The simulation pipeline ----------------------------------------
             progress = ProgressTracker()
             mode = config.get("MODE", "theme")
             if effective_submit_allow:
@@ -299,7 +299,7 @@ class RunPipeline:
                 run_state=run_state,
             )
 
-            # -- 9. The end of the submit pipeline ------------------------------------
+            # -- 9. The end of the simulation pipeline --------------------------------
             if dispatcher is not None:
                 logic.drain_dispatcher(dispatcher, dispatcher_thread, stop_event)
 
@@ -316,7 +316,7 @@ class RunPipeline:
             if notify is not None:
                 summary(notify, dispatcher, guard, session_start)
         except SystemExit:
-            # The run was interrupted by the SIGTERM handler. The submit
+            # The run was interrupted by the SIGTERM handler. The simulation
             # pipeline is drained FIRST: the simulations that are already on
             # the platform keep running there, and their results are what the
             # operator asked for when they stopped the run. Only after they

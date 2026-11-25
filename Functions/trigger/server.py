@@ -6,7 +6,7 @@ must not be able to open the server to the internet, exactly like
 `BRAIN_NOTIFY` is not read from `.env`.
 
 When the token is not set the server refuses every trigger: a server that
-is open to anybody spends a login of the day and 4 simulation slots of the
+is open to anybody spends a login of the day and 3 simulation slots of the
 platform on every call.
 """
 

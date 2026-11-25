@@ -9,7 +9,7 @@
 | **Gửi ĐẾN** | `namduy1012@gmail.com` (hộp thư mà watcher IMAP theo dõi — mail gửi tới địa chỉ khác sẽ không ai thấy) |
 | **Body** | mỗi knob một dòng, đúng dạng `KEY=VALUE` |
 
-Dòng nào không phải knob thì bị bỏ qua im lặng — mail vẫn có thể chào hỏi trước.
+Dòng nào không phải knob thì bị bỏ qua im lặng — mail vẫn có thể chào hỏi trước. Nhưng dòng **có** hình dạng của một knob mà tên không có trong danh sách thì bị **từ chối**, không bị nuốt: xem [Lỗi thường gặp](#lỗi-thường-gặp).
 
 ---
 
@@ -104,7 +104,7 @@ Subject `BRAIN STOP` (riêng một mail), hoặc trả lời trong thread của 
 | Thông báo trả về | Nghĩa là |
 |---|---|
 | `region unknown: XXX` | region không có trong `config/scopes.yaml` |
-| `theme field unknown: XXX` | categoryid không có trong `Docs/categoryid.md` |
+| `theme field unknown: XXX` | categoryid không có trong [platform/categoryid.md](../platform/categoryid.md) |
 | `MODE unknown: XXX` | mode không hợp lệ (chỉ 3 mode ở trên) |
 | `knob unknown: XXX` | tên knob không có trong danh sách — viết sai tên, hoặc dùng tên cũ (`THEME_MODE` → dùng `MODE`) |
 | `FIELD_COUNTS must be between 1 and 3` | ngoài trần |

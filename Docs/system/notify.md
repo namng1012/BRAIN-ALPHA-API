@@ -289,13 +289,13 @@ Lưu ý: `poll()` trả `None` khi process còn sống, và **giá trị exit** 
 
 | Việc | Vì sao |
 |---|---|
-| Token trong header (ví dụ `Authorization: Bearer <token>`) | `/run` khởi động một pipeline tiêu 1 login + 4 slot simulation. Ai cũng gọi được là hỏng quota. |
+| Token trong header (ví dụ `Authorization: Bearer <token>`) | `/run` khởi động một pipeline tiêu 1 login + 3 slot simulation. Ai cũng gọi được là hỏng quota. |
 | So sánh constant-time (`hmac.compare_digest`) | tránh rò rỉ token theo thời gian |
 | Lock file `.brain/run.lock` | bảo vệ hiện tại chỉ là **RAM**: server restart giữa run là mất dấu run, và run cũ vẫn chạy ⇒ hai run chạy song song. Lock file sống qua restart. |
 
 Token phải đọc từ `os.environ` (như `BRAIN_NOTIFY`), **không** từ `.env` — cùng lý do: `.env` trên máy không được tay bật được auth trong test.
 
-**Server không có token thì đóng**: `_authorised()` trả `False` khi `BRAIN_TRIGGER_TOKEN` không được đặt. Một server mở cho mọi người là mỗi lần gọi là một login + 4 slot simulation của nền tảng.
+**Server không có token thì đóng**: `_authorised()` trả `False` khi `BRAIN_TRIGGER_TOKEN` không được đặt. Một server mở cho mọi người là mỗi lần gọi là một login + 3 slot simulation của nền tảng.
 
 **Lock file chứa process group, không phải PID.** `uv run main.py` spawn python thật là **con** của tiến trình `uv`:
 
@@ -377,9 +377,9 @@ Fake platform mô phỏng:
 
 Nguyên tắc test của feature: **không sửa test cũ**. Mọi tham số mới có default `None` ở cuối, feature mặc định tắt, không I/O ngoài khi tắt, mọi thread daemon + join trong `finally`.
 
-## 10. Điều chưa làm
+## 10. Kế hoạch dựng server: bước nào xong, bước nào chưa
 
-Bốn việc này là **Bước 2–5** của kế hoạch §7.4, chưa làm vì mỗi bước phải tự kiểm được mà không cần bước sau.
+Đây là **Bước 2–5** của kế hoạch §7.4. Bảng dưới ghi trạng thái thật của từng bước: phần lớn đã xong, một bước còn chưa, một bước đã bị gỡ có chủ ý. Mỗi bước phải tự kiểm được mà không cần bước sau — đó là lý do chúng được làm theo thứ tự.
 
 | Việc | Bước | Trạng thái |
 |---|---|---|
@@ -445,7 +445,7 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 | Knob | Kiểu | Ví dụ | Nguồn giá trị hợp lệ |
 |---|---|---|---|
 | `REGION` | list | `REGION=USA,EUR` | 11 region của `config/scopes.yaml` (`AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA`) |
-| `THEME_FIELD` | list | `THEME_FIELD=model,news` | 16 `categoryid` của `Docs/categoryid.md` |
+| `THEME_FIELD` | list | `THEME_FIELD=model,news` | 16 `categoryid` của `../platform/categoryid.md` |
 | `MODE` | enum | `MODE=theme` / `MODE=regular` / `MODE=theme-regular` | `theme`, `regular` hoặc `theme-regular` |
 | `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3 (n lá cần n-1 join, budget operator là 14) |
 | `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..200 (mỗi alpha tốn 1 slot simulate) |
@@ -467,7 +467,7 @@ Lý do từ chối chứ không bỏ qua: knob bị bỏ qua là knob mà run **
 
 Mode **thắng** knob: `MODE=regular` cùng `REGION=USA` ⇒ chạy mọi region, không phải USA. Mode là quyết định về cả run, nên nó quyết định luôn hai knob nó phủ.
 
-Mode `theme-regular` là mode **theo knob như `theme`, chấm điểm như `regular`**: nó dành cho "đào đúng region, đúng theme này — nhưng chỉ đưa tôi cái mà platform chấp nhận". Ngưỡng của nó là giới hạn `LOW_SHARPE` của platform, đọc thẳng từ payload `is.checks[]` (xem `Docs/ace-simulation.md` §10.7).
+Mode `theme-regular` là mode **theo knob như `theme`, chấm điểm như `regular`**: nó dành cho "đào đúng region, đúng theme này — nhưng chỉ đưa tôi cái mà platform chấp nhận". Ngưỡng của nó là giới hạn `LOW_SHARPE` của platform, đọc thẳng từ payload `is.checks[]` (xem `../platform/ace-simulation.md` §10.7).
 
 Tên mode cũng có alias: `theme_regular` và `theme-regular` là **cùng một mode**. Tên được quy về tên hiện hành ở **mọi** cửa vào: thân mail lẫn biến môi trường `BRAIN_RUN_OVERRIDES`.
 
@@ -747,86 +747,15 @@ uv run pytest tests/test_scenario_offline.py tests/test_run_signals.py -q
 
 **Hệ quả cho `NOTIFY_EMAIL`**: mail của pipeline về mặc định tới `SMTP_USER` — cùng hộp thư mà watcher IMAP theo dõi và mà mail trigger gửi tới. `NOTIFY_EMAIL` vẫn ghi đè được nếu thật sự muốn hai hộp thư khác nhau.
 
-## 17. HTTP answer ≠ verdict: 5 khoảng trống giữa câu trả lời của platform và sự thật (2026-11-20)
-
-> **Cập nhật 2026-11-24:** dự án **không submit** nữa, nên §17.1, §17.2 và §17.5 (mọi phần nói về `POST /alphas/{id}/submit`) chỉ còn là **lịch sử** của những gì đã từng sửa, không còn là hành vi của code. Phần còn sống: §17.3 (`Retry-After`) và §17.4 (timeout của mọi HTTP call).
-
-Nguồn tham khảo: `Ex_Docs/WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md` và `Ex_Docs/WQ_BRAIN_API_2026_LATEST_TIPS_ADDENDUM.md` — **tài liệu tổng hợp từ nguồn ngoài, KHÔNG phải OpenAPI chính thức của BRAIN**. Mỗi thay đổi dưới đây đều được **đo trên mock platform hoặc bằng một server cục bộ**, không phải chỉ đọc tài liệu.
-
-### 17.1 Redirect của POST /submit (F1) — bug thật, nhánh xử lý chết
-
-`requests` **tự follow redirect** (mặc định `allow_redirects=True`). Với `POST /alphas/{id}/submit` trả `303`, client **không bao giờ nhìn thấy 303** — nó đi theo `Location` và biến POST thành GET.
-
-Đo (server cục bộ trả 303 với `Location` khác): `POST` → `GET` trên đích redirect, `history=[303]`. `Location` của một 303 thật đã được quan sát với scheme/port không thuộc API (`http://` trên port 443), và redirect sang host khác **mang theo cookie session**.
-
-⇒ Sửa: `POST` submit dùng `allow_redirects=False`. 303 đọc đúng nghĩa ("đang xử lý"), verdict lấy từ poll **cùng URL**.
-
-Test: `tests/test_submit_contract.py::test_the_submit_post_does_not_follow_the_redirect` — bỏ fix thì test **fail** với `Connection refused` tới `127.0.0.1:443` (chứng minh client đã đi theo redirect).
-
-**2026-11-24:** cả nhánh submit lẫn test này đã bị xoá. Bài học còn lại: `requests` **tự follow redirect**, nên bất kỳ endpoint nào của platform trả 3xx đều phải đọc với `allow_redirects=False` — redirect sang host khác **mang theo cookie session**.
-
-### 17.2 403 `permission_denied` ≠ policy drift (F2)
-
-DRF trả 403 với `{"detail": "permission_denied"}` khi **endpoint** không cho account quyền — **không** phải verdict về alpha, **không** phải chính sách đã đổi. Body đó **không có** `is.checks` ⇒ `failed_checks()` trả `[]` ⇒ code cũ rơi vào nhánh `policy_drift` ⇒ alpha tốt bị ghi vào `passcheck_unsubmitable.csv` với lý do *"chính sách đã đổi"* — **sai**.
-
-⇒ Sửa: `is_permission_denied()` phân biệt. Phân loại mới: `outcome=submit_error` ⇒ `submitable.csv` (alpha còn tốt, chưa có kết luận nào), **không** tốn quota.
-
-**2026-11-24:** nhánh submit không còn, nên `is_permission_denied()` và `failed_checks()` đã bị xoá. Bài học còn lại: một 403 của DRF với `{"detail": "permission_denied"}` là **endpoint** từ chối account, không phải verdict về alpha — phải phân biệt với một 403 mang `is.checks`.
-
-### 17.3 `Retry-After` không phải lúc nào cũng là số (F3)
+## 17. `Retry-After` không phải lúc nào cũng là số (F3)
 
 Header là số giây dạng **string**, và string có thể là **float** (`"5.0"`, `"0.5"` — đo trên platform). RFC 9110 còn cho phép dạng **HTTP-date** ⇒ `float()` ném `ValueError` ⇒ **slot chết giữa run**.
 
 ⇒ Sửa: helper `retry_after_seconds(headers, default)` — parse float, không parse được thì dùng `default` (**không bao giờ 0**, vì 0 nghĩa là "không chờ" ⇒ biến platform chậm thành hot loop).
 
-### 17.4 Mọi HTTP call cần timeout (F4)
+## 18. Mọi HTTP call cần timeout (F4)
 
 `SessionGuard.request()` không truyền `timeout` ⇒ socket platform không đóng giữ slot **vô hạn**. Các vòng lặp quanh request có ngân sách riêng, nhưng một request không bao giờ trả về thì không bao giờ tới được chúng.
 
 ⇒ Sửa: `SESSION_REQUEST_TIMEOUT_SECONDS = 120` (bằng trần của một request trong `poll_simulation`).
-
-### 17.5 Xác minh submission bằng chính record của alpha (F5) — thay đổi lớn nhất
-
-**Câu trả lời HTTP của endpoint submit KHÔNG phải verdict.** Platform trả `201`/`202`/`303`/`503` khi submission mới **vào queue**; long poll `GET /alphas/{id}/submit` trả `200` ngay khi platform **nhận** request.
-
-Bằng chứng trên chính alpha thật của project (`results/2026-11-19/alphas/78YjmLP8.json`): alpha **chưa submit** đọc `status=UNSUBMITTED`, `stage=IS`, `dateSubmitted=null`, với `SELF_CORRELATION`/`PROD_CORRELATION`/`REGULAR_SUBMISSION` vẫn `PENDING`.
-
-**Ba field là bằng chứng** (SDK cộng đồng, 2026-08-30): `status == "ACTIVE"`, `dateSubmitted != null`, `stage == "OS"`.
-
-⇒ Sửa: `verify_submitted()` đọc `GET /alphas/{id}` sau khi poll. **Quota chỉ commit khi xác minh được.**
-
-**2026-11-24:** nhánh submit không còn, nên `verify_submitted()` đã bị xoá. Bài học còn lại vẫn dùng được khi operator submit tay: **câu trả lời HTTP của endpoint submit không phải verdict** — để biết alpha thật sự đã lên platform, phải đọc chính record của nó (`status == "ACTIVE"`, `dateSubmitted` có, `stage == "OS"`), không phải tin vào HTTP 200.
-
-| Tình huống | Trước | Sau |
-|---|---|---|
-| Submit thành công (alpha ACTIVE/OS) | `submitted`, tốn quota | `submitted`, tốn quota — **không đổi** |
-| Platform nhận nhưng alpha chưa ACTIVE | `submitted`, **tốn quota oan** | `submit_indeterminate` ⇒ `submitable.csv`, **không tốn quota**, giữ `alpha_id` |
-| Poll trả `202` (đang xử lý) | coi là **thành công** | **tiếp poll**, verdict lấy từ record của alpha |
-
-**2026-11-24:** nhánh submit không còn tồn tại — bảng trên là **lịch sử** của thứ đã bị xoá. Cột "Sau" mô tả hành vi của phiên bản đã bỏ, không phải hành vi hiện tại. Bài học còn lại: **mọi lần "ghi nhận" một alpha đã lên platform phải dựa trên chính record của alpha** (`GET /alphas/{id}`), không dựa trên HTTP status của endpoint submit.
-
-Outcome mới `submit_indeterminate` ⇒ `submitable.csv`: alpha **có** `alpha_id` (đã tồn tại trên platform), nên nó vẫn submit lại được ngày mai — đúng contract của file. **2026-11-24:** outcome `submit_indeterminate` cũng không còn tồn tại.
-
-### 17.6 Phần tài liệu xác nhận hệ thống **đã** làm đúng (không sửa)
-
-| Điều trong tài liệu | Code của project |
-|---|---|
-| `GET /alphas/{id}/check` (POST trả 405) | đúng — dùng GET (**đã bỏ 2026-11-24**, cờ `[x]`) |
-| `PENDING` ≠ `PASS` | đúng — `check_submission()` phân biệt check chưa tính xong với check FAIL (**đã bỏ 2026-11-24**) |
-| `POST /alphas/{id}/submit` (no body) rồi poll `GET` cùng URL | đúng — nhưng dự án không dùng nữa |
-| 503 ở POST submit = queued, poll tiếp | đúng — nhưng dự án không dùng nữa |
-| 429 `{"detail":"THROTTLED"}` = nghẽn hạ tầng | đúng — nhưng dự án không dùng nữa |
-| Quota reset lúc **3 AM US/Eastern** | đúng — nhưng dự án không còn quota submit |
-
-### 17.7 Chưa làm (cần quyết định riêng của operator)
-
-| Đề xuất trong tài liệu | Vì sao chưa làm |
-|---|---|
-| `GET /alphas/{id}/correlations/self` làm pre-submit gate | dự án không còn hỏi `/check` nữa; thêm endpoint = thêm 1 request/alpha mà chưa chứng minh giá trị |
-| Multi-Simulation batch ≤10 (sequential) | đổi kiến trúc của pipeline; batch ≠ song song, trần đồng thời là account-specific |
-| `GET /users/self/messages` phát hiện dataset mới | chưa có nhu cầu rõ ràng trong project |
-| Dedupe theo hash của expression + **mọi** settings | pipeline hiện sinh expression mới mỗi ngày, chưa có alpha trùng để dedupe |
-| Multi-sim/MCP (`mcp-server-worldquantbrain` 0.2.2) | chưa live-tested, tài liệu khuyên "không assume fully live-tested" |
-
-Test: `tests/test_submit_contract.py` (4 test — phần còn sống: `Retry-After` và timeout của mọi HTTP call).
 

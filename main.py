@@ -7,7 +7,11 @@ Everything else lives in `Functions/`:
 - `Functions.trigger` — what asks for a run: the mailbox that carries the
   order, the child process that runs it, the server that waits, the unit
   of systemd and the knobs a trigger may set;
-- `Functions.pipeline` — the order of the steps of a run.
+- `Functions.pipeline` — the order of the steps of a run;
+- `Functions.catalog`, `Functions.generation`, `Functions.auth`,
+  `Functions.submit`, `Functions.display` — the catalog, the expression
+  builder, the session, the simulation pipeline and the terminal output
+  the run uses.
 
 `main` is their API: the names of those packages are imported here, and
 the tests reach them through it. The aliases at the bottom of this file
@@ -267,9 +271,7 @@ class RunDisplay:
         start = (datetime.fromisoformat(session_start)
                  if session_start else None)
         for day in const.day_dirs_from(start):
-            for branch in ("theme_potential", "regular_potential_D0",
-                           "regular_potential_D1", "theme_regular_potential_D0",
-                           "theme_regular_potential_D1", const.FAIL_BRANCH):
+            for branch in const.all_branches():
                 path = day / f"session_{branch}.csv"
                 if not path.exists():
                     continue
@@ -439,7 +441,7 @@ class RunLogic:
 
     @staticmethod
     def start_dispatcher(guard, progress, mode="theme"):
-        """Start the submit pipeline in its own thread.
+        """Start the simulation pipeline in its own thread.
 
         Three slots run in parallel, sharing ONE session through the
         SessionGuard. A BRAIN session lives about four hours, enough for the
@@ -447,7 +449,7 @@ class RunLogic:
         included), and if the persona cannot be verified the whole run stops —
         no spam (25 logins per day).
 
-        Without a valid session nothing can be submitted: running with
+        Without a valid session nothing can be simulated: running with
         LOGIN_ALLOW=False is the offline mode, it only reads the cache on disk.
         """
         dispatcher = SubmitDispatcher(
@@ -676,7 +678,7 @@ def main(overrides=None):
         # which is a position no leaf-level wrapper can reach.
         "POST_WRAPPERS": 1,
         # categoryid values the field draws are restricted to (see
-        # Docs/categoryid.md). Empty lets every leaf draw its own category
+        # Docs/platform/categoryid.md). Empty lets every leaf draw its own category
         # out of the archive of its scope.
         "THEME_FIELD": [],
         # Region codes the scope is drawn from (see config/scopes.yaml). Empty

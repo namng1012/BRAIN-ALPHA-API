@@ -25,7 +25,7 @@ Một operator publish thuộc nhiều scope: sau `explode("scope")` có **212 d
 
 `REGULAR` là scope dùng cho alpha expression thường. `SELECTION` là các operator dùng trong Selection expression (khác cú pháp), `COMBO` là operator ghép.
 
-**Quy ước của dự án: chỉ dùng scope `REGULAR`.** `SELECTION` và `COMBO` thuộc loại `SUPER` (multi-simulation), dự án không dùng — xem `Docs/ace-simulation.md` §0.
+**Quy ước của dự án: chỉ dùng scope `REGULAR`.** `SELECTION` và `COMBO` thuộc loại `SUPER` (multi-simulation), dự án không dùng — xem `ace-simulation.md` §0.
 
 **Điểm vận hành:** `/operators` cần auth, nên tốn login. Bảng được cache thành **một file CSV duy nhất** ở `cache/operators.csv`; từ lần chạy thứ hai trở đi, file còn trên đĩa là không cần gọi platform nữa. Luồng xử lý 3 nhánh trong `main.py` xem §7.2.
 
@@ -312,7 +312,7 @@ Cột **Platform category** là `category` do platform grade. Cột **Level** l�
 uv run main.py
 ```
 
-> Lệnh này chạy **pipeline** (đây là lệnh tái lập số liệu của dự án). Server chờ là lệnh khác: `uv run main.py --serve` — xem [notify.md](notify.md).
+> Lệnh này chạy **pipeline** (đây là lệnh tái lập số liệu của dự án). Server chờ là lệnh khác: `uv run main.py --serve` — xem [notify.md](../system/notify.md).
 
 - Lần đầu: `GET /operators` → phân loại → ghi `cache/operators.csv`.
 - Từ lần sau: file đã có trên đĩa → **không gọi platform, không tốn login**.
@@ -588,7 +588,7 @@ Lưu ý: `seed` replay chỉ cố định được **stream 1** (window `d`) —
 
 `Group` mode 3, 4, 5 rút `bucket_range` (`[min, max, step]`) ngẫu nhiên. Trước đây nó **không** nằm trong `config`, nên replay ra text khác. Nay mọi `group_*` ghi `bucket_range` vào `config` khi `mode >= 3` (mode 1 và 2 không render nó). Expression sinh ra không đổi: snapshot 260 expression Group trước và sau sửa giống hệt.
 
-Replay cả một expression nhiều tầng từ profile của `ExpressionBuilder`: xem `Docs/expression-builder.md` §6.
+Replay cả một expression nhiều tầng từ profile của `ExpressionBuilder`: xem `../research/methodology/expression-builder.md` §6.
 
 ### 8.6 `MatrixUnary` — 40 operators nhận 1 field
 
@@ -747,7 +747,7 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 
 Bộ ba này truyền thẳng vào `ExpressionBuilder.simulation_payload(profile, expr)`, và platform echo lại **đúng y như profile** (đã verify: `decay=6, neutralization=SUBINDUSTRY, truncation=0.0685` → `POST /simulations` 201 → `GET /alphas/{id}` trả đúng ba giá trị đó).
 
-**`tree`:** cây operator mà `ExpressionBuilder.replicate` đọc để dựng lại expression. `levels` chỉ gom operator theo tên nên không nói được operator nào bọc operator nào; `tree` giữ thông tin đó. Chi tiết ở `Docs/expression-builder.md` §5.4 và §6.
+**`tree`:** cây operator mà `ExpressionBuilder.replicate` đọc để dựng lại expression. `levels` chỉ gom operator theo tên nên không nói được operator nào bọc operator nào; `tree` giữ thông tin đó. Chi tiết ở `../research/methodology/expression-builder.md` §5.4 và §6.
 
 **Ba tầng (`levels`):**
 

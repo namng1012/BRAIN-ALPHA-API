@@ -62,8 +62,7 @@ def test_every_branch_has_a_session_file_and_a_total_file():
     """The two files of a branch sit next to each other in the day."""
     day = const.RESULTS_DIR
 
-    for branch in ("theme_potential", "regular_potential_D0",
-                   "regular_potential_D1", const.FAIL_BRANCH):
+    for branch in const.all_branches():
         session, total = const.result_csv_paths(branch)
         assert session == day / f"session_{branch}.csv"
         assert total == day / f"total_{branch}.csv"

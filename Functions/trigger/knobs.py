@@ -148,7 +148,7 @@ class TriggerKnobs:
 
     @staticmethod
     def valid_theme_fields():
-        """The categoryid values a theme field may name (see Docs/categoryid.md)."""
+        """The categoryid values a theme field may name (see ../../Docs/platform/categoryid.md)."""
         return (
             "model", "analyst", "other", "pv", "fundamental", "sentiment", "risk",
             "option", "news", "earnings", "socialmedia", "insiders", "macro",

@@ -164,7 +164,7 @@ class BudgetedSessionGuard(SessionGuard):
     run. A run that has to survive several renewals needs that ceiling
     lifted — the daily login budget takes its place.
 
-    The race handling of the stock guard is kept: the three submit slots
+    The race handling of the stock guard is kept: the three simulation slots
     can meet a 401 at the same moment and only one of them may log in.
     What changes is that the "a refresh is running" state is reset after
     every round, so the next 401 can start a new one. The reset is done
@@ -286,8 +286,8 @@ class BudgetedSessionGuard(SessionGuard):
         """Take over a session the watchdog obtained on its own.
 
         The watchdog renews the session before it dies, without a 401
-        telling it to. The submit slots are using the guard's session, so
-        it has to be the new one.
+        telling it to. The simulation slots are using the guard's session,
+        so it has to be the new one.
         """
         with self._lock:
             self.session = session

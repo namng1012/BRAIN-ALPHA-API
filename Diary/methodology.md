@@ -4359,3 +4359,45 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 **Impact on reported results:** Run 25/11 12:10 va 13:15 (440 alpha) van chay sai mode `theme`; 9/13 dong potential trong `session_theme_potential.csv` la potential sai theo nguong platform. Cac run **sau** 23:18:49 chay dung mode theo mail. File audit rieng `results/2026-11-25/audit_mode_mismatch.csv` (10 dong) danh sach dong sai; CSV goc khong sua.
 
 **Sentiment:** 9 - xac nhan truc tiep tren he thong that, khong phai tren test.
+
+## 2026-11-25T16:52:14Z | methodology | score: 7
+
+**Decision:** Tach `Docs/` theo **domain** (`platform` / `system` / `research`) va tiep trong `research` theo **trang thai quyet dinh** (`methodology` / `results` / `concept`).
+
+**Alternatives considered:**
+- Giu nguyen `Docs/` phang, chi them muc trong README — rejected: nhan trang "vang thau lan lon" van con.
+- Phan theo chu de ky thuat (api / pipeline / research) — rejected: "research" chua phai trang thai; mot topic co the chua ca 3 trang thai.
+
+**Rationale:** Ba trang thai research — da chot, da do, chua chot — co **quyen doc** khac nhau. `methodology` la procedure ta reproduce; `results` la so do voi dieu kien; `concept` la gi chua quyet dinh va **khong duoc** doc nhu ket luan. Tach theo trang thai lam rõ tai lieu nao co the cite trong paper (methodology + results) va tai lieu nao phai dung nhu "huong nghien".
+
+**Impact on reported results:** Khong doi ma so bao cao nao. Anh huong o **citation path**: mot claim trong paper phai tro toi `methodology`/`results`; `concept` khong phai nguon cite. Cac cross-reference section va relative link da kiem lai (0 broken) sau khi tach.
+
+**Sentiment:** 7 - thay doi cach truy xuat tai lieu, reviewer se hoi "vi sao mot tai lieu bi tach ba file".
+
+## 2026-11-25T17:02:00Z | methodology | score: 6
+
+**Decision:** Phan loai tai lieu theo **muc do chac chan cua noi dung** (da do / da chot / chua chot / mo ta platform / mo ta he thong), khong theo chu de; va moi docstring duoc coi la tai lieu phai khop code.
+
+**Alternatives considered:**
+- Phan theo chu de ky thuat (api / pipeline / research) — rejected: "research" la chu de, khong phai trang thai; mot chu de co the chua ca ba trang thai.
+- Chi tach file, khong tach section — rejected: mot file "vang thau" la nguyen nhan goc cua tan doc.
+
+**Rationale:** Ba trang thai research co **quyen cite** khac nhau: `methodology` va `results` duoc cite trong paper; `concept` chi la huong nghien. Khi gop, nguoi doc khong biet phan nao duoc phep dua vao bai bao. Rule moi (`20-docs-organization`) bien quy tac nay thanh **quy uoc repo** thay vi phu thuoc trí nhớ agent.
+
+**Impact on reported results:** Khong doi so do bao cao. Anh huong o citation path va o kha nang tai lap: checklist 5 diem (link, §-cross-reference, ten endpoint/file/hang/branch ton tai, index khop cay file, cite duoc) la dieu kien de mot tai lieu trong `methodology/`/`results/` duoc dung lam nguon.
+
+**Sentiment:** 6 - quy uoc repo, reviewer se hoi "tai lieu nao duoc cite"; cau tra loi la muc do chac chan.
+
+## 2026-11-26T00:05:00Z | methodology | score: 7
+
+**Decision:** Gop phan "doc file ket qua theo nhanh" ve **mot nguon duy nhat**: `const.all_branches()`, thay the danh sach 6 chuoi hard-code o `main.py` va `session_report.py`.
+
+**Alternatives considered:**
+- Chi them 2 nhanh thieu vao `session_report.py` (da lam o turn truoc) — rejected: van con 2 danh sach, buoc them mode thu 4 se lech lai.
+- Tuyen `BRANCHES` tu `const` o cap module — giong het, bi tu choi vi `main.py` va `session_report.py` deu la noi doc CSV, ca hai deu nen goi cung mot ham.
+
+**Rationale:** Bug "lệch-im-lặng" khong phai do hai noi "khong biet nhau" ma do **khong co noi nao la nguon**. Mot ham sinh danh sach loai bo kha nang lech: them mode moi chi tac `potential_branch()`.
+
+**Impact on reported results:** Khong doi. Danh sach 6 nhanh va thu tu cua no giong het truoc khi sua (kiem bang `uv run python -c "print(const.all_branches())"` ⇒ `['theme_potential', 'regular_potential_D0', 'regular_potential_D1', 'theme_regular_potential_D0', 'theme_regular_potential_D1', 'fail_alphas']`). Full suite: 546 passed, 1 skipped.
+
+**Sentiment:** 7 - la mot quyet dinh kien truc, khong doi so do, nhung lai dong vai "cau noi" giữa cac module.

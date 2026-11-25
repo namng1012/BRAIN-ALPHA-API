@@ -184,7 +184,7 @@ class SubmitDispatcher:
     # -- 2. One slot ---------------------------------------------------------
 
     def _run_slot(self, item):
-        """Run one slot through: POST → poll → measure → PATCH → check → save.
+        """Run one slot through: POST → poll → measure → PATCH → save.
 
         item = {"payload", "description", "expression", "scope", "source"}.
         Every error branch writes a record with alpha_id=None and carries on,
@@ -318,7 +318,7 @@ class SubmitDispatcher:
                     # simulation is GONE: it was deleted, it never produced
                     # an alpha, and tomorrow the run draws a NEW expression
                     # instead of retrying this one. So the row goes to
-                    # failed_submit.csv, not to submitable.csv.
+                    # the fail branch, like every row without an alpha_id.
                     status = self.api.cancel_simulation(progress_url)
                     reason = (f"Simulation {expired_by} đã hết hạn "
                               f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc "
@@ -331,9 +331,9 @@ class SubmitDispatcher:
                     # The platform stopped answering the poll. The
                     # simulation keeps running on its side, so the alpha
                     # may still be born — it is a SYSTEM error, not a
-                    # verdict on the alpha. It goes to submitable.csv
-                    # ("the alpha exists, it has no verdict yet"), not to
-                    # failed_submit.csv ("the alpha is wrong").
+                    # verdict on the alpha. It goes to the fail branch
+                    # with its own outcome, which says "not measured yet"
+                    # and not "measured and blocked".
                     reason = ("Poll simulation timeout — nền tảng không trả kết quả "
                               "trong thời hạn. Simulation vẫn chạy trên server, alpha "
                               "có thể vẫn được tạo; đây là lỗi hệ thống, không phải "
@@ -344,7 +344,7 @@ class SubmitDispatcher:
                     # deleted (by the run that cancelled it, or by the
                     # platform itself). It never produced an alpha, so
                     # there is nothing to submit tomorrow — the row goes to
-                    # failed_submit.csv, like every other row without an
+                    # the fail branch, like every other row without an
                     # alpha_id.
                     reason = ("Simulation không còn trên nền tảng (HTTP 404) — đã bị "
                               "huỷ hoặc bị nền tảng dọn. Không có alpha nào được tạo "
@@ -373,10 +373,9 @@ class SubmitDispatcher:
         except MeasurementError as exc:
             # The alpha exists but its measurement never came back: the
             # platform refused the GET or answered a body that is not the
-            # alpha. It is a SYSTEM error, not a verdict on the alpha, and
-            # it is NOT the same as a submit error — the check was never
-            # asked. Its own outcome says so, so that the reader knows the
-            # alpha still has to be measured (and checked) tomorrow.
+            # alpha. It is a SYSTEM error, not a verdict on the alpha. Its
+            # own outcome says so, so that the reader knows the alpha still
+            # has to be measured tomorrow.
             self._log({"alpha_id": alpha_id, "source": item["source"], "error": str(exc)})
             with self._lock:
                 self.store.save_failure(
@@ -389,8 +388,8 @@ class SubmitDispatcher:
             # platform or the network fails in an unexpected place.
             self._log({"alpha_id": alpha_id, "source": item["source"], "error": str(exc)})
             # The measurement, when there is one: the alpha was measured and
-            # the failure came later (the check endpoint, the submit). The
-            # numbers are real, so the row carries them.
+            # the failure came later. The numbers are real, so the row
+            # carries them.
             metrics = item.get("metrics")
             with self._lock:
                 if alpha_id is None:
@@ -399,7 +398,8 @@ class SubmitDispatcher:
                 else:
                     # The alpha exists on the platform, so this is a system
                     # error, not a verdict on the alpha: keep its id and put
-                    # it in submitable.csv (it has no verdict yet).
+                    # it in the fail branch with its own outcome (it has no
+                    # verdict yet).
                     self.store.save_failure(item, simulated_at,
                                              f"Alpha đã được tạo nhưng xử lý thất bại (lỗi hệ thống): {exc}",
                                              outcome="measurement_error", alpha_id=alpha_id,
@@ -432,7 +432,7 @@ class SubmitDispatcher:
         # The claim: whoever removes the entry from the registry owns the
         # alpha. The recovery sweep and this poll can see the same finished
         # simulation at the same time — without the claim, the alpha would
-        # be measured, checked and submitted twice.
+        # be measured twice.
         if not self.registry.complete(progress_url):
             return
         if result["alpha_id"] is None:
@@ -466,8 +466,8 @@ class SubmitDispatcher:
         Every simulation still in the registry is polled again with the new
         session:
         - Done (Retry-After == 0, an `alpha` is there) → take the alpha_id,
-          the measurement, the submission check, store the result, and mark
-          the reverse when the sharpe is below the threshold.
+          the measurement, store the result, and mark the reverse when the
+          sharpe is below the threshold.
         - Still running (Retry-After above 0) → do NOT block: the
           progress_url goes onto the poll queue so any free slot can
           continue polling it.
@@ -507,10 +507,11 @@ class SubmitDispatcher:
         """Put the description of the alpha on the platform.
 
         The description is attached to every alpha that is KEPT — the ones
-        that go to submitable.csv or success_submit.csv — because those are
-        read again on another day, and whoever opens the alpha has to see
-        what it is about. An alpha that is written off (|sharpe| below the
-        threshold) is never read again, so it is not touched.
+        whose metrics could not be read, so they are measured again on
+        another day — because those are read again on another day, and
+        whoever opens the alpha has to see what it is about. An alpha that
+        is written off (|sharpe| below the threshold) is never read again,
+        so it is not touched.
 
         The measurement was taken BEFORE the PATCH, so the description is
         put back into it: the local snapshot in results/alphas/ has to
@@ -549,7 +550,7 @@ class SubmitDispatcher:
         except MeasurementError as exc:
             # The measurement never came back. The alpha exists but is
             # unmeasured, so there is nothing to decide about it — it goes
-            # to submitable.csv with its own outcome, which says "not
+            # to the fail branch with its own outcome, which says "not
             # measured yet" and not "measured and blocked".
             # It is KEPT, so it carries its description: it is read again
             # on another day, and whoever opens it has to see what it is.
@@ -575,7 +576,8 @@ class SubmitDispatcher:
         # threshold, so it would slip through the sharpe test and be written
         # down as a good alpha. A missing turnover means the platform answered
         # with an incomplete measurement. Neither is a verdict on the alpha, so
-        # the alpha is KEPT: it goes to submitable.csv, to be measured again.
+        # the alpha is KEPT: it goes to the fail branch with its own
+        # outcome, to be measured again.
         broken_metrics = is_broken_metrics(sharpe, turnover)
         if broken_metrics:
             self._attach_description(alpha_id, item)
@@ -868,8 +870,8 @@ class SubmitDispatcher:
 
         Every simulation that is cancelled here also gets its row: it never
         produced an alpha, so there is nothing to submit tomorrow — the row
-        goes to failed_submit.csv (outcome `simulation_cancelled`), NOT to
-        submitable.csv, whose every row is an alpha that exists on the
+        goes to the fail branch (outcome `simulation_cancelled`), NOT to
+        the potential branch, whose every row is an alpha that exists on the
         platform. The claim of the registry is taken first, so a slot that is
         polling the same simulation at the same moment does not write a
         second row for it.

@@ -1,4 +1,4 @@
-"""The calls to the platform: simulate, poll, measure, check.
+"""The calls to the platform: simulate, poll, measure.
 
 One class holds every HTTP call of the simulation pipeline. The reason it is
 a class and not a bag of functions: every call needs the same three things —
@@ -6,8 +6,8 @@ the session guard (so a 401 re-logs in once), the trace file (so the run
 leaves a readable log) and the counters of the platform's throttling (a
 property of the whole run, not of one slot).
 
-There is NO submit call here. The project simulates, measures and checks;
-the operator submits by hand on the web.
+There is NO submit call here and NO /check call: the project simulates and
+measures; the operator submits the candidates by hand on the web.
 """
 
 import math
@@ -247,9 +247,9 @@ class BrainAPI:
 
         The `is` block holds the in-sample metrics: sharpe, fitness, turnover,
         returns, drawdown, margin, pnl, bookSize, longCount, shortCount,
-        startDate, and `checks` is the result of each test. The sub-blocks
-        `investabilityConstrained` and `riskNeutralized` are the same metrics
-        under other constraints — not used here, but kept in the per-alpha JSON.
+        and `startDate`. The sub-blocks `investabilityConstrained` and
+        `riskNeutralized` are the same metrics under other constraints — not
+        used here, but kept in the per-alpha JSON.
         """
         # Right after a simulation completes the platform may answer this GET
         # with a Retry-After header or an empty body while the alpha is still

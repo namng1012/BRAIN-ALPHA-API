@@ -6542,3 +6542,87 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** Run 10 alpha dang chay; can theo doi de xac nhan `session_theme_regular_potential_D*.csv` nhung dong potential that (|sharpe| >= 2.69 D0 / 1.58 D1).
 
 **Sentiment:** 9 - bug im lang da dong va fix da kiem chung tren he thong that.
+
+## 2026-11-25T16:27:30Z | chat-summary | score: 2
+
+**Request:** Thong bao job nen bi abort.
+
+**Outcome:** Job `615082` (mot lan chay suite nen) bi nguoi dung tu huy — khong co ket qua nao. Suite da pass 2 lan truoc do (546 passed, 1 skipped) sau khi sua code, nen khong can chay lai. Run 10 alpha hien tai van dang chay (PID 325926), 6 dong fail alphas, 0 dong potential trong `session_theme_regular_potential_D*.csv` (|sharpe| chua dat nguong 2.69/1.58).
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** none
+
+**Sentiment:** 2 - breadcrumb routine.
+
+## 2026-11-25T16:52:14Z | chat-summary | score: 7
+
+**Request:** "toi nghi Docs cung can cap nhat lai va cac docstring vi CO THE LOI THOI SO VOI CODE SCRIPT"
+
+**Outcome:** Tai toan bo `Docs/` theo taxonomy domain: `Docs/platform/` (facts ve BRAIN platform), `Docs/system/` (mechanics he thong), `Docs/research/{methodology,results,concept}/` (procedure / measurement / undecided). Ba file bi tach theo noi dung (data-field-sampling, notify §17, notify §10). Tat ca docstring trong code va tai 20+ file doc duoc doi chieu voi code hien tai: goi `submitable.csv`, `failed_submit.csv`, `/check`, `check_submission()` bi loai khoi docstring; nhanh "submit pipeline"/"submit slots" doi thanh "simulation"; "4 slot" doi thanh `SUBMIT_SLOTS = 3`; branch list tu "four" thanh "six". Moi tat ca relative link va section cross-reference da kiem bang script (0 broken). `uv run pytest tests -q` -> 546 passed, 1 skipped.
+
+**Files touched:** `Docs/README.md`, `Docs/research/methodology/data-field-sampling.md`, `Docs/research/results/data-field-sampling-measurements.md`, `Docs/research/concept/data-field-sampling-open-questions.md`, `Docs/research/results/notify-http-lessons.md`, `Docs/research/concept/notify-open-questions.md`, `Docs/system/notify.md`, `README.md`, `Functions/submit/dispatcher.py`, `Functions/submit/brain_api.py`, `Functions/constants.py`, `Functions/pipeline/pipeline.py`, `Functions/generation/expression_builder.py`, `Functions/notify/state.py`, `Functions/notify/login.py`, `Functions/notify/session_report.py`, `Functions/auth/session_guard.py`, `main.py`, `Functions/trigger/knobs.py`
+
+**Open questions:** Bug latent trong `Functions/notify/session_report.py:22` — `BRANCHES` chi co 4 nhanh, thieu `theme_regular_potential_D0` va `theme_regular_potential_D1`, trong khi `main.py:274-276` kiem tra 6 nhanh ⇒ email summary cua run `theme-regular` **khong** dinh kem 2 file CSV potential. Chua sua (can user xac nhan).
+
+**Sentiment:** 7 - phat hien bug latent trong luong email, reviewer se hoi "tai sao summary thieu attachment".
+
+## 2026-11-25T16:58:33Z | chat-summary | score: 2
+
+**Request:** Thong bao ket qua job test nen va lam follow-up neu can.
+
+**Outcome:** Job `615089` (lan chay suite truoc khi sua `BRANCHES`) ket thuc thanh cong; lan chay sau khi sua (`615090`) cung vay: 546 passed, 1 skipped. Khong can follow-up them.
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** none
+
+**Sentiment:** 2 - breadcrumb routine.
+
+## 2026-11-25T17:02:00Z | chat-summary | score: 7
+
+**Request:** "THEM RULE VE CACH VIET VA SAP XEP DOCS CHO TOI"
+
+**Outcome:** Tao rule moi `20-docs-organization.mdc` (luon ap dung, glob `Docs/**`, `README.md`, `**/*.py`): cau truc `Docs/`, phan loai theo **muc do chac chan** (khong theo chu de), quy tac tach file, cach viet mot tai lieu (prose tieng Viet, so do kem ngay do, vi du chay duoc, mot nguon duy nhat), docstring phai khop code, checklist 5 diem kiem truoc khi ket thuc. `RULES-INDEX.md` cap nhat: them rule 20 vao bang, vao thu tu precedence (vi tri 5), them vao decision procedure, them overlap 20↔12.
+
+**Files touched:** `.cursor/rules/20-docs-organization.mdc`, `.cursor/rules/RULES-INDEX.md`, `Docs/README.md`, `Diary/conversation-log.md`
+
+**Open questions:** Rule 20 co `globs` roi `**/*.py` — dung cho docstring, nhung phan "cach viet tai lieu" chi ap dung khi dang o trong Docs. Chua co file nao trong repo tu load rule 20 theo glob thay vi alwaysApply; hieu lon la `alwaysApply: true` thi `globs` chi la goi y, khong phai trigger.
+
+**Sentiment:** 7 - rule moi dong vai "chuot" giup agent tu phan loai tai lieu, giam so lan phai hoi nguoi dung.
+
+## 2026-11-26T00:05:00Z | chat-summary | score: 7
+
+**Request:** "làm" — gom danh sach nhanh ve mot nguon duy nhat trong `constants.py`.
+
+**Outcome:** Them `Functions/constants.py::all_branches()` (sinh 6 nhanh tu `potential_branch()` + `FAIL_BRANCH`); `main.py:274` va `Functions/notify/session_report.py:22` dung no thay cho hard-code. Danh sach va thu tu giong het ban dau. `uv run pytest tests -q` => 546 passed, 1 skipped.
+
+**Files touched:** `Functions/constants.py`, `Functions/notify/session_report.py`, `main.py`, `Diary/code-technique.md`, `Diary/methodology.md`, `Diary/conversation-log.md`
+
+**Open questions:** `tests/test_results_layout.py:65` van hard-code 4 nhanh (thieu 2 nhanh `theme_regular`). Test do chi kiem duong dan file nen khong sai hinh thuc, nhung la mot "danh sach thu hai" — nen sua cho khop `const.all_branches()`.
+
+**Sentiment:** 7 - bug im lang duoc dong bang kien truc, khong phai bang patch.
+
+## 2026-11-26T00:06:00Z | chat-summary | score: 2
+
+**Request:** Thong bao ket qua job kiem danh sach nhanh.
+
+**Outcome:** Job `615093` xac nhan `const.all_branches()` va `session_report.BRANCHES` cung ra danh sach 6 nhanh dung thu tu cu. Khong can follow-up them.
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** none
+
+**Sentiment:** 2 - breadcrumb routine.
+
+## 2026-11-26T00:09:30Z | chat-summary | score: 4
+
+**Request:** "có" — sua `tests/test_results_layout.py` de dung `const.all_branches()` thay danh sach hard-code 4 nhanh.
+
+**Outcome:** `tests/test_results_layout.py::test_every_branch_has_a_session_file_and_a_total_file` xit su dung `const.all_branches()` ⇒ test nay bay gio duyet **6** nhanh thay vi 4, nen tu bat duoc nhanh thieu o cac test khac. File nay: 6 passed; full suite: 546 passed, 1 skipped.
+
+**Files touched:** `tests/test_results_layout.py`, `Diary/conversation-log.md`
+
+**Open questions:** none
+
+**Sentiment:** 4 - routine, nhung dong lai "danh sach thu hai" trong test.

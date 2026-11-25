@@ -1,10 +1,10 @@
 # `ExpressionBuilder`: sinh FASTEXPR nhiều tầng, profile và replicate
 
-**Trạng thái: đã triển khai trong `Functions/generation/expression_builder.py`.** Tài liệu này mô tả **bộ sinh** (cú pháp, ngân sách operator, cấu trúc, profile, replicate) và các phép đo tính đúng của nó. Nó **không** nói expression nào có alpha tốt: dự án chưa có local oracle để đo điều đó (xem `Docs/expression-search-experimental.md` §1).
+**Trạng thái: đã triển khai trong `Functions/generation/expression_builder.py`.** Tài liệu này mô tả **bộ sinh** (cú pháp, ngân sách operator, cấu trúc, profile, replicate) và các phép đo tính đúng của nó. Nó **không** nói expression nào có alpha tốt: dự án chưa có local oracle để đo điều đó (xem `../concept/expression-search-experimental.md` §1).
 
 Quy tắc xuyên suốt: **không đổi quy tắc của bất kỳ primitive operator nào** (`Functions/generation/operator_builders.py`). Mọi thứ ở đây nằm ở lớp ghép (composition layer) phía trên chúng.
 
-Expression sinh ra ở đây được đưa sang dạng dễ đọc (tên biến + comment) bởi `Functions/generation/llm/`; xem `Docs/readable-alpha.md`.
+Expression sinh ra ở đây được đưa sang dạng dễ đọc (tên biến + comment) bởi `Functions/generation/llm/`; xem `readable-alpha.md`.
 
 ## 1. Vai trò và API
 
@@ -76,7 +76,7 @@ Hai điều kiện của `multiprocessing` chi phối thiết kế:
 - **Theme field rút từ archive của scope đã rút** (`_draw_theme_field`, stream `THEME_FIELD_STREAM = 87`): danh sách category lấy từ `catalog.categories_of(scope, field_type)`. Vì vậy một category luôn có ít nhất một field để lá đọc — tình huống "rút trúng category rồi không có field" không thể xảy ra.
 - Loại field mà pool của scope đó thấp hơn `MIN_POOL_SIZE` (MATRIX 1, VECTOR 3, GROUP 3) thì không được rút cho lá nào (`_pool_size`).
 - `THEME_FIELD` cấu hình thu hẹp danh sách category trước khi rút (`_narrowed`). Category được cấu hình mà scope không có **dừng run** với `ValueError` nêu rõ scope (`_check_theme_field`) — config sai thì operator phải biết, không fallback im lặng.
-- Trả về `(field_types, field_ids, scope, drawn)`. `drawn` là `pd.DataFrame` đủ 19 cột metadata, **theo đúng thứ tự draw** (xem `Docs/data-field-sampling.md` §7.3).
+- Trả về `(field_types, field_ids, scope, drawn)`. `drawn` là `pd.DataFrame` đủ 19 cột metadata, **theo đúng thứ tự draw** (xem `data-field-sampling.md` §3.3).
 - **Các lá của một expression đọc field khác nhau**: id mà một lá đã rút bị loại khỏi lượt rút của các lá sau (`sample_field_ids(exclude=...)`), nên không có id trùng trong một expression.
 
 **GROUP field** được rút **một lần trong `build`** (theo scope và theme của alpha đó), không phải một lần trong `__init__`. Lý do: một builder phục vụ nhiều alpha của nhiều scope, nên một GROUP field rút ở `__init__` sẽ bị dùng chung cho mọi alpha — kể cả alpha ở scope khác, nơi field đó có thể không tồn tại. GROUP field lấy **cùng category** với các lá của alpha đó; scope không có GROUP field của category đó thì alpha không có group operator (điều mà các tầng của builder đã cho phép).
@@ -224,7 +224,7 @@ Kết quả đo gần đây (scope `USA_1_TOP3000`, 60 mẫu mỗi n):
 
 ### 5.2 `levels`
 
-`{"leaf" | "join" | "post": {tên operator: [profile của từng lần gọi]}}`. Mỗi phần tử là `OperatorProfile` (`category`, `name`, `config`, `implicit`; xem `Docs/all-operators.md` §8.1).
+`{"leaf" | "join" | "post": {tên operator: [profile của từng lần gọi]}}`. Mỗi phần tử là `OperatorProfile` (`category`, `name`, `config`, `implicit`; xem `../../platform/all-operators.md` §8.1).
 
 Operator **kéo theo** (`implicit`: `densify`, `bucket`, `group_cartesian_product`, `ts_rank` của `if_else`/`trade_when`/`winsorize`/`tail`, ...) được ghi vào **cùng level** với operator mang chúng, để tổng operator của một level khớp với cái level đó thực sự đưa vào expression.
 
@@ -288,7 +288,7 @@ Thuật toán (`_replay`): đệ quy từ gốc.
 
 ### 6.1 Vì sao replay từ `config`, không từ seed
 
-`Docs/all-operators.md` §8.5: replay từ seed chỉ cố định được stream 1 (window `d`), các stream khác vẫn ngẫu nhiên. `config` ghi đủ mọi tham số đã rút, nên truyền lại nó cho builder cho kết quả bit-exact. Parse lại text expression bị loại vì dễ sai với operator implicit và tham số lặp.
+`../../platform/all-operators.md` §8.5: replay từ seed chỉ cố định được stream 1 (window `d`), các stream khác vẫn ngẫu nhiên. `config` ghi đủ mọi tham số đã rút, nên truyền lại nó cho builder cho kết quả bit-exact. Parse lại text expression bị loại vì dễ sai với operator implicit và tham số lặp.
 
 ### 6.2 Các chỗ `config` không replay trực tiếp được (đã xử lý)
 
@@ -351,6 +351,6 @@ Các hằng `VARIADIC_MAX_OPERANDS`, `VARIADIC_PROBABILITY`, `max_wrappers` là 
 - **`JOIN_COST` trong `main.py` là 2, trong khi chi phí thật của một join là 3** (§4.2). Comment cạnh nó nói "1 binary + 2 rank()" nên không khớp giá trị. Chưa sửa vì đổi `JOIN_COST` sang 3 sẽ làm `build` raise ở n = 5 với limit 14, tức thu hẹp không gian draw — cần quyết định xem có chấp nhận điều đó không.
 - n >= 22 có thể vượt 64 operator (mục 4.1).
 - BOOLEAN chưa có builder; cần sửa bộ đếm cho toán tử infix trước.
-- Mode 4 và mode 5 của `Group` sinh cùng một chuỗi (`Docs/all-operators.md` §10.3).
+- Mode 4 và mode 5 của `Group` sinh cùng một chuỗi (`../../platform/all-operators.md` §10.3).
 - Chưa có local oracle nên chưa biết lever nào (post-wrap, variadic, scale-fix) cải thiện alpha thật.
 - Phạm vi giai đoạn 2 chưa được chốt.

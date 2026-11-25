@@ -1,0 +1,92 @@
+---
+description: Docs writing and organization — taxonomy by decision state, Vietnamese prose, docstrings must match current code, cross-references verified
+alwaysApply: true
+globs:
+  - "Docs/**"
+  - "README.md"
+  - "**/*.py"
+---
+
+# Rule 20 — Docs: Cách viết và cách sắp xếp
+
+Tài liệu trong repo này là **tài sản khoa học**: nó được đọc lại khi người khác (hoặc reviewer) cố tái tạo một con số. Vì vậy tài liệu phải trả lời đúng câu hỏi, ở đúng mức chắc chắn, và không được mô tả một thứ không tồn tại.
+
+## 1. Cấu trúc `Docs/`
+
+```
+Docs/
+├── README.md                   # index: mỗi file nằm ở đâu, nội dung gì
+├── platform/                   # sự thật về BRAIN (ngoài dự án)
+├── system/                     # cách hệ thống này đang chạy
+└── research/
+    ├── methodology/            # cách làm đã chốt, lặp lại được
+    ├── results/                # số đo thật, có con số + ngày đo
+    └── concept/                # chưa chốt: ý tưởng, đề xuất, câu hỏi mở
+```
+
+Không tạo thư mục mới ngoài cây này mà không hỏi. Khi một loại tài liệu mới thật sự cần, đề xuất nơi đặt và lý do — **đừng tự mở nhánh mới**.
+
+## 2. Vào thư mục nào? Quyết định bằng **mức chắc chắn**, không bằng chủ đề
+
+Đây là quy tắc quan trọng nhất của rule này. Cùng một chủ đề có thể rơi vào ba thư mục khác nhau:
+
+| Nội dung | Điểm phân biệt | Thư mục |
+|---|---|---|
+| Đã đo, có con số và ngày đo | quan sát được, lặp lại được | `research/results/` |
+| Cách làm đã chốt | ai đọc cũng chạy lại ra cùng kết quả | `research/methodology/` |
+| Còn đang suy nghĩ | chưa có đo | `research/concept/` |
+| Mô tả BRAIN (API, operator, catalog) | không mô tả dự án | `platform/` |
+| Mô tả dự án lúc này | mô tả code đang chạy | `system/` |
+
+**Ví dụ phân loại:** "tỉ lệ lỗi HTTP 429 khi simulate" → `platform/` nếu nói về hành vi của API; "khoảng trống giữa HTTP 200 và kết quả thật trong notify" → `research/results/`; "đề xuất thêm retry theo jitter" → `research/concept/`.
+
+## 3. Không trộn. Tách.
+
+Một tài liệu vừa có phần đã chốt vừa có phần chưa chốt → **tách thành hai file**, mỗi file một mức chắc chắn. Không dùng tiền tố "DRAFT/TODO" để đánh dấu trong cùng file — người đọc vẫn phải đoán phần nào được phép cite.
+
+Khi tách:
+- Giữ lại mục lục/đầu mỗi file với đường dẫn tới các file anh em, để người đọc một tài liệu vẫn tìm thấy phần còn lại.
+- Dùng đường dẫn tương đối, và **kiểm tra lại toàn bộ link sau khi di chuyển** (xem §6).
+
+## 4. Cách viết một tài liệu
+
+- **Prose tiếng Việt.** Giữ thuật ngữ kỹ thuật bằng English khi đó là từ chuẩn của ngành (`walk-forward`, `leakage`, `sharpe`, `fold`, `endpoint`, `scope`). Xem rule 01.
+- **Identifier trong code giữ English**, kể cả khi việc diễn giải là tiếng Việt: `` `SUBMIT_SLOTS` ``, `` `potential_branch()` ``.
+- **Nêu nguồn của mọi con số**: ngày đo, số mẫu, điều kiện chạy. Một con số không có ngày đo là một ý kiến.
+- **Mọi magic number cần một câu giải thích** — trích nguồn (paper, docs của platform) hoặc ghi rõ là lựa chọn của dự án.
+- **Ví dụ phải chạy được.** Ví dụ sai còn tệ hơn không có ví dụ.
+- **Không lặp lại nội dung của file khác.** Dùng link tới file gốc; trích một câu để dẫn nhẹ là được.
+- **Tiêu đề file**: `kebab-case.md` cho file mới. File đang có tên khác (`Login.md`, `Brain-Instruction-Code.md`) giữ nguyên — đổi tên là thay đổi đường dẫn mà file khác trỏ tới (rule 18 §2).
+- File mới → **cập nhật `Docs/README.md`** trong cùng lần đó. Index không có mục mới là tài liệu đã bị quên.
+
+## 5. Docstring là tài liệu
+
+Docstring nằm trong repo nên chịu cùng luật với `Docs/`, với một quy tắc bổ sung: **docstring phải khớp với code đang chạy**.
+
+- Docstring là **giả thuyết** về code, không phải bằng chứng. Khi chúng lệch nhau, code thắng và sự lệch đó phải được báo.
+- **Sau mỗi lần đổi API contract** (đổi endpoint, đổi tên file output, đổi tên hằng số, đổi tên nhánh): quét lại docstring của các file liên quan và xoá mọi tham chiếu tới thứ đã bị xoá.
+- Docstring không kể lại code. Chỉ giữ: giả định toán học, lý do ổn định số, quyết định research không hiển nhiên, và trích dẫn nguồn.
+- Xem thêm rule 18 §1b (red-team docstring) và rule 09.
+
+## 6. Kiểm tra trước khi kết thúc
+
+Sau khi viết, di chuyển, tách, hoặc sửa tài liệu:
+
+1. **Mọi relative link còn sống.** Dùng script duyệt link trong `Docs/` và `README.md`; 0 broken.
+2. **Mọi cross-reference theo section (`§`, "mục 3.2") còn trỏ đúng.** Tách/renumber làm số mục dịch — phải sửa các trích dẫn bị dịch.
+3. **Mọi tên endpoint / file / hằng số / nhánh nhắc trong tài liệu còn tồn tại trong code.** Grep từng cái.
+4. **`Docs/README.md` khớp với cây file thật.**
+5. Nếu tài liệu nằm trong `research/methodology/` hoặc `research/results/`: nó phải **cite được** — mọi câu khẳng định phải truy được về một đo đạc hoặc một quyết định đã ghi.
+
+## 7. Điều tài liệu này không cho phép
+
+- Tài liệu mô tả tính năng **chưa tồn tại** mà không nói rõ là đề xuất. Đề xuất thuộc `research/concept/`.
+- Con số từ một run cũ được trình bày như con số hiện tại — phải kèm ngày đo, và phải kiểm lại bằng code trước khi tin (rule 19 §1).
+- "Đã sửa xong" trong tài liệu mà code chưa sửa.
+- Tài liệu lặp lại thứ đã có trong docstring, và docstring lặp lại thứ đã có trong tài liệu — **một nguồn duy nhất**.
+
+## 8. Conflict
+
+- Rule 09 (publication-grade) quyết định **mức chất lượng khoa học**; rule này quyết định **hình dạng và vị trí**. Rule 09 thắng về nội dung.
+- Rule 12 (chỉ làm cái được yêu cầu) thắng về phạm vi: viết lại `Docs/` khi không được yêu cầu là vi phạm rule 12.
+- Rule 18 (audit before edit) thắng về *cách* sửa: đọc hết file trước khi di chuyển, grep mọi đường dẫn bị ảnh hưởng.

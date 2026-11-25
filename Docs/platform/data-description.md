@@ -40,7 +40,7 @@ Lưu ý: `region` nest 1 cấp dưới `instrumentType`, còn `delay` và `unive
 
 Tổng: **12 region**, **17 cặp (region, delay)**, **41 scope** hợp lệ ngoài `ALL` (mỗi cặp nhân với số universe của nó).
 
-> **Đã đổi (2026-11-24):** platform gỡ `TWN` và thêm `AMR`. `TWN` còn nằm trong `config/scopes.yaml` cũ và đã làm một run mất 2/20 alpha với `HTTP 400: Region TWN is not available`. Xem `Docs/data-field-sampling.md` §"snapshot" cho cơ chế refresh.
+> **Đã đổi (2026-11-24):** platform gỡ `TWN` và thêm `AMR`. `TWN` còn nằm trong `config/scopes.yaml` cũ và đã làm một run mất 2/20 alpha với `HTTP 400: Region TWN is not available`. Xem `../research/methodology/data-field-sampling.md` §1.2 cho cơ chế refresh.
 
 ### Cảnh báo: tên universe KHÔNG phải là khoá duy nhất
 
@@ -166,9 +166,9 @@ Chỉ `MATRIX` và `VECTOR` mới dùng được trực tiếp làm input của 
 
 **Không cộng dồn số field giữa các scope.** Cùng một field (vd. một field trong dataset Price Volume) xuất hiện ở nhiều universe trong cùng region, và có thể ở cả nhiều region. Tổng `n_datafields` của 44 scope **không phải** kích thước catalog, chỉ là tổng số scope-field. Muốn kích thước catalog thật thì phải deduplicate theo `id`.
 
-> **Cập nhật (2026-10-21, đo trực tiếp):** giả định "cùng field xuất hiện ở nhiều universe" ở trên cần đính chính — đo trên tập id cho thấy `universe` **không làm thay đổi tập field id** (`USA/1/TOP3000` và `USA/1/TOP500` trả về *đúng* 75 926 id giống nhau, Jaccard = 1.000). Chỉ `region` và `delay` mới thay đổi tập id. Chi tiết và hệ quả thiết kế: [data-field-sampling.md](data-field-sampling.md) §2.
+> **Cập nhật (2026-10-21, đo trực tiếp):** giả định "cùng field xuất hiện ở nhiều universe" ở trên cần đính chính — đo trên tập id cho thấy `universe` **không làm thay đổi tập field id** (`USA/1/TOP3000` và `USA/1/TOP500` trả về *đúng* 75 926 id giống nhau, Jaccard = 1.000). Chỉ `region` và `delay` mới thay đổi tập id. Chi tiết và hệ quả thiết kế: [data-field-sampling-measurements.md](../research/results/data-field-sampling-measurements.md) §2.
 >
-> **Cập nhật (2026-10-23):** kết luận trên chỉ đúng với các universe giới hạn theo **số lượng instrument**. `TOPSP500` (super-sector) là ngoại lệ đo được: tập id của nó là tập con thật của `TOP3000` (74 769 vs 75 926 field) → xem [data-field-sampling.md](data-field-sampling.md) §2.2.
+> **Cập nhật (2026-10-23):** kết luận trên chỉ đúng với các universe giới hạn theo **số lượng instrument**. `TOPSP500` (super-sector) là ngoại lệ đo được: tập id của nó là tập con thật của `TOP3000` (74 769 vs 75 926 field) → xem [data-field-sampling-measurements.md](../research/results/data-field-sampling-measurements.md) §2.2.
 
 ## 5. Cách tái lập snapshot
 
@@ -185,13 +185,13 @@ uv run main.py
 
 **Refresh snapshot (mới, 2026-11-24):** một run `LOGIN_ALLOW=True` đọc `OPTIONS /simulations` **một lần** trước khi tải catalog và ghi lại `config/scopes.yaml` nếu platform đã đổi (region mới, region bị gỡ). Chi phí: 1 request read-only, **không** tốn login. Run `LOGIN_ALLOW=False` không refresh — không có session thì không có gì để hỏi, và snapshot cũ vẫn dùng được.
 
-Sau khối login, `main.py` xử lý bảng operator **trước** catalog (xem `Docs/all-operators.md` §7.2): CSV có trên đĩa thì load, không có thì fetch nếu `LOGIN_ALLOW = True`, còn không thì báo lỗi và dừng.
+Sau khối login, `main.py` xử lý bảng operator **trước** catalog (xem `all-operators.md` §7.2): CSV có trên đĩa thì load, không có thì fetch nếu `LOGIN_ALLOW = True`, còn không thì báo lỗi và dừng.
 
 **Cấu trúc `main.py`:** toàn bộ hằng số của một run nằm trong **một dict `config`**, ngay đầu `main()` — không phải ở module level nữa. `main()` chia thành mười khối, mỗi khối có header comment đánh số: (1) catalog, (2) session, (3) bảng operator, (4) catalog trên đĩa, (5) scope của run, (6) builder, (7) submit pipeline, (8) các alpha, (9) kết thúc submit pipeline, (10) mail tổng kết.
 
 Khối (1)–(2) và (7)–(10) được gom vào hai hàm riêng: `main()` (mở session + dựng feature notify + gọi pipeline, trong `try/finally`) và `_run_the_pipeline()` (phần còn lại). Lý do: thread của feature notify phải dừng được **ở một chỗ** duy nhất khi run kết thúc.
 
-Ngoài `main()`, `main.py` còn chứa `RunTrigger` + `_build_trigger_app()` + `serve()` — server trigger, chạy bằng `uv run main.py --serve`. Xem [notify.md](notify.md).
+Ngoài `main()`, `main.py` còn chứa `RunTrigger` + `_build_trigger_app()` + `serve()` — server trigger, chạy bằng `uv run main.py --serve`. Xem [notify.md](../system/notify.md).
 
 In ra: trạng thái `LOGIN_ALLOW`, số giây session còn sống, số operator đã load hoặc ghi, scope cache hết hạn sớm nhất, pool field theo type, rồi từng alpha (expression, payload JSON, bản readable, description).
 

@@ -1,0 +1,82 @@
+# Docs
+
+Tài liệu của dự án, chia theo **miền** (domain) chứ không theo thứ tự thời gian. Mỗi thư mục một loại câu hỏi khác nhau, và câu trả lời của nó có mức chắc chắn khác nhau.
+
+```
+Docs/
+├── platform/    # sự thật về BRAIN: API contract, operator, catalog
+├── system/      # cách hệ thống đang chạy: notify, login, trigger
+└── research/
+    ├── methodology/  # cách làm đã chốt, có thể lặp lại
+    ├── results/      # số đo thật, có con số và ngày đo
+    └── concept/      # ý tưởng, đề xuất, quyết định chưa chốt
+```
+
+## platform/ — sự thật về nền tảng
+
+Tài liệu **mô tả BRAIN**, không mô tả dự án. Nội dung ở đây là contract của API, bảng operator, cấu trúc catalog — những thứ đã đo và kiểm chứng trên platform thật.
+
+| File | Nội dung |
+|---|---|
+| [ace-simulation.md](platform/ace-simulation.md) | endpoint simulation, payload, 429, cách đo một alpha |
+| [all-operators.md](platform/all-operators.md) | bảng operator của platform |
+| [categoryid.md](platform/categoryid.md) | categoryid và cách lọc theo theme field |
+| [data-description.md](platform/data-description.md) | cấu trúc dữ liệu, scope, catalog |
+| [Brain-Instruction-Code.md](platform/Brain-Instruction-Code.md) | đặc tả gốc của hệ thống tham khảo |
+
+## system/ — cách hệ thống đang chạy
+
+Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm khác điều gì thì hỏng. Đọc file này trước khi sửa code.
+
+| File | Nội dung |
+|---|---|
+| [notify.md](system/notify.md) | feature notify (email persona, watchdog, ngân sách login) + server trigger |
+| [Login.md](system/Login.md) | đăng nhập BRAIN, persona, cache session, ngưỡng re-login |
+| [email-template.md](system/email-template.md) | mẫu mail và các lỗi mà operator gặp |
+
+## research/ — nghiên cứu
+
+### methodology/ — cách làm đã chốt
+
+Quy trình có thể lặp lại: ai đọc cũng chạy lại được và ra cùng kết quả.
+
+| File | Nội dung |
+|---|---|
+| [data-field-sampling.md](research/methodology/data-field-sampling.md) | pipeline lấy mẫu field, eligibility, reproducibility |
+| [expression-builder.md](research/methodology/expression-builder.md) | sinh FASTEXPR, ngân sách operator, profile, replicate |
+| [readable-alpha.md](research/methodology/readable-alpha.md) | dựng bản đọc được của expression |
+| [alpha-description.md](research/methodology/alpha-description.md) | sinh description cho alpha |
+
+### results/ — số đo thật
+
+Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết quả quan sát được**, không phải đề xuất.
+
+| File | Nội dung |
+|---|---|
+| [data-field-sampling-measurements.md](research/results/data-field-sampling-measurements.md) | số đo nền về catalog, frame, coverage |
+| [notify-http-lessons.md](research/results/notify-http-lessons.md) | khoảng trống giữa HTTP 200 và kết quả thật |
+
+### concept/ — chưa chốt
+
+Ý tưởng, đề xuất, câu hỏi còn mở. **Không** coi là đã quyết định — đây là nơi ghi ra trước khi có đo.
+
+| File | Nội dung |
+|---|---|
+| [expression-search-experimental.md](research/concept/expression-search-experimental.md) | hướng tìm expression tốt (chưa triển khai) |
+| [next-direction.md](research/concept/next-direction.md) | hướng tiếp theo của dự án |
+| [data-field-sampling-open-questions.md](research/concept/data-field-sampling-open-questions.md) | bias field chưa ai dùng, phân phối mẫu, quyết định còn mở |
+| [notify-open-questions.md](research/concept/notify-open-questions.md) | các đề xuất của notify chưa làm |
+
+## Quy tắc khi viết
+
+> Quy tắc đầy đủ: `.cursor/rules/20-docs-organization.mdc`.
+
+Một tài liệu thuộc loại nào được quyết định bởi **mức chắc chắn của nội dung**, không phải bởi chủ đề:
+
+- Đã đo, có con số và ngày → `results/`.
+- Cách làm đã chốt, ai cũng lặp lại được → `methodology/`.
+- Còn đang suy nghĩ, chưa có đo → `concept/`.
+- Mô tả BRAIN, không mô tả dự án → `platform/`.
+- Mô tả dự án lúc này → `system/`.
+
+Tài liệu nào vừa có phần đã đo vừa có phần chưa chốt thì **tách**, không trộn: xem `data-field-sampling.md` và `notify.md` làm ví dụ.

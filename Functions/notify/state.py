@@ -36,7 +36,7 @@ class RunState:
         self._event = threading.Event()
         self._lock = threading.Lock()
         self._reason = None
-        # True when the run was stopped WITHOUT killing the submit
+        # True when the run was stopped WITHOUT killing the simulation
         # pipeline: the simulations that are already on the platform are
         # waited for, only the generation stops.
         self._graceful = False
@@ -65,7 +65,7 @@ class RunState:
         """Stop the run and remember why.
 
         The guard is marked dead, the dispatcher is told the session is
-        gone and the stop event is set: the submit slots are waiting on
+        gone and the stop event is set: the simulation slots are waiting on
         that event, so without it they would wait for the full drain
         timeout.
         """
@@ -86,7 +86,7 @@ class RunState:
     def stop_gracefully(self, reason):
         """Stop the generation, but let the posted simulations finish.
 
-        The hard halt (`halt`) kills the submit pipeline: the guard is
+        The hard halt (`halt`) kills the simulation pipeline: the guard is
         marked dead and the dispatcher is told the session is gone. That
         is right when the session itself is dead — nothing can be polled
         any more — and wrong for a stop that is not about the session:

@@ -3,7 +3,8 @@
 The class owns everything about how one expression is put together: which
 operators it may use, how they are layered, and how the result is described
 in the profile that comes with it. It knows nothing about how the platform
-measures an alpha — that is the payload builder in `main.py`.
+measures an alpha — that is `ExpressionBuilder.simulation_payload`, which
+builds the payload from the profile and the expression.
 
 The expression is built in layers. A VECTOR field is reduced to a matrix by
 one `vec_*` operator; each leaf then gets 0..max_wrappers unary or group
@@ -88,7 +89,7 @@ class ExpressionBuilder:
     # instead of saying the same thing twice.
     FIELD_REUSE_PROBABILITY = 0.3
 
-    # One pool per bucket of Docs/all-operators.md §3 that has a builder.
+    # One pool per bucket of ../../Docs/platform/all-operators.md §3 that has a builder.
     # `power` is left out: a negative base with a fractional exponent fails at
     # simulation time and costs a slot. `divide` is in: its builder renders
     # divide(x, y + x + 0.0001).

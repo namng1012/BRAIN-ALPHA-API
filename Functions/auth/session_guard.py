@@ -158,8 +158,8 @@ class SessionGuard:
         Every request carries a timeout: without one a socket the platform
         never closes holds the slot for ever, and the run never finishes.
         The timeout is the socket-level bound of ONE request — the loops
-        around it (the poll of a simulation, the verdict of a submit) have
-        their own, larger budgets.
+        around it (the poll of a simulation, the measurement of an alpha)
+        have their own, larger budgets.
         """
         url = path if path.startswith("http") else self.login.base_url + path
         kwargs.setdefault("timeout", const.SESSION_REQUEST_TIMEOUT_SECONDS)

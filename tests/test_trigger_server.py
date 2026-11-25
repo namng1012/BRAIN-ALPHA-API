@@ -1,7 +1,7 @@
 """The trigger server: state, token, lock file, systemd unit.
 
 Four things are protected here, one per step of the plan in
-`Docs/notify.md` §7.4:
+`../Docs/system/notify.md` §7.4:
 
 - the state of the run is the truth, not a guess (`poll()` returns None
   while the process lives and the exit code when it is gone);

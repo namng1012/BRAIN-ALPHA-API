@@ -48,7 +48,7 @@ flowchart TD
 
     subgraph P5["7 · Dispatcher"]
         A8["SessionGuard<br/>token còn sống?"]
-        A9["Dispatcher<br/>4 slot đồng thời"]
+        A9["Dispatcher<br/>3 slot đồng thời"]
     end
 
     subgraph P6["8 · Sinh alpha"]

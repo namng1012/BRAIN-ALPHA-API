@@ -1,6 +1,6 @@
 # `Functions/generation/llm/`: biến FASTEXPR thô thành dạng dễ đọc
 
-**Trạng thái: đã triển khai.** Tài liệu này mô tả máy biến một expression thô thành bản có tên biến và comment, thứ sẽ nộp lên platform. Nó **không** nói expression nào có alpha tốt — vấn đề đó nằm ở `Docs/expression-search-experimental.md` §1.
+**Trạng thái: đã triển khai.** Tài liệu này mô tả máy biến một expression thô thành bản có tên biến và comment, thứ sẽ nộp lên platform. Nó **không** nói expression nào có alpha tốt — vấn đề đó nằm ở `../concept/expression-search-experimental.md` §1.
 
 Quy tắc xuyên suốt: **model không bao giờ viết FASTEXPR thực thi.** Python parse expression thành AST, tự chọn node nào được đặt tên, và model chỉ được *đổi tên* một node Python đã chọn. Tương đương được kiểm trên **AST**, không phải trên lexeme, và kiểm tra **fail closed**: expression không parse được thì raise, không sửa.
 
@@ -10,7 +10,7 @@ Hai file trong package này là bản chạy thật của `LLM_example/readable_
 | --- | --- |
 | `readable.py` | Cơ học thuần túy: lexer, parser, chọn node, render, verify, pretty-print, payload, mô tả tất định. Không biết LLM là gì. |
 | `builder.py` | `ReadableAlphaBuilder`: prompt, schema `Plan`, giới hạn độ dài comment, nhận diện câu sai thể loại, fallback tất định. |
-| `description.py` | Description ba dòng mà platform yêu cầu khi submit alpha. Xem `Docs/alpha-description.md`. |
+| `description.py` | Description ba dòng mà platform yêu cầu khi submit alpha. Xem `alpha-description.md`. |
 
 ## 1. Ranh giới với `main.py`
 

@@ -9,15 +9,23 @@ Brain-Alpha-API/
 ├── main.py                    # entry point, gọi BrainLogin
 ├── Functions/
 │   ├── __init__.py
+│   ├── constants.py           # PERSONA_TIMEOUT_SECONDS, RELOGIN_THRESHOLD_SECONDS…
 │   ├── auth/
 │   │   ├── __init__.py
 │   │   ├── login.py           # class BrainLogin — toàn bộ logic đăng nhập
 │   │   └── session_guard.py   # class SessionGuard — 401 → re-login 1 lần
-│   ├── notify/                # feature notify (xem Docs/notify.md)
+│   ├── notify/                # feature notify (xem notify.md)
 │   │   ├── login.py           # class LoginTracker — bọc BrainLogin, đếm login
 │   │   ├── state.py           # class LoginCounter + RunState
 │   │   └── ...
-│   └── constants.py           # PERSONA_TIMEOUT_SECONDS, RELOGIN_THRESHOLD_SECONDS…
+│   ├── catalog/               # cache và catalog của BRAIN
+│   ├── generation/            # bộ sinh expression, worker, LLM
+│   ├── submit/                # dispatcher, brain_api, result_store, registry
+│   ├── trigger/               # mail trigger, server, process, knobs
+│   ├── pipeline/              # thứ tự các bước của một run
+│   ├── display/               # output ra terminal
+│   ├── testing/               # mock_brain cho test
+│   └── utils/                 # sampler có seed tái lập được
 └── .brain/                    # runtime state
     ├── session.json           # cache cookie (JWT)
     ├── persona_url.txt        # link xác minh persona (tạm, xoá khi login OK)
@@ -146,7 +154,7 @@ Ngưỡng này **chỉ** được đọc ở `get_session()`, tức là **một 
 | Phản ứng | `BudgetedSessionGuard` (notify) | 401 → re-login lại được, tới khi hết ngân sách ngày |
 | Chủ động | `SessionWatchdog` (notify) | đọc `GET /authentication` (read-only, **không** tốn login) mỗi 30 s; khi token rơi vào cửa sổ 480 s thì đi trên thang 2 link |
 
-Watchdog renew **trước** khi session chết, không phải sau. Lý do: stock guard chỉ thấy 401 ⇒ phản ứng *sau* khi session đã chết, tức là giữa chừng một run có thể gặp session chết. Watchdog đọc thời gian còn lại nên đi trước. Xem `Docs/notify.md` §5.
+Watchdog renew **trước** khi session chết, không phải sau. Lý do: stock guard chỉ thấy 401 ⇒ phản ứng *sau* khi session đã chết, tức là giữa chừng một run có thể gặp session chết. Watchdog đọc thời gian còn lại nên đi trước. Xem `notify.md` §5.
 
 ### 4.5 `s.auth = (email, password)`
 
@@ -174,7 +182,7 @@ uv run main.py
 
 Cache còn sống → in `Reusing cached session, valid for <n>s`. Hết hạn → in link persona, chờ xác minh.
 
-> `uv run main.py` là lệnh **tái lập số liệu** của dự án — nó chạy pipeline. Lệnh này được ghi lại trong `Diary/methodology.md` và phải giữ nguyên hành vi. Server chờ (trigger từ xa) là lệnh khác: `uv run main.py --serve` — xem `Docs/notify.md`.
+> `uv run main.py` là lệnh **tái lập số liệu** của dự án — nó chạy pipeline. Lệnh này được ghi lại trong `Diary/methodology.md` và phải giữ nguyên hành vi. Server chờ (trigger từ xa) là lệnh khác: `uv run main.py --serve` — xem `notify.md`.
 
 ### 6.2 Case SSH: máy A chạy code, máy B xác minh
 
@@ -202,7 +210,7 @@ ssh user@machine-A 'tail -f ~/Brain-Alpha-API/login.log'
 
 Cả 3 cách đều chỉ cần **mở link trên máy B**; script tự hoàn tất sau khi xác minh.
 
-**Cách 4 — không cần terminal nào: link được gửi bằng email.** Bật feature notify (`BRAIN_NOTIFY=1`) thì `PersonaWatcher` theo dõi `.brain/persona_url.txt` và **gửi mail link xác minh** tới `NOTIFY_EMAIL` ngay khi platform viết ra link. Người nhận chỉ cần mở link trên điện thoại; run không cần terminal, không cần SSH. Xem `Docs/notify.md`.
+**Cách 4 — không cần terminal nào: link được gửi bằng email.** Bật feature notify (`BRAIN_NOTIFY=1`) thì `PersonaWatcher` theo dõi `.brain/persona_url.txt` và **gửi mail link xác minh** tới `NOTIFY_EMAIL` ngay khi platform viết ra link. Người nhận chỉ cần mở link trên điện thoại; run không cần terminal, không cần SSH. Xem `notify.md`.
 
 ## 7. Kiểm tra session đã sống chưa
 

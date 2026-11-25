@@ -8,10 +8,11 @@ Quick reference for all rules in `.cursor/rules/`. Read this first; load a speci
 2. **Safety** — `13-no-silent-control-flow`
 3. **Output style** — `15-no-yapping` > `07-output-format` > `12-do-only-what-asked`
 4. **Scope** — `12-do-only-what-asked` (default for new work)
-5. **Edit discipline** — `18-audit-before-edit` (audit before edit, contain the blast radius, ask before using past data)
-6. **Time & grounding** — `19-no-history-heuristic-no-analysis-spiral` (history is not truth about the present; detect the spiral and ask)
-7. **Git** — `17-no-unrequested-git` (no commit/push/branch without explicit request)
-8. **Logging** — `14-diary-logging` (mandatory: every assistant turn ends with the diary touched)
+5. **Docs** — `20-docs-organization` (where a doc lives, how it is written; a docstring contradicting the code is a defect)
+6. **Edit discipline** — `18-audit-before-edit` (audit before edit, contain the blast radius, ask before using past data)
+7. **Time & grounding** — `19-no-history-heuristic-no-analysis-spiral` (history is not truth about the present; detect the spiral and ask)
+8. **Git** — `17-no-unrequested-git` (no commit/push/branch without explicit request)
+9. **Logging** — `14-diary-logging` (mandatory: every assistant turn ends with the diary touched)
 
 ## All rules
 
@@ -36,12 +37,13 @@ Quick reference for all rules in `.cursor/rules/`. Read this first; load a speci
 | 17 | `17-no-unrequested-git.mdc` | always | Git writes (commit/push/branch/reset…) need an explicit user request; read-only git is fine |
 | 18 | `18-audit-before-edit.mdc` | always | Read + grep before every edit; red-team the script against its own docstring; never change other components' behaviour as a side effect; ask before using past data to change the system |
 | 19 | `19-no-history-heuristic-no-analysis-spiral.mdc` | always | History is a hypothesis about the past, never truth about the present; detect the analysis spiral (7 signals) and ask the user instead of burning time |
+| 20 | `20-docs-organization.mdc` | always (globs `Docs/**`, `README.md`, `**/*.py`) | Docs taxonomy by decision state (`platform`/`system`/`research/{methodology,results,concept}`); prose in Vietnamese; docstrings must match the code; links and §-cross-references verified |
 
 ## Loading discipline
 
 - Read this INDEX first (cheap).
 - Load a specific rule only when the current task touches its scope (e.g. edit `main.py` → load 11; touch tensor math → load 04+09; write chat prose → load 15; edit any code → load 18).
-- Don't load all 19 into context upfront — each one costs tokens.
+- Don't load all 20 into context upfront — each one costs tokens.
 
 ## For the manager (the user)
 
@@ -54,6 +56,7 @@ The three rules that exist because the manager asked for them:
 | **18** | The code. Nothing outside the requested change moves; nothing is encoded from a single observation without a green light. | The 3-line report at the end of every non-trivial edit: Changed / Untouched / Open. |
 | **19** | The manager's **time**. No spiral, no heuristic from stale history, and a question instead of a silent hour. | The agent stops and asks with a fork instead of continuing on its own. |
 | **17** | The repository's history. Nothing is committed, pushed, branched or reset without an explicit instruction. | The working tree is left dirty on purpose; the commit is the manager's call. |
+| **20** | The **documentation**. A doc lives where its certainty level belongs, and a docstring that contradicts the code is a defect. | The 5-point pre-finish checklist in Rule 20 §6; `Docs/README.md` stays the index. |
 
 **The one-line summary of the whole set:** the agent does the work that was asked, reads the code rather than the documentation of the code, changes only what was asked to change, says when it is going beyond, and never touches git or the research record without being told to.
 
@@ -77,6 +80,7 @@ These pairs touch the same topic. Each resolution is stated once, here, so no ag
 | 05 ↔ 18 | Both say "read before you edit" | **Rule 05 is the refactoring-specific summary; Rule 18 is the general rule** and adds the red-team pass and the containment check. Rule 18 wins where they differ. |
 | 04/09 ↔ 13 | Custom `raise` vs "no raise" | **04/09 win** (already stated in both): `raise ValueError` for shape/dtype mismatches is required, not forbidden. |
 | 06 ↔ 11 | Vectorize vs readable loops in `main.py` | **11 wins for `main.py` only** (already stated in Rule 11's yield table). |
+| 20 ↔ 12 | "Write the docs properly" vs "do only what was asked" | **20 defines the quality bar, 12 defines the scope.** Rule 20 applies to whatever the request touches; it never authorizes rewriting `Docs/` that nobody asked about. |
 
 ## Precedence, restated as a decision procedure
 
@@ -86,9 +90,10 @@ When two rules seem to disagree, the agent asks in this order:
 2. Does it concern **silence, swallowed errors, or unrequested control flow**? → 13 decides.
 3. Is it about **how the reply reads**? → 15 decides.
 4. Is it about **what work gets done**? → 12 decides, then 19 §2 (does this go beyond the request?).
-5. Is it about **the edit itself**? → 18 decides.
-6. Is it about **grounding in the past**? → 19 §1 decides, then 18 §3 (does this change the system? ask).
-7. Is it about **git**? → 17 decides.
-8. Is it about **the diary**? → 14 decides.
+5. Is it about **a document or a docstring**? → 20 decides (where it lives, whether it matches the code), then 18 decides how to edit it.
+6. Is it about **the edit itself**? → 18 decides.
+7. Is it about **grounding in the past**? → 19 §1 decides, then 18 §3 (does this change the system? ask).
+8. Is it about **git**? → 17 decides.
+9. Is it about **the diary**? → 14 decides.
 
 If the question is still open after that, the agent **names the conflict and asks the user** — it does not pick a side silently.

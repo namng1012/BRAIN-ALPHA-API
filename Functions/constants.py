@@ -130,14 +130,16 @@ ALPHA_DIR = alpha_dir()
 # The branches of the result files
 # ---------------------------------------------------------------------------
 #
-# A branch is where a row of a result CSV goes. There are four:
+# A branch is where a row of a result CSV goes. There are six:
 #
-#   theme_potential       — the candidates of a `theme` run
-#   regular_potential_D0  — the candidates of a `regular` run on delay 0
-#   regular_potential_D1  — the candidates of a `regular` run on delay 1
-#   fail_alphas           — every alpha that did not make it: an error of
-#                           the system, and an alpha whose |sharpe| stays
-#                           below the threshold of the mode
+#   theme_potential              — the candidates of a `theme` run
+#   regular_potential_D0         — the candidates of a `regular` run on delay 0
+#   regular_potential_D1         — the candidates of a `regular` run on delay 1
+#   theme_regular_potential_D0   — the candidates of a `theme-regular` run on delay 0
+#   theme_regular_potential_D1   — the candidates of a `theme-regular` run on delay 1
+#   fail_alphas                  — every alpha that did not make it: an error of
+#                                  the system, and an alpha whose |sharpe| stays
+#                                  below the threshold of the mode
 #
 # Every branch has TWO files in the folder of the day:
 #
@@ -149,6 +151,9 @@ ALPHA_DIR = alpha_dir()
 #
 # The two are written at the same moment, by the same row: a row of the
 # session file is a row of the total file.
+#
+# The list of the six is `all_branches()` below: it is the one place that
+# knows them, so a branch that is written but never read cannot slip in.
 
 # The branch of the alphas that did not make it.
 FAIL_BRANCH = "fail_alphas"
@@ -241,6 +246,18 @@ def potential_branch(mode, delay):
     return "theme_potential"
 
 
+def all_branches():
+    """Every branch a run can write, in the order the results are read.
+
+    The one list of branches: the readers of the result files take it from
+    here, so a branch that is written but not read cannot go unnoticed.
+    """
+    branches = [potential_branch("theme", 0)]
+    for mode in ("regular", "theme-regular"):
+        branches += [potential_branch(mode, delay) for delay in (0, 1)]
+    return branches + [FAIL_BRANCH]
+
+
 def outcome_branch(mode, delay, outcome):
     """The branch a row of this outcome belongs to.
 
@@ -329,10 +346,10 @@ RELOGIN_THRESHOLD_SECONDS = 500
 # lose its renewal without a word.
 SESSION_CHECK_TIMEOUT_SECONDS = 30
 
-# The socket-level bound of ONE HTTP call of the submit pipeline. Without a
+# The socket-level bound of ONE HTTP call of the simulation pipeline. Without a
 # timeout on the request itself, a socket the platform never closes holds a
 # slot for ever: the loops around the request (the poll of a simulation, the
-# verdict of a submit) have their own, larger budgets, but a request that
+# measurement of an alpha) have their own, larger budgets, but a request that
 # never returns never reaches them.
 #
 # 120 s is the same bound the simulation poll already uses for its request
@@ -538,7 +555,7 @@ SUBMIT_POLL_BUDGET_SECONDS = 5400
 # below the limit, but a slot stuck in a slow poll can push the total over.
 SUBMIT_429_WAIT_SECONDS = 60
 
-# How long the run waits for the submit slots to finish before it gives up
+# How long the run waits for the simulation slots to finish before it gives up
 # on them. The wait has to be bounded: a simulation that the platform keeps
 # at `progress: 0.1` for ever holds its slot for ever, and the run would
 # never write its CSVs and never mail its summary (measured on a real run,
