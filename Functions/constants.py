@@ -60,6 +60,12 @@ OPERATORS_CSV_PATH = CACHE_DIR / "operators.csv"
 # would fail the catalog request instead of being silently skipped.
 SCOPES_PATH = REPO_ROOT / "config" / "scopes.yaml"
 
+# The taxonomy of the catalog: the categories, the subcategories and the
+# datasets, as enumerated in config/taxonomy.yaml. A trigger may name a
+# value of any of the three levels, and a name that is not in this file is
+# refused at the door rather than hours later inside the platform.
+TAXONOMY_PATH = REPO_ROOT / "config" / "taxonomy.yaml"
+
 # The runtime state of the login: the session cache and the persona link.
 #
 # BRAIN_STATE_DIR moves it somewhere else. A run that is tested offline

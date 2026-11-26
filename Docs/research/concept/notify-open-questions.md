@@ -14,3 +14,7 @@
 
 Test: `tests/test_submit_contract.py` (4 test — phần còn sống: `Retry-After` và timeout của mọi HTTP call).
 
+## 2. P.A — run chết im lặng khi knob hẹp
+
+Xem [`problem-pa-silent-run.md`](problem-pa-silent-run.md): ba mức im lặng (pool rỗng / scope không chứa dataset / pool quá nhỏ), đường đi lỗi đọc từ code, số liệu đo trên cache, và quyết định đã chốt ngày 2026-11-26.
+

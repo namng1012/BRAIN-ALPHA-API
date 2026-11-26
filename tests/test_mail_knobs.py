@@ -265,6 +265,122 @@ def test_an_empty_theme_field_means_every_category():
     assert knobs["THEME_FIELD"] == []
 
 
+# -- the five knobs the taxonomy added --------------------------------------
+
+def test_the_delay_of_the_mail():
+    knobs, error = main.parse_mail_knobs("DELAY=0,1")
+
+    assert error is None
+    assert knobs["DELAY"] == [0, 1]
+
+
+def test_an_empty_delay_means_every_delay():
+    knobs, error = main.parse_mail_knobs("DELAY=")
+
+    assert error is None
+    assert knobs["DELAY"] == []
+
+
+def test_an_unknown_delay_is_refused():
+    knobs, error = main.parse_mail_knobs("DELAY=2")
+
+    assert knobs is None
+    assert "delay unknown" in error
+
+
+def test_a_delay_that_is_not_a_number_is_refused():
+    knobs, error = main.parse_mail_knobs("DELAY=fast")
+
+    assert knobs is None
+    assert "not a list of numbers" in error
+
+
+def test_the_universe_of_the_mail():
+    knobs, error = main.parse_mail_knobs("UNIVERSE=TOP3000,MINVOL1M")
+
+    assert error is None
+    assert knobs["UNIVERSE"] == ["TOP3000", "MINVOL1M"]
+
+
+def test_an_unknown_universe_is_refused():
+    knobs, error = main.parse_mail_knobs("UNIVERSE=TOPXYZ")
+
+    assert knobs is None
+    assert "universe unknown" in error
+
+
+def test_the_sub_category_of_the_mail():
+    knobs, error = main.parse_mail_knobs("SUB_CATEGORY=model-mlai-models")
+
+    assert error is None
+    assert knobs["SUB_CATEGORY"] == ["model-mlai-models"]
+
+
+def test_an_unknown_sub_category_is_refused():
+    knobs, error = main.parse_mail_knobs("SUB_CATEGORY=model-nothing")
+
+    assert knobs is None
+    assert "sub category unknown" in error
+
+
+def test_the_dataset_of_the_mail():
+    knobs, error = main.parse_mail_knobs("DATASET=model109")
+
+    assert error is None
+    assert knobs["DATASET"] == ["model109"]
+
+
+def test_an_unknown_dataset_is_refused():
+    knobs, error = main.parse_mail_knobs("DATASET=model-nothing")
+
+    assert knobs is None
+    assert "dataset unknown" in error
+
+
+def test_the_neutralization_of_the_mail():
+    knobs, error = main.parse_mail_knobs("NEUTRALIZATION=MARKET,INDUSTRY")
+
+    assert error is None
+    assert knobs["NEUTRALIZATION"] == ["MARKET", "INDUSTRY"]
+
+
+def test_an_unknown_neutralization_is_refused():
+    """COUNTRY exists on the platform for three regions, but the draw does
+    not use it: a neutralization of one alpha has to be comparable with
+    the neutralization of another."""
+    knobs, error = main.parse_mail_knobs("NEUTRALIZATION=COUNTRY")
+
+    assert knobs is None
+    assert "neutralization unknown" in error
+
+
+def test_an_empty_neutralization_means_every_mode():
+    knobs, error = main.parse_mail_knobs("NEUTRALIZATION=")
+
+    assert error is None
+    assert knobs["NEUTRALIZATION"] == []
+
+
+def test_all_seven_knobs_travel_together():
+    body = (
+        "REGION=USA\nDELAY=1\nUNIVERSE=TOP3000\nTHEME_FIELD=model\n"
+        "SUB_CATEGORY=model-mlai-models\nDATASET=model109\n"
+        "NEUTRALIZATION=MARKET\n"
+    )
+    knobs, error = main.parse_mail_knobs(body)
+
+    assert error is None
+    assert knobs == {
+        "REGION": ["USA"],
+        "DELAY": [1],
+        "UNIVERSE": ["TOP3000"],
+        "THEME_FIELD": ["model"],
+        "SUB_CATEGORY": ["model-mlai-models"],
+        "DATASET": ["model109"],
+        "NEUTRALIZATION": ["MARKET"],
+    }
+
+
 def test_an_empty_region_is_kept_next_to_the_other_knobs():
     """The empty value does not swallow the lines that follow it."""
     body = "REGION=\nTHEME_FIELD=\nFIELD_COUNTS=2,3\nALPHA_COUNT=20\nWORKERS=8"

@@ -7,14 +7,22 @@ thường; `Re:` và `Fwd:` không kích hoạt.
 Thân mail có thể chứa các knob của run, mỗi dòng một `KEY=VALUE`:
 
     REGION=USA,EUR
+    DELAY=0,1
+    UNIVERSE=TOP3000
     THEME_FIELD=model
+    SUB_CATEGORY=model-mlai-models
+    DATASET=model109
+    NEUTRALIZATION=MARKET,INDUSTRY
     FIELD_COUNTS=2,3
     ALPHA_COUNT=20
     WORKERS=8
     MODE=theme
 
-`MODE=regular` bỏ qua `REGION` và `THEME_FIELD`: chạy mọi region, mọi
-category. `MODE=theme` (mặc định) làm theo hai knob đó.
+Bảy knob thu hẹp (REGION, DELAY, UNIVERSE, THEME_FIELD, SUB_CATEGORY,
+DATASET, NEUTRALIZATION) đều có cùng một nghĩa: **giá trị rỗng là "tất
+cả"**, giá trị có là "ép". `MODE=regular` bỏ qua cả bảy: chạy mọi
+region, mọi category, mọi neutralization. `MODE=theme` (mặc định) và
+`MODE=theme-regular` làm theo chúng.
 
 Chạy thử mà không gửi (mặc định):
 
@@ -87,13 +95,23 @@ def main():
                         help=f"dừng run đang chạy (subject {TRIGGER_STOP_SUBJECT})")
     parser.add_argument("--region", default=None,
                         help="REGION — region codes, phân tách bằng dấu phẩy")
+    parser.add_argument("--delay", default=None,
+                        help="DELAY — delay codes, phân tách bằng dấu phẩy")
+    parser.add_argument("--universe", default=None,
+                        help="UNIVERSE — universe names, phân tách bằng dấu phẩy")
     parser.add_argument("--theme-field", default=None,
                         help="THEME_FIELD — categoryid values, phân tách bằng dấu phẩy")
+    parser.add_argument("--sub-category", default=None,
+                        help="SUB_CATEGORY — subcategoryid values, phân tách bằng dấu phẩy")
+    parser.add_argument("--dataset", default=None,
+                        help="DATASET — datasetid values, phân tách bằng dấu phẩy")
+    parser.add_argument("--neutralization", default=None,
+                        help="NEUTRALIZATION — neutralization modes, phân tách bằng dấu phẩy")
     parser.add_argument("--mode", default=None,
                         choices=["theme", "regular", "theme-regular", "theme_regular"],
-                        help="MODE — theme: theo REGION/THEME_FIELD, ngưỡng 1.0; "
+                        help="MODE — theme: theo các knob thu hẹp, ngưỡng 1.0; "
                              "regular: mọi region, mọi category, ngưỡng của platform; "
-                             "theme-regular: theo REGION/THEME_FIELD, ngưỡng của platform")
+                             "theme-regular: theo các knob thu hẹp, ngưỡng của platform")
     parser.add_argument("--field-counts", default=None,
                         help="FIELD_COUNTS — số lá của expression, phân tách bằng dấu phẩy")
     parser.add_argument("--alpha-count", type=int, default=None,
@@ -112,8 +130,18 @@ def main():
     knobs = []
     if args.region:
         knobs.append(f"REGION={args.region}")
+    if args.delay:
+        knobs.append(f"DELAY={args.delay}")
+    if args.universe:
+        knobs.append(f"UNIVERSE={args.universe}")
     if args.theme_field:
         knobs.append(f"THEME_FIELD={args.theme_field}")
+    if args.sub_category:
+        knobs.append(f"SUB_CATEGORY={args.sub_category}")
+    if args.dataset:
+        knobs.append(f"DATASET={args.dataset}")
+    if args.neutralization:
+        knobs.append(f"NEUTRALIZATION={args.neutralization}")
     if args.mode:
         knobs.append(f"MODE={args.mode}")
     if args.field_counts:

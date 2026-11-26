@@ -21,6 +21,7 @@ Tài liệu **mô tả BRAIN**, không mô tả dự án. Nội dung ở đây l
 | [ace-simulation.md](platform/ace-simulation.md) | endpoint simulation, payload, 429, cách đo một alpha |
 | [all-operators.md](platform/all-operators.md) | bảng operator của platform |
 | [categoryid.md](platform/categoryid.md) | categoryid và cách lọc theo theme field |
+| [taxonomy.md](platform/taxonomy.md) | 3 tầng categoryid → subcategoryid → datasetid, độ phủ theo scope |
 | [data-description.md](platform/data-description.md) | cấu trúc dữ liệu, scope, catalog |
 | [Brain-Instruction-Code.md](platform/Brain-Instruction-Code.md) | đặc tả gốc của hệ thống tham khảo |
 
@@ -67,6 +68,7 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 | [next-direction.md](research/concept/next-direction.md) | hướng tiếp theo của dự án |
 | [data-field-sampling-open-questions.md](research/concept/data-field-sampling-open-questions.md) | bias field chưa ai dùng, phân phối mẫu, quyết định còn mở |
 | [notify-open-questions.md](research/concept/notify-open-questions.md) | các đề xuất của notify chưa làm |
+| [problem-pa-silent-run.md](research/concept/problem-pa-silent-run.md) | **P.A** — run chết im lặng khi knob hẹp; ba mức im lặng và quyết định đã chốt |
 | [multi-simulation-open-questions.md](research/concept/multi-simulation-open-questions.md) | có dùng multi-simulation không, và đổi thiết kế gì |
 | [session-renewal-ladder.md](research/concept/session-renewal-ladder.md) | ý tưởng của operator về thang gia hạn session, đối chiếu với code |
 

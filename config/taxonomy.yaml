@@ -1,0 +1,720 @@
+# The taxonomy of the BRAIN data catalog: category, subcategory, dataset.
+#
+# A snapshot of what the platform holds, like `config/scopes.yaml` is a
+# snapshot of the scopes it accepts. The three levels nest strictly:
+# every subcategory belongs to exactly one category (its id is prefixed
+# with it) and every dataset belongs to exactly one subcategory.
+#
+# The lists are the values a trigger may name: `THEME_FIELD` (a
+# category), `SUB_CATEGORY` (a subcategory) and `DATASET` (a dataset).
+# A name that is not in this file is refused, because the run would fail
+# hours later, inside the platform.
+#
+# Fetched: 2026-11-26T15:16:39+00:00
+#
+# Measured on the local catalog cache: 41 scopes, 16 categories,
+# 40 subcategories, 297 datasets.
+
+counts:
+  categories: 16
+  subcategories: 40
+  datasets: 297
+
+# Every category, with the subcategories it holds.
+categories:
+  analyst:
+    - analyst-analyst-estimates
+    - analyst-crowdsourced-estimates
+    - analyst-esg
+  earnings:
+    - earnings-earnings-estimates
+  fundamental:
+    - fundamental-footnotes
+    - fundamental-fundamental-data
+    - fundamental-fundamental-models
+  imbalance:
+    - imbalance-imbalance-models
+  insiders:
+    - insiders-insider-data
+  institutions:
+    - institutions-ownership-models
+  macro:
+    - macro-macroeconomic-activities
+  model:
+    - model-estimates-models
+    - model-mlai-models
+    - model-nlp-models
+    - model-reversion-models
+    - model-revisions-models
+    - model-risk-based-models
+    - model-risk-models
+    - model-sentiment
+    - model-technical-models
+    - model-valuation-models
+    - model-volatility-models
+  news:
+    - news-news
+    - news-news-sentiment
+  option:
+    - option-option
+    - option-option-analytics
+    - option-option-volatility
+  other:
+    - other-aiml-data
+    - other-analyst-models
+    - other-dividend-models
+    - other-employee-data
+    - other-etf-models
+    - other-event-data
+  pv:
+    - pv-price-volume
+    - pv-relationship
+  risk:
+    - risk-risk-factors
+    - risk-risk-models
+  sentiment:
+    - sentiment-sentiment
+  shortinterest:
+    - shortinterest-short-sale-models
+  socialmedia:
+    - socialmedia-social-media
+
+# Every subcategory, with the datasets it holds.
+subcategories:
+  analyst-analyst-estimates:
+    - analyst10
+    - analyst14
+    - analyst15
+    - analyst4
+    - analyst45
+    - analyst48
+    - analyst49
+    - analyst69
+    - analyst7
+    - analyst8
+    - analyst82
+    - analyst9
+    - analyst_base_ref
+    - analyst_consensus
+    - analyst_factor_signals
+    - biasfree_analyst
+    - model211
+  analyst-crowdsourced-estimates:
+    - analyst16
+    - analyst44
+    - analyst47
+  analyst-esg:
+    - analyst11
+    - analyst39
+  earnings-earnings-estimates:
+    - earnings3
+    - earnings4
+    - earnings7
+    - earnings_chart_dl
+  fundamental-footnotes:
+    - fundamental2
+  fundamental-fundamental-data:
+    - fundamental110
+    - fundamental13
+    - fundamental17
+    - fundamental23
+    - fundamental27
+    - fundamental3
+    - fundamental4
+    - fundamental5
+    - fundamental6
+    - fundamental69
+    - fundamental7
+    - fundamental72
+    - fundamental86
+    - fundamental89
+    - fundamental93
+    - fundamental94
+    - model56
+    - other395
+    - other452
+    - other466
+  fundamental-fundamental-models:
+    - fundamental1
+    - fundamental21
+    - fundamental35
+    - fundamental44
+    - fundamental90
+    - fundamental91
+    - other401
+    - other416
+  imbalance-imbalance-models:
+    - imbalance5
+  insiders-insider-data:
+    - board_gov_stats
+    - insider_agg_matrix
+    - insiders3
+    - insiders4
+    - insiders5
+  institutions-ownership-models:
+    - fund_holdings_panel
+    - institutions18
+    - institutions20
+    - institutions6
+  macro-macroeconomic-activities:
+    - macro10
+    - macro27
+    - macro38
+    - macro4
+    - macro63
+    - other551
+  model-estimates-models:
+    - forward_beta_risk
+    - global_seasonal_model
+    - macro_equity_signals
+    - model106
+    - model169
+    - model170
+    - model238
+    - model239
+    - model262
+    - model29
+    - model291
+    - model30
+    - model307
+    - model313
+    - model33
+    - model354
+    - other432
+    - quant_factor_lib
+    - shortinterest6
+    - shortinterest7
+  model-mlai-models:
+    - ai_equity_alpha
+    - ai_factor_transfer
+    - analyst_chart_cnn
+    - analyst_earnings_ibes
+    - chart_cnn_alpha
+    - event_stock_model
+    - model110
+    - model138
+    - model140
+    - model165
+    - model227
+    - model250
+    - model252
+    - model264
+    - other176
+    - other460
+    - predictive_starmine
+  model-nlp-models:
+    - model257
+    - model32
+    - model37
+    - other351
+    - other510
+  model-reversion-models:
+    - analyst_revision_horizons
+    - option_horizon_decomp
+  model-revisions-models:
+    - model25
+    - model26
+    - model27
+  model-risk-based-models:
+    - model139
+    - model28
+    - model36
+    - model50
+    - model53
+    - risk82
+  model-risk-models:
+    - model23
+    - model51
+  model-sentiment:
+    - behavioral_signals
+    - model68
+  model-technical-models:
+    - model10
+    - model135
+    - model144
+    - model207
+    - model242
+    - model77
+    - option_chart_model
+    - other54
+    - price_signal_dl
+    - pv_tech_indicators
+    - tech_chart_model
+  model-valuation-models:
+    - model109
+    - model14
+    - model16
+    - model175
+    - model243
+    - model31
+    - model38
+    - model39
+    - model57
+    - other72
+  model-volatility-models:
+    - expected_move
+  news-news:
+    - event_return_model
+    - news104
+    - news12
+    - news17
+    - news21
+    - news22
+    - news23
+    - news29
+    - news31
+    - news38
+    - news7
+    - news73
+    - news76
+    - other7
+  news-news-sentiment:
+    - news18
+    - news20
+    - news3
+    - news36
+    - news46
+    - news48
+    - news5
+    - news50
+    - news54
+    - news59
+    - news79
+    - news81
+    - news83
+    - news84
+    - news85
+    - news97
+  option-option:
+    - option3
+  option-option-analytics:
+    - option40
+    - option9
+    - order_flow_imb
+  option-option-volatility:
+    - option6
+    - option8
+  other-aiml-data:
+    - acquisition_model
+    - ai_news_scores
+    - dl_riskfree_returns
+    - earningscall_embed
+    - earningscall_sentiment
+    - event_relation
+    - finnews_nlp_scores
+    - forum_sentiment
+    - mmp_nlp_sentiment
+    - news_sentiment_dl
+    - news_sentiment_enriched
+    - news_sentiment_nlp
+    - nlp_news_scores
+    - other315
+    - other327
+    - other455
+    - other476
+    - other479
+    - other566
+    - other596
+    - other685
+    - other696
+    - search_interest
+    - search_sentiment_cn
+    - stock_cluster_dl
+    - stock_search_trends
+    - techindi_model
+  other-analyst-models:
+    - other370
+    - other496
+    - other623
+  other-dividend-models:
+    - china_stock_funda
+    - other323
+    - other532
+    - other545
+  other-employee-data:
+    - other580
+    - other592
+    - other635
+  other-etf-models:
+    - other546
+    - other561
+  other-event-data:
+    - equity_forum_data
+    - event_sentiment_signals
+    - insider_feats
+    - insider_matrix
+    - insider_trx_matrix
+    - market_news_sent
+    - other128
+    - other143
+    - other165
+    - other296
+    - other384
+    - other715
+    - other78
+  pv-price-volume:
+    - dl_volume_pred
+    - intraday_pv_feats
+    - pv1
+    - pv103
+    - pv104
+    - pv106
+    - pv115
+    - pv14
+    - pv17
+    - pv173
+    - pv20
+    - pv25
+    - pv27
+    - pv29
+    - pv3
+    - pv30
+    - pv37
+    - pv47
+    - pv48
+    - pv63
+    - pv64
+    - pv98
+  pv-relationship:
+    - chart_model_alpha
+    - chart_return_model
+    - continuation_score
+    - pattern_scores
+    - pv13
+    - pv149
+    - pv52
+    - pv70
+  risk-risk-factors:
+    - risk70
+    - risk71
+    - risk72
+  risk-risk-models:
+    - mfm_model_output
+    - risk59
+    - risk60
+    - risk62
+    - risk65
+    - risk66
+    - risk68
+    - risk88
+  sentiment-sentiment:
+    - news_sentiment_transfer
+    - news_transformer_scores
+    - other553
+    - sentiment21
+    - sentiment22
+    - sentiment23
+    - sentiment27
+  shortinterest-short-sale-models:
+    - short_interest_pred
+    - shortinterest29
+    - shortinterest3
+    - shortinterest38
+    - shortinterest43
+    - shortinterest5
+    - us_short_sale
+  socialmedia-social-media:
+    - socialmedia12
+    - socialmedia5
+    - socialmedia8
+    - twitter_sentiment_l2
+
+# Every dataset, with the subcategory it belongs to.
+datasets:
+  acquisition_model: other-aiml-data
+  ai_equity_alpha: model-mlai-models
+  ai_factor_transfer: model-mlai-models
+  ai_news_scores: other-aiml-data
+  analyst10: analyst-analyst-estimates
+  analyst11: analyst-esg
+  analyst14: analyst-analyst-estimates
+  analyst15: analyst-analyst-estimates
+  analyst16: analyst-crowdsourced-estimates
+  analyst39: analyst-esg
+  analyst4: analyst-analyst-estimates
+  analyst44: analyst-crowdsourced-estimates
+  analyst45: analyst-analyst-estimates
+  analyst47: analyst-crowdsourced-estimates
+  analyst48: analyst-analyst-estimates
+  analyst49: analyst-analyst-estimates
+  analyst69: analyst-analyst-estimates
+  analyst7: analyst-analyst-estimates
+  analyst8: analyst-analyst-estimates
+  analyst82: analyst-analyst-estimates
+  analyst9: analyst-analyst-estimates
+  analyst_base_ref: analyst-analyst-estimates
+  analyst_chart_cnn: model-mlai-models
+  analyst_consensus: analyst-analyst-estimates
+  analyst_earnings_ibes: model-mlai-models
+  analyst_factor_signals: analyst-analyst-estimates
+  analyst_revision_horizons: model-reversion-models
+  behavioral_signals: model-sentiment
+  biasfree_analyst: analyst-analyst-estimates
+  board_gov_stats: insiders-insider-data
+  chart_cnn_alpha: model-mlai-models
+  chart_model_alpha: pv-relationship
+  chart_return_model: pv-relationship
+  china_stock_funda: other-dividend-models
+  continuation_score: pv-relationship
+  dl_riskfree_returns: other-aiml-data
+  dl_volume_pred: pv-price-volume
+  earnings3: earnings-earnings-estimates
+  earnings4: earnings-earnings-estimates
+  earnings7: earnings-earnings-estimates
+  earnings_chart_dl: earnings-earnings-estimates
+  earningscall_embed: other-aiml-data
+  earningscall_sentiment: other-aiml-data
+  equity_forum_data: other-event-data
+  event_relation: other-aiml-data
+  event_return_model: news-news
+  event_sentiment_signals: other-event-data
+  event_stock_model: model-mlai-models
+  expected_move: model-volatility-models
+  finnews_nlp_scores: other-aiml-data
+  forum_sentiment: other-aiml-data
+  forward_beta_risk: model-estimates-models
+  fund_holdings_panel: institutions-ownership-models
+  fundamental1: fundamental-fundamental-models
+  fundamental110: fundamental-fundamental-data
+  fundamental13: fundamental-fundamental-data
+  fundamental17: fundamental-fundamental-data
+  fundamental2: fundamental-footnotes
+  fundamental21: fundamental-fundamental-models
+  fundamental23: fundamental-fundamental-data
+  fundamental27: fundamental-fundamental-data
+  fundamental3: fundamental-fundamental-data
+  fundamental35: fundamental-fundamental-models
+  fundamental4: fundamental-fundamental-data
+  fundamental44: fundamental-fundamental-models
+  fundamental5: fundamental-fundamental-data
+  fundamental6: fundamental-fundamental-data
+  fundamental69: fundamental-fundamental-data
+  fundamental7: fundamental-fundamental-data
+  fundamental72: fundamental-fundamental-data
+  fundamental86: fundamental-fundamental-data
+  fundamental89: fundamental-fundamental-data
+  fundamental90: fundamental-fundamental-models
+  fundamental91: fundamental-fundamental-models
+  fundamental93: fundamental-fundamental-data
+  fundamental94: fundamental-fundamental-data
+  global_seasonal_model: model-estimates-models
+  imbalance5: imbalance-imbalance-models
+  insider_agg_matrix: insiders-insider-data
+  insider_feats: other-event-data
+  insider_matrix: other-event-data
+  insider_trx_matrix: other-event-data
+  insiders3: insiders-insider-data
+  insiders4: insiders-insider-data
+  insiders5: insiders-insider-data
+  institutions18: institutions-ownership-models
+  institutions20: institutions-ownership-models
+  institutions6: institutions-ownership-models
+  intraday_pv_feats: pv-price-volume
+  macro10: macro-macroeconomic-activities
+  macro27: macro-macroeconomic-activities
+  macro38: macro-macroeconomic-activities
+  macro4: macro-macroeconomic-activities
+  macro63: macro-macroeconomic-activities
+  macro_equity_signals: model-estimates-models
+  market_news_sent: other-event-data
+  mfm_model_output: risk-risk-models
+  mmp_nlp_sentiment: other-aiml-data
+  model10: model-technical-models
+  model106: model-estimates-models
+  model109: model-valuation-models
+  model110: model-mlai-models
+  model135: model-technical-models
+  model138: model-mlai-models
+  model139: model-risk-based-models
+  model14: model-valuation-models
+  model140: model-mlai-models
+  model144: model-technical-models
+  model16: model-valuation-models
+  model165: model-mlai-models
+  model169: model-estimates-models
+  model170: model-estimates-models
+  model175: model-valuation-models
+  model207: model-technical-models
+  model211: analyst-analyst-estimates
+  model227: model-mlai-models
+  model23: model-risk-models
+  model238: model-estimates-models
+  model239: model-estimates-models
+  model242: model-technical-models
+  model243: model-valuation-models
+  model25: model-revisions-models
+  model250: model-mlai-models
+  model252: model-mlai-models
+  model257: model-nlp-models
+  model26: model-revisions-models
+  model262: model-estimates-models
+  model264: model-mlai-models
+  model27: model-revisions-models
+  model28: model-risk-based-models
+  model29: model-estimates-models
+  model291: model-estimates-models
+  model30: model-estimates-models
+  model307: model-estimates-models
+  model31: model-valuation-models
+  model313: model-estimates-models
+  model32: model-nlp-models
+  model33: model-estimates-models
+  model354: model-estimates-models
+  model36: model-risk-based-models
+  model37: model-nlp-models
+  model38: model-valuation-models
+  model39: model-valuation-models
+  model50: model-risk-based-models
+  model51: model-risk-models
+  model53: model-risk-based-models
+  model56: fundamental-fundamental-data
+  model57: model-valuation-models
+  model68: model-sentiment
+  model77: model-technical-models
+  news104: news-news
+  news12: news-news
+  news17: news-news
+  news18: news-news-sentiment
+  news20: news-news-sentiment
+  news21: news-news
+  news22: news-news
+  news23: news-news
+  news29: news-news
+  news3: news-news-sentiment
+  news31: news-news
+  news36: news-news-sentiment
+  news38: news-news
+  news46: news-news-sentiment
+  news48: news-news-sentiment
+  news5: news-news-sentiment
+  news50: news-news-sentiment
+  news54: news-news-sentiment
+  news59: news-news-sentiment
+  news7: news-news
+  news73: news-news
+  news76: news-news
+  news79: news-news-sentiment
+  news81: news-news-sentiment
+  news83: news-news-sentiment
+  news84: news-news-sentiment
+  news85: news-news-sentiment
+  news97: news-news-sentiment
+  news_sentiment_dl: other-aiml-data
+  news_sentiment_enriched: other-aiml-data
+  news_sentiment_nlp: other-aiml-data
+  news_sentiment_transfer: sentiment-sentiment
+  news_transformer_scores: sentiment-sentiment
+  nlp_news_scores: other-aiml-data
+  option3: option-option
+  option40: option-option-analytics
+  option6: option-option-volatility
+  option8: option-option-volatility
+  option9: option-option-analytics
+  option_chart_model: model-technical-models
+  option_horizon_decomp: model-reversion-models
+  order_flow_imb: option-option-analytics
+  other128: other-event-data
+  other143: other-event-data
+  other165: other-event-data
+  other176: model-mlai-models
+  other296: other-event-data
+  other315: other-aiml-data
+  other323: other-dividend-models
+  other327: other-aiml-data
+  other351: model-nlp-models
+  other370: other-analyst-models
+  other384: other-event-data
+  other395: fundamental-fundamental-data
+  other401: fundamental-fundamental-models
+  other416: fundamental-fundamental-models
+  other432: model-estimates-models
+  other452: fundamental-fundamental-data
+  other455: other-aiml-data
+  other460: model-mlai-models
+  other466: fundamental-fundamental-data
+  other476: other-aiml-data
+  other479: other-aiml-data
+  other496: other-analyst-models
+  other510: model-nlp-models
+  other532: other-dividend-models
+  other54: model-technical-models
+  other545: other-dividend-models
+  other546: other-etf-models
+  other551: macro-macroeconomic-activities
+  other553: sentiment-sentiment
+  other561: other-etf-models
+  other566: other-aiml-data
+  other580: other-employee-data
+  other592: other-employee-data
+  other596: other-aiml-data
+  other623: other-analyst-models
+  other635: other-employee-data
+  other685: other-aiml-data
+  other696: other-aiml-data
+  other7: news-news
+  other715: other-event-data
+  other72: model-valuation-models
+  other78: other-event-data
+  pattern_scores: pv-relationship
+  predictive_starmine: model-mlai-models
+  price_signal_dl: model-technical-models
+  pv1: pv-price-volume
+  pv103: pv-price-volume
+  pv104: pv-price-volume
+  pv106: pv-price-volume
+  pv115: pv-price-volume
+  pv13: pv-relationship
+  pv14: pv-price-volume
+  pv149: pv-relationship
+  pv17: pv-price-volume
+  pv173: pv-price-volume
+  pv20: pv-price-volume
+  pv25: pv-price-volume
+  pv27: pv-price-volume
+  pv29: pv-price-volume
+  pv3: pv-price-volume
+  pv30: pv-price-volume
+  pv37: pv-price-volume
+  pv47: pv-price-volume
+  pv48: pv-price-volume
+  pv52: pv-relationship
+  pv63: pv-price-volume
+  pv64: pv-price-volume
+  pv70: pv-relationship
+  pv98: pv-price-volume
+  pv_tech_indicators: model-technical-models
+  quant_factor_lib: model-estimates-models
+  risk59: risk-risk-models
+  risk60: risk-risk-models
+  risk62: risk-risk-models
+  risk65: risk-risk-models
+  risk66: risk-risk-models
+  risk68: risk-risk-models
+  risk70: risk-risk-factors
+  risk71: risk-risk-factors
+  risk72: risk-risk-factors
+  risk82: model-risk-based-models
+  risk88: risk-risk-models
+  search_interest: other-aiml-data
+  search_sentiment_cn: other-aiml-data
+  sentiment21: sentiment-sentiment
+  sentiment22: sentiment-sentiment
+  sentiment23: sentiment-sentiment
+  sentiment27: sentiment-sentiment
+  short_interest_pred: shortinterest-short-sale-models
+  shortinterest29: shortinterest-short-sale-models
+  shortinterest3: shortinterest-short-sale-models
+  shortinterest38: shortinterest-short-sale-models
+  shortinterest43: shortinterest-short-sale-models
+  shortinterest5: shortinterest-short-sale-models
+  shortinterest6: model-estimates-models
+  shortinterest7: model-estimates-models
+  socialmedia12: socialmedia-social-media
+  socialmedia5: socialmedia-social-media
+  socialmedia8: socialmedia-social-media
+  stock_cluster_dl: other-aiml-data
+  stock_search_trends: other-aiml-data
+  tech_chart_model: model-technical-models
+  techindi_model: other-aiml-data
+  twitter_sentiment_l2: socialmedia-social-media
+  us_short_sale: shortinterest-short-sale-models

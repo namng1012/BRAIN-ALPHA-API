@@ -4517,3 +4517,154 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 **Impact on reported results:** Không đổi số đo, không đổi số login (reminder vẫn 0 login). Đổi **số mail**: mỗi inquiry đã xác minh ⇒ **1 mail** thay vì **3 mail**. Mỗi inquiry **không** xác minh ⇒ vẫn **3 mail** (đúng mục đích của reminder).
 
 **Sentiment:** 8 — sửa đúng nguyên nhân, có test offline chứng minh cả hai nhánh (đã xác minh / chưa xác minh), và hành vi cũ của test cũ **không** bị đổi.
+
+## 2026-11-26T13:41:03Z | methodology | score: 7
+
+**Decision:** (CHƯA CODE — đánh giá) Định nghĩa ngữ nghĩa của 2 knob mới `DELAY` và `UNIVERSE` theo **cùng một hợp đồng** với `REGION`: rỗng = wildcard (không lọc), không rỗng = **giao của các filter**, và một filter không khớp được với bất kỳ scope nào trong vùng đang lọc ⇒ **pool rỗng ⇒ `ValueError` ngay lúc dựng pool** (không fallback, không âm thầm rút bỏ filter).
+
+**Alternatives considered:**
+- Fallback im lặng (bỏ filter không khớp, rút scope hợp lệ khác): rejected — lặp lại đúng lỗi của `THEME_FIELD` đã biết: "cặp không khớp ⇒ run ra 0 alpha (không crash, không tốn quota)" (`Docs/system/notify.md` §13). Người vận hành không biết vì sao run rỗng.
+- Validate từng giá trị độc lập (`DELAY=0` hợp lệ vì USA có D0): rejected — `DELAY`/`UNIVERSE` **không** có namespace toàn cục độc lập; tính hợp lệ phụ thuộc `REGION`. Validate theo *giao* mới đúng.
+- `UNIVERSE` là danh sách "tên universe toàn cục" như `THEME_FIELD`: rejected — 12/17 tên universe chỉ thuộc **một** region (`TOP2000U`→CHN, `TOPCS1600`→EUR, `TOPSP500`→USA, `TOPDIV3000`→GLB…), nên coi nó là namespace toàn cục sẽ tạo ra filter luôn rỗng với 5 region.
+
+**Rationale:** Taxonomy đo từ `config/scopes.yaml` (17 pair, 17 tên universe, 41 scope hợp lệ):
+- Delay theo region: `AMR/CHN/DEU/EUR/GBR/USA` = [0,1]; `ASI/GLB/HKG/IND/KOR` = **[1]**.
+- `UNIVERSE` là **tên phụ thuộc region**: `TOP3000` ở cả GLB và USA nhưng là 2 thị trường khác nhau; `TOP500` ở 5 region.
+⇒ `REGION` là filter **tầng trên**; `DELAY` là filter tầng giữa; `UNIVERSE` là filter tầng dưới. Giao của 3 tầng mới là tập scope hợp lệ.
+
+**Impact on reported results:** Nếu triển khai, phân bổ scope của mọi run sẽ đổi (pool nhỏ hơn ⇒ mỗi alpha dễ rơi vào scope ít field hơn ⇒ nhiều alpha bị skip hơn). Ngưỡng sharpe **không** đổi (mode quyết định ngưỡng, không phải knob). Nhánh kết quả `potential_D0/D1` không đổi tên.
+
+**Sentiment:** 7 — chưa có code, nhưng hợp đồng ngữ nghĩa được chốt trước khi viết để tránh "code trước, nghĩa sau".
+
+## 2026-11-26T14:10:36Z | methodology | score: 8
+
+**Decision:** (CHƯA CODE — đánh giá) Xác nhận `THEME_FIELD` **là** `categoryid` (tầng 4 của cây phân loại), và `subcategoryid` là **tầng 5**, `datasetid` là **tầng 6**; `fieldid` là **lá** (tầng 7), không phải một "tầng" nữa. Đồng thời: `subcategoryid` **không** phải namespace phẳng như `categoryid` — nó phụ thuộc scope.
+
+**Alternatives considered:**
+- Xem `fieldid` là "tầng thứ 6" (như đề xuất của user): rejected — `fieldid` là **lá** của cây, không phải một node của phân loại. Không có "bộ fieldid" nào để lọc theo (một fieldid = đúng một field). Lọc theo `fieldid` chỉ có nghĩa là chỉ định đúng những field đó, tức là **thay thế** draw chứ không **giới hạn** nó.
+- Xem `datasetid` là tầng 6 và `fieldid` là tầng 7 (thêm 1 tầng nữa): rejected — không có node "field" trong phân loại; `/data-fields` là *payload* của field, mỗi field mang context của dataset nó thuộc về.
+
+**Đo (cache 41 scope, 520 065 dòng field, 2026-11-26):**
+- Cây phân loại là **cây nghiêm**: `datasetid` không bao giờ nằm dưới >1 `categoryid` (0/297). `subcategoryid` không bao giờ nằm dưới >1 `categoryid` (0/40) — **toàn cục**, khác `universe`.
+- `subcategoryid` **luôn** có tiền tố `<categoryid>-` (520 065/520 065 dòng) ⇒ tên nó tự chứa tầng cha.
+- Phạm vi: 16 `categoryid` / 40 `subcategoryid` / 297 `datasetid` toàn cục.
+- Nhưng **theo scope**: chỉ **1** subcategory (`news-news`) có mặt ở **mọi** scope; 27/40 ở ≥50% scope. Và **895/998** cặp (subcategory, scope) là **partial** ⇒ một subcategory có mặt trong scope A chưa chắc có mặt trong scope B.
+
+**Rationale:** Ba tầng filter có **tính chất khác nhau**, không phải cùng một loại:
+| tầng | ví dụ | không gian tên | phụ thuộc scope? |
+|---|---|---|---|
+| 4 `categoryid` | `model`, `pv` | **phẳng, 16 tên** | có (4/16 ở mọi scope) |
+| 5 `subcategoryid` | `model-mlai-models` | **phẳng, 40 tên**, tự chứa cha | **mạnh** (1/40 ở mọi scope) |
+| 6 `datasetid` | `model109` | phẳng, 297 tên | rất mạnh (1–38 scope/dataset) |
+
+⇒ `THEME_FIELD` (tầng 4) hợp đồng "rỗng = wildcard" là hợp lý vì `categoryid` là namespace phẳng. `subcategoryid` **cũng** phẳng — nhưng vì mỗi tên tự mang tiền tố cha, một `subcategoryid` mà scope không có ⇒ **raise sớm** (như `_check_theme_field` đang làm), chứ không phải "im lặng không khớp".
+
+**Impact on reported results:** Nếu thêm knob tầng 5 (`SUB_CATEGORY`) và tầng 6 (`DATASET`), phân bổ field của run đổi ⇒ phải nêu rõ trong báo cáo. `THEME_FIELD` không đổi hành vi.
+
+**Sentiment:** 8 — đo được bằng chứng cho từng khẳng định (cây nghiêm, tiền tố, độ phủ theo scope), và nó chỉ ra một asymmetry quan trọng: `categoryid` phẳng ở mức *tên* nhưng **không** phẳng ở mức *phạm vi scope* — nên "validate từng giá trị độc lập" vẫn là hợp đồng đúng cho tầng 4/5, còn "giao" mới đúng cho tầng scope (region/delay/universe).
+
+## 2026-11-26T14:10:36Z | methodology | score: 7
+
+**Decision:** Phân tầng filter của run nên theo **độ sâu của cây**, và mỗi tầng có một hợp đồng riêng. Đề xuất 3 tầng lọc field (thêm vào `THEME_FIELD`): `SUB_CATEGORY` (tầng 5) và `DATASET` (tầng 6) — nhưng **chỉ khi** có nhu cầu thực nghiệm; `THEME_FIELD` (tầng 4) đã đủ cho "đào một chủ đề".
+
+**Alternatives considered:**
+- Gộp `SUB_CATEGORY` + `DATASET` vào một knob `THEME_FIELD` nhiều tầng (giá trị là `model` hoặc `model-mlai-models` hoặc `model109`): rejected — phá vỡ hợp đồng "rỗng = wildcard" (một knob rỗng sẽ không còn nghĩa là "mọi thứ"), và làm tầng lọc mơ hồ: `model` là cha của `model-mlai-models`, nên `THEME_FIELD=model,model-mlai-models` có nghĩa gì?
+- Chỉ thêm `DATASET` (bỏ qua tầng 5): rejected — `datasetid` là tầng quá hẹp (1–38 scope/dataset); lọc theo nó gần như chỉ định field, mất tính "chủ đề".
+- Có `SUB_CATEGORY` nhưng không có `DATASET`: **đây là phương án hợp lý nhất** — tầng 5 là "chủ đề con" đủ hẹp để là một chủ đề, và 40 tên là namespace phẳng.
+
+**Rationale:** `categoryid` đã rất thô (`model` = 7891+ field, 11 subcategory, 79 dataset). `subcategoryid` là mức chi tiết đúng: trung bình ~1000 field/subcategory ở scope lớn, và tên tự mang cha nên lọc theo nó **không cần biết `THEME_FIELD`** (nhưng nên kiểm tra nhất quán cha-con, nếu không thì `SUB_CATEGORY=model-mlai-models` + `THEME_FIELD=pv` là mâu thuẫn).
+
+**Impact on reported results:** Chưa có. Đề xuất, chưa triển khai.
+
+**Sentiment:** 7 — đề xuất có căn cứ đo, nhưng đề xuất thêm knob thì tốn phạm vi mà chưa có nhu cầu thực nghiệm chứng minh.
+
+## 2026-11-26T14:21:56Z | methodology | score: 7
+
+**Decision:** Bác bỏ "tầng `themes`" và "tầng 7 = Neutralize". Cả hai đều **không phải tầng của cây phân loại field**.
+
+**Lý do bác `themes`:** cột `themes` của `/data-fields` và `/data-sets` đã được **đo**: rỗng 100% (57 356/57 356 dòng MATRIX của `USA/delay1/TOP3000`) → vô dụng, nên `fetch_scope` **cố ý không giữ** nó (`Docs/research/concept/next-direction.md` §2, bảng "Cột bị bỏ"). Tôi đã đọc `Docs/platform/data-description.md` (chỉ liệt kê tên cột) mà **không** đọc tới nơi đo nó ⇒ đã đưa ra một "tầng 7" trên cơ sở tên cột chứ không phải dữ liệu. **Sai của tôi.**
+
+**Lý do bác "Neutralize = tầng 7":** `neutralization` không thuộc cây phân loại field. Nó là **setting đo** (cùng hạng với `decay`, `truncation`), **rút per-alpha** từ `NEUTRALIZATION_WEIGHTS` đã đo trên archive, và **không** lọc field nào. Ba lý do cụ thể:
+1. **Khác hạng:** region/delay/universe/category/subcategory/dataset/field đều là *cái được chọn*; neutralization là *cách đo alpha đã chọn*.
+2. **Không phải filter:** không có "trường neutralization" nào để lọc — nó không thu hẹp tập field.
+3. **Đã có cơ chế riêng và đã đo:** `NEUTRALIZATION_WEIGHTS` (11 mode, weight 2–6) là kết quả đo trên archive 777 alpha, không phải lựa chọn mặc định.
+
+**Alternatives considered:**
+- Gọi `neutralization` là "tầng 7" của scope: rejected — scope là *điều kiện đo* của alpha (region+delay phải khớp để gom multi), còn neutralization là *tham số đo*; trộn hai loại làm mất ranh giới "cái gì được chọn" vs "cái gì đo".
+- Đưa `neutralization` vào `scope_pool` như một tầng của cây: rejected — nó **không thu hẹp** pool: mọi scope đều nhận được mọi neutralization hợp lệ ⇒ thêm nó vào pool là thêm một node không lọc gì.
+- Thêm knob `NEUTRALIZATION` (list) cho phép ép giá trị: khả thi về kỹ thuật, nhưng đây là **feature mới**, không phải "tầng" của cây — và nó sẽ làm thay đổi hành vi draw của mọi run (mất trọng số đã đo). Cần user duyệt riêng.
+
+**Impact on reported results:** Không đổi gì — đây là phân tích, không code.
+
+**Sentiment:** 7 — sửa được một lỗi của chính mình (đọc tên cột thay vì đọc phép đo), và phân biệt được "tầng của cây" với "tham số đo".
+
+## 2026-11-26T14:21:56Z | code-technique | score: 8
+
+**Where:** `Docs/research/concept/next-direction.md` §2 (bảng "Cột bị bỏ"), `Docs/platform/data-description.md` §2.1
+
+**Pattern:** Khi một tài liệu **liệt kê** tên cột của API và một tài liệu khác **đo** cột đó, thì tài liệu đo là nguồn sự thật. Cột bị loại khỏi cache không phải vì nó không tồn tại, mà vì **nó rỗng**.
+
+**Why:** Tôi đã đọc `Docs/platform/data-description.md` (liệt kê `themes` trong 19 cột của `/data-fields`) và kết luận đây là "tầng phân loại thứ 7" của platform — trong khi `Docs/research/concept/next-direction.md` §2 đã đo: `themes` **rỗng 100%** (57 356/57 356) nên `fetch_scope` cố ý không giữ. Tên cột trong danh sách **không** nói được cột đó có dữ liệu hay không.
+
+**Reusable in:** mọi lần đề xuất thêm một chiều phân loại mới: kiểm tra cột đó **có dữ liệu không** trước khi xây cây trên nó. Và khi đọc `Docs/platform/`, luôn đối chiếu với `Docs/research/` — tài liệu research có các phép đo, tài liệu platform chỉ có mô tả API.
+
+**Sentiment:** 8 — lỗi này chỉ lộ ra khi đọc **hai** tài liệu; đọc một tài liệu thôi thì rất dễ đoán sai.
+
+## 2026-11-26T14:57:24Z | methodology | score: 8
+
+**Decision:** Bộ lọc 6 tầng + 1 knob setting cho run, với ngữ nghĩa **thống nhất**: `[]` = ALL (wildcard, không thu hẹp), non-empty = FORCE (ép). Tầng scope (1-3) lọc *trên scope triple* trước khi draw; tầng catalog (4-6) lọc *trên row field* lúc draw. Knob chỉ có tác dụng dưới `MODE=theme` và `MODE=theme-regular`; dưới `MODE=regular` cả 7 knob bị xoá về `[]`.
+
+**Quyết định của operator (đã chốt, 2026-11-26):**
+1. **Chính sách lỗi = RAISE.** Filter rỗng ở scope đang rút ⇒ raise, run chết. Giữ đúng tinh thần `_check_theme_field` hiện tại.
+2. **`NEUTRALIZATION` ép ĐỀU** trên tập mode được nêu (1:1), **không** giữ trọng số tương đối đã đo trong `NEUTRALIZATION_WEIGHTS`.
+3. **Nguồn 40 `subcategoryid` + 297 `datasetid` = snapshot `config/taxonomy.yaml`** (+ `Docs/platform/taxonomy.md`), theo đúng tiền lệ `config/scopes.yaml`.
+4. **Tên knob = `NEUTRALIZATION`** (khớp tên trường `settings.neutralization` của platform), không phải `NEUTRALIZE`.
+
+**Alternatives considered:**
+- Chính sách lỗi **skip scope + báo cáo** (thay vì raise) — rejected: operator chọn raise; lý do ủng hộ là "đừng giấu mất một scope không phù hợp", nhưng quyết định là của operator và raise là hành vi hiện tại.
+- `NEUTRALIZATION` ép **theo trọng số tương đối đã đo** (MARKET 6, INDUSTRY 3 ⇒ 2:1) — rejected: operator chọn đều, để "test N mode này" có phân phối 1:1 dễ nói.
+- **Hardcode** 40+297 id trong `Functions/trigger/knobs.py` — rejected: 297 dòng hằng số phải cập nhật mỗi lần platform thêm dataset.
+- **Đọc từ cache lúc runtime** — rejected: chậm (~4 s đọc 123 archive) và clone mới không có cache ⇒ không validate được.
+- Đổi tên `THEME_FIELD` → `CATEGORY` cho đúng nghĩa tầng 4 — rejected: tên đã chạy thật, đã có alias `THEME`, đã có trong mail template và `Docs/`; đổi tên là đổi contract của mail trigger.
+
+**Rationale:** Ngữ nghĩa `[]` = ALL cho cả 7 knob là điều kiện để "ép" có nghĩa: một knob rỗng không bao giờ làm mất gì, còn knob có giá trị là yêu cầu tường minh. Mode là quyết định về run, nên nó outrank knob ⇒ `apply_mode` xoá cả 7 knob dưới `regular`. Về khoa học: **ép `NEUTRALIZATION` không chỉ là lọc** mà là **đổi chế độ thực nghiệm** — nó bỏ tính đa dạng setting per-alpha mà `NEUTRALIZATION_WEIGHTS` (đo trên archive 777 alpha) được tối ưu trên đó. Phải ghi rõ điều này trong `Docs/research/methodology/` khi implement.
+
+**Impact on reported results:** Chưa đổi gì — mọi run hiện tại dùng `[]` cho mọi knob ⇒ bit-exact. Nhưng phải snapshot pre/post numerics (rule 09) vì pha 2 đụng `drawable_positions`/`categories_of` — tức là numerics của draw. Đề xuất implement 2 pha: pha 1 scope 3 tầng + `NEUTRALIZATION`; pha 2 catalog 3 tầng.
+
+**Sentiment:** 8 — 4 quyết định thiết kế đã chốt trước khi viết code, tránh phải làm lại.
+
+## 2026-11-26T15:46:00Z | methodology | score: 9
+
+**Decision:** Suy ra ba tầng catalog (`categoryid` → `subcategoryid` → `datasetid`) từ chính cache catalog, và dùng `config/taxonomy.yaml` làm nguồn sự thật cho 40 subcategory + 297 dataset — đúng tiền lệ của `config/scopes.yaml`.
+
+**Alternatives considered:**
+- Ghi tay 16/40/297 giá trị vào `Functions/trigger/knobs.py` như `valid_theme_fields()` đang làm — rejected: 297 dataset là con số không ai nhớ nổi, và một giá trị sai trong đó là một trigger bị từ chối sai (một knob hợp lệ mà bị báo "unknown").
+- Query `/data-sets` lúc runtime — rejected: tốn request và cần session; còn lúc parse mail thì chưa có session.
+- Snapshot một file YAML sinh tay — rejected: không có cách nào biết nó còn đúng sau khi platform đổi catalog.
+
+**Rationale:** Đo trên 123 archive (41 scope × 3 field type): **0** dataset thuộc >1 subcategory, **0** subcategory thuộc >1 category, và **100%** `subcategoryid` có tiền tố `<categoryid>-`. Nghĩa là quan hệ cha–con **đọc được từ chuỗi mã**, không cần bảng tra riêng — và lọc tầng sâu tự động lọc tầng nông, nên **không cần kiểm tra giao rỗng giữa các tầng** (thứ mà 3 knob độc lập bắt buộc phải có).
+
+Độ phủ đo được (đây là con số quyết định hành vi, không phải chi tiết):
+- `categoryid`: 4/16 có ở **mọi** scope; thấp nhất `imbalance` 10/41.
+- `subcategoryid`: **1/40** có ở mọi scope; median 25/41.
+- `datasetid`: **0/297** có ở mọi scope; median 10/41; **19 dataset chỉ có ở đúng 1 scope**.
+
+**Impact on reported results:** Với policy `raise` mà operator đã chốt, ép `DATASET` là một cam kết mạnh: một dataset có median 10/41 scope ⇒ run chỉ sống được ở ~1/4 số scope, và **sẽ raise** ở scope đầu tiên không có nó (scope được rút **per alpha**, nên lỗi tên đúng scope hỏng). Với `SUB_CATEGORY` thì nhẹ hơn (median 25/41). Với `THEME_FIELD` thì 4 category là an toàn (`analyst`, `model`, `news`, `other`).
+
+Hệ quả về GROUP: chỉ **8 dataset** mang GROUP field (`pv30, pv1, pv13, pv20, pv29, model10, other455, pv17`). Ép `DATASET` ngoài tám này ⇒ **tắt hoàn toàn** nhánh group operator trong expression — đây là hành vi đúng (GROUP field là một field của catalog, chịu cùng bộ lọc), nhưng phải nói rõ trong docs để không đọc là bug.
+
+**Sentiment:** 9 — quyết định này ảnh hưởng trực tiếp con số báo cáo (một dataset knob là một cam kết về phạm vi thị trường), và nó làm ra một quan hệ cha–con đơn giản đến mức không cần validate giao rỗng.
+
+## 2026-11-26T16:35:22Z | methodology | score: 7
+
+**Decision:** Gọi vấn đề "run chết im lặng khi knob hẹp" là **P.A** và tách thành **ba mức** thay vì một: P.A.a (pool scope rỗng), P.A.b (scope không chứa dataset/subcategory), P.A.c (pool quá nhỏ dưới `MIN_POOL_SIZE`).
+
+**Alternatives considered:**
+- Một mức "knob hẹp quá" — bị loại vì ba mức có **hậu quả khác nhau với operator**: P.A.a không có mail nào, P.A.b có mail mở đầu rồi im lặng, P.A.c có mail kết thúc nói "0 alpha". Một nhãn chung không nói được điều operator cần sửa.
+- Gộp P.A.c vào P.A.b bằng cách cho pool quá nhỏ cũng ném lỗi — bị loại: pool quá nhỏ **không phải lỗi cấu hình** mà là hệ quả đo được của bộ lọc hợp lệ; ném lỗi ở đó biến một knob dùng được thành knob không dùng được.
+
+**Rationale:** Ba mức được phân biệt bằng **đường đi lỗi đọc từ code**, không bằng suy đoán: `pipeline.py` chỉ bắt `SystemExit`; `main.py` không bắt `ValueError` quanh `future.result()`; `summary()` chỉ chạy trên đường `SystemExit`. Do đó `ValueError` ⇒ không mail nào, còn pool dưới `MIN_POOL_SIZE` ⇒ `profile=None` ⇒ `skipped_alpha` ⇒ exit 0.
+
+**Impact on reported results:** Chưa ảnh hưởng con số nào — nhưng nó là điều kiện tiên quyết để con số nào của run có knob hẹp **đáng tin**: run `DATASET=model109` + `REGION=USA` không giới hạn `DELAY` có thể chết sau khi đã tốn 1 login, và không có bản ghi nào cho biết nó chết vì sao. Quyết định đã chốt: validate lúc parse mail (từ chối sớm, 0 login), bắt `ValueError` lúc chạy (thành mail lỗi trong thread), và báo số alpha bị skip trong summary mail.
+
+**Sentiment:** 7 — ảnh hưởng tới độ tin cậy của mọi run có knob hẹp, và reviewer sẽ hỏi "run chết thì biết bằng cách nào".

@@ -26,7 +26,7 @@ curl -s -X POST -H "Authorization: Bearer $BRAIN_TRIGGER_TOKEN" localhost:8770/s
 
 **Trigger từ xa bằng mail**: gửi mail (từ địa chỉ khác) tới `SMTP_USER` với subject `BRAIN RUN` — watcher poll mỗi 60 s. Không cần mở port: mail đi vào qua kết nối outbound.
 
-Thân mail có thể đặt knob của run, mỗi dòng một `KEY=VALUE` — `REGION`, `THEME_FIELD`, `MODE`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS` (tên cũ `THEME` của `THEME_FIELD` vẫn được nhận):
+Thân mail có thể đặt knob của run, mỗi dòng một `KEY=VALUE` — `REGION`, `DELAY`, `UNIVERSE`, `THEME_FIELD`, `SUB_CATEGORY`, `DATASET`, `NEUTRALIZATION`, `MODE`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS` (tên cũ `THEME` của `THEME_FIELD` vẫn được nhận):
 
 ```
 REGION=USA,EUR
@@ -34,9 +34,9 @@ FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 ```
 
-Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config). `MODE=regular` bỏ qua `REGION`/`THEME_FIELD` hoàn toàn — mọi region, mọi category. `MODE=theme-regular` thì **theo** hai knob đó như `theme`, nhưng chỉ nhận alpha nào vượt giới hạn `LOW_SHARPE` của platform (như `regular`). `MODE=theme_regular` là alias của `theme-regular`.
+Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config). Giá trị **có** nghĩa là *ép*: chỉ rút trong phạm vi đó. `MODE=regular` bỏ qua cả bảy knob thu hẹp hoàn toàn — mọi region, mọi category, mọi neutralization. `MODE=theme-regular` thì **theo** các knob đó như `theme`, nhưng chỉ nhận alpha nào vượt giới hạn `LOW_SHARPE` của platform (như `regular`). `MODE=theme_regular` là alias của `theme-regular`.
 
-Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme field không có trong `Docs/platform/categoryid.md`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/system/notify.md` §13.
+Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme field không có trong `Docs/platform/categoryid.md`, dataset không có trong `config/taxonomy.yaml`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/system/notify.md` §13.
 
 Cài service để server sống qua reboot (đã chạy trên máy này):
 
@@ -81,6 +81,7 @@ Functions/
 ├── utils/              # IntegerSampler, FloatSampler
 └── testing/            # fake platform cho test offline
 config/scopes.yaml      # snapshot của OPTIONS /simulations (41 scope, tự refresh khi run online)
+config/taxonomy.yaml    # snapshot taxonomy catalog: 16 category, 40 subcategory, 297 dataset
 cache/                  # catalog .npz + operators.csv (gitignored)
 results/                # CSV kết quả + trace, chia theo ngày (gitignored)
 │   └── 2026-11-15/       # folder của một ngày (UTC+7): 5 CSV outcome, alphas/,
@@ -105,8 +106,13 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | `MIN_COVERAGE` | `0.8` | ngưỡng coverage + dateCoverage của một field |
 | `MAX_VALUE_SCORE` / `MIN_VALUE_SCORE` | `4` / `1` | cắt dataset theo `dataset_valueScore` |
 | `REGION` | `['GLB']` | region được draw (rỗng = đều 11 region) |
+| `DELAY` | `[]` | delay được draw (rỗng = đều 0 và 1) |
+| `UNIVERSE` | `[]` | universe được draw (rỗng = đều mọi universe của pair) |
 | `THEME_FIELD` | `[]` | giới hạn categoryid của field được rút (rỗng = đều) |
-| `MODE` | `'theme'` | `'theme'` theo `REGION`/`THEME_FIELD`; `'regular'` ⇒ mọi region, mọi category; `'theme-regular'` theo knob nhưng chấm như `regular` |
+| `SUB_CATEGORY` | `[]` | giới hạn subcategoryid của field được rút (rỗng = đều) |
+| `DATASET` | `[]` | giới hạn datasetid của field được rút (rỗng = đều) |
+| `NEUTRALIZATION` | `[]` | ép mode neutralization (rỗng = theo trọng số đo được) |
+| `MODE` | `'theme'` | `'theme'` theo 7 knob; `'regular'` ⇒ mọi region, mọi category, mọi neutralization; `'theme-regular'` theo knob nhưng chấm như `regular` |
 
 Ngưỡng `abs(sharpe)` của mỗi mode (`const.MODE_SHARPE_THRESHOLDS`), biên inclusive (`>=`):
 

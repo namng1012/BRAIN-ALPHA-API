@@ -3533,3 +3533,29 @@ Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Fail
 **Reusable in:** mọi cơ chế "nhắc lại / retry" của hệ thống: retry chỉ có nghĩa khi cái được retry **còn cần**. Nếu trạng thái "còn cần" chỉ nằm ở dạng *URL đã từng có* thì cơ chế retry không bao giờ tự tắt.
 
 **Sentiment:** 8 — sửa đúng nguyên nhân (thiếu điều kiện huỷ) thay vì thêm bộ đếm hay thêm timer; và hướng lỗi fail-safe được chọn có chủ ý.
+
+## 2026-11-26T14:57:24Z | code-technique | score: 7
+
+**Where:** `Functions/catalog/data.py::drawable_positions` (496-514), `Functions/generation/expression_builder.py::_narrowed` (637-643), `::_draw_group` (644-682)
+
+**Pattern:** Khi thêm một chiều lọc vào một draw, phải lọc **cả tầng trên** (category mà lá rút ra), không chỉ tầng dưới (row field). Lọc tầng dưới mà không sửa tầng trên ⇒ tầng trên rút ra giá trị mà tầng dưới đã loại hết ⇒ lá rỗng ⇒ alpha bị skip **im lặng**.
+
+**Why:** Đo trên 123 archive: chỉ 8 dataset mang field GROUP, `pv17` là GROUP-only. `_draw_group` narrow pool GROUP theo **category** của lá, không theo `DATASET`/`SUB_CATEGORY` ⇒ expression có thể group bằng một dataset mà knob đã cấm ⇒ rò rỉ ý nghĩa của knob. Đồng thời `_narrowed` lấy category từ pool thô, nên sau khi lọc `DATASET` một category có thể còn 0 field mà vẫn được rút.
+
+**Reusable in:** mọi lần thêm filter vào `sample_field_ids`/`drawable_positions`: filter phải được phản chiếu ở **mọi** tầng đọc cùng archive — `categories_of`, `_narrowed`, `_draw_group`, `_pool_size`.
+
+**Sentiment:** 7 — lỗi im lặng kiểu này không hiện ra cho tới khi alpha bị skip, và log chỉ ghi "no field available in this scope".
+
+## 2026-11-26T15:46:00Z | code-technique | score: 8
+
+**Where:** `main.py` (`RunLogic.scope_pool`), `Functions/generation/expression_builder.py` (`_holds`, `_check_theme_field`), `Functions/catalog/data.py` (`drawable_positions`)
+
+**Pattern:** Lọc theo tầng sâu bằng cách **lọc ở tầng đọc thấp nhất** (`drawable_positions` — mask trên `subcategoryid`/`datasetid`) rồi **phản chiếu filter ở mọi tầng đọc cùng archive**: `categories_of`, `_pool_size`, `_narrowed`, `_draw_group`. Kèm một hàm `_holds(scope, level, name)` để hỏi "scope này có field của tầng này không" mà không cần biết cấu trúc category.
+
+**Why:** Nếu chỉ lọc ở `sample_field_ids`, thì `categories_of` vẫn trả về category mà draw không được phép chạm tới ⇒ `_draw_theme_field` rút ra một category không có field ⇒ lá rụng trong im lặng, và log chỉ ghi "no field available in this scope". Đây là lỗi im lặng kiểu "knob có giá trị nhưng không ép gì cả" — tệ hơn hẳn việc knob không có tác dụng.
+
+**Reusable in:** mọi lần thêm filter vào draw path. Quy tắc: **một filter mới phải được phản chiếu ở mọi nơi đọc archive đó**, và mỗi nơi phải trả về *cùng tập* với nơi draw — nếu không, bộ đếm và draw sẽ lệch nhau.
+
+**Kỹ thuật phụ:** `scope_pool` trả thêm `pruned_regions` (region mà `DELAY`/`UNIVERSE` lọc hết scope) thay vì im lặng bỏ — một region bị prune là một sự kiện mà operator phải thấy, và không có scope nào còn lại thì `raise` (lỗi cấu hình, không phải lỗi platform).
+
+**Sentiment:** 8 — nguyên tắc "filter phải phản chiếu ở mọi tầng đọc" là thứ reviewer sẽ hỏi khi thấy `drawable_positions` nhận 3 filter nhưng `categories_of` thì không.

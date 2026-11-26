@@ -18,23 +18,35 @@ Dòng nào không phải knob thì bị bỏ qua im lặng — mail vẫn có th
 ```
 MODE=theme-regular
 REGION=USA
+DELAY=
+UNIVERSE=
 THEME_FIELD=
+SUB_CATEGORY=
+DATASET=
+NEUTRALIZATION=
 FIELD_COUNTS=2
 ALPHA_COUNT=20
 WORKERS=8
 ```
 
-Dòng trống `THEME_FIELD=` là **ý nghĩa**: *không lọc category nào cả* (rút field từ mọi category). Bỏ hẳn dòng thì run dùng mặc định của config — với `THEME_FIELD` mặc định cũng là `[]` nên không khác, nhưng `REGION` thì có khác (mặc định là `['GLB']`).
+Dòng trống là **ý nghĩa**: *không lọc gì cả*. Bỏ hẳn dòng thì run dùng mặc định của config — với `DELAY`, `UNIVERSE`, `THEME_FIELD`, `SUB_CATEGORY`, `DATASET`, `NEUTRALIZATION` mặc định cũng là `[]` nên không khác, nhưng `REGION` thì có khác (mặc định là `['GLB']`).
 
 ---
 
 ## Bảng knob
 
+Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **có giá trị = ép**. Ngoại trừ `MODE=regular`, chúng bị ép về rỗng.
+
 | Knob | Kiểu | Giá trị hợp lệ | Ghi chú |
 |---|---|---|---|
 | `MODE` | enum | `theme` / `regular` / `theme-regular` | `theme_regular` và `THEME_MODE` cũng chạy (alias). Xem bảng mode bên dưới. |
 | `REGION` | list | `AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA` | nhiều region cách nhau bằng dấu phẩy. Rỗng = mọi region. |
+| `DELAY` | list int | `0`, `1` | rỗng = mọi delay. `ASI`, `GLB`, `HKG`, `IND`, `KOR` **chỉ có D1** — ép `DELAY=0` sẽ prune chúng. |
+| `UNIVERSE` | list | `TOP3000, TOP1000, TOP500, MINVOL1M, MINVOL10M, TOP600, TOP700, TOPDIV3000, ILLIQUID_MINVOL1M` | rỗng = mọi universe. Tên **không unique toàn cục** (`TOP3000` là của cả USA và GLB). |
 | `THEME_FIELD` | list | `model, analyst, other, pv, fundamental, sentiment, risk, option, news, earnings, socialmedia, insiders, macro, shortinterest, institutions, imbalance` | rỗng = mọi category. |
+| `SUB_CATEGORY` | list | 40 giá trị `subcategoryid`, ví dụ `model-mlai-models` | rỗng = mọi subcategory. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
+| `DATASET` | list | 297 giá trị `datasetid`, ví dụ `model109` | rỗng = mọi dataset. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
+| `NEUTRALIZATION` | list | `NONE, MARKET, SECTOR, INDUSTRY, SUBINDUSTRY, STATISTICAL, REVERSION_AND_MOMENTUM, CROWDING, FAST, SLOW, SLOW_AND_FAST` | rỗng = theo trọng số đo được của archive. Có giá trị = **ép đều** 1:1 trong danh sách. |
 | `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. |
 | `ALPHA_COUNT` | int | `1`..`200` | **số alpha MỖI entry của `FIELD_COUNTS`**, không phải tổng. |
 | `WORKERS` | int | `1`..`16` | số worker process. |
@@ -52,13 +64,13 @@ Mỗi alpha tốn 1 slot simulate của platform (giới hạn đồng thời 3,
 
 ## Ba mode
 
-| Mode | `REGION` / `THEME_FIELD` | Ngưỡng `abs(sharpe)` | Ứng viên nằm ở file |
+| Mode | Bảy knob | Ngưỡng `abs(sharpe)` | Ứng viên nằm ở file |
 |---|---|---|---|
 | `theme` (mặc định) | theo knob | `1.0` mọi delay | `session_theme_potential.csv` |
-| `regular` | bị ép về rỗng — mọi region, mọi category | platform: `2.69` (D0) / `1.58` (D1); CHN `3.49` / `2.07` | `session_regular_potential_D0.csv` / `_D1.csv` |
+| `regular` | bị ép về rỗng — mọi region, mọi category, mọi neutralization | platform: `2.69` (D0) / `1.58` (D1); CHN `3.49` / `2.07` | `session_regular_potential_D0.csv` / `_D1.csv` |
 | `theme-regular` | theo knob | như `regular` | `session_theme_regular_potential_D0.csv` / `_D1.csv` |
 
-`MODE=regular` **bỏ qua** `REGION`/`THEME_FIELD` hoàn toàn. `theme-regular` thì theo knob như `theme` nhưng chấm điểm như `regular`.
+`MODE=regular` **bỏ qua cả bảy knob** hoàn toàn. `theme-regular` thì theo knob như `theme` nhưng chấm điểm như `regular`.
 
 ---
 
@@ -81,6 +93,23 @@ FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 WORKERS=8
 ```
+
+**Ví dụ đầy đủ — mọi knob đều có giá trị (ép tất cả):**
+```
+MODE=theme-regular
+REGION=USA
+DELAY=1
+UNIVERSE=TOP3000
+THEME_FIELD=model
+SUB_CATEGORY=model-valuation-models
+DATASET=model109
+NEUTRALIZATION=MARKET,SUBINDUSTRY
+FIELD_COUNTS=2,3
+ALPHA_COUNT=20
+WORKERS=8
+```
+
+Cặp scope ở ví dụ này là `USA` + `1` + `TOP3000` — một scope có thật. `model109` có ở `USA_1_*` nhưng **không có ở `USA_0_*`**, nên `DELAY=1` là bắt buộc ở đây: bỏ nó đi thì scope `USA_0_TOP3000` sẽ không còn dataset nào và run dừng bằng `ValueError`. Ba tầng catalog lồng đúng chiều (`model` ⊃ `model-valuation-models` ⊃ `model109`), nên không có xung đột giữa chúng.
 
 **Chỉ một theme, mọi region (mode `theme`, ngưỡng 1.0):**
 ```
@@ -117,6 +146,14 @@ Tên cũ vẫn chạy: `THEME` (→ `THEME_FIELD`) và `THEME_MODE` (→ `MODE`)
 
 ---
 
-## Cảnh báo về `THEME_FIELD` và `REGION`
+## Cảnh báo về bảy knob
 
-`THEME_FIELD` lọc pool theo scope, nên phải khớp với `REGION` — `option` chỉ có ở USA, `macro` chỉ có ở GLB, `earnings`/`socialmedia`/`shortinterest`/`institutions` chỉ có ở USA. Cặp không khớp ⇒ run ra 0 alpha (không crash, không tốn quota).
+Các knob lọc pool theo scope, nên chúng phải khớp với nhau.
+
+**Scope (`REGION`, `DELAY`, `UNIVERSE`)** — một region mà không còn scope nào sau khi lọc sẽ bị **prune** (in ra danh sách region bị prune), và nếu **không còn scope nào** thì run **báo lỗi và dừng** trước khi tốn quota.
+
+**Catalog (`THEME_FIELD`, `SUB_CATEGORY`, `DATASET`)** — một category không có ở mọi scope: `option` chỉ có ở 12 scope, `imbalance` ở 10, `macro` ở 18. Một dataset có median **10/41 scope**, và **19 dataset chỉ có ở đúng 1 scope**. Ép một dataset ⇒ run chỉ sống được ở những scope có nó.
+
+Cặp không khớp ⇒ **run báo lỗi (`ValueError`) và dừng**, không phải "run ra 0 alpha". Xem [`Docs/platform/taxonomy.md`](../platform/taxonomy.md) cho độ phủ đầy đủ.
+
+Ba tầng catalog lồng nhau: `DATASET` ⊂ `SUB_CATEGORY` ⊂ `THEME_FIELD`. Ép tầng sâu tự động lọc tầng nông — `DATASET=model109` là đã ép cả `model` lẫn `model-mlai-models`.

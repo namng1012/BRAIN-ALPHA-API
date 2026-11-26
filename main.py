@@ -171,14 +171,17 @@ class RunDisplay:
             print("Offline mode: LOGIN_ALLOW=False → only generate expressions")
 
     @staticmethod
-    def run_mode(mode, region, theme_field):
-        """The mode of the run, and the two knobs it decided."""
+    def run_mode(mode, knobs):
+        """The mode of the run, and the knobs it decided.
+
+        Every narrowing knob is printed, not only the two the run used to
+        have: a knob that is not echoed is a knob whose loss nobody can see.
+        """
         if mode == "regular":
             print("Run mode: regular → every region, every category")
-        elif mode == "theme-regular":
-            print(f"Run mode: theme-regular → REGION={region}, THEME_FIELD={theme_field}")
-        else:
-            print(f"Run mode: theme → REGION={region}, THEME_FIELD={theme_field}")
+            return
+        parts = ", ".join(f"{name}={knobs[name]}" for name in RunLogic.NARROWING_KNOBS)
+        print(f"Run mode: {mode} → {parts}")
 
     @staticmethod
     def session_countdown(expiry):
@@ -223,6 +226,19 @@ class RunDisplay:
     @staticmethod
     def no_session():
         print("No session — simulation cannot be submitted.")
+
+    @staticmethod
+    def pruned_regions(regions, delay_codes, universe_names):
+        """The regions the scope knobs left no scope for.
+
+        A region whose every (region, delay) pair is narrowed away is not
+        drawn from. It is reported, not dropped in silence: the operator
+        asked for it, and the reason it is not there is in the knobs.
+        """
+        print(
+            f"Pruned regions (no scope left): {regions} "
+            f"— DELAY={delay_codes}, UNIVERSE={universe_names}"
+        )
 
     @staticmethod
     def skipped_alpha(pbar, done, n):
@@ -332,6 +348,25 @@ class RunLogic:
     one and reused outside `main()`.
     """
 
+    # The knobs that narrow what the run draws. They all mean the same
+    # thing: an empty list does not narrow (it is "everything"), and a
+    # non-empty list forces the draw to what it names.
+    #
+    # Three of them narrow the SCOPE (the market the alpha is built for):
+    # `REGION`, `DELAY`, `UNIVERSE`. Two of them narrow the FIELDS (the
+    # catalog the expression reads): `THEME_FIELD`, `SUB_CATEGORY`,
+    # `DATASET`. The last one is a SETTING of the measurement, not a
+    # filter: `NEUTRALIZATION` says how the alpha is neutralized.
+    NARROWING_KNOBS = (
+        "REGION",
+        "DELAY",
+        "UNIVERSE",
+        "THEME_FIELD",
+        "SUB_CATEGORY",
+        "DATASET",
+        "NEUTRALIZATION",
+    )
+
     @staticmethod
     def open_session(login):
         """Log in and return (session, data). The session is None if the login failed."""
@@ -394,25 +429,25 @@ class RunLogic:
 
     @staticmethod
     def apply_mode(config):
-        """The two narrowing knobs, as the mode of the run decides them.
+        """The narrowing knobs, as the mode of the run decides them.
 
         `MODE=theme` and `MODE=theme-regular` leave them as they are: the run
-        follows `REGION` and `THEME_FIELD`, and an empty one narrows
-        nothing. `MODE=regular` takes everything — every region, every
-        category — so both knobs are emptied to say so.
+        follows the knobs, and an empty one narrows nothing. `MODE=regular`
+        takes everything — every region, every category — so every knob is
+        emptied to say so.
 
         The mode is applied HERE, once, after every override has landed, so
-        that every reader of `REGION` and `THEME_FIELD` downstream sees the
-        same value. Deciding it in two places would let the scope be drawn
-        from one set of regions and the fields from another.
+        that every reader of the knobs downstream sees the same value.
+        Deciding it in two places would let the scope be drawn from one set of
+        regions and the fields from another.
         """
         if config.get("MODE") == "regular":
-            config["REGION"] = []
-            config["THEME_FIELD"] = []
+            for knob in RunLogic.NARROWING_KNOBS:
+                config[knob] = []
         return config
 
     @staticmethod
-    def scope_pool(builder, region_codes):
+    def scope_pool(builder, region_codes, delay_codes=(), universe_names=()):
         """The pool of scopes this run draws its alphas from.
 
         The pool is the shape of config/scopes.yaml: the regions the run may
@@ -421,22 +456,54 @@ class RunLogic:
         `ExpressionBuilder._draw_scope`), so the pool is what bounds the run,
         not a scope that the whole run would share.
 
-        The REGION knob narrows the pool: one region means that region only,
-        several mean those regions, and an empty list means every region the
-        catalog holds.
+        The three scope knobs narrow the pool, and they narrow it together:
+        a scope (region, delay, universe) stays in the pool when its region
+        is among `REGION`, its delay among `DELAY` and its universe among
+        `UNIVERSE`. An empty knob does not narrow: an empty `REGION` means
+        every region the catalog holds, an empty `DELAY` every delay, an
+        empty `UNIVERSE` every universe.
+
+        A region whose scopes are all narrowed away is PRUNED — it is left
+        out of the pool and reported (`pruned_regions`), because a region
+        that cannot be drawn from is a fact the operator has to see. A pool
+        left with no scope at all is a configuration error and raises: the
+        run would produce no alpha, and the reason is in the configuration,
+        not in the platform.
         """
         regions = region_codes or sorted({p["region"] for p in builder.pairs})
+        delays = set(delay_codes) if delay_codes else None
+        universes = set(universe_names) if universe_names else None
         pairs_by_region = {}
         universes_by_pair = {}
-        for pair in builder.pairs:
-            if pair["region"] not in regions:
+        pruned_regions = []
+        for region in regions:
+            pairs = []
+            for pair in builder.pairs:
+                if pair["region"] != region:
+                    continue
+                if delays is not None and pair["delay"] not in delays:
+                    continue
+                names = [name for name in pair["universes"]
+                         if universes is None or name in universes]
+                if not names:
+                    continue
+                pairs.append(pair)
+                universes_by_pair[(region, pair["delay"])] = list(names)
+            if not pairs:
+                pruned_regions.append(region)
                 continue
-            pairs_by_region.setdefault(pair["region"], []).append(pair)
-            universes_by_pair[(pair["region"], pair["delay"])] = list(pair["universes"])
+            pairs_by_region[region] = pairs
+        if not pairs_by_region:
+            raise ValueError(
+                f"No scope left: REGION={list(regions)}, DELAY={list(delay_codes)}, "
+                f"UNIVERSE={list(universe_names)} select no (region, delay, "
+                f"universe) the platform accepts."
+            )
         return {
-            "regions": list(regions),
+            "regions": [region for region in regions if region in pairs_by_region],
             "pairs_by_region": pairs_by_region,
             "universes_by_pair": universes_by_pair,
+            "pruned_regions": pruned_regions,
         }
 
     @staticmethod
@@ -681,12 +748,32 @@ def main(overrides=None):
         # Docs/platform/categoryid.md). Empty lets every leaf draw its own category
         # out of the archive of its scope.
         "THEME_FIELD": [],
+        # subcategoryid values the field draws are restricted to. Empty means
+        # every subcategory. A subcategory belongs to exactly one category
+        # (the id is prefixed with it), so naming one narrows the category
+        # too.
+        "SUB_CATEGORY": [],
+        # datasetid values the field draws are restricted to. Empty means
+        # every dataset. A dataset belongs to exactly one subcategory, so
+        # naming one narrows the subcategory and the category too.
+        "DATASET": [],
+        # Neutralization modes the alpha is measured with (see
+        # ExpressionBuilder.NEUTRALIZATIONS). Empty keeps the measured
+        # draw: the weights of NEUTRALIZATION_WEIGHTS. A non-empty list
+        # FORCES the neutralization to one of the modes it names, and the
+        # decay and the truncation follow the family of that mode.
+        "NEUTRALIZATION": [],
         # Region codes the scope is drawn from (see config/scopes.yaml). Empty
-        # draws the region uniformly over every region. Delay and universe are
-        # not filtered: the scope of an alpha is drawn per alpha — the region
-        # out of this list, then the delay among the region's (region, delay)
-        # pairs, then the universe among that pair's universes.
+        # draws the region uniformly over every region.
         "REGION": ['GLB'],
+        # Delays the scope is drawn from. Empty draws the delay among the
+        # (region, delay) pairs of the region drawn before it.
+        "DELAY": [],
+        # Universe names the scope is drawn from. Empty draws the universe
+        # among the universes of the (region, delay) pair drawn before it.
+        # A universe name is not globally unique (TOP3000 is a universe of
+        # both USA and GLB), so the scope is always the full triple.
+        "UNIVERSE": [],
         # The mode of the run: `theme` follows the two knobs above, `regular`
         # takes everything and empties them, `theme-regular` follows the two
         # knobs like `theme` but scores like `regular`. The mode is the
@@ -756,7 +843,7 @@ def main(overrides=None):
     # The submit pipeline runs exactly when the platform is reachable.
     effective_submit_allow = config["LOGIN_ALLOW"]
     RunDisplay.mode(effective_submit_allow)
-    RunDisplay.run_mode(config["MODE"], config["REGION"], config["THEME_FIELD"])
+    RunDisplay.run_mode(config["MODE"], config)
 
     # -- 2. A session for the platform --------------------------------------
     # One session serves every scope: logging in per scope would burn the

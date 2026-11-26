@@ -493,11 +493,17 @@ class CatalogBuilder:
             )
         return paths
 
-    def drawable_positions(self, cache: ScopeCache, theme_field: tuple[str, ...] | list[str] = ()) -> np.ndarray:
+    def drawable_positions(self, cache: ScopeCache, theme_field: tuple[str, ...] | list[str] = (),
+                           sub_category: tuple[str, ...] | list[str] = (),
+                           dataset: tuple[str, ...] | list[str] = ()) -> np.ndarray:
         """Row positions of an archive a draw may pick.
 
-        `theme_field` keeps rows whose `categoryid` is in it (empty keeps all
-        rows). `max_value_score` keeps rows whose dataset `dataset_valueScore`
+        `theme_field` keeps rows whose `categoryid` is in it, `sub_category`
+        keeps rows whose `subcategoryid` is in it and `dataset` keeps rows
+        whose `datasetid` is in it (empty keeps all rows of that level). The
+        three filters are independent, and each one is applied on the stored
+        column, so a filter takes effect on snapshots already on disk.
+        `max_value_score` keeps rows whose dataset `dataset_valueScore`
         is strictly below it (None keeps all rows). `min_value_score` keeps rows
         whose score is at least it (None keeps all rows). The score filters are
         applied here, on the stored column, rather than at fetch time, so they
@@ -507,13 +513,19 @@ class CatalogBuilder:
         mask = np.ones(cache.n_rows, dtype=bool)
         if len(theme_field):
             mask &= np.isin(cache.column("categoryid"), theme_field)
+        if len(sub_category):
+            mask &= np.isin(cache.column("subcategoryid"), sub_category)
+        if len(dataset):
+            mask &= np.isin(cache.column("datasetid"), dataset)
         if self.max_value_score is not None:
             mask &= cache.column("dataset_valueScore") < self.max_value_score
         if self.min_value_score is not None:
             mask &= cache.column("dataset_valueScore") >= self.min_value_score
         return np.flatnonzero(mask)
 
-    def categories_of(self, scope: dict, field_type: str) -> dict[str, int]:
+    def categories_of(self, scope: dict, field_type: str,
+                      sub_category: tuple[str, ...] | list[str] = (),
+                      dataset: tuple[str, ...] | list[str] = ()) -> dict[str, int]:
         """The categories of one scope's archive, and how many fields each holds.
 
         The count is the number of rows of the archive that a draw may pick
@@ -526,7 +538,7 @@ class CatalogBuilder:
         category that is absent from one scope is simply not in its list.
         """
         cache = self.cache.open(scope, field_type)
-        positions = self.drawable_positions(cache)
+        positions = self.drawable_positions(cache, (), sub_category, dataset)
         categories = cache.column("categoryid")
         cache.close()
         if positions.size == 0:
@@ -543,6 +555,8 @@ class CatalogBuilder:
         n: int,
         seed: int | None = None,
         theme_field: tuple[str, ...] | list[str] = (),
+        sub_category: tuple[str, ...] | list[str] = (),
+        dataset: tuple[str, ...] | list[str] = (),
         exclude: set[str] | frozenset[str] = frozenset(),
     ) -> pd.DataFrame:
         """Draw `n` distinct fields at random from one scope's stored catalog.
@@ -567,6 +581,11 @@ class CatalogBuilder:
         often. A category absent from this scope and type matches no row and
         is skipped.
 
+        `sub_category` and `dataset` narrow the draw the same way, one level
+        deeper: the rows whose `subcategoryid` (resp. `datasetid`) is in the
+        list. The three filters are independent and compose, so naming a
+        dataset also narrows the category it belongs to.
+
         `seed=None` draws fresh entropy from the OS CSPRNG, so the sample is not
         anchored to any fixed constant; the seed actually used is returned with
         the draw (see `main`) and replays it bit-exact. The archive's `frame_id`
@@ -582,7 +601,7 @@ class CatalogBuilder:
         cache = self.cache.open(scope, data_type)
         if seed is None:
             seed = int.from_bytes(os.urandom(8), "big")
-        positions = self.drawable_positions(cache, theme_field)
+        positions = self.drawable_positions(cache, theme_field, sub_category, dataset)
         if exclude:
             ids = cache.column("fieldid")
             positions = positions[~np.isin(ids[positions], list(exclude))]

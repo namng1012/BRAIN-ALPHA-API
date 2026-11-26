@@ -218,7 +218,12 @@ CONFIG = {
     "MAX_VALUE_SCORE": 4,
     "MIN_VALUE_SCORE": 1,
     "THEME_FIELD": [],
+    "SUB_CATEGORY": [],
+    "DATASET": [],
     "REGION": ["GLB"],
+    "DELAY": [],
+    "UNIVERSE": [],
+    "NEUTRALIZATION": [],
     "OPERATOR_LIMIT": 14,
     "JOIN_COST": 2,
     "POST_WRAPPERS": 1,
@@ -290,11 +295,12 @@ def patch_the_pipeline(monkeypatch, tmp_path):
         "cached_session_expiry": staticmethod(lambda login: (None, None)),
         "load_operators": staticmethod(lambda data: (["ts_sum"], "loaded")),
         "soonest_cache_expiry": staticmethod(lambda builder: None),
-        "scope_pool": staticmethod(lambda builder, region: {
+        "scope_pool": staticmethod(lambda builder, region, delay=(), universe=(): {
             "regions": ["GLB"],
             "pairs_by_region": {"GLB": [
                 {"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]}]},
             "universes_by_pair": {("GLB", 1): ["MINVOL1M"]},
+            "pruned_regions": [],
         }),
         "start_dispatcher": staticmethod(lambda guard, progress, mode="theme": (None, None, None)),
         "generate_alphas": staticmethod(lambda *a, **k: None),

@@ -257,16 +257,18 @@ class FakeCatalog:
     def __init__(self):
         self.cache = self.FakeCache()
 
-    def drawable_positions(self, snapshot, theme_field=()):
+    def drawable_positions(self, snapshot, theme_field=(), sub_category=(),
+                           dataset=()):
         import numpy as np
 
         return np.arange(100)
 
-    def categories_of(self, scope, field_type):
+    def categories_of(self, scope, field_type, sub_category=(), dataset=()):
         return {"model": 100, "news": 40}
 
     def sample_field_ids(self, region, delay, universe, data_type, n,
-                         theme_field=(), exclude=frozenset()):
+                         theme_field=(), sub_category=(), dataset=(),
+                         exclude=frozenset()):
         import pandas as pd
 
         ids = [
@@ -397,7 +399,7 @@ class CountingCatalog(FakeCatalog):
         super().__init__()
         self.calls = []
 
-    def categories_of(self, scope, field_type):
+    def categories_of(self, scope, field_type, sub_category=(), dataset=()):
         if field_type == "GROUP":
             return {"pv": 10}
         if field_type == "MATRIX":
@@ -405,13 +407,16 @@ class CountingCatalog(FakeCatalog):
         return {"model": 60, "risk": 5}
 
     def sample_field_ids(self, region, delay, universe, data_type, n,
-                         theme_field=(), exclude=frozenset()):
+                         theme_field=(), sub_category=(), dataset=(),
+                         exclude=frozenset()):
         self.calls.append({
             "type": data_type, "theme": tuple(theme_field),
+            "sub_category": tuple(sub_category), "dataset": tuple(dataset),
             "exclude": set(exclude), "n": n,
         })
         return super().sample_field_ids(
-            region, delay, universe, data_type, n, theme_field, exclude
+            region, delay, universe, data_type, n, theme_field,
+            sub_category, dataset, exclude
         )
 
 

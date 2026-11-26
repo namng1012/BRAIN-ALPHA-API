@@ -29,9 +29,20 @@ RUN_OVERRIDES_ENV = "BRAIN_RUN_OVERRIDES"
 # `ALPHA_COUNT` is bounded because each alpha costs one simulation slot of
 # the platform (4 a day), and `FIELD_COUNTS` is bounded because n leaves
 # need n-1 joins and the operator budget is 14.
+#
+# The seven narrowing knobs all mean the same thing: an EMPTY value does
+# not narrow (it is "everything"), a non-empty value FORCES the run to
+# what it names. `DELAY` is a list of numbers, so it has a kind of its
+# own — the `ints` kind is bounded to the field counts, so the delays
+# need one that is not.
 MAIL_KNOBS = {
     "THEME_FIELD": "list",
+    "SUB_CATEGORY": "list",
+    "DATASET": "list",
     "REGION": "list",
+    "DELAY": "delays",
+    "UNIVERSE": "list",
+    "NEUTRALIZATION": "list",
     "FIELD_COUNTS": "ints",
     "ALPHA_COUNT": "int",
     "WORKERS": "int",
@@ -156,6 +167,60 @@ class TriggerKnobs:
         )
 
     @staticmethod
+    def valid_universes():
+        """The universe names the platform knows, from the snapshot of the scopes.
+
+        A universe name is not globally unique (TOP3000 is a universe of
+        both USA and GLB), so the name alone says nothing about the region:
+        the scope is always the full triple.
+        """
+        import yaml
+
+        scopes = yaml.safe_load(const.SCOPES_PATH.read_text(encoding="utf-8"))["scopes"]
+        return sorted({name for pair in scopes for name in pair["universes"]})
+
+    @staticmethod
+    def valid_delays():
+        """The delays the platform accepts (see config/scopes.yaml)."""
+        import yaml
+
+        scopes = yaml.safe_load(const.SCOPES_PATH.read_text(encoding="utf-8"))["scopes"]
+        return sorted({pair["delay"] for pair in scopes})
+
+    @staticmethod
+    def _taxonomy():
+        """The snapshot of the catalog taxonomy (config/taxonomy.yaml).
+
+        It holds the three levels of the catalog: the categories, the
+        subcategories and the datasets, with the nesting between them.
+        """
+        import yaml
+
+        return yaml.safe_load(const.TAXONOMY_PATH.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def valid_sub_categories():
+        """The subcategoryid values a sub category may name."""
+        return sorted(TriggerKnobs._taxonomy()["subcategories"])
+
+    @staticmethod
+    def valid_datasets():
+        """The datasetid values a dataset may name."""
+        return sorted(TriggerKnobs._taxonomy()["datasets"])
+
+    @staticmethod
+    def valid_neutralizations():
+        """The neutralization modes the project accepts.
+
+        The platform publishes a longer list for ASI, EUR and GLB, which add
+        COUNTRY, but the common eleven are the ones a draw may pick, so one
+        alpha's neutralization is comparable with another's in any region.
+        """
+        from Functions.generation.expression_builder import ExpressionBuilder
+
+        return list(ExpressionBuilder.NEUTRALIZATIONS)
+
+    @staticmethod
     def parse(body):
         """The knobs of a mail body, or a message saying what is wrong with it.
 
@@ -222,6 +287,42 @@ class TriggerKnobs:
                     if unknown:
                         return None, f"theme field unknown: {', '.join(unknown)}"
                     items = [t.lower() for t in items]
+                if key == "SUB_CATEGORY":
+                    unknown = [s for s in items if s.lower() not in TriggerKnobs.valid_sub_categories()]
+                    if unknown:
+                        return None, f"sub category unknown: {', '.join(unknown)}"
+                    items = [s.lower() for s in items]
+                if key == "DATASET":
+                    unknown = [d for d in items if d.lower() not in TriggerKnobs.valid_datasets()]
+                    if unknown:
+                        return None, f"dataset unknown: {', '.join(unknown)}"
+                    items = [d.lower() for d in items]
+                if key == "UNIVERSE":
+                    unknown = [u for u in items if u.upper() not in TriggerKnobs.valid_universes()]
+                    if unknown:
+                        return None, f"universe unknown: {', '.join(unknown)}"
+                    items = [u.upper() for u in items]
+                if key == "NEUTRALIZATION":
+                    unknown = [n for n in items if n.upper() not in TriggerKnobs.valid_neutralizations()]
+                    if unknown:
+                        return None, f"neutralization unknown: {', '.join(unknown)}"
+                    items = [n.upper() for n in items]
+                knobs[key] = items
+            elif kind == "delays":
+                try:
+                    items = [int(part.strip()) for part in value.split(",") if part.strip()]
+                except ValueError:
+                    return None, f"{key} is not a list of numbers"
+                if not items:
+                    # An empty list knob is not a missing value: it is the
+                    # order "do not narrow this down" — DELAY= draws from
+                    # every delay.
+                    knobs[key] = []
+                    continue
+                legal = TriggerKnobs.valid_delays()
+                unknown = [n for n in items if n not in legal]
+                if unknown:
+                    return None, f"delay unknown: {', '.join(str(n) for n in unknown)}"
                 knobs[key] = items
             elif kind == "mode":
                 mode = canonical_mode(value.strip().lower())

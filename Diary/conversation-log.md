@@ -6729,3 +6729,165 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** (1) `PERSONA_REMIND_SECONDS = (100, 200)` giữ nguyên — nhắc lại lần 1 ở giữa tuổi thọ link, lần 2 sát cuối; không đổi. (2) Chưa commit (user chưa yêu cầu).
 
 **Sentiment:** 8 — sửa đúng nguyên nhân, có bằng chứng offline ở cả hai nhánh, và không đổi hành vi của bất kỳ test cũ nào.
+
+## 2026-11-26T13:41:03Z | chat-summary | score: 6
+
+**Request:** "@main.py (680-694) đánh giá add thêm 2 đại luônợ là delay và universe … CHƯA CODE CHỈ ĐÁNH GIÁ" — muốn hành vi của `DELAY`/`UNIVERSE` giống hệt `REGION`/`THEME_FIELD`.
+
+**Outcome:** Đánh giá (không code): đọc `config/scopes.yaml` (11 region, 17 pair, 17 tên universe, 41 scope), `main.py::RunLogic.scope_pool`, `ExpressionBuilder._draw_scope` / `_narrowed` / `_check_theme_field`, `Functions/trigger/knobs.py::MAIL_KNOBS`, `Functions/pipeline/pipeline.py`. Đo taxonomy bằng `uv run python` (delay theo region, universe→region). Mô phỏng 7 tổ hợp filter để xác nhận pool rỗng khi giao bất khả thi. Kết luận: `DELAY` là tầng giữa, `UNIVERSE` là tầng dưới của `REGION`; rỗng = wildcard; giao rỗng ⇒ `ValueError` lúc dựng pool (không fallback).
+
+**Files touched:**
+- `Diary/conversation-log.md`
+- `Diary/methodology.md`
+
+**Open questions:** (1) `MODE=regular` có nên ép `DELAY`/`UNIVERSE` về `[]` như `REGION`/`THEME_FIELD` hay không — đề xuất: **có**, cùng lý do (mode thắng knob nó phủ). (2) `UNIVERSE` có cần alias không (`TOPSP500` v.v.) — chưa cần. (3) Chưa code, chưa commit.
+
+**Sentiment:** 6 — breadcrumb analysis, giá trị nằm ở `Diary/methodology.md`.
+
+## 2026-11-26T14:10:36Z | chat-summary | score: 7
+
+**Request:** "THEME_FIELD có phải là categoryid không @matrix_head100.csv? … có thể là tầng thứ 4. Chúng ta còn subcategoryid có thể là tầng thứ 5 và fieldid có thể là tầng thứ 6. Phân tích kĩ các khả năng này" (CHƯA CODE).
+
+**Outcome:** Đọc `matrix_head100.csv` (19 cột, có `categoryid`, `subcategoryid`, `datasetid`), `Docs/platform/categoryid.md`, `Functions/catalog/data.py::drawable_positions` / `sample_field_ids` / `fetch_scope`. Đo trên **toàn bộ cache 41 scope** (520 065 dòng field): cây phân loại nghiêm (0 dataset dưới >1 category; 0 subcategory dưới >1 category); `subcategoryid` luôn có tiền tố `<categoryid>-` (520065/520065); phạm vi 16/40/297; theo scope chỉ **1/40** subcategory ở mọi scope và **895/998** cặp (subcategory, scope) là partial. Kết luận: `THEME_FIELD` = `categoryid` (tầng 4) ✓; `subcategoryid` = tầng 5; `datasetid` = tầng 6; `fieldid` = **lá**, không phải tầng.
+
+**Files touched:**
+- `Diary/methodology.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** (1) Có implement `SUB_CATEGORY` (tầng 5) không, hay để `THEME_FIELD` tầng 4 là đủ — cần nhu cầu thực nghiệm. (2) `THEME_FIELD` + `SUB_CATEGORY` có cần kiểm tra nhất quán cha-con không (chưa chốt). (3) Chưa code, chưa commit.
+
+**Sentiment:** 7 — câu hỏi của user đúng hướng và đã bằng bằng chứng đo, không phải suy đoán.
+
+## 2026-11-26T14:21:56Z | chat-summary | score: 7
+
+**Request:** "tầng 'themes' là gì?? không có tầng này, ta có thêm 1 tầng nữa là tầng 7 'Neutralize'?? redteam thử"
+
+**Outcome:** Red-team. (1) Bác bỏ "tầng themes": `Docs/research/concept/next-direction.md` §2 đã đo `themes` **rỗng 100%** (57 356/57 356) ⇒ `fetch_scope` cố ý không giữ cột đó; tôi đã đọc `Docs/platform/data-description.md` (chỉ liệt kê tên cột) mà bỏ qua nơi đo nó ⇒ sai. (2) Bác bỏ "Neutralize = tầng 7": `neutralization` là **setting đo** (cùng hạng `decay`/`truncation`), rút per-alpha từ `NEUTRALIZATION_WEIGHTS` đã đo trên archive, **không** lọc field ⇒ không phải tầng của cây phân loại. Nêu 3 lý do và so sánh với `scope` (điều kiện đo) vs `neutralization` (tham số đo).
+
+**Files touched:**
+- `Diary/methodology.md`
+- `Diary/code-technique.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** (1) `NEUTRALIZATION` như một **knob** (không phải tầng) — có muốn không? Nó sẽ làm thay đổi draw của mọi run nên cần duyệt riêng. (2) Vẫn chưa chốt có implement `SUB_CATEGORY` (tầng 5) / `DATASET` (tầng 6) không.
+
+**Sentiment:** 7 — user bắt được một lỗi thật của tôi; red-team đã đưa ra 2 phủ định có bằng chứng.
+
+## 2026-11-26T14:57:24Z | chat-summary | score: 8
+
+**Request:** "TÔI CHỐT CHÚNG TA CÓ 6 TẦNG VÀ 1 KNOB 'NEUTRALIZE'… hành vi giống `main.py (680-683)` tức rỗng = TẤT CẢ, không rỗng = ép. Chỉ ảnh hưởng mode 'theme' và 'theme-regular'. Rà soát và đánh giá toàn diện trước KHÔNG CODE"
+
+**Outcome:** Đề xuất đầy đủ 6 tầng + 1 knob, chưa code. Bảng knob: `REGION`(đã có) / `DELAY`(mới) / `UNIVERSE`(mới) / `THEME_FIELD`(đã có, giữ tên) / `SUB_CATEGORY`(mới) / `DATASET`(mới) / `NEUTRALIZATION`(mới, thay `NEUTRALIZE`). Đo trên **toàn bộ cache 41 scope × 3 type (123 archive, 520 065 dòng)**: cây nghiêm (subcategory luôn có tiền tố `<categoryid>-` 520065/520065; 0 dataset thuộc >1 subcategory; 0 subcategory thuộc >1 category); **cả 123 archive đều đã có cột `subcategoryid`+`datasetid`** ⇒ không cần migrate cache. Phát hiện rủi ro: chỉ **8 dataset** mang field GROUP (`pv30, pv1, pv13, pv20, pv29, model10, other455, pv17`; `pv17` GROUP-only) ⇒ ép `DATASET` vào dataset không có GROUP làm **mất group operator** khỏi expression; `_draw_group` hiện narrow theo category nên phải áp cùng filter để tránh rò rỉ ý nghĩa knob. Phạm vi scope: 12/16 category không ở mọi scope, median dataset chỉ ở 10/41 scope ⇒ filter rỗng rất dễ xảy ra. 4 fork đã hỏi và user **đã chốt**: raise khi filter rỗng; neutralization ép **đều**; nguồn 40/297 id = **snapshot `config/taxonomy.yaml`**; tên knob = **`NEUTRALIZATION`**.
+
+**Files touched:**
+- `Diary/methodology.md`
+- `Diary/code-technique.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** (1) Thứ tự implement: đề xuất 2 pha (pha 1 scope 3 tầng + NEUTRALIZATION; pha 2 catalog 3 tầng) vì pha 2 đụng numerics của draw (`drawable_positions`/`categories_of`) ⇒ cần snapshot pre/post theo rule 09. (2) `MAIN`/`pipeline.py` mail "Bắt đầu simulate" phải echo 7 knob mới — chưa quyết định có thêm vào mail không. (3) Chưa code, chưa commit.
+
+**Sentiment:** 8 — 4 quyết định thiết kế đã chốt trước khi viết code, tránh phải làm lại.
+
+## 2026-11-26T15:46:00Z | chat-summary | score: 8
+
+**Request:** "TRƯỚC KHI CODE TÔI MUỐN BẠN HIỂU SAU EDIT PHẢI MOCK TEST ĐỂ ĐẢM BẢO HÀNH VI. BẠN HIỂU CHỨ" — sau đó: implement 6 tầng + 1 knob `NEUTRALIZATION`, với ngữ nghĩa giống hệt `REGION`/`THEME_FIELD` (rỗng = ALL, có giá trị = ép), chỉ áp dụng cho `MODE=theme`/`theme-regular`.
+
+**Outcome:** Implement xong cả 6 tầng + 1 knob.
+- **Scope 3 tầng** (`REGION`, `DELAY`, `UNIVERSE`): `RunLogic.scope_pool` nhận 3 knob, prune region không còn scope (in ra), `raise` khi hết scope.
+- **Catalog 3 tầng** (`THEME_FIELD`, `SUB_CATEGORY`, `DATASET`): `drawable_positions` lọc 3 cột, `categories_of`/`_pool_size`/`_narrowed`/`_draw_group` phản chiếu filter, `_check_theme_field` raise khi scope không có giá trị được ép.
+- **Setting knob** `NEUTRALIZATION`: `[]` ⇒ giữ trọng số đo được của archive; có giá trị ⇒ ép **đều** 1:1 trong danh sách.
+- `MODE=regular` ⇒ xoá cả 7 knob. Mail trigger nhận 5 knob mới + validator (từ `config/taxonomy.yaml` sinh từ cache: 16/40/297). Mail "Bắt đầu simulate" echo đủ 7 knob. `scripts/send_trigger.py` có 5 CLI flag mới.
+
+**Mock test (bắt buộc theo yêu cầu):**
+- Baseline **553 passed, 1 skipped** (184 s) trước edit.
+- **Snapshot numerics pre/post edit: BIT-EXACT** — `positions_sha256` của 123 archive (41 scope × 3 field type) + `categories` giống **từng byte**. Đây là bằng chứng "rỗng = ALL" không đổi một byte.
+- Sau edit: **599 passed, 1 skipped** (+46 test mới trong `tests/test_knob_taxonomy.py`, `tests/test_knob_run_offline.py`, `tests/test_knob_mock_platform.py`).
+- MockBrain integration (fake platform HTTP thật trên loopback): scope và neutralization knob **đi tới đúng payload** platform.
+- Offline run thật (`main.main(LOGIN_ALLOW=False)`): banner echo đủ 7 knob; scope hẹp vẫn vẽ pool đúng.
+
+**Files touched:**
+- `main.py` (`RunLogic.NARROWING_KNOBS`, `apply_mode`, `scope_pool`, `RunDisplay.run_mode`, `RunDisplay.pruned_regions`, `config`)
+- `Functions/catalog/data.py` (`drawable_positions`, `categories_of`, `sample_field_ids`)
+- `Functions/generation/expression_builder.py` (`__init__`, `_sample`, `_categories_of`, `_pool_size`, `_check_theme_field`, `_holds`, `_draw_neutralization`, `_draw_group`)
+- `Functions/pipeline/pipeline.py` (truyền knob, mail echo 7 knob)
+- `Functions/trigger/knobs.py` (`MAIL_KNOBS`, 4 validator mới, kind `delays`)
+- `Functions/constants.py` (`TAXONOMY_PATH`)
+- `scripts/send_trigger.py` (5 CLI flag)
+- `config/taxonomy.yaml` (mới — snapshot 16/40/297)
+- `Docs/platform/taxonomy.md` (mới), `Docs/README.md`, `Docs/system/email-template.md`
+- `tests/test_knob_taxonomy.py`, `tests/test_knob_run_offline.py`, `tests/test_knob_mock_platform.py` (mới)
+- `tests/test_main_logic.py`, `tests/test_main_run.py`, `tests/test_run_lifecycle_mail.py`, `tests/test_mail_knobs.py` (chữ ký fake + test mới)
+
+**Open questions:** (1) `DATASET` có median 10/41 scope ⇒ policy `raise` làm run chết sớm với dataset hẹp — đã đo và ghi trong `Docs/platform/taxonomy.md`, nhưng nếu operator thấy quá nghiêm thì đổi policy sang "prune scope không có dataset" là một quyết định riêng. (2) Chưa commit (rule 17).
+
+**Sentiment:** 8 — 4 quyết định đã chốt được implement đúng hành vi và **chứng minh bit-exact**, không chỉ bằng test pass.
+
+## 2026-11-26T15:52:48Z | chat-summary | score: 3
+
+**Request:** Thông báo ngắn kết quả cuối và làm follow-up nếu cần.
+
+**Outcome:** Xác nhận suite cuối **601 passed, 1 skipped** (206 s). Không cần follow-up: link check 0 broken, snapshot bit-exact đã chụp, diary đã ghi 3 entry. Working tree để dirty (chưa commit — rule 17).
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** (1) `DATASET` hẹp (median 10/41 scope) — nếu muốn nới policy `raise` thành "prune scope không có dataset" thì cần một quyết định riêng. (2) Chưa commit.
+
+**Sentiment:** 3 — breadcrumb thuần, phần giá trị nằm ở entry 15:46.
+
+## 2026-11-26T15:53:30Z | chat-summary | score: 1
+
+**Request:** Thông báo ngắn kết quả (notification của các lệnh chờ đã xong).
+
+**Outcome:** Không có việc mới — các lệnh chờ chỉ là phần của lần chạy suite đã báo (601 passed, 1 skipped). Không có follow-up.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** không.
+
+**Sentiment:** 1 — breadcrumb thuần.
+
+## 2026-11-26T16:01:35Z | chat-summary | score: 4
+
+**Request:** In ra template mail webmail, rồi thêm một ví dụ mà **mọi field đều có giá trị** (ép cả 7 knob + 3 knob run).
+
+**Outcome:** In template đầy đủ (Subject `BRAIN RUN`, body `KEY=VALUE` mỗi dòng). Thêm vào `Docs/system/email-template.md` một ví dụ ép tất cả: `REGION=USA`, `DELAY=1`, `UNIVERSE=TOP3000`, `THEME_FIELD=model`, `SUB_CATEGORY=model-valuation-models`, `DATASET=model109`, `NEUTRALIZATION=MARKET,SUBINDUSTRY`. Ví dụ đã qua `TriggerKnobs.parse` (không lỗi) và được kiểm tra trên cache: `model109` chỉ có ở `USA_1_*` (11 scope, không có `USA_0_*`) ⇒ `DELAY=1` là bắt buộc, nếu bỏ thì `USA_0_TOP3000` không còn dataset và run dừng bằng `ValueError`.
+
+**Files touched:**
+- `Docs/system/email-template.md`
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** Chưa commit.
+
+**Sentiment:** 4 — breadcrumb; giá trị nằm ở việc ví dụ được kiểm chứng trên cache chứ không chỉ chép lại tài liệu.
+
+## 2026-11-26T16:35:22Z | chat-summary | score: 7
+
+**Request:** "nếu dataset quá hẹp thì như thế nào" → sau đó: "tôi nghĩ là run sẽ chẳng bao giờ bắt đầu ??? bạn thấy okay không. Lưu giữ vấn đề này vì nó liên quan đến notify concept trong thread mail. gọi vấn đề này là 'P.A'"
+
+**Outcome:** Xác nhận — run **chết im lặng**, và đây là **ba** mức chứ không phải một: P.A.a (pool scope rỗng → không có mail nào, kể cả "Bắt đầu simulate."), P.A.b (scope không chứa dataset → mail "Bắt đầu simulate." rồi im lặng, không mail lỗi), P.A.c (pool quá nhỏ dưới `MIN_POOL_SIZE` → 40/40 alpha skip, exit 0, summary nói "0 alpha" không nói lý do). Cả 3 tốn 1 login vì `open_session` chạy ở bước 2. Đường đi lỗi đọc từ code: `pipeline.py` chỉ có `except SystemExit`, `main.py` không có `except ValueError` quanh `future.result()`, `summary()` chỉ chạy trên đường `SystemExit` ⇒ `ValueError` không sinh mail nào. Đo trên cache: `model109` chỉ ở 11 scope `USA_1_*` (không có `USA_0_*`) ⇒ 24 scope hợp lệ / 16 scope lỗi khi `REGION=USA` không giới hạn delay; `news22` pool VECTOR = 1 field < `MIN_POOL_SIZE['VECTOR']=3` ⇒ 40/40 alpha skip. Ghi `Docs/research/concept/problem-pa-silent-run.md` (mới), thêm mục vào `Docs/README.md`, trỏ từ `Docs/system/notify.md` §13 và `Docs/research/concept/notify-open-questions.md`.
+
+**Files touched:**
+- `Docs/research/concept/problem-pa-silent-run.md` (new)
+- `Docs/research/concept/notify-open-questions.md`
+- `Docs/system/notify.md`
+- `Docs/README.md`
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** (1) Chưa code — quyết định đã chốt là validate lúc parse mail + bắt exception lúc chạy + báo skip trong summary. (2) Chưa chốt: prune scope không hợp lệ thay vì `raise`. (3) Chưa commit.
+
+**Sentiment:** 7 — lỗi im lặng kiểu này tốn login và chỉ lộ ra khi người vận hành hỏi; ba mức là kết quả đọc code chứ không phải suy đoán.
+
+## 2026-11-26T16:36:40Z | chat-summary | score: 2
+
+**Request:** "chưa code đợi quyết định của tôi" — dừng lại, chưa sửa code P.A.
+
+**Outcome:** Không sửa code. P.A vẫn ở trạng thái **concept** (`Docs/research/concept/problem-pa-silent-run.md`), quyết định đã chốt (validate lúc parse mail + bắt exception lúc chạy + báo skip trong summary) **chưa được triển khai**.
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** Chờ operator quyết định có triển khai P.A hay không, và có chốt chính sách prune-scope hay không.
+
+**Sentiment:** 2 — breadcrumb thuần.

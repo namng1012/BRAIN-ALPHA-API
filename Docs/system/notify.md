@@ -459,7 +459,12 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 | Knob | Kiểu | Ví dụ | Nguồn giá trị hợp lệ |
 |---|---|---|---|
 | `REGION` | list | `REGION=USA,EUR` | 11 region của `config/scopes.yaml` (`AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA`) |
+| `DELAY` | list int | `DELAY=0,1` | delay của `config/scopes.yaml` (0 và 1) |
+| `UNIVERSE` | list | `UNIVERSE=TOP3000` | tên universe của `config/scopes.yaml` (tên **không** unique toàn cục) |
 | `THEME_FIELD` | list | `THEME_FIELD=model,news` | 16 `categoryid` của `../platform/categoryid.md` |
+| `SUB_CATEGORY` | list | `SUB_CATEGORY=model-mlai-models` | 40 `subcategoryid` của `config/taxonomy.yaml` |
+| `DATASET` | list | `DATASET=model109` | 297 `datasetid` của `config/taxonomy.yaml` |
+| `NEUTRALIZATION` | list | `NEUTRALIZATION=MARKET,INDUSTRY` | 11 mode của `ExpressionBuilder.NEUTRALIZATIONS` |
 | `MODE` | enum | `MODE=theme` / `MODE=regular` / `MODE=theme-regular` | `theme`, `regular` hoặc `theme-regular` |
 | `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3 (n lá cần n-1 join, budget operator là 14) |
 | `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..200 (mỗi alpha tốn 1 slot simulate) |
@@ -473,13 +478,13 @@ Lý do từ chối chứ không bỏ qua: knob bị bỏ qua là knob mà run **
 
 **Ba mode của run:**
 
-| Mode | `REGION` | `THEME_FIELD` | Ngưỡng sharpe | Nghĩa là |
-|---|---|---|---|---|
-| `theme` (mặc định) | theo knob | theo knob | 1.0 (mọi delay) | chạy theo hai knob đó; knob rỗng = không lọc gì cả |
-| `regular` | bị ép về `[]` | bị ép về `[]` | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | **mọi** region, **mọi** category |
-| `theme-regular` | theo knob | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | chạy theo hai knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
+| Mode | 7 knob thu hẹp | Ngưỡng sharpe | Nghĩa là |
+|---|---|---|---|
+| `theme` (mặc định) | theo knob | 1.0 (mọi delay) | chạy theo các knob đó; knob rỗng = không lọc gì cả |
+| `regular` | bị ép về `[]` | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | **mọi** region, **mọi** category, **mọi** neutralization |
+| `theme-regular` | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | chạy theo các knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
 
-Mode **thắng** knob: `MODE=regular` cùng `REGION=USA` ⇒ chạy mọi region, không phải USA. Mode là quyết định về cả run, nên nó quyết định luôn hai knob nó phủ.
+Mode **thắng** knob: `MODE=regular` cùng `REGION=USA` ⇒ chạy mọi region, không phải USA. Mode là quyết định về cả run, nên nó quyết định luôn các knob nó phủ.
 
 Mode `theme-regular` là mode **theo knob như `theme`, chấm điểm như `regular`**: nó dành cho "đào đúng region, đúng theme này — nhưng chỉ đưa tôi cái mà platform chấp nhận". Ngưỡng của nó là giới hạn `LOW_SHARPE` của platform, đọc thẳng từ payload `is.checks[]` (xem `../platform/ace-simulation.md` §10.7).
 
@@ -489,9 +494,9 @@ Tên mode cũng có alias: `theme_regular` và `theme-regular` là **cùng một
 
 **Tên cũ vẫn chạy:** `THEME` là tên cũ của `THEME_FIELD` (knob lọc *field* theo `categoryid`, khác với "theme" của platform), và `THEME_MODE` là tên cũ của `MODE`. Mail đã soạn sẵn trong hộp thư vẫn ghi `THEME=model` và `THEME_MODE=theme-regular` và vẫn set được knob hiện hành. Tên cũ được quy về tên hiện hành ở **mọi** cửa vào: thân mail lẫn biến môi trường `BRAIN_RUN_OVERRIDES`. Lý do phải quy ở mọi cửa: tên knob lạ bị **từ chối** — nếu chỉ quy ở một cửa thì cửa kia sẽ âm thầm bỏ yêu cầu và chạy với giá trị mặc định.
 
-**Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme field không có trong `categoryid.md`, `ALPHA_COUNT` vượt 200, `FIELD_COUNTS` vượt 3, và **tên knob không có trong danh sách**. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
+**Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme field không có trong `categoryid.md`, subcategory/dataset không có trong `config/taxonomy.yaml`, neutralization không có trong danh sách 11 mode, `ALPHA_COUNT` vượt 200, `FIELD_COUNTS` vượt 3, và **tên knob không có trong danh sách**. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
 
-**Mail mở đầu run báo `MODE` và `THEME_FIELD`.** Hai knob đó *quyết định* run: mode là ngưỡng mà alpha bị chấm, theme field là pool mà expression được rút ra. Mail "Bắt đầu simulate." ghi `MODE=…, REGION=…, THEME_FIELD=…, FIELD_COUNTS=…, ALPHA_COUNT=…, WORKERS=…` — đó là nơi duy nhất người vận hành thấy được run thực sự chạy mode nào.
+**Mail mở đầu run báo cả bảy knob.** Chúng *quyết định* run: mode là ngưỡng mà alpha bị chấm, các knob còn lại là pool mà expression được rút ra. Mail "Bắt đầu simulate." ghi `MODE=…, REGION=…, DELAY=…, UNIVERSE=…, THEME_FIELD=…, SUB_CATEGORY=…, DATASET=…, NEUTRALIZATION=…, FIELD_COUNTS=…, ALPHA_COUNT=…, WORKERS=…` — đó là nơi duy nhất người vận hành thấy được run thực sự chạy mode nào và trên phạm vi nào.
 
 **Đường đi của knob:** mail → `parse_mail_knobs()` → `RunTrigger.start(overrides=...)` → biến môi trường `BRAIN_RUN_OVERRIDES` của tiến trình con (JSON) → `main()` đọc lúc khởi động qua `run_overrides_from_env()` → `config.update(...)`.
 
@@ -517,7 +522,17 @@ uv run scripts/send_trigger.py --mode theme-regular --region USA --theme-field m
     --field-counts 2,3 --alpha-count 20
 ```
 
-Lưu ý: `THEME_FIELD` lọc pool theo scope, nên phải khớp với `REGION` — `option` chỉ có ở USA, `macro` chỉ có ở GLB, `earnings`/`socialmedia`/`shortinterest`/`institutions` chỉ có ở USA. Cặp không khớp ⇒ run ra 0 alpha (không crash, không tốn quota).
+Ép cả ba tầng catalog (mỗi tầng tự lọc tầng nông):
+
+```bash
+uv run scripts/send_trigger.py --mode theme --region USA --delay 1 \
+    --universe TOP3000 --theme-field model --sub-category model-mlai-models \
+    --dataset model109 --neutralization MARKET --field-counts 2 --alpha-count 20
+```
+
+Lưu ý: các knob lọc pool **theo scope**, nên phải khớp với nhau — `option` có ở 12 scope, `imbalance` ở 10, và một `dataset` có median **10/41 scope** (19 dataset chỉ có ở đúng 1 scope). Cặp không khớp ⇒ run **báo lỗi `ValueError` và dừng**, không phải "run ra 0 alpha". Chi tiết độ phủ: `../platform/taxonomy.md`.
+
+> **P.A — cặp không khớp hiện chết im lặng.** Ba mức im lặng và quyết định đã chốt: [`../research/concept/problem-pa-silent-run.md`](../research/concept/problem-pa-silent-run.md).
 
 **Đã kiểm:** gửi mail thật `REGION=USA, FIELD_COUNTS=2, ALPHA_COUNT=6` → watcher bắt được → `/proc/<pid>/environ` của tiến trình con có `BRAIN_RUN_OVERRIDES={"REGION": ["USA"], "FIELD_COUNTS": [2], "ALPHA_COUNT": 6}` ⇒ knob tới đúng tiến trình run.
 

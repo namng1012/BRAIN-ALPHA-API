@@ -214,14 +214,21 @@ class RunPipeline:
 
             # -- 5. The pool of scopes this run draws from ---------------------------
             # The scope of an ALPHA is drawn per alpha, out of this pool: the
-            # region, the delay and the universe. The pool is what the REGION
-            # knob narrows, so the run covers many markets instead of one.
-            scope_pool = logic.scope_pool(builder, config["REGION"])
+            # region, the delay and the universe. The pool is what the REGION,
+            # DELAY and UNIVERSE knobs narrow, so the run covers many markets
+            # instead of one.
+            scope_pool = logic.scope_pool(
+                builder, config["REGION"], config["DELAY"], config["UNIVERSE"],
+            )
+            pruned = scope_pool.get("pruned_regions") or []
+            if pruned:
+                display.pruned_regions(pruned, config["DELAY"], config["UNIVERSE"])
 
             # -- 6. The builder -------------------------------------------------------
             expressions = expression_class(
                 builder, scope_pool, config["THEME_FIELD"], config["OPERATOR_LIMIT"],
                 config["JOIN_COST"], config["POST_WRAPPERS"],
+                config["SUB_CATEGORY"], config["DATASET"], config["NEUTRALIZATION"],
             )
             # The pool is reported per scope of the pool: every alpha of the run
             # reads its fields from one of them, and the pools say what each of
@@ -280,16 +287,21 @@ class RunPipeline:
                 # which knobs: a run of forty-five alphas takes hours, and a
                 # silence of that length reads as a dead server.
                 #
-                # `MODE` and `THEME_FIELD` are in the line because they
+                # `MODE` and the narrowing knobs are in the line because they
                 # DECIDE the run — the mode is the threshold the alphas are
-                # judged by, the theme field is the pool the expressions are
+                # judged by, the knobs are the pool the expressions are
                 # drawn from. A knob that is not echoed here is a knob whose
                 # loss nobody can see: the run goes on with its default and
                 # the operator is told nothing.
                 notify.mailer.send_answer([
                     "Bắt đầu simulate.",
-                    f"MODE={config.get('MODE', 'theme')}, REGION={config['REGION']}, "
+                    f"MODE={config.get('MODE', 'theme')}, "
+                    f"REGION={config['REGION']}, DELAY={config['DELAY']}, "
+                    f"UNIVERSE={config['UNIVERSE']}, "
                     f"THEME_FIELD={config['THEME_FIELD']}, "
+                    f"SUB_CATEGORY={config['SUB_CATEGORY']}, "
+                    f"DATASET={config['DATASET']}, "
+                    f"NEUTRALIZATION={config['NEUTRALIZATION']}, "
                     f"FIELD_COUNTS={config['FIELD_COUNTS']}, "
                     f"ALPHA_COUNT={config['ALPHA_COUNT']}, WORKERS={config['WORKERS']}.",
                 ])

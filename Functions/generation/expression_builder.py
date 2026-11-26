@@ -26,6 +26,7 @@ rebuilds the expression from that profile without drawing anything again.
 import re
 from collections import Counter
 
+import numpy as np
 import pandas as pd
 
 from Functions.generation.llm.builder import ReadableAlphaBuilder
@@ -396,7 +397,7 @@ class ExpressionBuilder:
     MAX_TRADE_DEFAULT = "OFF"
 
     def __init__(self, catalog, scope_pool, theme_field, operator_limit, join_cost,
-                 post_wrappers):
+                 post_wrappers, sub_category=(), dataset=(), neutralization=()):
         if operator_limit > self.PLATFORM_OPERATOR_LIMIT:
             raise ValueError(
                 f"OPERATOR_LIMIT = {operator_limit} is over the platform limit "
@@ -414,6 +415,14 @@ class ExpressionBuilder:
         # is drawn from the archive of the scope, per leaf (see
         # `_draw_theme_field`).
         self.theme_field = list(theme_field) if theme_field else []
+        # The subcategories and the datasets the draws are restricted to.
+        # Empty means every subcategory / every dataset.
+        self.sub_category = list(sub_category) if sub_category else []
+        self.dataset = list(dataset) if dataset else []
+        # The neutralizations the alpha is measured with. Empty means the
+        # measured draw (see `_draw_neutralization`); a non-empty list forces
+        # the neutralization to one of the modes it names.
+        self.neutralization = list(neutralization) if neutralization else []
         self.operator_limit = operator_limit
         self.join_cost = join_cost
         self.post_wrappers = post_wrappers
@@ -465,7 +474,9 @@ class ExpressionBuilder:
         """Draw `count` fields of one type from one scope's archive."""
         return self.catalog.sample_field_ids(
             scope["region"], scope["delay"], scope["universe"],
-            field_type, count, theme_field=theme_field, exclude=exclude,
+            field_type, count, theme_field=theme_field,
+            sub_category=self.sub_category, dataset=self.dataset,
+            exclude=exclude,
         )
 
     def _draw_scope(self):
@@ -499,8 +510,15 @@ class ExpressionBuilder:
         return {"region": region, "delay": pair["delay"], "universe": universe}
 
     def _categories_of(self, scope, field_type):
-        """The categories the scope's archive holds for one field type."""
-        return self.catalog.categories_of(scope, field_type)
+        """The categories the scope's archive holds for one field type.
+
+        The count is taken under the subcategory and dataset filters, so a
+        category that the configured dataset does not belong to does not
+        count as held: the draw may only pick fields the filters allow.
+        """
+        return self.catalog.categories_of(
+            scope, field_type, self.sub_category, self.dataset,
+        )
 
     def _scope_categories(self, scope):
         """The categories the scope holds, over both field types.
@@ -518,7 +536,9 @@ class ExpressionBuilder:
     def _pool_size(self, scope, field_type):
         """The number of fields of one type a draw may pick in one scope."""
         cache = self.catalog.cache.open(scope, field_type)
-        size = self.catalog.drawable_positions(cache).size
+        size = self.catalog.drawable_positions(
+            cache, (), self.sub_category, self.dataset,
+        ).size
         cache.close()
         return size
 
@@ -552,14 +572,26 @@ class ExpressionBuilder:
         )]
 
     def _check_theme_field(self, scope):
-        """The configured themes the scope does not hold at all.
+        """The configured catalog filters the scope does not hold at all.
 
         The theme field of a leaf is drawn out of the categories the scope
         holds, so a configured theme that the scope does not hold would
         leave the leaf with nothing to read. The operator has to see it:
         the configuration names a theme the market does not have.
+
+        The same holds for the two deeper levels: a subcategory or a dataset
+        the scope does not hold leaves the leaf with nothing to read. The
+        check is per SCOPE and not per run, because a scope that does not
+        hold the filter is a fact about that market: the run draws its scope
+        per alpha, so the scope that fails is the one the alpha would have
+        been built for.
+
+        The three levels nest, so the check reports the deepest level that
+        is missing — a subcategory that names a dataset the scope does not
+        hold is reported as the dataset, because that is the level the
+        operator named that the market does not have.
         """
-        if not self.theme_field:
+        if not (self.theme_field or self.sub_category or self.dataset):
             return
         held = self._scope_categories(scope)
         missing = [name for name in self.theme_field if name not in held]
@@ -569,6 +601,39 @@ class ExpressionBuilder:
                 f"{self.catalog.cache.key(scope)} — the configured theme is "
                 f"not in this scope."
             )
+        for level, names in (("SUB_CATEGORY", self.sub_category),
+                             ("DATASET", self.dataset)):
+            absent = [name for name in names
+                      if not self._holds(scope, level, name)]
+            if absent:
+                raise ValueError(
+                    f"{level}={absent} has no field in "
+                    f"{self.catalog.cache.key(scope)} — the configured "
+                    f"level is not in this scope."
+                )
+
+    def _holds(self, scope, level, name):
+        """Whether the scope holds at least one field of that catalog level.
+
+        `level` is "SUB_CATEGORY" or "DATASET": the column of the archive
+        that holds the value. The check is over the rows the draw may pick,
+        so the value scores cut rows out of the answer too.
+        """
+        for field_type in ("MATRIX", "VECTOR", "GROUP"):
+            cache = self.catalog.cache.open(scope, field_type)
+            try:
+                positions = self.catalog.drawable_positions(
+                    cache, (), self.sub_category, self.dataset,
+                )
+                if positions.size == 0:
+                    continue
+                column = cache.column("subcategoryid" if level == "SUB_CATEGORY"
+                                      else "datasetid")
+                if np.isin(column[positions], name).any():
+                    return True
+            finally:
+                cache.close()
+        return False
 
     def _draw_leaf(self, scope, excluded):
         """Draw the field of one leaf: its type, its category and its id.
@@ -654,6 +719,12 @@ class ExpressionBuilder:
         operators only). The same goes for a GROUP pool below its minimum:
         a scope with a single GROUP field is not read for its group
         operators instead of reusing one id.
+
+        The dataset and subcategory filters apply to the GROUP field as
+        well: a GROUP field is a field of the catalog, so a dataset the
+        operator excluded is excluded here too. Only eight datasets carry
+        GROUP fields, so a dataset filter that names another one turns the
+        group operators off — that is the honest outcome, not a leak.
         """
         if scope is None:
             return None
@@ -745,15 +816,26 @@ class ExpressionBuilder:
         estimates. Which one is right depends on the alpha, so the draw picks
         among them — with the weights the archive measured (see
         `NEUTRALIZATION_WEIGHTS`), not uniformly.
+
+        A configured `NEUTRALIZATION` FORCES the mode: the draw then picks
+        among the modes it names, UNIFORMLY — the measured weights are the
+        weights of the archive, and an archive drawn with them is not the
+        experiment the operator asked for when they named two modes to
+        compare. Forcing the neutralization also FORCES the family, so the
+        decay and the truncation follow it (see `DECAY_BY_FAMILY` and
+        `TRUNCATION_BY_FAMILY`): the three settings are one decision.
         """
-        bag = [
-            name
-            for name in self.NEUTRALIZATIONS
-            for _ in range(self.NEUTRALIZATION_WEIGHTS[name])
-        ]
-        return bag[
+        if self.neutralization:
+            modes = self.neutralization
+        else:
+            modes = [
+                name
+                for name in self.NEUTRALIZATIONS
+                for _ in range(self.NEUTRALIZATION_WEIGHTS[name])
+            ]
+        return modes[
             IntegerSampler.sample(
-                (0, len(bag) - 1), None,
+                (0, len(modes) - 1), None,
                 self.NEUTRALIZATION_STREAM, distribution="uniform",
             )
         ]
