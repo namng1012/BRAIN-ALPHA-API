@@ -83,6 +83,25 @@ class LoginTracker:
         if url:
             self.persona_url = url
 
+    def awaits_confirmation(self, url):
+        """Is this persona link still waiting for the operator to click it?
+
+        The answer comes from the login, not from the file: the login is
+        the only one that polls the inquiry, so it is the only one that
+        knows the link is still open for a click. The link is over when
+        the browser confirmed it (the inquiry answers 201) and when the
+        inquiry timed out — in both cases there is nothing left to click,
+        and a reminder about it is a mail the operator does not need.
+
+        A login that does not keep track of its inquiry cannot say: the
+        answer is then "yes, it is waiting", because a mail the operator
+        did not need is a smaller harm than a link he never got.
+        """
+        pending = getattr(self.base, "pending_inquiry", None)
+        if pending is None:
+            return True
+        return pending == url
+
     def _tracked_start_session(self, email, password, fatal=True):
         """The one place a real POST /authentication is allowed to happen.
 

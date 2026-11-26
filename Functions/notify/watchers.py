@@ -33,6 +33,14 @@ class PersonaWatcher(threading.Thread):
     costs no login — the inquiry is the one the platform already made and
     the login thread is still polling it — so it is the cheapest way to
     turn a missed click into a click.
+
+    A reminder is only sent while the inquiry is STILL waiting for a
+    click. The moment the browser confirms the persona, the link has
+    done its work and there is nothing left to miss: the reminder would
+    be a mail about a link the operator has already used, and a run that
+    renews its session ten times would leave the mailbox full of them.
+    The login is the only one that polls the inquiry, so it is the one
+    that says whether the link is still waiting.
     """
 
     def __init__(self, path, mailer, interval=2.0, stats=None, tracker=None):
@@ -79,7 +87,17 @@ class PersonaWatcher(threading.Thread):
         counted from the moment the link was first seen. Only a reminder
         that is due and not sent yet is sent, so a link is reminded at
         most once per moment.
+
+        A reminder exists to turn a MISSED click into a click. Once the
+        operator has confirmed the persona, there is no click left to
+        miss: the link has done its work and the inquiry is over. The
+        login knows that — it is the one that polls the inquiry — so the
+        watcher asks it before it sends anything.
         """
+        if self.tracker is not None and not self.tracker.awaits_confirmation(url):
+            # The persona is already confirmed (or the inquiry is over):
+            # nothing is waiting for a click any more.
+            return
         seen = self._seen_at.get(url)
         if seen is None:
             return

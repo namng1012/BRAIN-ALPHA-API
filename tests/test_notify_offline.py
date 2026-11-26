@@ -815,6 +815,138 @@ def test_the_watcher_does_not_remind_a_link_it_already_reminded(tmp_path, monkey
     assert len(reminders) == 1
 
 
+def test_the_watcher_does_not_remind_a_link_that_was_already_confirmed(
+    tmp_path, monkeypatch
+):
+    """A confirmed persona gets NO reminder: there is no click left to miss.
+
+    The reminder exists to turn a MISSED click into a click. Once the
+    operator confirmed the persona, the inquiry is over and the link has
+    done its work — a reminder then is a mail about a link the operator
+    has already used. This is the bug that filled the mailbox: one mail
+    for the link, then two more for a link nobody had to open any more.
+    """
+    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
+    mailer = FakeMailer()
+    link_file = tmp_path / "persona_url.txt"
+    link_file.write_text("https://brain.test/persona/1\n")
+
+    class ConfirmedTracker:
+        """A tracker whose inquiry is already over."""
+
+        persona_url = "https://brain.test/persona/1"
+
+        def awaits_confirmation(self, url):
+            return False
+
+    watcher = main.PersonaWatcher(
+        link_file, mailer, interval=0.05, tracker=ConfirmedTracker()
+    )
+    watcher.start()
+    try:
+        deadline = time.monotonic() + 5
+        while not mailer.sent and time.monotonic() < deadline:
+            time.sleep(0.02)
+        time.sleep(0.5)
+    finally:
+        watcher.stop()
+        watcher.join(timeout=5)
+
+    kinds = [entry[0] for entry in mailer.sent]
+    assert kinds == ["persona"]
+
+
+def test_the_watcher_reminds_a_link_that_is_still_waiting(tmp_path, monkeypatch):
+    """A link the operator has NOT confirmed yet is still reminded about.
+
+    The guard of the previous test must not silence the reminders that
+    do their job: the operator who missed the first mail still gets the
+    second chance while the link can be opened.
+    """
+    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
+    mailer = FakeMailer()
+    link_file = tmp_path / "persona_url.txt"
+    link_file.write_text("https://brain.test/persona/1\n")
+
+    class WaitingTracker:
+        """A tracker whose inquiry is still waiting for a click."""
+
+        persona_url = "https://brain.test/persona/1"
+
+        def awaits_confirmation(self, url):
+            return url == "https://brain.test/persona/1"
+
+    watcher = main.PersonaWatcher(
+        link_file, mailer, interval=0.05, tracker=WaitingTracker()
+    )
+    watcher.start()
+    try:
+        deadline = time.monotonic() + 5
+        while len(mailer.sent) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+    finally:
+        watcher.stop()
+        watcher.join(timeout=5)
+
+    kinds = [entry[0] for entry in mailer.sent]
+    assert kinds[0] == "persona"
+    assert "reminder" in kinds
+
+
+def test_the_tracker_says_a_link_is_not_waiting_after_the_persona_is_confirmed(
+    tmp_path
+):
+    """The tracker reads the answer from the login that polled the inquiry.
+
+    The login is the only one that knows: it is the one that polls the
+    inquiry and sees the 201 of a confirmed persona. The tracker relays
+    that answer to the watcher.
+    """
+    base = FakeBaseLogin()
+    base.pending_inquiry = "https://brain.test/persona/1"
+    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = main.LoginTracker(base, counter)
+
+    assert tracker.awaits_confirmation("https://brain.test/persona/1") is True
+
+    # The inquiry is over: the persona was confirmed, or it timed out.
+    base.pending_inquiry = ""
+    assert tracker.awaits_confirmation("https://brain.test/persona/1") is False
+
+
+def test_the_login_clears_the_pending_inquiry_when_the_persona_is_confirmed(
+    platform, tmp_path
+):
+    """The inquiry stops waiting the moment the browser confirms it.
+
+    This is the signal the whole guard rests on: the login polls the
+    inquiry, and the 201 of the platform is the proof that the operator
+    has already clicked. After that there is nothing left to remind
+    about.
+    """
+    platform.approve.set()
+    base = _platform_login(platform, tmp_path)
+
+    session = base.start_session("a@b.c", "secret")
+
+    assert session is not None
+    assert base.pending_inquiry == ""
+
+
+def test_the_login_clears_the_pending_inquiry_when_the_persona_times_out(
+    platform, tmp_path, monkeypatch
+):
+    """An inquiry that timed out is not waiting for a click either."""
+    monkeypatch.setattr(const, "PERSONA_TIMEOUT_SECONDS", 0.2)
+    platform.approve.clear()
+    base = _platform_login(platform, tmp_path)
+
+    session = base.start_session("a@b.c", "secret")
+
+    assert session is None
+    assert base.pending_inquiry == ""
+
+
 def test_the_watcher_survives_a_file_that_is_deleted(tmp_path):
     """The login deletes the link file: the watcher keeps polling."""
     mailer = FakeMailer()
@@ -1439,6 +1571,91 @@ def test_a_persona_that_is_not_verified_in_the_renewal_leaves_the_run_alone(
     assert watchdog.failures == 1
     assert state.halted is False
     assert state.reason is None
+
+
+def test_the_mailbox_stays_quiet_after_the_persona_was_confirmed(
+    platform, tmp_path, monkeypatch
+):
+    """The whole feature, against the fake platform: ONE mail, then silence.
+
+    This is the complaint that started it: the operator confirmed the
+    persona, and three more mails about the same link arrived. The link
+    had done its work, so the mailbox must stay quiet after the
+    confirmation.
+
+    Everything is the real thing here — the real `BrainLogin` polling the
+    real inquiry endpoint of the fake platform, the real `LoginTracker`,
+    the real `PersonaWatcher` — and only the mailer is a stand-in.
+    """
+    monkeypatch.setattr(const, "PERSONA_POLL_INTERVAL_SECONDS", 0.05)
+    # The reminders come early, so the test does not have to wait minutes.
+    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
+    platform.approve.set()
+    base = _platform_login(platform, tmp_path)
+    tracker = main.LoginTracker(
+        base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),
+    )
+    mailer = FakeMailer()
+    watcher = main.PersonaWatcher(
+        base.persona_url_path, mailer, interval=0.05, tracker=tracker,
+    )
+    watcher.start()
+    try:
+        # The login blocks until the platform confirms the persona.
+        session = base.start_session("a@b.c", "secret")
+        # The watcher gets the time to notice the link, mail it, and reach
+        # the two reminder moments.
+        time.sleep(0.8)
+    finally:
+        watcher.stop()
+        watcher.join(timeout=5)
+
+    assert session is not None
+    kinds = [entry[0] for entry in mailer.sent]
+    assert kinds == ["persona"], (
+        "the persona was confirmed: the mailbox must carry the link and "
+        f"nothing else, got {kinds}"
+    )
+
+
+def test_the_mailbox_is_reminded_while_the_persona_is_not_confirmed(
+    platform, tmp_path, monkeypatch
+):
+    """The other half: an UNCONFIRMED persona is still reminded about.
+
+    The guard of the previous test must not silence the reminders that do
+    their job. The operator who missed the first mail still gets the
+    second chance while the link can be opened.
+    """
+    monkeypatch.setattr(const, "PERSONA_POLL_INTERVAL_SECONDS", 0.05)
+    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
+    platform.approve.clear()
+    base = _platform_login(platform, tmp_path)
+    tracker = main.LoginTracker(
+        base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),
+    )
+    mailer = FakeMailer()
+    watcher = main.PersonaWatcher(
+        base.persona_url_path, mailer, interval=0.05, tracker=tracker,
+    )
+    watcher.start()
+    # The login blocks until the inquiry times out, so it runs beside the
+    # watcher: the watcher has to notice the link while the login waits.
+    login = threading.Thread(
+        target=lambda: base.start_session("a@b.c", "secret"), daemon=True
+    )
+    login.start()
+    try:
+        deadline = time.monotonic() + 5
+        while len(mailer.sent) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+    finally:
+        watcher.stop()
+        watcher.join(timeout=5)
+
+    kinds = [entry[0] for entry in mailer.sent]
+    assert kinds[0] == "persona"
+    assert kinds.count("reminder") == 2
 
 
 def test_the_summary_of_the_run_is_mailed_once(tmp_path, monkeypatch):

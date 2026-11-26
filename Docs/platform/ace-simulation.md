@@ -1,8 +1,8 @@
 # Multi-Simulation và Single-Simulation (BRAIN API)
 
-**Trạng thái: đọc hiểu code tham khảo.** Tài liệu này ghi lại cơ chế gọi simulation của platform, đọc từ `ACE_API__Gold_/ace_lib.py` và `ACE_API__Gold_/how_to_use.py` §3. Theo rule 16, `ACE_API__Gold_/` là **code tham khảo read-only** — không sửa, chỉ đọc và viết lại từ đặc tả.
+**Trạng thái: đọc hiểu code tham khảo + đo trên platform (2026-11-26).** Tài liệu này ghi lại cơ chế gọi simulation của platform, đọc từ `ACE_API__Gold_/ace_lib.py` và `ACE_API__Gold_/how_to_use.py` §3, rồi **kiểm chứng bằng số đo thật**. Theo rule 16, `ACE_API__Gold_/` là **code tham khảo read-only** — không sửa, chỉ đọc và viết lại từ đặc tả.
 
-Dự án hiện **chưa** có lớp gọi simulation; nó mới chỉ sinh expression. Tài liệu này là bản đồ để nối tiếp.
+Phần **đo thật** nằm ở `../research/results/multi-simulation-measurements.md` — đó là nơi có con số, ngày đo và điều kiện. Tài liệu này giữ **cơ chế**.
 
 ## 0. Quy ước của dự án: chỉ single simulation
 
@@ -20,7 +20,9 @@ Lý do:
 
 Điểm quyết định là **dòng cuối**: trong multi, một child lỗi (`alpha == 0`) làm cả batch hỏng. Với một batch nhỏ, mất cả batch vì một alpha lỗi là đánh đổi xấu — và multi chỉ được lợi khi số alpha lớn.
 
-Phần còn lại của tài liệu này mô tả **cả hai**, vì đó là bản đồ đầy đủ của endpoint. Nhưng khi nối phần simulation của dự án, chỉ dùng đường single.
+> **Đo ngày 2026-11-26 xác nhận dòng "một alpha lỗi → cả batch hỏng"**: một multi(4) với 3 expression tốt + 1 expression sai cú pháp ⇒ `status=ERROR`, 1 child `ERROR`, 3 child `CANCELLED`. Xem `../research/results/multi-simulation-measurements.md` §4.4.
+>
+> Đo cũng cho thấy multi **có** tăng tốc thật (70 alpha trong 337 s với 7 multi(10), so với 3 alpha trong 177 s với 3 single). Phần "chỉ single" của mục này là **quyết định hiện hành của dự án**, không phải kết luận rằng multi chậm hơn — xem `../research/results/multi-simulation-measurements.md` §2 và §7 (multi chỉ dùng được khi run có đủ alpha trong **cùng một (region, delay)**).
 
 ## 1. Cùng một endpoint, hai hình dạng body
 
@@ -111,6 +113,8 @@ Nếu một child lỗi (`alpha == 0`), toàn bộ multi được coi là thất
 2. **SuperAlpha không dùng được multi.** `simulate_alpha_list_multi` phát hiện `type == "SUPER"` và fallback về `simulate_alpha_list` (single đồng thời).
 3. **Mọi alpha trong một list multi phải cùng `region` và `delay`.** Đây là điều kiện của platform. **Code không validate điều này** — người gọi phải tự phân bố alpha vào các list.
 
+> **Đo 2026-11-26 làm rõ điều kiện này**: chỉ `region` và `delay` phải khớp. `universe` khác nhau, `decay` khác nhau, `neutralization` khác nhau, `truncation` khác nhau, `testPeriod` khác nhau — tất cả đều được chấp nhận (HTTP 201). Sai `region` ⇒ `400 multiple values for region`; sai `delay` ⇒ `400 multiple values for delay`. Xem `../research/results/multi-simulation-measurements.md` §4.2.
+
 ## 6. Hai lớp song song
 
 `simulate_alpha_list` và `simulate_alpha_list_multi` đều có hai vòng thread:
@@ -145,7 +149,7 @@ Endpoint huỷ có thật trên platform (đo 2026-11-17):
 | `DELETE https://api.worldquantbrain.com/simulations/<id>` | `HTTP 200`, body rỗng |
 | `GET https://api.worldquantbrain.com/simulations/<id>` (lại) | `HTTP 404 {"detail":"Not found."}` |
 
-**Vì sao phải huỷ chứ không bỏ đi.** Giới hạn đồng thời của platform là **7 simulation đang chạy** (§9.5), tính trên số simulation **còn nằm trong queue**. Một simulation bị bỏ đi vẫn chiếm 1 slot của platform cho tới khi nó xong hoặc bị đuổi ⇒ mọi simulation mới của run phải trả giá bằng `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED`.
+**Vì sao phải huỷ chứ không bỏ đi.** Giới hạn đồng thời của platform là **8 simulation đang chạy** (§9.5), tính trên số simulation **còn nằm trong queue**. Một simulation bị bỏ đi vẫn chiếm 1 slot của platform cho tới khi nó xong hoặc bị đuổi ⇒ mọi simulation mới của run phải trả giá bằng `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED`.
 
 **Trong dự án này:** `BrainAPI.cancel_simulation(progress_url)` gọi `DELETE` qua `SessionGuard` (nên 401 vẫn re-login một lần như mọi request khác), và trả về HTTP status để ghi xuống trace. Chỉ được gọi khi ngân sách poll hết hạn — xem `../system/notify.md` §15.2.
 
@@ -156,6 +160,8 @@ Project đã có `Functions/catalog/data.py` lấy scope hợp lệ từ `OPTION
 - Payload `REGULAR` từ `generate_alpha` khớp đúng shape `simulate_data` mà `simulate_single_alpha` nhận.
 - Expression của dự án là FASTEXPR thuần, khớp `settings["language"] = "FASTEXPR"` và field `regular`.
 - Ràng buộc "cùng region và delay" có thể tận dụng: `main()` rút **một** (region, delay) pair cho cả batch, nên mọi alpha trong một lần chạy đã cùng region/delay — điều kiện multi được thoả mãn. Universe thì **không** cố định: nó được rút **mỗi alpha** trong số universe hợp lệ của pair đó, nên một run phủ hết các universe của region thay vì dồn vào một book.
+
+> **Sửa (2026-11-26):** câu trên mô tả `main()` ở thời điểm viết. **Hiện tại scope được rút per alpha** (`ExpressionBuilder._draw_scope`): region → (region, delay) → universe, mỗi bước uniform trên tầng của nó. Nên một run hiện tại có alpha **rải rác** nhiều (region, delay), và để gom thành batch multi thì phải **phân nhóm theo (region, delay)** ở tầng dispatcher. Universe vẫn tự do (đo 2026-11-26: multi chấp nhận alpha khác universe) — xem `../research/results/multi-simulation-measurements.md` §4.2 và §7.
 
 ## 9. Payload builder của dự án
 
@@ -265,7 +271,17 @@ HTTP 429
 {"detail":"CONCURRENT_SIMULATION_LIMIT_EXCEEDED"}
 ```
 
-Đo thật: POST liên tiếp 12 single simulation (0.4 s giữa các lần) cho **7 lần 201** rồi **5 lần 429**. Giới hạn tính trên **số simulation đang chạy**, không phải số request/phút: chạy lại ngay sau đó thì **12/12 đều 429**, vì 7 simulation cũ chưa xong.
+Đo thật (2026-11-17): POST liên tiếp 12 single simulation (0.4 s giữa các lần) cho **7 lần 201** rồi **5 lần 429**. Giới hạn tính trên **số simulation đang chạy**, không phải số request/phút: chạy lại ngay sau đó thì **12/12 đều 429**, vì 7 simulation cũ chưa xong.
+
+> **Đo lại ngày 2026-11-26: giới hạn là 8, không phải 7.** Fill bằng single cho tới khi platform từ chối, lặp 3 lần: cả 3 lần đều nhận **8** rồi lần thứ 9 trả 429. Con số 7 ở trên là sai — xem `../research/results/multi-simulation-measurements.md` §3.1.
+>
+> Đo cũng cho thấy: **một multi tiêu tốn đúng 1 slot**, không phải N (1 multi(10) + 6 single được nhận, single thứ 7 bị từ chối). Và **giới hạn là toàn cục** — không có limit riêng theo region+delay: khi 8 slot đã đầy bằng USA/delay-0, multi của AMR, ASI, GBR, GLB, KOR, USA/delay-1 đều trả 429. Xem `../research/results/multi-simulation-measurements.md` §3.2–§3.3.
+
+> **Trần 8 slot đã gần đủ để gây lỗi, không chỉ 429.** Đo 8 luồng song song (17 scope cùng lúc) đã thấy `504 Gateway Time-out` và `status=ERROR` 0/10 alpha ở 4 scope; đo lại tuần tự thì cả 4 scope ra `COMPLETE` 10/10. Xem `../research/results/multi-simulation-measurements.md` §9.3.
+
+> **Đo đầy đủ 17 cặp (region, delay) ngày 2026-11-26** xác nhận: giới hạn batch `2..10` là **hằng số toàn cục, y hệt ở mọi region** (multi(11) bị `400` ở cả 17 scope), và multi(10) cho ra **10/10 alpha ở cả 17 scope**. Không region nào hỏng với multi, không region nào có limit riêng. Xem `../research/results/multi-simulation-measurements.md` §9.
+>
+> **Cảnh báo đo được:** chạy 8 luồng đo song song làm platform quá tải ⇒ `status=ERROR` kèm 0/10 alpha ở 4 scope, kèm `504 Gateway Time-out`. Đo lại tuần tự thì cả 4 scope ra `COMPLETE` 10/10. Vậy `ERROR` 0/10 **không** phải đặc tính region, mà là triệu chứng quá tải — và mức 8 slot đã gần đủ để gây 504. Xem `../research/results/multi-simulation-measurements.md` §9.3.
 
 Response 429 **không** có header `Retry-After` — client phải tự quyết định chờ bao lâu, rồi thử lại.
 

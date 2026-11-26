@@ -30,6 +30,15 @@ class BrainLogin:
         # that is detached from any terminal (nohup, systemd, cron) still
         # exposes the link.
         self.persona_url_path = self.state_dir / "persona_url.txt"
+        # The inquiry that is waiting for a confirmation RIGHT NOW: the URL
+        # while the browser has not confirmed it yet, and an empty string
+        # once the inquiry is over (confirmed, timed out, or refused).
+        #
+        # It is the one thing about the inquiry that no file on disk can
+        # say: the file is deleted on success, but the WATCHER needs to know
+        # that the link is still waiting for a click, so that it stops
+        # reminding about a link that was already confirmed.
+        self.pending_inquiry = ""
 
     def credentials(self) -> tuple[str, str]:
         """Read [email, password] from the BRAIN_CREDENTIALS entry of .env."""
@@ -96,6 +105,11 @@ class BrainLogin:
             if r.headers.get("WWW-Authenticate") == "persona":
                 inquiry_url = urljoin(r.url, r.headers["Location"])
                 self.state_dir.mkdir(exist_ok=True)
+                # The inquiry is now waiting for a click. It stops waiting
+                # when the poll below ends, whichever way it ends. It is
+                # set BEFORE the file is written, so a watcher that sees
+                # the file also sees that the link is waiting.
+                self.pending_inquiry = inquiry_url
                 self.persona_url_path.write_text(inquiry_url + "\n")
                 print(
                     "Complete biometrics authentication in the browser: \n"
@@ -121,8 +135,14 @@ class BrainLogin:
                         # deadline below is what ends the wait.
                         verified = False
                     if verified:
+                        # The inquiry is over: the persona is confirmed, so
+                        # nobody has to click the link any more.
+                        self.pending_inquiry = ""
                         return s
                     time.sleep(const.PERSONA_POLL_INTERVAL_SECONDS)
+                # The inquiry is over: it timed out, so nobody is going to
+                # click this link.
+                self.pending_inquiry = ""
                 print(
                     "\nBiometrics authentication timed out after "
                     f"{const.PERSONA_TIMEOUT_SECONDS}s\n"

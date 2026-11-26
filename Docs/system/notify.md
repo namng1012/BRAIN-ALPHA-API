@@ -130,6 +130,8 @@ Mô hình có timeout 10 s và chạy trong thread daemon ⇒ model treo không 
 
 **Vì sao đọc cả file lẫn tracker.** Login **xoá** file ngay khi persona được xác minh (`persona_url_path.unlink(missing_ok=True)`). Nếu người dùng bấm link nhanh hơn chu kỳ poll (2 s), file đã bị xoá ⇒ watcher đọc file sẽ **không** thấy link. `LoginTracker` giữ `persona_url` của lần login vừa rồi làm nguồn dự phòng.
 
+Bản nhớ này **không** nói được link còn đang chờ hay không — nó chỉ là URL của inquiry đã từng tồn tại. Câu hỏi "còn đang chờ click không" trả lời bởi login (`pending_inquiry`), xem §5.3.
+
 Watcher khởi động **trước** khi session mở (`main.py`, `build_notify` gọi trước `open_session`) — nếu không, link đầu tiên sẽ không bao giờ được gửi.
 
 ### 4.1 Link persona thuộc sở hữu của run đã viết nó
@@ -175,6 +177,18 @@ Session của run vẫn sống sau một lần renew thất bại, nên dừng r
 ### 5.3 Nhắc lại link — 0 login
 
 `PersonaWatcher` gửi lại **chính link đó** kèm đếm ngược ở các mốc `PERSONA_REMIND_SECONDS` = (100 s, 200 s) kể từ lúc link được tạo. Link nhắc lại **không tốn login**: inquiry là cái platform đã tạo, và thread login vẫn đang poll nó. Đây là cách rẻ nhất để biến một cú click bị bỏ lỡ thành một cú click.
+
+**Nhắc lại chỉ khi inquiry CÒN ĐANG CHỜ.** Một nhắc lại có ý nghĩa khi user **chưa** bấm link — mục đích của nó là biến một cú click bị bỏ lỡ thành một cú click. Khi user **đã** xác minh xong, link đã hết việc và inquiry đã kết thúc ⇒ nhắc lại lúc đó là mail vô nghĩa, và một run renew session nhiều lần sẽ làm hộp thư đầy mail rác (đo 2026-11-26: 1 mail link + 2 mail nhắc lại cho **một** inquiry đã xác minh).
+
+Tín hiệu đến từ **login**, không phải từ file: login là bên duy nhất poll inquiry nên là bên duy nhất biết link còn đang chờ hay không.
+
+| Hành động của login | `pending_inquiry` | Nhắc lại |
+|---|---|---|
+| Inquiry vừa tạo | URL của inquiry | **có** |
+| Browser xác minh (platform trả `201`) | `""` | **không** |
+| Inquiry timeout | `""` | **không** |
+
+`LoginTracker.awaits_confirmation(url)` là câu hỏi mà watcher hỏi. Login mà **không** theo dõi inquiry (một `BrainLogin` thay thế trong test) trả "có" — mail thừa thì tệ hơn là mất link.
 
 ### 5.4 Watchdog không gia hạn session của run đã kết thúc
 

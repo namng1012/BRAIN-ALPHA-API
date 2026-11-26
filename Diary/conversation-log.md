@@ -6626,3 +6626,106 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Open questions:** none
 
 **Sentiment:** 4 - routine, nhung dong lai "danh sach thu hai" trong test.
+
+## 2026-11-26T19:05:00Z | chat-summary | score: 8
+
+**Request:** "QUAN TRỌNG: @ACE_API__Gold_ ĐIỀU TRA VỀ KHẢ NĂNG THAY THẾ SINGLE SIMULATE với MULTI SIMULATE... nhớ test HOẶC TÌM HIỂU ONLINE limit của từng region + delay. KHÔNG CODE CHỈ PHÂN TÍCH" (user cho toàn quyền, đi ngủ).
+
+**Outcome:** Đo trên platform thật (session còn sống, permission `MULTI_SIMULATION` có). Kết quả: (1) giới hạn đồng thời thực tế là **8** chứ không phải 7 — đo 3 lần, lần 9 luôn 429; (2) **1 multi = 1 slot**, 8 multi(10) cùng lúc = 80 alpha in flight; (3) giới hạn **toàn cục**, không có limit riêng theo region+delay (multi của AMR/ASI/GBR/GLB/KOR/USA-D1 đều 429 khi slot đầy bằng USA-D0); (4) chỉ `region`+`delay` phải khớp, universe và mọi setting khác tự do; (5) 1 child lỗi ⇒ cả batch ERROR, 3 child tốt CANCELLED (xác nhận cảnh báo cũ); (6) throughput **70 alpha/337 s** với 7 multi(10) so với 3 alpha/177 s với 3 single ⇒ ~12×; (7) đo lường không phải nút cổ chai (0,36 s/alpha, 20 GET đều 200). Đã viết `Docs/research/results/multi-simulation-measurements.md` (số đo) + `Docs/research/concept/multi-simulation-open-questions.md` (quyết định mở) + sửa `Docs/platform/ace-simulation.md` (7→8, bổ sung điều kiện). Sửa `.gitignore`: `results*/` → `/results*/` vì pattern cũ nuốt im lặng cả `Docs/research/results/` (3 file chưa từng được commit).
+
+**Files touched:** `Docs/research/results/multi-simulation-measurements.md`, `Docs/research/concept/multi-simulation-open-questions.md`, `Docs/platform/ace-simulation.md`, `Docs/README.md`, `.gitignore`, `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** (1) Tỉ lệ child lỗi chưa đo — đây là con số quyết định (multi cần tỉ lệ lỗi < 10 % mới đáng). (2) Độ trễ theo từng region chưa đo (cache chỉ có nhiều ở USA). (3) `SUBMIT_SLOTS = 3` của dự án **dưới mức** platform (8) — tăng lên 7 có thể tăng throughput single mà không cần multi, nhưng chưa đo ảnh hưởng latency. (4) Nếu dùng multi: ngân sách poll phải tính theo batch (1 child kẹt giữ cả 10 alpha), và cần quyết định có "cứu" child lỗi bằng single hay không.
+
+**Sentiment:** 8 — đo thật giữa đêm, sửa được một con số sai trong tài liệu, và mở ra một đường tăng tốc 12×.
+
+## 2026-11-26T01:52:00Z | chat-summary | score: 2
+
+**Request:** Thong bao ket qua job sed (chi la buoc sua loi import cua script probe).
+
+**Outcome:** Job thuoc chuoi probe da chay xong va cac script probe deu da duoc xoa (`ls` khong con file `.probe_*` hay `probe_lib.py`). Working tree chi con thay doi docs + diary. Khong can follow-up.
+
+**Files touched:** `Diary/conversation-log.md`
+
+**Open questions:** none
+
+**Sentiment:** 2 - breadcrumb routine.
+
+## 2026-11-26T09:00:00Z | chat-summary | score: 7
+
+**Request:** "các region phản ứng thế nào với multisim ? limit như thế nào ?"
+
+**Outcome:** Do phan ung cua 17 cap (region, delay) voi multi-simulation. Ket luan: khong co limit rieng theo region (batch 2..10 la hang so toan cuc, multi(11) bi 400 o ca 17 cap); multi khong hong o region nao (17/17 `COMPLETE` 10/10 alpha); latency batch khong phu thuoc 1 hay 10 alpha (ratio 0,52x-1,79x quanh 1,0); nen backtest khac nhau gap 9x theo region (73 s USA/1 → 657 s HKG/1). Phat hien them: do 8 luong song song lam platform qua tai (`504` + `ERROR` 0/10 alpha) — do lai tuần tu thi 4 scope do ra 10/10.
+
+**Files touched:**
+`Docs/research/results/multi-simulation-measurements.md` (them §9)
+`Docs/platform/ace-simulation.md` (them canh bao 504, sua 7 → 8 o §7.1)
+`Docs/research/concept/multi-simulation-open-questions.md` (§3.2 chuyen "chua do" → "da do")
+
+**Open questions:** Ty le child loi tren batch that cua du an van chua do — day la con so quyet dinh toan bo co dung multi hay khong. `SUBMIT_SLOTS` 3 → 7 van chua quyet.
+
+**Sentiment:** 7 — tra loi duoc cau hoi bang do that tren 17/17 cap, va cat duoc mot ket luan sai.
+
+## 2026-11-26T12:15:00Z | chat-summary | score: 6
+
+**Request:** "bạn nhớ idea này trước" — kèm timeline của operator về gia hạn session: t = lúc đang đứng; nếu t > RELOGIN_THRESHOLD_SECONDS thì chạy tiếp; t+480 gửi re-login 1 lần kèm đếm ngược; t+380 chưa verify thì gửi thêm re-login cùng token; t+240 re-login với token mới; t+140 chưa verify thì gửi 1 mail cùng token lần nữa; nếu t < RELOGIN_THRESHOLD_SECONDS thì chấp nhận session chết.
+
+**Outcome:** Ý tưởng này **đã có phần lớn trong code hiện tại** (`SessionWatchdog` thang 2 link + `PersonaWatcher` nhắc lại cùng link). Đã đối chiếu từng mốc và ghi ra `Docs/research/concept/session-renewal-ladder.md`. **Hai chỗ ý tưởng khác code**: (1) "re-login cùng token" và "re-login token mới" trên platform là **cùng một hành động** — token chỉ đổi khi inquiry được verify; nên code tách thành "mail lại CÙNG link (0 login)" và "login mới (1 login)"; (2) mốc nhắc lại `t+380`/`t+140` của operator **rơi vào sau khi link đã chết** (TTL thật của link persona = 240 s, đo 2026-11-11) — code dùng `(100, 200)` tính từ lúc tạo link.
+
+**Files touched:**
+`Docs/research/concept/session-renewal-ladder.md` (mới)
+`Docs/README.md` (thêm mục vào bảng concept)
+
+**Open questions:** Mốc `t+380`/`t+140` chỉ làm được nếu TTL của link persona dài hơn 240 s — đó là sự thật của platform, không phải knob của dự án. `RELOGIN_THRESHOLD_SECONDS` (500 s) nằm ở chỗ khác idea (nó quyết định "cache token còn dùng được không", không phải "lúc bắt đầu gia hạn").
+
+**Sentiment:** 6 — ý tưởng đã hiện thực gần như trọn vẹn; giá trị lớn nhất là chỉ ra hai chỗ lệch, và một trong hai là lệch **vì lý do kỹ thuật** (TTL của link).
+
+## 2026-11-26T12:30:30Z | chat-summary | score: 7
+
+**Request:** "Từ sáng giờ tôi test webmail idea gần như spam. Khi gần hết session, hệ thống có gửi email xác thực verify NHƯNG KHI ĐÃ VERIFY XONG HỆ thống tiếp tục spam thêm 3 email nữa mặc dù đã verify xong. Kiểm tra trong đây triggered_run.log . Idea đúng nhưng vấn đề khi nào user verify xong thì phải dừng gửi email verify persona. tôi chưa yêu cầu bạn test chỉ yêu cầu phân tích"
+
+**Outcome:** Phân tích (không code, không test). Đọc `results/2026-11-26/triggered_run.log` (6144 dòng, 2 inquiry persona: `inq_AUAgjsUW6qz...` lúc đầu run và `inq_AUAgjsUGNtB...` lúc cuối run), `results/2026-11-25/triggered_run.log` (5 inquiry, 2 lần re-login), `Functions/notify/watchers.py`, `Functions/notify/login.py`, `Functions/notify/mailer.py`, `Functions/notify/bundle.py`, `Functions/constants.py`. **Kết luận:** 3 email = 1 mail link đầu + 2 mail nhắc lại, và cả 2 mail nhắc lại đều **vô điều kiện** — `PersonaWatcher._remind()` không hề kiểm trạng thái verify, còn `_read()` lấy URL từ `tracker.persona_url` (bộ nhớ, **không bao giờ** bị xoá sau khi verify) ⇒ vòng poll không bao giờ biết user đã bấm xong. Số mốc nhắc lại = `PERSONA_REMIND_SECONDS = (100, 200)` ⇒ tối đa 2 mail nhắc lại + 1 mail đầu = 3 mail; đúng con số user thấy.
+
+**Files touched:**
+- `Diary/methodology.md`
+- `Diary/code-technique.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** (1) Ngưỡng dừng reminder nên là gì — dừng khi `tracker.session` đổi (verify xong), hay dừng ngay khi link đã verify, hay giữ reminder nhưng đổi nội dung thành "session còn Ns"? (2) Nếu dừng theo `tracker.session`, cần một đường truyền tín hiệu từ thread login sang `PersonaWatcher` — hiện chưa có. (3) `PERSONA_REMIND_SECONDS` có còn nên tồn tại không, hay thay bằng "nhắc lại mỗi N s khi link còn sống nhưng user chưa verify" (cần trạng thái verify thật). (4) Chưa sửa gì — user nói rõ chỉ phân tích.
+
+**Sentiment:** 7 — tìm được cơ chế chính xác và khớp con số "3" với code; phần còn lại là quyết định vận hành mà user nắm.
+
+## 2026-11-26T12:38:00Z | chat-summary | score: 5
+
+**Request:** "trong 3 phương án bạn prefer cái nào"
+
+**Outcome:** Chọn **phương án A** — dừng reminder ngay khi persona đã verify. Lý do: reminder chỉ có ý nghĩa khi inquiry **còn đang chờ** user bấm; nếu đã bấm xong thì link hết ý nghĩa hoàn toàn. B loại vì bỏ mất đường cứu duy nhất khi user bỏ lỡ mail đầu; C loại vì vẫn là mail ⇒ vẫn là spam, chỉ đổi nghĩa chứ không đổi số lượng.
+
+**Files touched:**
+- `Diary/methodology.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** Chi tiết cài đặt chưa chốt: `LoginTracker` giữ biến `pending_inquiry` (URL inquiry đang chờ, set khi `start_session` bắt đầu poll, xoá khi poll kết thúc — verify thành công **hoặc** timeout), và `PersonaWatcher._remind()` hỏi nó. Cần user duyệt trước khi code.
+
+**Sentiment:** 5 — hướng đã rõ, phần còn lại là chi tiết cài đặt chưa có quyết định.
+
+## 2026-11-26T13:27:57Z | chat-summary | score: 8
+
+**Request:** (1) "hãy bắt đầu sửa the phương án A" (2) "edit xong nhớ mock test offline xem hành vi đã đúng hay chưa nhé"
+
+**Outcome:** Implement phương án A. **Code (3 file):** (1) `Functions/auth/login.py` — `BrainLogin.pending_inquiry`: set URL inquiry khi vừa tạo (trước khi ghi file), xoá ở cả hai đường thoát của vòng poll (xác minh `201` và timeout). (2) `Functions/notify/login.py` — `LoginTracker.awaits_confirmation(url)`: so `pending_inquiry` với URL; login không theo dõi inquiry ⇒ trả "có" (fail-safe về phía gửi thêm). (3) `Functions/notify/watchers.py` — `PersonaWatcher._remind()` hỏi tracker **trước** khi gửi, và dừng nếu inquiry đã kết thúc. **Test offline (7 test mới, `tests/test_notify_offline.py`):** watcher không nhắc lại link đã xác minh; vẫn nhắc lại link đang chờ; tracker trả lời đúng; login xoá `pending_inquiry` khi xác minh và khi timeout; và **2 test end-to-end** chạy `BrainLogin` thật + `LoginTracker` thật + `PersonaWatcher` thật + mailer giả trên `FakePersonaPlatform` ⇒ xác minh: **1 mail** khi đã xác minh, **3 mail** khi chưa. **Suite:** baseline 546 → **553 passed, 1 skipped** (không regression). **Docs:** `Docs/system/notify.md` §5.3 (bảng 3 trạng thái `pending_inquiry` + nguồn tín hiệu) và §4 (bản nhớ của tracker **không** nói được link còn chờ hay không); `Docs/system/Login.md` §4.2b (`pending_inquiry`). 0 broken link trong `Docs/`.
+
+**Files touched:**
+- `Functions/auth/login.py`
+- `Functions/notify/login.py`
+- `Functions/notify/watchers.py`
+- `tests/test_notify_offline.py`
+- `Docs/system/notify.md`
+- `Docs/system/Login.md`
+- `Diary/methodology.md`
+- `Diary/code-technique.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** (1) `PERSONA_REMIND_SECONDS = (100, 200)` giữ nguyên — nhắc lại lần 1 ở giữa tuổi thọ link, lần 2 sát cuối; không đổi. (2) Chưa commit (user chưa yêu cầu).
+
+**Sentiment:** 8 — sửa đúng nguyên nhân, có bằng chứng offline ở cả hai nhánh, và không đổi hành vi của bất kỳ test cũ nào.

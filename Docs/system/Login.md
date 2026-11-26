@@ -123,6 +123,20 @@ print(..., flush=True)
 
 File được xoá khi login thành công (`self.persona_url_path.unlink(missing_ok=True)`) để không đọc nhầm link cũ.
 
+### 4.2b `pending_inquiry` — link còn đang chờ click không
+
+File trên đĩa **không** nói được điều đó: nó bị xoá khi persona được xác minh, nhưng bộ nhớ của tracker thì không — nên một watcher đọc file sẽ không thấy link đã xác minh, còn watcher đọc bộ nhớ sẽ thấy nó và tưởng link vẫn còn việc.
+
+`BrainLogin` giữ `pending_inquiry`: URL của inquiry **đang chờ** xác minh. Nó được set khi inquiry vừa tạo và **xoá** khi poll kết thúc — dù xác minh thành công (platform trả `201`) hay timeout:
+
+```python
+self.pending_inquiry = inquiry_url      # inquiry vừa tạo
+...
+self.pending_inquiry = ""              # poll kết thúc: xác minh xong hoặc timeout
+```
+
+Đây là tín hiệu duy nhất đáng tin về "inquiry còn sống hay không", vì login là bên duy nhất poll nó. Xem `notify.md` §5.3 để biết ai hỏi tín hiệu này.
+
 ### 4.3 Cache session để không login lại mỗi lần chạy
 
 `.brain/session.json` lưu toàn bộ cookie (name/value/domain/path):

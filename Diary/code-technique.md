@@ -3481,3 +3481,55 @@ Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Fail
 **Reusable in:** moi danh sach "cau truc" duoc lap lai o nhieu cho (ten file output, danh muc API, danh sach nhanh, danh muc UI) — sinh tu mot ham, khong hard-code lan 2.
 
 **Sentiment:** 8 - reviewer se hoi "tai sao co hai danh sach branch"; cau tra loi la nay da loai bo danh sach thu hai.
+
+## 2026-11-26T19:05:00Z | code-technique | score: 8
+
+**Where:** `.gitignore` (dòng `results*/`), `Docs/research/results/`
+
+**Pattern:** `.gitignore` pattern khả năng chứa `/` giữa các tầng thư mục — **anchor nó vào gốc repo** bằng dấu `/` đầu dòng.
+
+**Why:** Pattern `results*/` khớp **mọi** thư mục tên bắt đầu bằng `results` ở bất kỳ đâu trong cây — kể cả `Docs/research/results/`. Hậu quả: **toàn bộ** thư mục kết quả đo của tài liệu bị nuốt im lặng, không phải 1 file mà là cả 3 file `*.md` (chưa file nào được track). Sửa thành `/results*/` — chỉ khớp ở gốc repo, `Docs/research/results/` hiện ra.
+
+**Reusable in:** mọi pattern gitignore có thể khớp nhầm — luôn kiểm bằng `git check-ignore -v <path>` sau khi viết, và nhớ rằng **file bị ignore cũng là file chưa được commit** (git không báo lỗi, nó im lặng — giống hệt "bug lệch-im-lặng").
+
+**Sentiment:** 8 — đã ăn vào 3 file tài liệu đo mà không ai biết; reviewer hỏi "sao file này không có trong repo" là câu trả lời.
+
+## 2026-11-26T09:00:00Z | code-technique | score: 8
+
+**Where:** probe đo multi-simulation theo region (đã xoá sau khi đo)
+
+**Pattern:** Đo latency backtest theo region phai **tuần tự**, va phai **nap lai cookie tu dia truoc moi request**.
+
+**Why:** Hai sai sot da lam sai ca mot bang so do:
+1. Do 8 luong song song => platform qua tai: 4 scope tra `status=ERROR` 0/10 alpha, nhieu POST tra `504 Gateway Time-out` (HTML, khong phai JSON). Do lai tuần tự => ca 4 scope ra `COMPLETE` 10/10. Neu khong do lai, se ghi nham rang "region CHN/EUR/ASI khong ho tro multi" — mot ket luan sai lam bang mot trieu chung cua tai nguyen.
+2. Tien trinh `main.py --serve` chay song song da dang nhap lai va ghi de `.brain/session.json` => cookie trong RAM cua probe het hieu luc, 4 scope cuoi tra `401`. Sua: doc lai file cookie truoc moi request.
+
+**Reusable in:** moi do tren platform voi nhieu luong. Bai hoc chung: **mot trieu chung ha tang (503/504/401) va mot dac tinh du lieu (region khong ho tro) khong duoc phan biet chi bang mot lan do** — phai do lai tuần tu truoc khi ghi ket luan.
+
+**Sentiment:** 8 — sua duoc mot ket luan sai (region "khong ho tro" multi) va mot loi do sai (404/401) thay vi chi them mot bang so do.
+
+## 2026-11-26T12:30:30Z | code-technique | score: 7
+
+**Where:** `Functions/notify/watchers.py::PersonaWatcher._remind` (:75-97), `::PersonaWatcher._read` (:119-129), `Functions/notify/login.py::LoginTracker._remember_persona_url` (:72-84), `::_tracked_start_session` (:86-120)
+
+**Pattern:** Vòng poll hai nguồn — file **và** bộ nhớ — khiến một "tín hiệu kết thúc" (verify xong ⇒ xoá file) **không bao giờ làm vòng poll dừng**. Bộ nhớ giữ lại giá trị cũ ⇒ vòng poll vẫn thấy nó ⇒ nhánh "đã xử lý rồi" vẫn chạy.
+
+**Why:** `LoginTracker.persona_url` là **nguồn dự phòng** có chủ ý: login xoá file ngay khi persona verify, nếu user bấm link nhanh hơn chu kỳ poll (2 s) thì watcher chỉ đọc file sẽ **không** thấy link ⇒ mất mail. Nhưng bộ nhớ **không có đường xoá tương ứng** khi verify thành công ⇒ nó biến từ "dự phòng" thành "nguồn vĩnh viễn". Hệ quả: `PersonaWatcher` không bao giờ biết run đã qua bước verify.
+
+**Reusable in:** mọi watcher đọc trạng thái từ **file + RAM**; khi file là nguồn "sự kiện" (đã xảy ra ⇒ xoá) và RAM là nguồn "giá trị cuối" thì **phải có đường xoá cho RAM** theo cùng sự kiện, nếu không vòng poll sẽ lặp lại hành vi của một sự kiện đã kết thúc. Ở đây vòng lặp còn "bị" bởi `PERSONA_REMIND_SECONDS` nên hậu quả có giới hạn — nhưng nguyên nhân thì chung.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao watcher không dừng khi đã verify"; câu trả lời nằm ở việc hai nguồn trạng thái có **vòng đời khác nhau** mà code chỉ quản lý vòng đời của một.
+
+## 2026-11-26T13:27:57Z | code-technique | score: 8
+
+**Where:** `Functions/auth/login.py::BrainLogin.__init__` / `::start_session`, `Functions/notify/login.py::LoginTracker.awaits_confirmation`, `Functions/notify/watchers.py::PersonaWatcher._remind`
+
+**Pattern:** Tín hiệu "việc còn đang chờ" phải được **giữ ở nơi biết nó**, và nơi đó phải **trả lời được** câu hỏi — không phải nơi chỉ *giữ URL*.
+
+**Why:** `BrainLogin.start_session` là bên duy nhất poll inquiry, nên bên duy nhất biết lúc `201` (đã xác minh) và lúc timeout. `pending_inquiry` được set **trước** khi ghi file (để watcher thấy file thì cũng thấy trạng thái) và được xoá ở **cả hai** đường thoát của vòng poll. `LoginTracker.awaits_confirmation(url)` trả lời "link này còn đang chờ click không" bằng cách so `pending_inquiry` với URL. `PersonaWatcher._remind()` hỏi câu đó **trước** khi gửi.
+
+**Fail-safe quan trọng:** login **không** theo dõi inquiry (một `BrainLogin` thay thế trong test, hoặc `FakeBaseLogin`) thì `getattr(..., None) is None` ⇒ trả **"có"** ⇒ vẫn nhắc lại. Mail thừa tệ hơn là mất link — hướng lỗi phải về phía "gửi thêm" chứ không phải "im bặt".
+
+**Reusable in:** mọi cơ chế "nhắc lại / retry" của hệ thống: retry chỉ có nghĩa khi cái được retry **còn cần**. Nếu trạng thái "còn cần" chỉ nằm ở dạng *URL đã từng có* thì cơ chế retry không bao giờ tự tắt.
+
+**Sentiment:** 8 — sửa đúng nguyên nhân (thiếu điều kiện huỷ) thay vì thêm bộ đếm hay thêm timer; và hướng lỗi fail-safe được chọn có chủ ý.

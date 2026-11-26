@@ -4401,3 +4401,119 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 **Impact on reported results:** Khong doi. Danh sach 6 nhanh va thu tu cua no giong het truoc khi sua (kiem bang `uv run python -c "print(const.all_branches())"` ⇒ `['theme_potential', 'regular_potential_D0', 'regular_potential_D1', 'theme_regular_potential_D0', 'theme_regular_potential_D1', 'fail_alphas']`). Full suite: 546 passed, 1 skipped.
 
 **Sentiment:** 7 - la mot quyet dinh kien truc, khong doi so do, nhung lai dong vai "cau noi" giữa cac module.
+
+## 2026-11-26T19:05:00Z | methodology | score: 9
+
+**Decision:** Ghi kết quả đo multi-simulation vào `Docs/research/results/multi-simulation-measurements.md`, phần quyết định còn mở vào `Docs/research/concept/multi-simulation-open-questions.md`; đồng thời sửa `Docs/platform/ace-simulation.md` (giới hạn 7 → **8**, và bổ sung điều kiện "chỉ region+delay phải khớp").
+
+**Alternatives considered:**
+- Ghi thẳng kết luận "nên dùng multi" vào `platform/ace-simulation.md` — rejected: đó là **quyết định**, không phải **cơ chế**; và quyết định chưa chốt (tỉ lệ child lỗi chưa đo).
+- Sửa luôn code dispatcher để dùng multi — rejected: user nói "KHÔNG CODE CHỈ PHÂN TÍCH"; và thiết kế còn 4 quyết định mở.
+- Bỏ qua việc đo giới hạn theo region+delay — rejected: câu hỏi của user là "TÌM HIỂU ONLINE LIMIT CỦA TỪNG REGION + DELAY", và đo được câu trả lời quan trọng: **không tồn tại limit riêng theo region+delay**.
+
+**Rationale:** Đo trên platform (2026-11-26, session thật, permission `MULTI_SIMULATION` có) cho 5 kết luận định lượng:
+1. Giới hạn đồng thời là **8**, đo 3 lần (lần 9 luôn 429) — con số **7** trong tài liệu cũ là **sai**.
+2. **1 multi = 1 slot** (1 multi(10) + 6 single được nhận, single thứ 7 bị 429). 8 multi(10) cùng lúc được nhận ⇒ 80 alpha in flight.
+3. Chỉ `region` + `delay` phải khớp; **universe/decay/neutralization/truncation/testPeriod tự do**.
+4. 1 child lỗi ⇒ cả batch `ERROR`, 3 child tốt `CANCELLED` (xác nhận cảnh báo cũ §0 là đúng).
+5. Throughput: **70 alpha / 337 s** (7 multi(10)) so với **3 alpha / 177 s** (3 single) ⇒ 12× alpha/giây.
+
+**Impact on reported results:** Không đổi số đo của bất kỳ run nào (không sửa code). Nhưng nó **đổi một con số đã nằm trong tài liệu**: giới hạn 7 → 8, và `SUBMIT_SLOTS = 3` của dự án **dưới mức** platform cho phép. Con số 7 là nguồn của cảnh báo "3 slot thì an toàn"; nó sai, nên cảnh báo cũng cần xem lại.
+
+**Sentiment:** 9 — đo thật trên platform lúc 00:00 giữa đêm; sửa được một con số sai đã ăn vào tài liệu, và mở ra một đường tăng tốc 12× mà không cần code.
+
+## 2026-11-26T09:00:00Z | methodology | score: 9
+
+**Decision:** Bo sung §9 vao `Docs/research/results/multi-simulation-measurements.md` — do phan ung cua tung region voi multi tren **toan bo 17 cap (region, delay)**; dong thoi cap nhat `Docs/platform/ace-simulation.md` va `Docs/research/concept/multi-simulation-open-questions.md`.
+
+**Alternatives considered:**
+- Ghi ket luan "khong co limit rieng theo region" vao `platform/ace-simulation.md` — rejected: tai lieu do giu **co che**, con so do va dieu kien do thuoc `research/results/`.
+- Do 8 luong song song va lay so do nhanh — rejected: cho ra 4 scope `ERROR` 0/10 alpha va nhieu `504`, tuc la **nhieu** mau mau khong tin. Phai do tuần tu.
+- Chi do USA (nhu lan truoc) — rejected: cau hoi cua user la "các region phản ứng thế nào", cau tra loi phai phu 17/17 cap.
+
+**Rationale:** Do tuần tu (mot scope tai mot thoi diem), payload dung **field id that cua cache tung region** (`cache/<REGION>_<delay>_<universe>/matrix.npz`), 10 expression khac nhau tren 10 field khac nhau. Ket luan:
+1. **Khong co limit rieng theo region.** multi(11) bi `400` o **ca 17 cap** ⇒ gioi han batch 2..10 la hang so toan cuc.
+2. **Multi khong hong o region nao:** 17/17 cap `COMPLETE`, **10/10 alpha co id**.
+3. **Latency cua mot batch khong phu thuoc 1 hay 10 alpha** (ratio 0,52x-1,79x quanh 1,0). Khong region nao loi ro ret, khong region nao bat loi.
+4. **Nen backtest khac nhau gap 9x** giua cac region: single 73 s (USA/1) → 657 s (HKG/1). Day la dac tinh cua **region**, khong phai cua multi ⇒ **khong co ly do chia batch nho hon cho region cham**.
+5. **Tran 8 slot da gan du de gay `504`**, khong chi 429 ⇒ `SUBMIT_SLOTS` tang phai xu ly ca 504 (HTML) chu khong chi 429.
+
+**Impact on reported results:** Khong doi so do cua run nao (khong sua code). Nhung no sua mot **ket luan dang sai** (region khong ho tro multi — that ra la trieu chung qua tai) va them mot so duoc dung cho quyet dinh `SUBMIT_SLOTS`. §3.2 cua file open-questions chuyen tu "chua do" sang "da do".
+
+**Sentiment:** 9 — do duoc 17/17 cap, sua duoc mot ket luan sai, va phat hien ra rang tran 8 slot kem hon du chung ta nghi (no khong chi chan bang 429 ma con tra 504).
+
+## 2026-11-26T12:15:00Z | methodology | score: 7
+
+**Decision:** Ghi ý tưởng của operator về thang gia hạn session vào `Docs/research/concept/session-renewal-ladder.md`, theo dạng **bảng đối chiếu từng mốc** (ý tưởng ↔ code), thay vì sửa code.
+
+**Alternatives considered:**
+- Sửa code cho khớp đúng mốc `t+380`/`t+140` của operator — rejected: hai mốc đó **rơi vào sau khi link persona đã chết** (TTL thật 240 s, đo 2026-11-11 tay) ⇒ mail gửi đi sẽ đưa operator tới trang bị từ chối. Sửa code để khớp sẽ làm cơ chế tệ hơn.
+- Coi ý tưởng là "đã xong, không cần ghi" — rejected: có **hai điểm lệch thật**, và một người đọc sau sẽ không biết vì sao lệch. Ghi ra là để lệch được trả lời.
+- Sửa `Docs/system/notify.md` §5 để mô tả cách operator nói — rejected: `system/` mô tả **code đang chạy**; ý tưởng của operator là `concept/`.
+
+**Rationale:** Bốn mốc trong ý tưởng đã có trong code dưới dạng khác:
+1. "t > RELOGIN_THRESHOLD_SECONDS thì chạy tiếp" ⇒ `SessionWatchdog._tick` dừng khi `expiry >= SESSION_RENEW_WINDOW_SECONDS` (480 s). `RELOGIN_THRESHOLD_SECONDS` (500 s) là knob **khác**: nó quyết định `get_session()` có tái dùng **token cache** lúc bắt đầu run không.
+2. "t+480 re-login 1 lần" ⇒ đúng: link #1, 1 login, 1 mail kèm đếm ngược.
+3. "t+380 re-login cùng token" ⇒ code **mail lại cùng link** (0 login) tại `PERSONA_REMIND_SECONDS = (100, 200)` tính từ lúc tạo link — tức `t+100`, `t+200`, không phải `t+380`.
+4. "t+240 re-login token mới" ⇒ link #2, **1 login mới** (inquiry mới), nhưng **token session chỉ đổi khi inquiry được verify** — nên "token mới" và "inquiry mới" là hai thứ khác nhau.
+
+**Impact on reported results:** Không đổi hành vi code, không đổi số đo nào. Nó **đặt tên** cho hai cơ chế đang tồn tại (reminder 0-login vs renew 1-login) và giải thích vì sao mốc của operator không thể copy nguyên.
+
+**Sentiment:** 7 — hai điểm lệch được nêu rõ, trong đó một điểm là lỗi thiết kế tiềm ẩn đã được tránh (mail link chết).
+
+## 2026-11-26T12:30:30Z | methodology | score: 8
+
+**Decision:** Phân tích (không code, không test) hiện tượng "verify xong vẫn nhận 3 email persona nữa". Kết luận: **đây là hành vi đúng theo code, không phải bug** — và cơ chế reminder **cố ý không hề biết** trạng thái verify.
+
+**Alternatives considered:**
+- Coi là bug và sửa ngay: rejected ở lượt này — user nói rõ "chỉ yêu cầu phân tích", và ngưỡng "dừng reminder khi nào" là quyết định vận hành (chờ session mới? chờ `refresh_count` tăng? ngay khi file link bị xoá?) chưa có đáp án.
+- Gửi tín hiệu "đã verify" từ login thread sang watcher: là hướng sửa đúng, nhưng **chưa đề xuất chi tiết** trong lượt này.
+
+**Rationale (đối chiếu code hiện tại, không dựa vào tài liệu):**
+
+1. **Nhánh gửi mail đầu tiên** — `PersonaWatcher.run()` (`Functions/notify/watchers.py:60-73`): `url not in self._sent` ⇒ gửi `send_persona`, đánh dấu `_sent`.
+2. **Nhánh nhắc lại** — `elif url and url in self._sent: self._remind(url)`. `_remind()` (`:75-97`) chỉ kiểm **ba** điều: (a) `moment in sent` (đã nhắc mốc này chưa), (b) `age < moment` (chưa tới mốc), (c) `remaining > 0` (link còn sống). **Không có** điều kiện nào về trạng thái verify.
+3. **Nguồn URL không biết gì về verify** — `_read()` (`:119-129`): đọc file `.brain/persona_url.txt`; nếu rỗng thì lấy `self.tracker.persona_url`. `LoginTracker._remember_persona_url()` (`Functions/notify/login.py:72-84`) **giữ nguyên** URL sau khi persona được verify; file bị xoá nhưng biến nhớ vẫn còn ⇒ `_read()` **không bao giờ** trả về rỗng sau khi link đã từng xuất hiện.
+4. **Dấu hiệu duy nhất của "đã verify" là `tracker.session` đổi** — `_tracked_start_session` (`:86-120`) chỉ set `self.session = session` **sau khi** `start_session` trả về session, tức là sau khi platform trả `201` cho inquiry. `SessionWatchdog._tick` (`watchers.py:252-262`) cũng chỉ đặt `_step = 0` **sau** khi `force_login` trả session. **Cả hai đều nằm ở thread khác**, và `PersonaWatcher` **không hề đọc** `tracker.session` hay `guard.refresh_count`.
+
+⇒ Số email dư = số mốc reminder còn nợ trong `PERSONA_REMIND_SECONDS = (100, 200)` tại thời điểm user verify. Với link sống 240 s: verify xong ở t=60 s ⇒ còn mốc 100 và 200 ⇒ **2 email**. Nếu verify xong sớm hơn (t<100 s) ⇒ **2 email**. "3 email" mà user thấy = **1 mail link đầu + 2 mail nhắc lại** — tức đúng bằng `PERSONA_REMIND_SECONDS` có 2 phần tử. Không có mốc thứ ba nào trong code.
+
+**Impact on reported results:** Không đổi số đo nào. Hành vi hiện tại là **spam có tính toán** (nhắc lại đúng 2 lần, mỗi lần kèm đếm ngược) chứ không phải spam vô hạn. Nhưng nó **không phân biệt** "user chưa bấm" với "user đã bấm xong" — hai tình huống đối lập về nghĩa mà cùng sinh ra mail.
+
+**Sentiment:** 8 — tìm ra cơ chế chính xác (thiếu điều kiện huỷ ở `_remind`, không phải lỗi đếm) và giải thích được vì sao con số "3" khớp với code; đồng thời chỉ ra đúng chỗ cần quyết định (ngưỡng dừng reminder) mà không tự ý sửa.
+
+## 2026-11-26T12:38:00Z | methodology | score: 6
+
+**Decision:** Trong 3 phương án dừng reminder, chọn **phương án A** — dừng ngay khi persona **đã verify**, và tín hiệu là một trạng thái "inquiry còn đang chờ" do `LoginTracker` giữ.
+
+**Alternatives considered:**
+- **B** (xoá hẳn cơ chế reminder, chỉ giữ 1 mail đầu): rejected — reminder là đường cứu duy nhất khi user **bỏ lỡ** mail đầu; bỏ nó là mất cơ hội recover mà không thu được gì (spam đã bị A xử lý).
+- **C** (giữ reminder nhưng đổi nội dung thành "session còn Ns"): rejected — vẫn là mail ⇒ vẫn là spam; chỉ đổi nghĩa, không đổi số lượng.
+
+**Rationale:** Reminder chỉ có **ý nghĩa** khi inquiry **còn đang chờ** user bấm. Nếu user đã bấm xong, link đó đã hết ý nghĩa hoàn toàn ⇒ nhánh "chưa verify" là điều kiện **cần và đủ** để quyết định gửi reminder. Điều kiện này **đã có sẵn trong code** ở một chỗ duy nhất: `BrainLogin.start_session` chỉ trả về session (⇒ đã verify) sau khi platform trả `201` cho inquiry. `_tracked_start_session` biết điều đó (`session is not None`) nhưng **không lưu** nó — nó chỉ set `self.session`. `SessionWatchdog` cũng biết (`force_login` trả session) nhưng ở thread khác.
+
+⇒ Dạng thức thực thi tối thiểu: `LoginTracker` giữ `pending_inquiry` (URL của inquiry đang chờ), set khi `start_session` bắt đầu poll, xoá khi nó kết thúc (verify thành công **hoặc** timeout). `PersonaWatcher._remind()` hỏi `tracker.pending_inquiry` — hỏi **đúng** nơi có câu trả lời, thay vì suy đoán từ `tracker.session` (đó là trạng thái của *session*, không phải của *inquiry*, và nó vẫn đúng sau khi session chết).
+
+**Impact on reported results:** Không đổi số đo. Nó đổi **số mail**: mỗi inquiry mất **tối đa 3 mail** (đầu + 2 nhắc) khi user bấm sớm; sau khi sửa, mỗi inquiry mất **1 mail** nếu user bấm trong 100 s đầu, và **3 mail** nếu user **không** bấm — tức là nhắc lại chỉ còn chạy đúng khi nó hữu ích.
+
+**Sentiment:** 6 — chọn hướng sửa đúng nguyên nhân (thiếu điều kiện), nhưng chi tiết cài đặt (tên biến, chỗ đặt, cách reset) chưa được chốt ⇒ cần user duyệt trước khi code.
+
+## 2026-11-26T13:27:57Z | methodology | score: 8
+
+**Decision:** Implement phương án A — **dừng nhắc lại link khi inquiry đã kết thúc** (đã xác minh **hoặc** timeout). Tín hiệu lấy từ login (`BrainLogin.pending_inquiry`), truyền qua `LoginTracker.awaits_confirmation(url)`, và watcher hỏi trước khi gửi.
+
+**Alternatives considered:**
+- Dừng theo `tracker.session` (đổi ⇒ đã verify): rejected — `session` là trạng thái của *session*, không phải của *inquiry*; nó vẫn "đúng" sau khi session chết, nên nó không trả lời được câu hỏi "còn cần click không".
+- Bỏ hẳn cơ chế reminder (phương án B): rejected — mất đường cứu duy nhất khi user bỏ lỡ mail đầu.
+- Đổi nội dung reminder thành "session còn Ns" (phương án C): rejected — vẫn là mail ⇒ vẫn là spam.
+- Tín hiệu "đã verify" đặt ở `LoginTracker` (nơi `_tracked_start_session` thấy `session is not None`): rejected — tracker chỉ thấy kết quả **sau khi** `start_session` trả về, tức là **sau** khi cả quá trình poll đã kết thúc; tín hiệu tới muộn để watcher dùng được trong lúc poll còn chạy. `pending_inquiry` nằm ở login là vì nó thay đổi **trong lúc** poll, đúng lúc watcher cần biết.
+
+**Rationale:** Reminder tồn tại để biến **một cú click bị bỏ lỡ** thành một cú click. Khi user đã bấm xong thì **không còn cú click nào bị bỏ lỡ** ⇒ nhánh đó không còn đúng nghĩa. Điều kiện "còn cần click" là điều kiện **cần và đủ**.
+
+**Hai đường thoát của inquiry đều phải tắt reminder:** xác minh thành công (`201`) **và** timeout. Lý do: sau timeout, link đã chết (platform trả "Session expired" sau ~4 phút) ⇒ mail nhắc lại link chết là mail sai, và nó cũng không giúp được gì.
+
+**Hướng lỗi khi không biết:** login không theo dõi inquiry ⇒ coi như **"còn đang chờ"** ⇒ vẫn nhắc lại. Mail thừa là tổn thất nhỏ; mất link là tổn thất lớn (mất session của run).
+
+**Impact on reported results:** Không đổi số đo, không đổi số login (reminder vẫn 0 login). Đổi **số mail**: mỗi inquiry đã xác minh ⇒ **1 mail** thay vì **3 mail**. Mỗi inquiry **không** xác minh ⇒ vẫn **3 mail** (đúng mục đích của reminder).
+
+**Sentiment:** 8 — sửa đúng nguyên nhân, có test offline chứng minh cả hai nhánh (đã xác minh / chưa xác minh), và hành vi cũ của test cũ **không** bị đổi.

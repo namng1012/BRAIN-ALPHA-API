@@ -55,6 +55,7 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 |---|---|
 | [data-field-sampling-measurements.md](research/results/data-field-sampling-measurements.md) | số đo nền về catalog, frame, coverage |
 | [notify-http-lessons.md](research/results/notify-http-lessons.md) | khoảng trống giữa HTTP 200 và kết quả thật |
+| [multi-simulation-measurements.md](research/results/multi-simulation-measurements.md) | đo multi vs single: giới hạn slot, điều kiện batch, throughput |
 
 ### concept/ — chưa chốt
 
@@ -66,6 +67,8 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 | [next-direction.md](research/concept/next-direction.md) | hướng tiếp theo của dự án |
 | [data-field-sampling-open-questions.md](research/concept/data-field-sampling-open-questions.md) | bias field chưa ai dùng, phân phối mẫu, quyết định còn mở |
 | [notify-open-questions.md](research/concept/notify-open-questions.md) | các đề xuất của notify chưa làm |
+| [multi-simulation-open-questions.md](research/concept/multi-simulation-open-questions.md) | có dùng multi-simulation không, và đổi thiết kế gì |
+| [session-renewal-ladder.md](research/concept/session-renewal-ladder.md) | ý tưởng của operator về thang gia hạn session, đối chiếu với code |
 
 ## Quy tắc khi viết
 
