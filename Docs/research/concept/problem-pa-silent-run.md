@@ -1,6 +1,6 @@
 # P.A — run chết im lặng khi knob hẹp
 
-> **Vấn đề mở, chưa có trong code.** Chốt ngày 2026-11-26. Nhãn `P.A` dùng để tra cứu nhanh trong thread mail và trong `Docs/system/notify.md`.
+> **Vấn đề đã được xử lý trong code ngày 2026-11-26.** Ba mức im lặng không còn im lặng nữa: xem §6. Tài liệu này giữ lại phần **đo** và **đường đi lỗi** — vì đó là bằng chứng cho quyết định đã chốt. Nhãn `P.A` dùng để tra cứu nhanh trong thread mail và trong `Docs/system/notify.md`.
 
 ## 1. Vấn đề
 
@@ -56,3 +56,58 @@ Với `DATASET=news22` và `FIELD_COUNTS=2,3`: **40/40 alpha bị skip, 0 alpha 
 
 - Prune scope không hợp lệ thay vì `raise` (chính sách `raise` hiện tại) — là một quyết định riêng, chưa chốt. Nếu chọn prune thì scope bị loại **phải được in ra** (như `pruned_regions` hiện làm cho `REGION`/`DELAY`/`UNIVERSE`), không được prune lặng.
 - Bộ đếm alpha bị skip: số lượng và lý do phải đi từ worker về parent (worker trả `profile=None` ⇒ parent không biết vì sao).
+
+## 6. Đã xử lý trong code (2026-11-26)
+
+Ba mức, ba cơ chế khác nhau. Mỗi mức xử lý ở **chỗ sớm nhất** mà lỗi còn lộ ra được.
+
+### P.A.a — pool scope rỗng: từ chối **mail**, không tốn login
+
+`TriggerKnobs.parse()` kiểm tra ba knob scope **với nhau** (`REGION`, `DELAY`, `UNIVERSE`) dựa trên `config/scopes.yaml`, rồi mới trả knob cho run. Mail bị từ chối thì watcher trả lời ngay trong thread của mail (`Không chạy được: …`) và **không** spawn tiến trình run ⇒ **0 login**.
+
+```
+No scope left: REGION=['ASI'], DELAY=[0] select no (region, delay, universe)
+the platform accepts. Region bị lọc hết scope: ASI. Scope có sẵn của region đó:
+ASI_1_MINVOL10M, ASI_1_MINVOL1M, ASI_1_TOP500.
+```
+
+**Mode được áp TRƯỚC khi kiểm.** `MODE=regular` xoá cả bảy knob thu hẹp, nên `MODE=regular` + `REGION=ASI` + `DELAY=0` là một run mọi region — **không** phải mail sai. Kiểm trước khi áp mode sẽ từ chối nhầm một mail hợp lệ.
+
+**Cùng một câu chữ ở hai đầu.** `TriggerKnobs.scope_pool_error()` sinh câu báo lỗi, và `RunLogic.scope_pool()` ném `ValueError` **với đúng câu đó** ⇒ người vận hành đọc cùng một câu dù bắt lỗi ở đầu nào.
+
+**Nơi quyết định sống:** `NARROWING_KNOBS` và `apply_mode()` nằm trong `Functions/trigger/knobs.py`, **không** nằm trong `main.py`. Lý do: hai tiến trình cần chúng — run áp mode (`RunLogic.apply_mode`) và watcher mailbox áp mode (`parse`). Hai bản sao ⇒ watcher từ chối mail mà run vẫn chạy được, hoặc ngược lại.
+
+### P.A.b — scope không chứa theme/dataset: báo lỗi trong thread, vẫn trả CSV
+
+`RunPipeline.run()` bắt `ValueError` (ngoài `except SystemExit` sẵn có) và theo đúng thứ tự:
+
+1. **Drain dispatcher trước** — simulation đang nằm trên platform giữ 1 trong 7 slot đồng thời; bỏ qua thì run sau phải trả giá bằng `429` cả ngày.
+2. **`send_notice`** trong thread của mail trigger: `Run dừng vì cấu hình không hợp lệ: <lý do>`.
+3. **`summary()`** — mail tổng kết với CSV của các alpha đã tạo được trước lúc lỗi nổ ra.
+4. Rồi mới `raise` — lỗi vẫn nổi lên, không bị nuốt.
+
+`ValueError` của builder **không** bị bắt trong worker: nó là một sự thật về cấu hình, và traceback phải về tới parent (`future.result()` ném lại nó).
+
+### P.A.c — pool quá nhỏ: đếm và báo trong summary
+
+`AlphaWorker.generate()` trả `(n, profile, skip_reason)` thay vì `(n, profile)`. `skip_reason` là **một trong hai** lý do, phân biệt được:
+
+| Lý do | Nghĩa |
+|---|---|
+| `no_fields_in_scope` | scope không có field nào của kiểu dùng được |
+| `pool_below_min_size` | scope có field, nhưng ít hơn `MIN_POOL_SIZE` (`MATRIX: 1, VECTOR: 3, GROUP: 3`) |
+
+Hai lý do là **hai sự thật khác nhau** về scope, nên phải phân biệt: "thị trường này rỗng" khác "cấu hình này hẹp quá cho thị trường này".
+
+`RunState.note_skip()` đếm theo lý do; `RunSummary.mail()` in ra khi có skip:
+
+```
+Alphas của run: 0
+Alphas bị skip: 45
+    45  no_fields_in_scope (USA_1_TOP3000: MATRIX=0, VECTOR=0, GROUP=0)
+```
+
+Một run skip hết alpha vẫn nói **vì sao** — đó là điều mà "Alphas của run: 0" không nói.
+
+**Đã kiểm:** `tests/test_problem_pa.py` (19 test) + full suite **620 passed, 1 skipped** (baseline 601 ⇒ +19, 0 fail).
+

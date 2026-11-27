@@ -60,7 +60,7 @@ class SlowWorker:
     @staticmethod
     def generate(n):
         time.sleep(TASK_SECONDS)
-        return n, None
+        return n, None, "no_fields_in_scope (GLB_1_MINVOL1M)"
 
 
 class CountingWorker:
@@ -78,7 +78,7 @@ class CountingWorker:
     def generate(n):
         with COUNTED.get_lock():
             COUNTED.value += 1
-        return n, None
+        return n, None, "no_fields_in_scope (GLB_1_MINVOL1M)"
 
 
 class InterruptingPool(RealPool):

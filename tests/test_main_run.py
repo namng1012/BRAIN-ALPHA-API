@@ -120,14 +120,17 @@ class FakeWorker:
     @classmethod
     def generate(cls, n):
         if cls.profiles:
-            return n, cls.profiles.pop(0)
+            profile = cls.profiles.pop(0)
+            if profile is None:
+                return n, None, "no_fields_in_scope (GLB_1_MINVOL1M)"
+            return n, profile, None
         return n, {
             "expression": "add(a, b)",
             "operator_count": 3,
             "readable_expression": "/* original */\nadd(a, b)",
             "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
             "settings": {"decay": 10, "neutralization": "INDUSTRY", "truncation": 0.05},
-        }
+        }, None
 
 
 class InlinePool:
@@ -337,7 +340,7 @@ def test_an_alpha_the_scope_cannot_serve_is_reported_as_skipped(run):
 
     text = run()
 
-    assert "skipped: no field available in this scope" in text
+    assert "skipped: no_fields_in_scope (GLB_1_MINVOL1M)" in text
 
 
 def test_the_run_ends_with_the_summary(run):

@@ -502,6 +502,25 @@ Tên mode cũng có alias: `theme_regular` và `theme-regular` là **cùng một
 
 JSON không có tuple, nên `FIELD_COUNTS` được đặt lại thành tuple khi đọc từ môi trường — nếu không, run sẽ thấy list ở nơi mặc định là tuple.
 
+### 13.1 Mail bị từ chối khi **ba knob scope** không khớp nhau
+
+Ba knob scope được kiểm **với nhau**, không kiểm riêng lẻ: một scope là bộ ba `(region, delay, universe)`, nên ba knob mà mỗi knob đều hợp lệ vẫn có thể để lại **không scope nào** (`ASI` không có delay 0).
+
+| Mức | Chặn ở đâu | Login tốn | Operator thấy |
+|---|---|---|---|
+| pool scope rỗng | **mail** (`TriggerKnobs.parse`) | **0** | `Không chạy được: No scope left: REGION=['ASI'], DELAY=[0] …` |
+| scope không chứa theme/dataset | **run** (`RunPipeline.run` bắt `ValueError`) | 1 | notice trong thread + mail tổng kết có CSV |
+| pool quá nhỏ dưới `MIN_POOL_SIZE` | **không chặn** — alpha bị skip | 1 | mail tổng kết ghi `Alphas bị skip: N` + lý do |
+
+**Mode được áp TRƯỚC khi kiểm.** `MODE=regular` xoá cả bảy knob thu hẹp, nên `MODE=regular` + `REGION=ASI` + `DELAY=0` là một run mọi region — **không** phải mail sai. Kiểm trước khi áp mode sẽ từ chối nhầm một mail hợp lệ.
+
+**Cùng một câu chữ ở hai đầu:** `TriggerKnobs.scope_pool_error()` sinh câu báo lỗi, và `RunLogic.scope_pool()` ném `ValueError` **với đúng câu đó** ⇒ người vận hành đọc cùng một câu dù bắt lỗi ở đầu nào.
+
+**Vì sao `NARROWING_KNOBS` và `apply_mode()` nằm trong `Functions/trigger/knobs.py` chứ không ở `main.py`.** Hai tiến trình cần chúng: run áp mode (`RunLogic.apply_mode`) và watcher mailbox áp mode (`parse`). Hai bản sao ⇒ watcher từ chối mail mà run vẫn chạy được, hoặc ngược lại. `main.py` chỉ alias (`RunLogic.NARROWING_KNOBS = _NARROWING_KNOBS`).
+
+Chi tiết đầy đủ (đường đi lỗi, số đo, quyết định): [`../research/concept/problem-pa-silent-run.md`](../research/concept/problem-pa-silent-run.md).
+
+
 Script mẫu có sẵn các cờ tương ứng:
 
 ```bash
@@ -526,13 +545,15 @@ uv run scripts/send_trigger.py --mode theme-regular --region USA --theme-field m
 
 ```bash
 uv run scripts/send_trigger.py --mode theme --region USA --delay 1 \
-    --universe TOP3000 --theme-field model --sub-category model-mlai-models \
+    --universe TOP3000 --theme-field model --sub-category model-valuation-models \
     --dataset model109 --neutralization MARKET --field-counts 2 --alpha-count 20
 ```
 
-Lưu ý: các knob lọc pool **theo scope**, nên phải khớp với nhau — `option` có ở 12 scope, `imbalance` ở 10, và một `dataset` có median **10/41 scope** (19 dataset chỉ có ở đúng 1 scope). Cặp không khớp ⇒ run **báo lỗi `ValueError` và dừng**, không phải "run ra 0 alpha". Chi tiết độ phủ: `../platform/taxonomy.md`.
+> **Ba tầng catalog phải khớp với nhau.** Chúng lồng nhau theo mã: `subcategoryid` có tiền tố `<categoryid>-`, và 1 dataset thuộc **đúng 1** subcategory. Ví dụ trên dùng `model109` ⇒ subcategory của nó là `model-valuation-models`; ghi `model-mlai-models` cùng `model109` là **cặp không tồn tại** ⇒ run dừng với `DATASET=['model109'] has no field in …` (xem P.A.b bên dưới). Bảng cha–con của 40 subcategory và 297 dataset nằm ở `config/taxonomy.yaml`.
 
-> **P.A — cặp không khớp hiện chết im lặng.** Ba mức im lặng và quyết định đã chốt: [`../research/concept/problem-pa-silent-run.md`](../research/concept/problem-pa-silent-run.md).
+Lưu ý: các knob lọc pool **theo scope**, nên phải khớp với nhau — `option` có ở 12 scope, `imbalance` ở 10, và một `dataset` có median **10/41 scope** (19 dataset chỉ có ở đúng 1 scope).
+
+> **P.A — cặp không khớp.** Ba mức và cách xử lý: [`../research/concept/problem-pa-silent-run.md`](../research/concept/problem-pa-silent-run.md). Tóm tắt: pool scope rỗng bị **từ chối ngay ở mail** (0 login); scope không chứa theme/dataset **báo lỗi trong thread** rồi vẫn trả CSV; pool quá nhỏ **được đếm và báo trong mail tổng kết**.
 
 **Đã kiểm:** gửi mail thật `REGION=USA, FIELD_COUNTS=2, ALPHA_COUNT=6` → watcher bắt được → `/proc/<pid>/environ` của tiến trình con có `BRAIN_RUN_OVERRIDES={"REGION": ["USA"], "FIELD_COUNTS": [2], "ALPHA_COUNT": 6}` ⇒ knob tới đúng tiến trình run.
 
@@ -626,6 +647,31 @@ Mỗi mail trigger được server **trả lời lại trong đúng thread của
 Cap của `ALPHA_COUNT` cũng bị nâng từ 60 lên 200: batch mặc định của dự án là `FIELD_COUNTS=(2,3)` + `ALPHA_COUNT=45` ⇒ **90 alpha**, nên cap 60 từ chối chính mail hợp lệ của người vận hành.
 
 **Mail của server được đánh dấu** bằng header `X-Brain-Trigger: server` và watcher **bỏ qua** mọi mail mang header đó. Lý do: câu trả lời của server nằm trong cùng thread, và thân của nó có chữ "dừng" — đọc như lệnh thì server tự dừng run mà nó vừa khởi động.
+
+## 14.6 Reply trong thread **là** một trigger, nếu nó mang knob
+
+Từ 2026-11-27: một mail có `In-Reply-To` **không** bị bỏ qua nữa — nó là một trigger khi và chỉ khi nó mang knob của run.
+
+| Mail | Có `In-Reply-To` | Mang knob | Kết quả |
+|---|---|---|---|
+| Mail của server (persona link, tổng kết) | có | không (đã bị loại bằng `X-Brain-Trigger`) | bỏ qua |
+| Mail của server | có | có (`MODE=…` trong mail "Bắt đầu simulate") | bỏ qua (header) |
+| Reply của operator, **không** có knob | có | không | bỏ qua |
+| **Reply của operator, sửa config** | có | **có** | **chạy run** |
+| Mail mới `BRAIN RUN` | không | có | chạy run |
+
+**Vì sao đổi (đo trên mailbox thật, 2026-11-27):** operator gửi `BRAIN RUN` với config sai (`ALPHA_COUNT=9999` vượt cap 200) ⇒ server từ chối và yêu cầu gửi lại trong **đúng thread đó**. Operator bấm Reply, viết config đúng, gửi lại. **Không có run, không có câu trả lời** — im lặng. Nguyên nhân: `_find_action_mail` bỏ qua **mọi** mail có `In-Reply-To`, vì các mail của một run cũng là reply và nằm cùng hộp thư.
+
+Cơ chế chống reply-loop không bị đụng tới: mail của server đã bị loại **riêng**, bằng header `X-Brain-Trigger: server`, ngay trước khi kiểm tra `In-Reply-To`. Cái bị bỏ qua trước đây là **tất cả** reply, kể cả reply của operator.
+
+**Dòng quote không được đọc.** Mail client trích lại mail nó trả lời, nên config sai (`ALPHA_COUNT=9999`) quay lại trong reply. Đọc nó thì run chạy đúng giá trị bị từ chối. Vì vậy:
+
+- `TriggerKnobs.parse` **bỏ qua** dòng bắt đầu bằng `>`;
+- `carries_knob` (cùng file) cũng bỏ qua dòng đó, để reply không mang knob cũng không bị coi là trigger.
+
+**Reply mang knob sai vẫn bị từ chối, trong thread.** Đúng luật của một mail trigger mới: `Không chạy được: ALPHA_COUNT must be between 1 and 200.` — cùng một parser, cùng một câu chữ.
+
+**Đã kiểm:** offline (`tests/test_mail_reply_correction.py`, 8 test) + **online trên mailbox thật**: gửi config sai → server từ chối → reply trong thread với config đúng → run khởi động với đúng knob của reply (`REGION=['USA'], DELAY=[1], UNIVERSE=['TOP3000']`), và các mail của run nằm trong thread của reply.
 
 ## 15. Run bị dừng vẫn trả lại CSV (SIGTERM)
 

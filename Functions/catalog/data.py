@@ -495,7 +495,8 @@ class CatalogBuilder:
 
     def drawable_positions(self, cache: ScopeCache, theme_field: tuple[str, ...] | list[str] = (),
                            sub_category: tuple[str, ...] | list[str] = (),
-                           dataset: tuple[str, ...] | list[str] = ()) -> np.ndarray:
+                           dataset: tuple[str, ...] | list[str] = (),
+                           ignore_value_score: bool = False) -> np.ndarray:
         """Row positions of an archive a draw may pick.
 
         `theme_field` keeps rows whose `categoryid` is in it, `sub_category`
@@ -504,11 +505,16 @@ class CatalogBuilder:
         three filters are independent, and each one is applied on the stored
         column, so a filter takes effect on snapshots already on disk.
         `max_value_score` keeps rows whose dataset `dataset_valueScore`
-        is strictly below it (None keeps all rows). `min_value_score` keeps rows
+        is at most it (None keeps all rows). `min_value_score` keeps rows
         whose score is at least it (None keeps all rows). The score filters are
         applied here, on the stored column, rather than at fetch time, so they
         take effect on snapshots already on disk. A missing score is NaN and
         fails both comparisons.
+
+        `ignore_value_score` drops the two score filters, so the caller can
+        ask what the scope HOLDS as opposed to what the draw may pick. It is
+        how a level that the scope holds but the score cut empties is told
+        apart from a level the scope never held.
         """
         mask = np.ones(cache.n_rows, dtype=bool)
         if len(theme_field):
@@ -517,10 +523,11 @@ class CatalogBuilder:
             mask &= np.isin(cache.column("subcategoryid"), sub_category)
         if len(dataset):
             mask &= np.isin(cache.column("datasetid"), dataset)
-        if self.max_value_score is not None:
-            mask &= cache.column("dataset_valueScore") < self.max_value_score
-        if self.min_value_score is not None:
-            mask &= cache.column("dataset_valueScore") >= self.min_value_score
+        if not ignore_value_score:
+            if self.max_value_score is not None:
+                mask &= cache.column("dataset_valueScore") <= self.max_value_score
+            if self.min_value_score is not None:
+                mask &= cache.column("dataset_valueScore") >= self.min_value_score
         return np.flatnonzero(mask)
 
     def categories_of(self, scope: dict, field_type: str,

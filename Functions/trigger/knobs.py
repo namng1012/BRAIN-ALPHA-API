@@ -130,6 +130,44 @@ def canonical_knob(name):
     return KNOB_ALIASES.get(name, name)
 
 
+def carries_knob(body):
+    """Does this body ask for a run, or is it only prose?
+
+    A mail that answers a refusal in the thread of the trigger carries the
+    corrected config of the run. It is a trigger of its own, even though
+    it is a reply — the operator corrected one value and sent it back
+    instead of writing a new mail.
+
+    The quoted lines are NOT counted: a mail client quotes the mail it
+    answers, so the refused config (`ALPHA_COUNT=9999`) comes back inside
+    the reply, and reading it would trigger the run the operator is
+    fixing. Only the lines the operator WROTE carry his intent.
+
+    The test is deliberately loose: it asks whether the body holds a line
+    that names a knob, not whether the knobs of that line are legal. The
+    legality is decided by `TriggerKnobs.parse`, which reports it to the
+    operator in the thread.
+
+    A line names a knob in the same way `TriggerKnobs.parse` decides it:
+    the name is a knob the project knows, or a name written in the shape
+    of a knob name (`ALPHA_COUNTS`) that the parse will refuse. A name
+    that is neither (`thanks=alot`) is prose and is not counted.
+    """
+    for line in (body or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith(">"):
+            continue
+        raw_key, sep, _ = line.partition("=")
+        if not sep:
+            continue
+        raw_key = raw_key.strip()
+        if canonical_knob(raw_key.upper()) in MAIL_KNOBS:
+            return True
+        if is_knob_name(raw_key):
+            return True
+    return False
+
+
 # The maximum of alphas one knob may ask for. It is a ceiling, not a
 # target: the batch of the project is FIELD_COUNTS=(2,3) with
 # ALPHA_COUNT=45, which is 90 alphas in total, so a cap of 60 refused
@@ -138,6 +176,52 @@ def canonical_knob(name):
 MAX_ALPHA_COUNT = 200
 MAX_FIELD_COUNT = 3
 MAX_WORKERS = 16
+
+
+# The knobs that narrow what the run draws. They all mean the same
+# thing: an empty list does not narrow (it is "everything"), and a
+# non-empty list forces the draw to what it names.
+#
+# Three of them narrow the SCOPE (the market the alpha is built for):
+# `REGION`, `DELAY`, `UNIVERSE`. Two of them narrow the FIELDS (the
+# catalog the expression reads): `THEME_FIELD`, `SUB_CATEGORY`,
+# `DATASET`. The last one is a SETTING of the measurement, not a
+# filter: `NEUTRALIZATION` says how the alpha is neutralized.
+#
+# They live HERE, and not in `main.py`, because two processes need
+# them: the run decides them (`RunLogic.apply_mode`) and the watcher of
+# the mailbox decides them too, before it starts a run (`parse`). A
+# mode that the watcher ignored would refuse a mail that the run would
+# have accepted — and a knob the run empties but the watcher still
+# checks is a knob that is refused for a reason that no longer exists.
+NARROWING_KNOBS = (
+    "REGION",
+    "DELAY",
+    "UNIVERSE",
+    "THEME_FIELD",
+    "SUB_CATEGORY",
+    "DATASET",
+    "NEUTRALIZATION",
+)
+
+
+def apply_mode(config):
+    """The narrowing knobs, as the mode of the run decides them.
+
+    `MODE=theme` and `MODE=theme-regular` leave them as they are: the run
+    follows the knobs, and an empty one narrows nothing. `MODE=regular`
+    takes everything — every region, every category — so every knob is
+    emptied to say so.
+
+    The mode is applied HERE, once, after every override has landed, so
+    that every reader of the knobs downstream sees the same value.
+    Deciding it in two places would let the scope be drawn from one set of
+    regions and the fields from another.
+    """
+    if config.get("MODE") == "regular":
+        for knob in NARROWING_KNOBS:
+            config[knob] = []
+    return config
 
 
 class TriggerKnobs:
@@ -156,6 +240,141 @@ class TriggerKnobs:
 
         scopes = yaml.safe_load(const.SCOPES_PATH.read_text(encoding="utf-8"))["scopes"]
         return sorted({pair["region"] for pair in scopes})
+
+    @staticmethod
+    def _scope_pairs():
+        """The (region, delay) pairs of the platform, with their universes.
+
+        The snapshot of `OPTIONS /simulations` (`config/scopes.yaml`). It
+        is the same file the run reads (`CatalogBuilder.pairs`), so the
+        pool built here is the pool the run will build.
+        """
+        import yaml
+
+        return yaml.safe_load(
+            const.SCOPES_PATH.read_text(encoding="utf-8"))["scopes"]
+
+    @staticmethod
+    def scope_pool(regions=(), delays=(), universes=(), pairs=None):
+        """The scopes the three scope knobs leave, and the ones they prune.
+
+        The pool is the shape of `config/scopes.yaml`: a scope is the
+        triple (region, delay, universe), and a scope stays in the pool
+        when its region is among `regions`, its delay among `delays` and
+        its universe among `universes`. An empty knob does not narrow: an
+        empty `REGION` means every region the platform has, an empty
+        `DELAY` every delay, an empty `UNIVERSE` every universe.
+
+        A region whose scopes are all narrowed away is PRUNED and
+        reported, because a region that cannot be drawn from is a fact
+        the operator has to see. A pool left with no scope at all is a
+        configuration error.
+
+        `pairs` is the list of the (region, delay) pairs with their
+        universes. It defaults to the snapshot of the scopes — the file
+        the watcher of the mailbox reads, since it has no builder yet. The
+        run passes the pairs of its own builder, so the message describes
+        the scopes that run will really draw from.
+
+        Returns `(pool, pruned)`. `pool` is the list of the scope keys
+        that survive — `REGION_DELAY_UNIVERSE`, the key of the cache
+        folder of that scope — and `pruned` the list of the regions that
+        were narrowed away.
+        """
+        if pairs is None:
+            pairs = TriggerKnobs._scope_pairs()
+        want_regions = set(regions)
+        want_delays = set(delays)
+        want_universes = set(universes)
+        pool = []
+        pruned = []
+        for region in sorted({pair["region"] for pair in pairs}):
+            if want_regions and region not in want_regions:
+                continue
+            kept = []
+            for pair in pairs:
+                if pair["region"] != region:
+                    continue
+                if want_delays and pair["delay"] not in want_delays:
+                    continue
+                names = [name for name in pair["universes"]
+                         if not want_universes or name in want_universes]
+                for name in names:
+                    kept.append(f"{region}_{pair['delay']}_{name}")
+            if not kept:
+                # A region the mail NAMED and that has no scope left is
+                # pruned and reported; a region the mail did not name is
+                # not in the pool at all and there is nothing to report.
+                if region in want_regions:
+                    pruned.append(region)
+                continue
+            pool.extend(kept)
+        return pool, pruned
+
+    @staticmethod
+    def scope_pool_error(regions=(), delays=(), universes=(), pairs=None):
+        """The message of a pool that has no scope left, or None.
+
+        One wording, used by BOTH ends: the watcher of the mailbox (which
+        refuses the mail before a run starts) and the run itself (which
+        raises when the pool turns out to be empty). The operator must
+        read the same sentence whichever end caught it.
+        """
+        if pairs is None:
+            pairs = TriggerKnobs._scope_pairs()
+        pool, pruned = TriggerKnobs.scope_pool(regions, delays, universes, pairs)
+        if pool:
+            return None
+        named = ", ".join(
+            f"{name}={list(value)}" for name, value in (
+                ("REGION", regions), ("DELAY", delays), ("UNIVERSE", universes))
+            if value
+        ) or "REGION=[], DELAY=[], UNIVERSE=[]"
+        parts = [f"No scope left: {named} select no (region, delay, "
+                 f"universe) the platform accepts."]
+        if pruned:
+            parts.append(f"Region bị lọc hết scope: {', '.join(pruned)}.")
+        # The scopes the named regions DO have, whatever the delay and the
+        # universe knobs say: the operator needs to see what the platform
+        # offers for that region to know what to write instead of guessing.
+        available = []
+        for pair in pairs:
+            if regions and pair["region"] not in set(regions):
+                continue
+            for universe in pair["universes"]:
+                available.append(
+                    f"{pair['region']}_{pair['delay']}_{universe}")
+        if available:
+            shown = ", ".join(available[:12])
+            if len(available) > 12:
+                shown += "…"
+            parts.append(f"Scope có sẵn của region đó: {shown}.")
+        return " ".join(parts)
+
+    @staticmethod
+    def validate_scope_pool(knobs):
+        """The scope knobs of a mail, checked against the snapshot of the scopes.
+
+        Returns the error message, or None when the pool is not empty.
+
+        The check is here, in the watcher of the mailbox, and not in the
+        run: a mail whose scope knobs leave no scope at all cannot
+        produce a single alpha, and the run would find that out AFTER
+        it has opened a session — one login of the budget of the day
+        (15) spent to learn something the snapshot of the scopes already
+        said.
+
+        The mode is applied first: `MODE=regular` empties the scope
+        knobs, so a mail that names `REGION=USA` together with
+        `MODE=regular` is a run over every region and NOT a run that is
+        refused for naming a region.
+        """
+        effective = apply_mode(dict(knobs))
+        return TriggerKnobs.scope_pool_error(
+            effective.get("REGION") or (),
+            effective.get("DELAY") or (),
+            effective.get("UNIVERSE") or (),
+        )
 
     @staticmethod
     def valid_theme_fields():
@@ -246,7 +465,13 @@ class TriggerKnobs:
         knobs = {}
         for line in (body or "").splitlines():
             line = line.strip()
-            if not line or "=" not in line:
+            if not line or line.startswith(">"):
+                # A quoted line is the mail the operator is answering, not
+                # the operator's own line. A reply that quotes the config
+                # it wants corrected would otherwise be read with the
+                # refused value still in it.
+                continue
+            if "=" not in line:
                 continue
             raw_key, _, value = line.partition("=")
             raw_key = raw_key.strip()
@@ -349,6 +574,14 @@ class TriggerKnobs:
                 if key == "WORKERS" and not 1 <= number <= MAX_WORKERS:
                     return None, f"{key} must be between 1 and {MAX_WORKERS}"
                 knobs[key] = number
+        # The three scope knobs are checked TOGETHER, against the snapshot
+        # of the scopes: a scope is the triple (region, delay, universe),
+        # so three knobs that each name something legal can still leave
+        # no scope at all (ASI has no delay 0). The check is here, before
+        # a run starts, so the mail is refused without spending a login.
+        scope_error = TriggerKnobs.validate_scope_pool(knobs)
+        if scope_error is not None:
+            return None, scope_error
         return knobs, None
 
     @staticmethod

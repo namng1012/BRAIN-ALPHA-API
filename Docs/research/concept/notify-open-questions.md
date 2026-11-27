@@ -18,3 +18,5 @@ Test: `tests/test_submit_contract.py` (4 test — phần còn sống: `Retry-Aft
 
 Xem [`problem-pa-silent-run.md`](problem-pa-silent-run.md): ba mức im lặng (pool rỗng / scope không chứa dataset / pool quá nhỏ), đường đi lỗi đọc từ code, số liệu đo trên cache, và quyết định đã chốt ngày 2026-11-26.
 
+**Đã xử lý trong code ngày 2026-11-26** — xem §6 của file đó. Mức nào đã hết im lặng thì hết, mức nào còn thì còn.
+

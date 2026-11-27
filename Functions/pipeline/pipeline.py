@@ -338,3 +338,30 @@ class RunPipeline:
             if notify is not None:
                 summary(notify, dispatcher, guard, session_start)
             raise
+        except ValueError as error:
+            # The run hit a configuration the platform cannot serve: the
+            # scope pool is empty, or the scope that was drawn does not hold
+            # the theme / subcategory / dataset the operator named (the
+            # builder raises `ValueError` for those).
+            #
+            # This is a configuration error and NOT a crash of the run, so
+            # it is REPORTED: the operator gets a notice in the thread of
+            # the trigger that named the knobs, and the summary of the run
+            # with the alphas that were built before the error. Without the
+            # notice the run would die in silence — the trigger mail would
+            # wait for a summary that never came.
+            #
+            # The dispatcher is drained FIRST, for the same reason as on
+            # the SystemExit path: the simulations that are already on the
+            # platform hold slots of the platform (seven of them), and a
+            # simulation left in the queue costs the NEXT run a 429 for the
+            # rest of the day.
+            if dispatcher is not None:
+                logic.drain_dispatcher(dispatcher, dispatcher_thread, stop_event)
+            if notify is not None:
+                notify.mailer.send_notice([
+                    f"Run dừng vì cấu hình không hợp lệ: {error}",
+                    "Các alpha đã tạo được vẫn nằm trong file đính kèm bên dưới.",
+                ])
+                summary(notify, dispatcher, guard, session_start)
+            raise

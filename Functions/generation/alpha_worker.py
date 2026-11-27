@@ -62,17 +62,27 @@ class AlphaWorker:
         delay and the universe, out of the pool of scopes the run draws from.
         One scope per alpha, so a run covers many markets instead of one.
 
-        Returns (n, profile). The profile is None when the scope has no field
-        to draw, which is not an error: the field count simply cannot be
-        served at this scope.
+        Returns `(n, profile, skip_reason)`.
+
+        The profile is None when the scope has no field to draw, which is
+        not an error: the field count simply cannot be served at this
+        scope. The `skip_reason` says WHICH of the reasons it was, so a
+        run that skips every alpha can say why in its summary mail.
+
+        A `ValueError` from the builder is NOT caught here: it is a fact
+        about the configuration (the scope does not hold the theme the
+        operator named), and the run has to see it. It is raised inside
+        the worker and comes back through `future.result()`, so the
+        parent decides what to do with it — the traceback is not lost in
+        a worker process.
         """
         worker = cls.state
         field_types, field_ids, scope, drawn = worker.expressions.draw_fields(n)
         if not field_ids:
-            return n, None
+            return n, None, worker.expressions.skip_reason(scope)
         profile = worker.expressions.build(
             field_ids, field_types, field_meta=drawn,
             llm=worker.llm, description_llm=worker.description_llm,
             operators=worker.operators, scope=scope,
         )
-        return n, profile
+        return n, profile, None

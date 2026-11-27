@@ -122,18 +122,45 @@ def put_mailbox(monkeypatch, watcher, subjects, bodies=None, message_ids=None,
 
 # -- cạm bẫy 1: mail gửi trong thread cũ ---------------------------------
 
-def test_a_run_mail_sent_inside_the_old_thread_starts_nothing(monkeypatch,
+def test_a_run_mail_sent_inside_the_old_thread_starts_the_run(monkeypatch,
                                                               tmp_path):
-    """Mail client giữ luồng: subject thành "Re: BRAIN RUN" ⇒ bị bỏ qua.
+    """Mail client giữ luồng: subject thành "Re: BRAIN RUN" ⇒ vẫn chạy.
 
-    Đây là cạm bẫy lớn nhất của chuỗi "10 phút sau lại gửi 1 BRAIN RUN
-    nữa": nếu operator bấm Reply trong luồng cũ, mail mang
-    `In-Reply-To` ⇒ watcher coi nó là reply, không phải trigger.
+    Cạm bẫy lớn nhất của chuỗi "10 phút sau lại gửi 1 BRAIN RUN nữa"
+    là mail client giữ luồng: operator bấm Reply trong luồng cũ, mail
+    mang `In-Reply-To` và subject thành "Re: BRAIN RUN".
+
+    Trước 2026-11-27 mail đó bị bỏ qua vì mọi reply đều bị coi là mail
+    của hệ thống. Hệ quả đo được trên mailbox thật: operator sửa một
+    giá trị sai rồi reply lại trong luồng ⇒ không có run, không có câu
+    trả lời, im lặng.
+
+    Nay một reply **mang knob** là một trigger. Reply không mang knob
+    (operator bấm Reply rồi không gõ gì) vẫn bị bỏ qua — xem test kế.
     """
     trigger = FakeTrigger()
     watcher = make_watcher(monkeypatch, trigger)
 
     put_mailbox(monkeypatch, watcher, ["Re: BRAIN RUN"], ["ALPHA_COUNT=45"],
+                message_ids=["<run2@test>"], in_reply_to=["<run1@test>"])
+
+    assert watcher.poll_once() is True
+    assert trigger.started == [{"ALPHA_COUNT": 45}]
+
+
+def test_a_reply_inside_the_old_thread_without_knobs_starts_nothing(monkeypatch,
+                                                                    tmp_path):
+    """Reply rỗng là mail của hệ thống, không phải lệnh của operator.
+
+    Các mail của một run (persona link, tổng kết) nằm trong cùng hộp
+    thư và cũng là reply. Chúng đã được loại trừ bằng header
+    `X-Brain-Trigger`, nhưng một reply **không có header đó** và không
+    mang knob thì không phải lệnh — nó không được chạy.
+    """
+    trigger = FakeTrigger()
+    watcher = make_watcher(monkeypatch, trigger)
+
+    put_mailbox(monkeypatch, watcher, ["Re: BRAIN RUN"], [""],
                 message_ids=["<run2@test>"], in_reply_to=["<run1@test>"])
 
     assert watcher.poll_once() is False
@@ -191,3 +218,44 @@ def test_a_run_mail_that_arrives_while_the_run_unwinds_is_refused(monkeypatch,
                 message_ids=["<run3@test>"])
     assert watcher.poll_once() is True
     assert len(trigger.started) == 2
+
+
+# -- mail bị ghi đè: phải BÁO, không báo là im lặng -----------------------
+
+def test_a_second_run_mail_replaces_the_first_and_says_so(monkeypatch,
+                                                          tmp_path):
+    """Hai mail BRAIN RUN liên tiếp: mail mới thay mail cũ, và phải báo.
+
+    Mail mới là lệnh cuối của operator, nên mail cũ không chạy — đúng.
+    Nhưng mail cũ bị đánh dấu "đã xử lý" mà không chạy, nên nếu im lặng
+    thì operator chờ một run không bao giờ tới. Lời báo nằm trong thread
+    của mail mới, cùng thread với các mail của run.
+    """
+    trigger = FakeTrigger()
+    mailer = FakeAnswerMailer()
+    watcher = main.MailTrigger(trigger=trigger,
+                               mailer_factory=lambda **kw: mailer)
+
+    put_mailbox(monkeypatch, watcher, ["BRAIN RUN", "BRAIN RUN"],
+                ["ALPHA_COUNT=10", "ALPHA_COUNT=20"],
+                message_ids=["<run1@test>", "<run2@test>"])
+
+    assert watcher.poll_once() is True
+    # Chỉ mail mới chạy: mail cũ bị ghi đè.
+    assert trigger.started == [{"ALPHA_COUNT": 20}]
+    assert any("ghi đè" in line for answer in mailer.answers for line in answer)
+
+
+def test_a_single_run_mail_says_nothing_about_overwriting(monkeypatch,
+                                                           tmp_path):
+    """Một mail BRAIN RUN đơn lẻ: không có gì bị ghi đè, không báo bừa."""
+    trigger = FakeTrigger()
+    mailer = FakeAnswerMailer()
+    watcher = main.MailTrigger(trigger=trigger,
+                               mailer_factory=lambda **kw: mailer)
+
+    put_mailbox(monkeypatch, watcher, ["BRAIN RUN"], ["ALPHA_COUNT=10"],
+                message_ids=["<run1@test>"])
+
+    assert watcher.poll_once() is True
+    assert not any("ghi đè" in line for answer in mailer.answers for line in answer)

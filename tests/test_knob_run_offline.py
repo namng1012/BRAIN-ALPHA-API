@@ -224,7 +224,7 @@ def _run_offline(monkeypatch, tmp_path, overrides):
                 "readable_expression": "add(a, b)",
                 "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
                 "settings": {},
-            }
+            }, None
 
     class FakeTable:
         @staticmethod

@@ -549,12 +549,16 @@ class ExpressionBuilder:
         pick, per field type. It is read from the archives of the scope, so
         it says what that market holds and not what the region holds on
         average.
+
+        The count is the count the DRAW sees: it is read under the
+        subcategory, dataset and value-score filters (`_pool_size`), not the
+        raw size of the archive. The raw size would say "MATRIX=24334" for
+        a scope where the draw may only pick 459 fields — a number the
+        operator cannot use to tell whether the scope has enough to serve.
         """
         pools = {}
         for field_type in ("MATRIX", "VECTOR", "GROUP"):
-            cache = self.catalog.cache.open(scope, field_type)
-            pools[field_type] = self.catalog.drawable_positions(cache).size
-            cache.close()
+            pools[field_type] = self._pool_size(scope, field_type)
         return pools
 
     def _draw_theme_field(self, categories):
@@ -590,9 +594,28 @@ class ExpressionBuilder:
         is missing — a subcategory that names a dataset the scope does not
         hold is reported as the dataset, because that is the level the
         operator named that the market does not have.
+
+        A level that the scope DOES hold can still leave nothing to draw,
+        because the value-score cut removes its rows. That is a different
+        fact from a missing level, and it is reported as one: the operator
+        would otherwise read "this market has no such theme" and go looking
+        for the wrong thing.
         """
         if not (self.theme_field or self.sub_category or self.dataset):
             return
+        # The levels are checked from the deepest to the shallowest, so the
+        # level the operator named last — the one that actually emptied the
+        # pool — is the one reported.
+        for level, names in (("DATASET", self.dataset),
+                             ("SUB_CATEGORY", self.sub_category)):
+            absent = [name for name in names
+                      if not self._holds(scope, level, name)]
+            if absent:
+                raise ValueError(
+                    f"{level}={absent} has no drawable field in "
+                    f"{self.catalog.cache.key(scope)} — "
+                    + self._why_not_drawable(scope, level, absent)
+                )
         held = self._scope_categories(scope)
         missing = [name for name in self.theme_field if name not in held]
         if missing:
@@ -601,16 +624,100 @@ class ExpressionBuilder:
                 f"{self.catalog.cache.key(scope)} — the configured theme is "
                 f"not in this scope."
             )
-        for level, names in (("SUB_CATEGORY", self.sub_category),
-                             ("DATASET", self.dataset)):
-            absent = [name for name in names
-                      if not self._holds(scope, level, name)]
-            if absent:
-                raise ValueError(
-                    f"{level}={absent} has no field in "
-                    f"{self.catalog.cache.key(scope)} — the configured "
-                    f"level is not in this scope."
+
+    def _why_not_drawable(self, scope, level, names):
+        """Why the scope holds the level but the draw has nothing of it.
+
+        Three reasons are possible, and they are told apart by reading the
+        archive with each filter relaxed in turn:
+
+        - The scope does not hold the level at all: the operator named a
+          theme / subcategory / dataset this market does not have.
+        - The scope holds it, but it is not under the OTHER level the
+          operator named: a dataset that belongs to another subcategory is
+          empty once the subcategory filter is applied.
+        - The scope holds it under every level, but every row of it is cut
+          by the value-score filter: the level is there, and the cut on
+          `dataset_valueScore` is what empties it.
+
+        The reason is reported with the number that caused it, because the
+        operator cannot see the score from the knobs he sent.
+        """
+        cut = self.catalog.max_value_score
+        sub_category = self.sub_category
+        dataset = self.dataset
+        if level == "DATASET":
+            dataset = []
+        elif level == "SUB_CATEGORY":
+            sub_category = []
+        for field_type in ("MATRIX", "VECTOR", "GROUP"):
+            cache = self.catalog.cache.open(scope, field_type)
+            try:
+                # Step 1 — is the level in this scope at all? No other level
+                # and no score cut is applied, so a level that exists here
+                # is found even when the config puts it in an empty
+                # intersection.
+                all_rows = self.catalog.drawable_positions(
+                    cache, (), (), (), ignore_value_score=True,
                 )
+                if all_rows.size == 0:
+                    continue
+                column = cache.column("subcategoryid" if level == "SUB_CATEGORY"
+                                      else "datasetid")
+                held = np.isin(column[all_rows], names)
+                if not held.any():
+                    continue
+                # Step 2 — is it under the OTHER level of the config? The
+                # catalog levels nest, so a dataset of another subcategory
+                # gives an empty intersection while both values are legal.
+                other_rows = self.catalog.drawable_positions(
+                    cache, (), sub_category, dataset,
+                    ignore_value_score=True,
+                )
+                if other_rows.size == 0 or not np.isin(column[other_rows], names).any():
+                    return self._why_empty_intersection(scope, level, names, cache)
+                # Step 3 — the intersection holds it; the score says why
+                # the draw sees nothing: every one of those rows is above
+                # the cut.
+                scores = cache.column("dataset_valueScore")[other_rows]
+                worst = float(np.nanmax(scores[np.isin(column[other_rows], names)]))
+                if cut is not None and worst > cut:
+                    return (
+                        f"the scope holds it, but its dataset_valueScore "
+                        f"({worst:g}) is above MAX_VALUE_SCORE ({cut:g})."
+                    )
+                return "the configured level is not in this scope."
+            finally:
+                cache.close()
+        return "the configured level is not in this scope."
+
+    def _why_empty_intersection(self, scope, level, names, cache):
+        """The level is held, but not under the OTHER level of the config.
+
+        The three catalog levels nest: a dataset lives under exactly one
+        subcategory, and a subcategory under exactly one category. So a
+        config that names a dataset of one subcategory and a subcategory of
+        another names an EMPTY intersection — and the operator sees two
+        values that are each legal and a pool that is empty.
+        """
+        if level == "DATASET" and self.sub_category:
+            other = cache.column("subcategoryid")
+            owners = sorted({str(v) for v in other[np.isin(cache.column("datasetid"), names)]})
+            if owners:
+                return (
+                    f"the scope holds it, but under "
+                    f"{'/'.join(owners)} — not under "
+                    f"{'/'.join(self.sub_category)}."
+                )
+        if level == "SUB_CATEGORY" and self.dataset:
+            other = cache.column("datasetid")
+            owners = sorted({str(v) for v in other[np.isin(cache.column("subcategoryid"), names)]})
+            if owners:
+                return (
+                    f"the scope holds it, but its datasets are "
+                    f"{'/'.join(owners)} — not {('/'.join(self.dataset))}."
+                )
+        return "the configured level is not under the other levels of the config."
 
     def _holds(self, scope, level, name):
         """Whether the scope holds at least one field of that catalog level.
@@ -618,12 +725,19 @@ class ExpressionBuilder:
         `level` is "SUB_CATEGORY" or "DATASET": the column of the archive
         that holds the value. The check is over the rows the draw may pick,
         so the value scores cut rows out of the answer too.
+
+        The level that is being checked is checked on its OWN: the other
+        levels are not part of the filter. A check for "does the scope hold
+        this dataset" that filtered on the subcategory would answer "no"
+        whenever the dataset belongs to another subcategory — and that is
+        exactly the case the operator has to be told about, not one that
+        makes the check pass.
         """
         for field_type in ("MATRIX", "VECTOR", "GROUP"):
             cache = self.catalog.cache.open(scope, field_type)
             try:
                 positions = self.catalog.drawable_positions(
-                    cache, (), self.sub_category, self.dataset,
+                    cache, (), (), (),
                 )
                 if positions.size == 0:
                     continue
@@ -751,6 +865,41 @@ class ExpressionBuilder:
         )]
         frame = self._sample("GROUP", 1, scope, [category])
         return None if frame.empty else frame
+
+    def skip_reason(self, scope):
+        """Why this scope could not serve a field, in one line.
+
+        A scope that serves no field is skipped, not an error — but a run
+        that skipped EVERY alpha must be able to say why, and the two
+        reasons are different facts:
+
+        - `pool_below_min_size`: the scope holds fields of a usable type,
+          but fewer than the floor of that type (`MIN_POOL_SIZE`). The
+          configuration is too narrow for this market — the scope would
+          need a wider dataset, or a dataset this scope actually holds.
+        - `no_fields_in_scope`: the scope holds no field at all of a
+          usable type, or none in the configured theme.
+
+        The counts are the counts the DRAW sees: they are read under the
+        subcategory and dataset filters (`_pool_size`), not the raw size
+        of the archive. The reason has to name the pool that was actually
+        too small — the raw size of the archive would say "MATRIX=175"
+        for a scope where the draw sees no MATRIX field at all.
+
+        The counts are read from the archives of the scope, so the reason
+        is about THIS scope and not about the region on average.
+        """
+        pools = {}
+        for field_type in ("MATRIX", "VECTOR", "GROUP"):
+            pools[field_type] = self._pool_size(scope, field_type)
+        usable = [name for name in ("MATRIX", "VECTOR")
+                  if pools[name] >= self.MIN_POOL_SIZE[name]]
+        key = (f"{scope['region']}_{scope['delay']}_{scope['universe']}: "
+               + ", ".join(f"{name}={pools[name]}"
+                           for name in ("MATRIX", "VECTOR", "GROUP")))
+        if usable:
+            return f"pool_below_min_size ({key}; min {self.MIN_POOL_SIZE})"
+        return f"no_fields_in_scope ({key})"
 
     def draw_fields(self, n):
         """Draw the fields of one alpha, their types, and the scope they belong to.

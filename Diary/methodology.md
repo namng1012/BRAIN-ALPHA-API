@@ -4668,3 +4668,97 @@ Hệ quả về GROUP: chỉ **8 dataset** mang GROUP field (`pv30, pv1, pv13, p
 **Impact on reported results:** Chưa ảnh hưởng con số nào — nhưng nó là điều kiện tiên quyết để con số nào của run có knob hẹp **đáng tin**: run `DATASET=model109` + `REGION=USA` không giới hạn `DELAY` có thể chết sau khi đã tốn 1 login, và không có bản ghi nào cho biết nó chết vì sao. Quyết định đã chốt: validate lúc parse mail (từ chối sớm, 0 login), bắt `ValueError` lúc chạy (thành mail lỗi trong thread), và báo số alpha bị skip trong summary mail.
 
 **Sentiment:** 7 — ảnh hưởng tới độ tin cậy của mọi run có knob hẹp, và reviewer sẽ hỏi "run chết thì biết bằng cách nào".
+
+## 2026-11-26T16:46:35Z | methodology | score: 8
+
+**Decision:** Chốt ranh giới **mail thread** cho P.A: P.A.a (pool scope rỗng) được xử lý **hoàn toàn trong tiến trình server** (validate lúc `parse`, từ chối mail, 0 login); P.A.b (scope không chứa dataset) được xử lý trong **tiến trình run** và gửi mail lỗi qua `notify.mailer.send_notice()` — mail vẫn nằm đúng thread (`BRAIN_MAIL_THREAD` qua environment), nhưng **người gửi là run, không phải server**; P.A.c (pool quá nhỏ) **không có mail nào** trong thread — nó là một dòng số trong summary mail.
+
+**Alternatives considered:**
+- Gửi **mọi** lỗi P.A từ server — bị loại: server không có cache catalog trong tiến trình của nó, và lỗi P.A.b chỉ biết được **sau** khi run đã rút scope thật. Server không thể biết trước cái mà nó không đọc.
+- Đưa cả P.A.b vào validate lúc `parse` bằng cách đọc cache — khả thi (đo 0.10 s) nhưng **không đủ**: cache là snapshot của một thời điểm, còn scope của run được rút per alpha và cache có thể đã cũ ⇒ vẫn phải có đường bắt lỗi ở runtime. Không thay thế được, chỉ *giảm* tần suất.
+- Không validate lúc parse, chỉ bắt lỗi ở runtime — bị loại: mỗi lần từ chối muộn đều tốn **1 login** của ngân sách 15/ngày (đo: `open_session` ở bước 2 chạy trước bước 5 và bước 8).
+
+**Rationale:** Nguyên tắc chọn tầng xử lý: **một lỗi phải được báo ở tầng sớm nhất mà tầng đó đủ thông tin để biết lỗi**. P.A.a: `config/scopes.yaml` đủ ⇒ tầng server. P.A.b: cần cache catalog + scope thật của run ⇒ tầng run. P.A.c: cần đếm số alpha bị skip ⇒ tầng `generate_alphas` + `RunSummary`.
+
+**Impact on reported results:** Không đổi con số nào, nhưng nó là điều kiện để con số của **mọi run có knob hẹp** đáng tin: run `DATASET=model109` + `REGION=USA` không giới hạn `DELAY` có thể chết sau khi đã tốn 1 login (`model109` có 175 field ở `USA_1_TOP3000` nhưng **0** ở `USA_0_TOP3000`), và không có bản ghi nào cho biết nó chết vì sao. Đo trên cache 2026-11-26: `model109` có mặt ở 11/41 scope, `news22` pool VECTOR = 1 field (`< MIN_POOL_SIZE['VECTOR'] = 3`) ⇒ 40/40 alpha bị skip, exit 0, summary nói "0 alpha".
+
+**Sentiment:** 8 — quyết định này chốt **ai gửi mail gì**, và nó là chốt "không mất login nào vì một cặp knob không khớp".
+
+## 2026-11-26T17:22:10Z | methodology | score: 8
+
+**Decision:** Chốt **"silent run" bị cấm hoàn toàn**: mọi nhánh mà run không sinh được alpha giờ phải để lại dấu vết — hoặc từ chối sớm kèm danh sách scope hợp lệ (P.A.a), hoặc gửi mail lỗi + summary một phần rồi re-raise (P.A.b), hoặc đếm skip và ghi vào summary mail (P.A.c). Nguyên tắc: **exit code 0 kèm "0 alpha" là trạng thái không chấp nhận được**; phải phân biệt được "hết việc" với "không làm được việc gì".
+
+**Alternatives considered:**
+- Chỉ ghi log ra stdout/stderr, không gửi mail — bị loại: operator đọc mail, không đọc log của tiến trình con.
+- Báo lỗi nhưng **không** gửi summary kèm kết quả một phần — bị loại: khi chạy được 30/40 alpha rồi chết, không có summary thì mất luôn thông tin 30 alpha đó.
+- `sys.exit(1)` thay vì re-raise — bị loại: re-raise giữ nguyên traceback cho log nội bộ, exit code vẫn khác 0 vì exception ném ra khỏi `main()`.
+
+**Rationale:** Ba mức P.A nằm ở ba tầng khác nhau nên cách báo cũng phải khác nhau; dùng chung một cơ chế báo (chẳng hạn mail ở mọi tầng) sẽ tạo mail trùng hoặc báo sai người. Người gửi phải là tiến trình **đang giữ context** của lỗi: server biết scope không hợp lệ (chỉ có `scopes.yaml`), run biết scope không chứa dataset (chỉ run mới rút scope thật).
+
+**Impact on reported results:** Không đổi con số alpha nào. Nó thay đổi **khả năng tin được** của các con số: trước đây một run chết âm thầm và một run skip 40/40 đều cho ra summary "0 alpha" giống hệt nhau; sau bản vá, hai trường hợp đó khác nhau ngay ở dòng đầu của mail và ở exit code. Người đọc `results/` có thể phân biệt "model không match market này" với "pipeline hỏng".
+
+**Sentiment:** 8 — làm thay đổi tín hiệu lẫn nhiễu của toàn bộ lịch sử run, đáng được hỏi ở peer review.
+
+## 2026-11-26T18:09:52Z | methodology | score: 9
+
+**Decision:** Chốt **tiêu chí "không silent run"** thành phép đo được, kiểm chứng online trên 3 mail trigger thật (2026-11-27):
+
+| Tầng | Trigger | Hành vi đo được | Login |
+|---|---|---|---|
+| a | `REGION=ASI DELAY=0` | mail từ chối lúc parse, reply trong thread ≤ 60 s | **0** |
+| b | `REGION=USA DELAY=0 UNIVERSE=TOP3000 DATASET=model109` | notice + summary (kèm CSV) trong thread, run exit ≠ 0 | 1 |
+| c | `REGION=USA DELAY=1 UNIVERSE=TOP3000 DATASET=news22` | summary ghi `Alphas bị skip: 5` + lý do theo scope, exit 0 | 0 |
+
+**Alternatives considered:**
+- Chỉ kiểm bằng unit test — bị loại: unit test không chạm IMAP/SMTP/Systemd, nên không chứng minh được mail thật có tới hộp thư và có nằm đúng thread.
+- Dùng `model109` cho tầng c — bị loại: `model109` có **0 field** ở mọi `USA_0_*` ⇒ nó thuộc tầng b (ValueError), không phải tầng c. Tầng c cần dataset **có** field nhưng **dưới** `MIN_POOL_SIZE`: đo trên cache 2026-11-22, `news22` có đúng 1 VECTOR ở `USA_1_TOP3000` (MATRIX=0, GROUP=0) ⇒ pool < 3 ⇒ mọi alpha bị skip.
+- Chạy tầng b trước tầng a để tiết kiệm persona — bị loại: tầng a không cần login, và chạy nó trước chứng minh được điều quan trọng nhất (0 login).
+
+**Rationale:** Nguyên tắc chốt từ lần redteam: *một lỗi phải được báo ở tầng sớm nhất mà tầng đó đủ thông tin*. Online test biến nguyên tắc thành số đo: **số login đã tiêu** (đọc từ `.brain/login_log.txt`, không suy luận) và **số mail trong thread** (đọc từ IMAP, header `X-Brain-Trigger: server` + `In-Reply-To`).
+
+**Impact on reported results:** Không đổi con số alpha nào, nhưng nó biến "silent run" từ lo ngại suông thành **hành vi quan sát được**: hai run "0 alpha" khác nhau giờ phân biệt được bằng mail (`Alphas bị skip: 5` vs `Run dừng vì cấu hình không hợp lệ`), và một run chết vì cặp knob không khớp không còn tốn login nào. Người đọc `results/` không còn phải phân biệt "model không match market" với "pipeline hỏng" bằng cách đoán.
+
+**Sentiment:** 9 — đây là bản vá có tác động tới độ tin cậy của mọi run có knob hẹp, và lần này nó đã được kiểm chứng trên hệ thống thật chứ không chỉ trên test.
+
+## 2026-11-26T23:52:40Z | methodology | score: 9
+
+**Decision:** Mail reply (`In-Reply-To`) **là một trigger khi nó mang knob**. Trước 2026-11-27, mọi mail có `In-Reply-To` bị bỏ qua với lý do "mail của run cũng là reply".
+
+**Alternatives considered:**
+- Giữ nguyên (reply không bao giờ là trigger) — bị loại: đo trên mailbox thật 2026-11-27, operator sửa config sai rồi reply trong thread ⇒ **không có run, không có câu trả lời**. Kênh điều khiển duy nhất của hệ thống là email; nuốt reply là nuốt lệnh.
+- Mọi reply đều là trigger — bị loại: mail của một run (persona link, tổng kết) nằm cùng hộp thư và cũng là reply ⇒ vòng lặp. Đã có header `X-Brain-Trigger: server` loại chúng riêng, nhưng một reply **không** mang header đó mà cũng không mang knob (operator bấm Reply rồi không gõ) thì không phải lệnh.
+- Cửa sổ thời gian (refusal window) như một bản cũ ở nhánh khác (`pending_refusal`, commit `614eb6d`) — bị loại: cửa sổ là đồng hồ, và một operator sửa config từ từ vẫn hết cửa sổ. Điều kiện "mang knob" là điều kiện **nội dung**, không phụ thuộc thời gian.
+- Đọc luôn dòng quote `>` — bị loại: mail client trích lại mail được trả lời, nên config sai (`ALPHA_COUNT=9999`) quay lại trong reply ⇒ run chạy đúng giá trị bị từ chối. Dòng quote bị loại ở **cả** `carries_knob` lẫn `TriggerKnobs.parse`.
+
+**Rationale:** Nguyên tắc đã dùng cho P.A: *một lỗi phải được báo ở tầng sớm nhất mà tầng đó đủ thông tin* — và đối xứng của nó: *một lệnh phải được nhận ở tầng sớm nhất mà tầng đó đủ thông tin để phân biệt lệnh với không-lệnh*. "Có `In-Reply-To`" **không** đủ thông tin (reply của run và reply của operator giống nhau ở header đó); "mang knob" thì đủ. Cơ chế chống reply-loop **không suy giảm**: nó dựa trên header `X-Brain-Trigger`, kiểm trước `In-Reply-To`.
+
+**Impact on reported results:** Không đổi con số alpha nào của các run đã có. Nhưng nó đổi **hành vi quan sát được** của một run bị từ chối: trước đây một run không chạy vì config sai bị "chết" trong im lặng sau khi operator đã sửa và gửi lại; nay lệnh sửa đó chạy thật, và **các mail của run nằm trong thread của reply** (một hội thoại cho một yêu cầu). Đây là loại im lặng mà `notify` sinh ra để chấm dứt.
+
+**Sentiment:** 9 — ảnh hưởng trực tiếp độ tin cậy của kênh điều khiển duy nhất, và bằng chứng là đo trên mailbox thật chứ không phải suy luận từ code.
+
+## 2026-11-27T01:44:31Z | methodology | score: 8
+
+**Decision:** Xem `dataset_valueScore = 4.0` là **bị cắt** bởi `MAX_VALUE_SCORE = 4` (điều kiện cắt chặt `< 4`), nên một `DATASET` chỉ tồn tại trong taxonomy vẫn có thể không dùng được.
+
+**Alternatives considered:**
+- Sửa cắt thành `<=` — rejected (chưa hỏi operator; đổi hành vi của một hyperparameter ảnh hưởng mọi run).
+- Báo "không có field" như hiện tại — accepted: đây là hành vi đúng, và đã kiểm chứng end-to-end (run C2 chết với `ValueError`, notice + summary về thread).
+
+**Rationale:** Cắt `dataset_valueScore` là chất lọc chất lượng dataset, không liên quan tới 6 tầng taxonomy. Nhưng nó giao với tầng 6: `ai_equity_alpha` (EUR) có score 4.0 nên rơi ra khỏi pool dù taxonomy có nó. Vì vậy "6 tầng hợp lệ" phải được kiểm theo cả 6 tầng **và** điều kiện value score.
+
+**Impact on reported results:** Mọi claim "tầng 6 dùng được ở scope X" phải kèm điều kiện `dataset_valueScore < MAX_VALUE_SCORE`. Với `MAX_VALUE_SCORE = 4` (giá trị đang chạy trong `main.py`), các dataset có score = 4 bị loại — đo trên cache EUR_1_TOP2500 VECTOR: `ai_equity_alpha` 582 field, tất cả score = 4.0.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp tới việc chọn cấu hình 6 tầng hợp lệ; một reviewer hỏi "tại sao dataset trong taxonomy mà không chạy" sẽ đúng điểm này.
+## 2026-11-27T13:38:53Z | methodology | score: 8
+
+**Decision:** Cắt `dataset_valueScore` dùng `<=` (không phải `<`) ở `MAX_VALUE_SCORE = 4`, và lỗi cấu hình báo đúng tầng hỏng.
+
+**Alternatives considered:**
+- Giữ `< 4` — rejected: 107/296 dataset có score đúng 4.0 bị loại, nên `DATASET` có trong taxonomy vẫn không dùng được; pool nhỏ hơn 26.4 %.
+- Nâng `MAX_VALUE_SCORE` lên 5 — rejected: cùng tập kết quả với `<= 4` nhưng đổi ngữ nghĩa của hyperparameter (thành "giữ score tối đa 5") mà không đổi tập field.
+
+**Rationale:** Đo trên 123 archive: `< 4` giữ 362 490 dòng, `<= 4` giữ 458 120 dòng (+26.4 %; MATRIX +22.6 %, VECTOR +35.4 %, GROUP +52.6 %). Lỗi cũ báo sai tầng vì `THEME_FIELD` được kiểm tra trước `DATASET`, trong khi tầng hỏng thật sự là tầng sâu nhất. Sửa: kiểm tra từ tầng sâu lên tầng nông, và mỗi tầng không dùng chính nó làm filter (nếu không, check "scope có giữ dataset này không" sẽ tự trả lời "không" khi chính filter là thứ làm rỗng pool).
+
+**Impact on reported results:** Mọi con số pool cũ (329 085 / 85 594 / 27 006 dòng) không còn đúng; số mới là 346 227 / 81 788 / 30 105. Mọi claim "tầng 6 dùng được ở scope X" giờ đúng hơn: `ai_equity_alpha` (score 4.0) dùng được ở EUR_1_TOP2500 (582 field VECTOR).
+
+**Sentiment:** 8 — đổi một ký hiệu so sánh làm pool lớn hơn 26 %, nhưng đây là điều kiện mà operator đã chốt và tài liệu phải đo lại được.

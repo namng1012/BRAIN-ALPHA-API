@@ -1816,7 +1816,7 @@ def _patch_the_boundaries(monkeypatch):
                 "readable_expression": "add(a, b)",
                 "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
                 "settings": {},
-            }
+            }, None
 
     class InlinePool:
         def __init__(self, *args, **kwargs):

@@ -29,6 +29,17 @@ class RunSummary:
         rows = report.rows()
         attachments = list(report.attachments().items())
         lines.append(f"Alphas của run: {len(rows)}")
+        # The alphas the run SKIPPED, and why. A skipped alpha is not an
+        # error — the scope simply could not serve the field count — but a
+        # run that skipped every alpha says "Alphas của run: 0" and stops
+        # there, and the operator cannot tell a run that was stopped from
+        # a run that had nothing to draw from. The reasons are counted by
+        # the reason itself, so the same scope is not counted twice.
+        skips = notify.run_state.skips
+        if skips:
+            lines.append(f"Alphas bị skip: {sum(skips.values())}")
+            for reason, count in sorted(skips.items(), key=lambda item: -item[1]):
+                lines.append(f"    {count:4d}  {reason}")
         lines.append(f"Session re-logins: {getattr(self.guard, 'refresh_count', 0)}")
         lines.append(f"401 gặp: {getattr(self.guard, 'count_401', 0)}")
         lines.append(f"Persona failed: {getattr(self.guard, 'persona_failed', False)}")

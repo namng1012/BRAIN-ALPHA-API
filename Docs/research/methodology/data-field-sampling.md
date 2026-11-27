@@ -150,15 +150,17 @@ Trước đây hàm trả `list[str]` (chỉ `fieldid`) và bỏ phần metadata
 
 ### 3.4 Cắt theo `dataset_valueScore`
 
-`CatalogBuilder(max_value_score=..., min_value_score=...)` giữ lại khi bốc những field có `max_value_score > dataset_valueScore >= min_value_score` (so sánh chặt ở cả hai đầu, `None` tắt từng cắt). `main.py` đặt `MAX_VALUE_SCORE = 4` và `MIN_VALUE_SCORE = 1`.
+`CatalogBuilder(max_value_score=..., min_value_score=...)` giữ lại khi bốc những field có `min_value_score <= dataset_valueScore <= max_value_score` (`None` tắt từng cắt). `main.py` đặt `MAX_VALUE_SCORE = 4` và `MIN_VALUE_SCORE = 1`.
 
 Cắt áp dụng lúc **bốc** (`drawable_positions`, dùng chung cho `sample_field_ids` và `_pool_size`), không phải lúc fetch, nên cache trên đĩa không đổi và có hiệu lực ngay trên snapshot cũ. Khác với `MIN_COVERAGE` (cắt lúc fetch, đã nằm trong archive).
 
-`dataset_valueScore` là score của **dataset**, không phải của field: mọi field cùng dataset có cùng score. Đo trên 123 archive đang có (41 scope × 3 type): không có NaN, score từ 1.0 đến 8.0 (MATRIX, VECTOR) và 1.0 đến 6.0 (GROUP). Cắt `score < 4` giữ 329 085/460 153 dòng MATRIX (71.5 %), 85 594/139 925 VECTOR (61.2 %), 27 006/39 274 GROUP (68.8 %).
+`dataset_valueScore` là score của **dataset**, không phải của field: mọi field cùng dataset có cùng score. Đo trên 123 archive đang có (41 scope × 3 type): không có NaN, score từ 1.0 đến 8.0 (MATRIX, VECTOR) và 1.0 đến 6.0 (GROUP). Cắt `score <= 4` giữ 346 227/394 919 dòng MATRIX (87.7 %), 81 788/89 360 VECTOR (91.5 %), 30 105/35 786 GROUP (84.1 %) — tổng 458 120 dòng.
+
+**Cắt là `<=` không phải `<`.** Trước 2026-11-27 điều kiện là `score < 4`, nên 107/296 dataset có score **đúng 4.0** bị loại — trong đó `ai_equity_alpha`, `analyst10`, `analyst_consensus`. Hệ quả đo được: một `DATASET` có trong `config/taxonomy.yaml` vẫn không dùng được ở một scope, và lỗi báo ra là `THEME_FIELD=['model'] has no field in ...` — sai tầng (thiếu tầng 4 trong khi tầng 6 mới là tầng hỏng). Đổi sang `<=` làm pool lớn hơn 26.4 % (362 490 → 458 120 dòng), và lỗi giờ báo đúng tầng.
 
 Hệ quả: pool nhỏ đi, nên `MIN_POOL_SIZE` có thể loại thêm field type ở scope nhỏ; `pools` in ra ở đầu `main` đã phản ánh số sau cắt.
 
-**`MIN_VALUE_SCORE = 1` hiện không cắt gì.** Score thấp nhất trong catalog là 1.0, nên điều kiện `dataset_valueScore >= 1` luôn đúng và tập giữ được **đúng bằng** tập của `score < 4`: 329 085 / 85 594 / 27 006 dòng (đo trên cache). Cắt dưới chỉ có tác dụng nếu `MIN_VALUE_SCORE` được nâng lên 2 trở lên — khi đó MATRIX mất 87 266 dòng (score < 2), VECTOR 20 950, GROUP 3 279.
+**`MIN_VALUE_SCORE = 1` hiện không cắt gì.** Score thấp nhất trong catalog là 1.0, nên điều kiện `dataset_valueScore >= 1` luôn đúng và tập giữ được **đúng bằng** tập của `score <= 4`: 346 227 / 81 788 / 30 105 dòng (đo trên cache). Cắt dưới chỉ có tác dụng nếu `MIN_VALUE_SCORE` được nâng lên 2 trở lên.
 
 `MIN_VALUE_SCORE` là chiều ngược của `MAX_VALUE_SCORE`: nó loại các dataset rẻ nhất và giữ lại dataset platform đánh giá cao. Đặt `MIN_VALUE_SCORE = None` trả về hành vi chỉ cắt trên.
 

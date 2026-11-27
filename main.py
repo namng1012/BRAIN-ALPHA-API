@@ -66,7 +66,12 @@ from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
 # process that runs it, the server that waits, and the knobs a trigger
 # may set.
 from Functions.pipeline.pipeline import RunPipeline, StopHandler
-from Functions.trigger.knobs import RUN_OVERRIDES_ENV, TriggerKnobs
+from Functions.trigger.knobs import (
+    NARROWING_KNOBS as _NARROWING_KNOBS,
+    RUN_OVERRIDES_ENV,
+    TriggerKnobs,
+    apply_mode as _apply_mode,
+)
 from Functions.trigger.mail_trigger import (
     MAIL_SCAN_LIMIT,
     TRIGGER_STOP_SUBJECT,
@@ -221,6 +226,10 @@ class RunDisplay:
 
     @staticmethod
     def pool(scope_key, pools, theme_field):
+        # The counts are the counts the DRAW sees: the theme, the
+        # subcategory, the dataset and the value-score cut are all applied
+        # to them. So the line says which filters narrowed the pool — the
+        # number alone does not say what it is a number OF.
         print(f"\nPool in {scope_key} (theme_field={theme_field}): {pools}")
 
     @staticmethod
@@ -241,9 +250,9 @@ class RunDisplay:
         )
 
     @staticmethod
-    def skipped_alpha(pbar, done, n):
+    def skipped_alpha(pbar, done, n, reason=None):
         pbar.update(1)
-        pbar.write(f"[{done}] N={n}  skipped: no field available in this scope.")
+        pbar.write(f"[{done}] N={n}  skipped: {reason or 'no field available in this scope'}.")
 
     @staticmethod
     def generated_alpha(pbar, done, n, profile, expression, identical, progress, online):
@@ -348,24 +357,11 @@ class RunLogic:
     one and reused outside `main()`.
     """
 
-    # The knobs that narrow what the run draws. They all mean the same
-    # thing: an empty list does not narrow (it is "everything"), and a
-    # non-empty list forces the draw to what it names.
-    #
-    # Three of them narrow the SCOPE (the market the alpha is built for):
-    # `REGION`, `DELAY`, `UNIVERSE`. Two of them narrow the FIELDS (the
-    # catalog the expression reads): `THEME_FIELD`, `SUB_CATEGORY`,
-    # `DATASET`. The last one is a SETTING of the measurement, not a
-    # filter: `NEUTRALIZATION` says how the alpha is neutralized.
-    NARROWING_KNOBS = (
-        "REGION",
-        "DELAY",
-        "UNIVERSE",
-        "THEME_FIELD",
-        "SUB_CATEGORY",
-        "DATASET",
-        "NEUTRALIZATION",
-    )
+    # The knobs that narrow what the run draws. They live in
+    # `Functions.trigger.knobs`, because the watcher of the mailbox needs
+    # them too: it has to apply the mode before it checks the scope of a
+    # mail, or it would refuse a mail that the run would have accepted.
+    NARROWING_KNOBS = _NARROWING_KNOBS
 
     @staticmethod
     def open_session(login):
@@ -431,20 +427,12 @@ class RunLogic:
     def apply_mode(config):
         """The narrowing knobs, as the mode of the run decides them.
 
-        `MODE=theme` and `MODE=theme-regular` leave them as they are: the run
-        follows the knobs, and an empty one narrows nothing. `MODE=regular`
-        takes everything — every region, every category — so every knob is
-        emptied to say so.
-
-        The mode is applied HERE, once, after every override has landed, so
-        that every reader of the knobs downstream sees the same value.
-        Deciding it in two places would let the scope be drawn from one set of
-        regions and the fields from another.
+        The body lives in `Functions.trigger.knobs`, because the watcher
+        of the mailbox applies the mode too — before it checks the scope
+        of a mail. Two copies of this decision would let the watcher
+        refuse a mail that the run accepts, or the other way round.
         """
-        if config.get("MODE") == "regular":
-            for knob in RunLogic.NARROWING_KNOBS:
-                config[knob] = []
-        return config
+        return _apply_mode(config)
 
     @staticmethod
     def scope_pool(builder, region_codes, delay_codes=(), universe_names=()):
@@ -494,10 +482,16 @@ class RunLogic:
                 continue
             pairs_by_region[region] = pairs
         if not pairs_by_region:
+            # The wording is the one of `TriggerKnobs.scope_pool_error`,
+            # so the operator reads the same sentence whether the watcher
+            # of the mailbox caught the empty pool or the run did. The
+            # pairs are the ones of THIS builder, so the scopes the
+            # message lists are the scopes the run would have drawn from.
             raise ValueError(
-                f"No scope left: REGION={list(regions)}, DELAY={list(delay_codes)}, "
-                f"UNIVERSE={list(universe_names)} select no (region, delay, "
-                f"universe) the platform accepts."
+                TriggerKnobs.scope_pool_error(
+                    region_codes or (), delay_codes or (), universe_names or (),
+                    builder.pairs,
+                )
             )
         return {
             "regions": [region for region in regions if region in pairs_by_region],
@@ -623,7 +617,7 @@ class RunLogic:
                             # is already paid for.
                             break
                         try:
-                            n, profile = future.result()
+                            n, profile, skip_reason = future.result()
                         except BrokenProcessPool:
                             # A worker died. The usual reason is the one the
                             # server itself caused: the run was stopped with
@@ -636,7 +630,9 @@ class RunLogic:
                         # KHOAN update progress.update_simulated() ở đây — chỉ count khi POST thành công
                         # (moved to the dispatcher slot, right after HTTP 2xx)
                         if profile is None:
-                            RunDisplay.skipped_alpha(pbar, done, n)
+                            RunDisplay.skipped_alpha(pbar, done, n, skip_reason)
+                            if run_state is not None:
+                                run_state.note_skip(skip_reason or "unknown")
                             continue
                         expression = profile["expression"]
                         identical = ExpressionBuilder.replicate(profile) == expression
@@ -717,9 +713,9 @@ def main(overrides=None):
         # field spans) must both clear the threshold. dateCoverage is missing
         # on ~4 % of records, and those rows fail the comparison.
         "MIN_COVERAGE": 0.8,
-        # Draws only pick fields whose dataset_valueScore is strictly below
-        # this. Applied when drawing, not when fetching, so the cache on disk
-        # is unchanged. None disables the cut.
+        # Draws only pick fields whose dataset_valueScore is at most this.
+        # Applied when drawing, not when fetching, so the cache on disk is
+        # unchanged. None disables the cut.
         "MAX_VALUE_SCORE": 4,
         # Draws only pick fields whose dataset_valueScore is at least this.
         # The mirror of MAX_VALUE_SCORE: it drops the cheapest datasets and

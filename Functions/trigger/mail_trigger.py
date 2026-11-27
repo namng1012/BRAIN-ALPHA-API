@@ -24,7 +24,7 @@ from Functions.notify.state import (
     thread_of,
     write_mail_thread,
 )
-from Functions.trigger.knobs import TriggerKnobs
+from Functions.trigger.knobs import TriggerKnobs, carries_knob
 
 # The subject that starts a run. It is exact on purpose: a mail that
 # merely mentions the word would start a run by accident.
@@ -406,12 +406,23 @@ class MailTrigger:
             if message.get("In-Reply-To") and self.body_asks_status(
                     self._body_of(message)):
                 return uid, message, "status", []
-            # A reply inside a conversation is never a RUN trigger. The
-            # mails of a run are replies to the mail that triggered it, and
-            # they sit in the same mailbox — so they are skipped, both to
-            # keep the window of the scan for real trigger mails and to
-            # make sure a reply can never start a run of its own.
+            # A reply inside a conversation is never a RUN trigger — UNLESS
+            # it carries the knobs of a run. The server asked the operator
+            # for a config that works, in the thread of his own trigger,
+            # and his answer is a reply of that thread: the corrected
+            # config comes back in the mail he answers. Measured on the
+            # mailbox (2026-11-27): the operator replied in the thread of
+            # the refusal with a legal config, and the reply was skipped
+            # as a reply — no run, no answer, silence.
+            #
+            # The mails of a run are replies too, and they sit in the same
+            # mailbox — but they are skipped EARLIER, by the header that
+            # marks them as ours (`X-Brain-Trigger: server`). What is left
+            # here is the operator's own mail.
             if message.get("In-Reply-To"):
+                if carries_knob(self._body_of(message)):
+                    return uid, message, "run", self._superseded(
+                        wanted, messages, uid)
                 continue
             if self.subject_starts_run(subject):
                 return uid, message, "run", self._superseded(
@@ -523,6 +534,17 @@ class MailTrigger:
                 self._answer(message, [
                     "Một run đang chạy, nên lệnh này không tạo run mới.",
                     f"Run bắt đầu lúc {status.get('started_at') or 'không rõ'}.",
+                ])
+            elif superseded:
+                # An older action mail of the same window was replaced by
+                # this one: the operator wrote twice, and the second mail is
+                # the last word. The older mail is marked handled and will
+                # never start a run — so it is REPORTED, or the operator
+                # waits for a run that is never going to start.
+                self._answer(message, [
+                    f"Đã ghi đè {len(superseded)} lệnh trước đó trong hộp thư "
+                    f"(mail mới là lệnh cuối của bạn).",
+                    "Lệnh cũ không chạy — nếu bạn muốn nó chạy, hãy gửi lại.",
                 ])
             return started
         finally:

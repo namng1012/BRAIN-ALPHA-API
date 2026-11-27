@@ -45,6 +45,29 @@ class RunState:
         self.guard = None
         self.dispatcher = None
         self.stop_event = None
+        # Why the alphas were skipped, and how many of them each reason
+        # skipped. A skipped alpha is not an error, but a run that skipped
+        # EVERY alpha has to say why in its summary mail — a summary that
+        # says "Alphas của run: 0" and nothing else is the silence this
+        # count exists to break.
+        self._skips = {}
+
+    def note_skip(self, reason):
+        """Count one skipped alpha, under the reason it was skipped."""
+        with self._lock:
+            self._skips[reason] = self._skips.get(reason, 0) + 1
+
+    @property
+    def skips(self):
+        """The skipped alphas, by reason."""
+        with self._lock:
+            return dict(self._skips)
+
+    @property
+    def skipped_count(self):
+        """How many alphas were skipped, for any reason."""
+        with self._lock:
+            return sum(self._skips.values())
 
     def attach(self, guard=None, dispatcher=None, stop_event=None):
         """Give the state the parts of the run it has to be able to stop."""

@@ -3559,3 +3559,88 @@ Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Fail
 **Kỹ thuật phụ:** `scope_pool` trả thêm `pruned_regions` (region mà `DELAY`/`UNIVERSE` lọc hết scope) thay vì im lặng bỏ — một region bị prune là một sự kiện mà operator phải thấy, và không có scope nào còn lại thì `raise` (lỗi cấu hình, không phải lỗi platform).
 
 **Sentiment:** 8 — nguyên tắc "filter phải phản chiếu ở mọi tầng đọc" là thứ reviewer sẽ hỏi khi thấy `drawable_positions` nhận 3 filter nhưng `categories_of` thì không.
+
+## 2026-11-26T16:46:35Z | code-technique | score: 8
+
+**Where:** `Functions/trigger/knobs.py` (`TriggerKnobs.parse`), `Functions/trigger/mail_trigger.py` (`poll_once`), `Functions/pipeline/pipeline.py` (`RunPipeline.run`), `main.py` (`RunLogic.scope_pool`, `RunLogic.generate_alphas`), `Functions/notify/summary.py` (`RunSummary.mail`)
+
+**Pattern:** Phân loại lỗi theo **nơi phát hiện** chứ không theo nơi gửi mail. Ba mức P.A rơi vào ba tầng khác nhau: validate tĩnh ở `parse` (mail watcher, 0 login) / bắt exception ở `RunPipeline.run` (tiến trình con, gửi mail qua `notify.mailer.send_notice()`) / đếm bộ đếm ở `RunLogic.generate_alphas` rồi đưa vào `RunSummary.mail()`.
+
+**Why:** `mail_trigger.py` sống trong tiến trình **server**; `pipeline.py` sống trong tiến trình **con** (`uv run main.py`, `start_new_session=True`). Một lỗi nổ trong worker không thể được `mail_trigger` bắt — mailer của server chỉ biết mail đã parse. Nếu ta gắn "validate mọi thứ ở parse" thì P.A.b vẫn lọt, vì `parse` **không** có cache catalog trong tiến trình server.
+
+**Reusable in:** mọi lần thêm một "từ chối sớm" vào hệ thống có nhiều tiến trình: hỏi "tiến trình nào đang giữ context của lỗi này" trước khi quyết định đặt validate ở đâu.
+
+**Kỹ thuật phụ — index phủ scope đọc trực tiếp từ `.npz`:** quét `c::datasetid::{chunk}` của mọi scope × field type trong `cache/` tốn **0.10 s** cho 41 scope (297 dataset) ⇒ có thể dựng index `dataset → scope → pool size` ngay trong `parse` mà không tốn login và không gọi platform. So với `drawable_positions` (mở từng archive) thì cách này rẻ hơn nhiều lần.
+
+**Sentiment:** 8 — phân loại theo nơi phát hiện là thứ quyết định toàn bộ hình dạng của bản vá, và đo được (0.10 s) để biết nó không tốn gì.
+
+## 2026-11-26T17:22:10Z | code-technique | score: 7
+
+**Where:** `Functions/generation/alpha_worker.py` (`AlphaWorker.generate`), `Functions/generation/expression_builder.py` (`ExpressionBuilder.skip_reason`), `main.py` (`RunLogic.generate_alphas`), `Functions/notify/state.py` (`RunState.note_skip`)
+
+**Pattern:** Worker trả **3-tuple** `(n, profile, skip_reason)` thay vì 2-tuple, kèm `skip_reason` là chuỗi đã format sẵn; `skip_reason` phải lấy pool size **đã lọc** theo scope (`self._pool_size(scope, field_type)`), không dùng `pools_of(scope)` — nếu không, số báo ra là pool chung chứ không phải pool của scope đang chạy.
+
+**Why:** `profile is None` là tín hiệu "không sinh được alpha" nhưng không mang lý do, nên parent không thể phân biệt "scope rỗng" với "pool nhỏ hơn MIN_POOL_SIZE". Chuyển lý do về dạng chuỗi ở tầng worker giữ đúng nguyên tắc "tầng sở hữu context phải sinh lời giải thích", và giữ parent (`main.py`) không cần biết gì về `ExpressionBuilder`.
+
+**Reusable in:** mọi worker song song trả kết quả về parent process — khi cần phân biệt nhiều nhánh thất bại, trả **lý do đã format** chứ không trả mã lỗi để parent phải tra cứu ngược lại.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "tại sao 3-tuple mà không phải dataclass", và câu trả lời nằm ở ranh giới process.
+
+## 2026-11-26T17:22:10Z | code-technique | score: 7
+
+**Where:** `Functions/pipeline/pipeline.py` (`RunPipeline.run`, `except ValueError`)
+
+**Pattern:** Khi bắt lỗi ở tầng pipeline, phải **drain dispatcher** trước khi re-raise: mọi slot simulate đang giữ sẽ không được trả về cho platform ⇒ 7 slot concurrency của ngày đó bị rò vĩnh viễn.
+
+**Why:** `dispatcher` giữ semaphore slot của platform simulate. `ValueError` ném ra giữa chừng để lại task đang chờ ⇒ các task đó treo mãi và giữ slot. Drain bằng cách chờ/thu hồi hết trước khi gửi mail và re-raise.
+
+**Reusable in:** bất kỳ chỗ nào có dispatcher/semaphore giới hạn concurrency với tài nguyên bên ngoài (API quota, worker slot của platform).
+
+**Sentiment:** 7 — lỗi rò quota là loại "chạy xong vẫn tưởng ổn", reviewer sẽ hỏi về nó.
+
+## 2026-11-26T23:54:10Z | code-technique | score: 8
+
+**Where:** `Functions/trigger/knobs.py` (`carries_knob`), `Functions/trigger/mail_trigger.py` (`_find_action_mail`)
+
+**Pattern:** Phân biệt "reply của hệ thống" với "reply của operator" bằng **nội dung**, không bằng header `In-Reply-To`. Điều kiện: mail có `In-Reply-To` là một trigger khi và chỉ khi thân nó mang một dòng tên knob.
+
+**Why:** Header `In-Reply-To` nói "mail này trả lời mail khác" — nó **không** nói ai viết. Mail của run (persona link, tổng kết) và mail của operator đều mang header đó. Dùng header để loại bỏ cả hai ⇒ nuốt luôn lệnh của operator. Cách đúng: loại mail của hệ thống bằng header **riêng** của nó (`X-Brain-Trigger`), còn lệnh thì nhận ra bằng **nội dung**.
+
+**Reusable in:** mọi watcher đọc hộp thư mà phải phân biệt thư của hệ thống với thư của người vận hành. Kèm kỹ thuật phụ: **bỏ dòng quote (`>`)** ở cả bộ dò knob lẫn bộ parse — mail client trích lại mail được trả lời, nên không bỏ thì lệnh sửa cấu hình mang luôn giá trị sai đang sửa.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "sao không dùng `In-Reply-To` để phân biệt?", và câu trả lời là ở chỗ header đó không mang thông tin về tác giả.
+
+## 2026-11-27T01:44:31Z | code-technique | score: 7
+
+**Where:** `Functions/generation/expression_builder.py` — `_check_theme_field` / `_scope_categories`; `Functions/catalog/data.py` — `drawable_positions`
+
+**Pattern:** Kiểm chứng 6 tầng phải đọc `GET /alphas/{id}.settings` trên platform, không đọc CSV
+
+**Why:** CSV/JSONL của run chỉ lưu `region/delay/universe` — **không** lưu `neutralization`, và cũng không lưu `categoryid/subcategoryid/datasetid` của field đã dùng. Nên verify bằng file cục bộ là verify *label*, không verify *thu hẹp*. Cách đúng: (1) đọc `settings` của alpha trên platform để kiểm tầng 1/2/3 + knob; (2) map ngược `expression` → `fieldid` qua archive cache (`categoryid`/`subcategoryid`/`datasetid`) để kiểm tầng 4/5/6.
+
+**Reusable in:** mọi lần verify "knob có thật sự thu hẹp pool hay không" — mỗi tầng cần một nguồn sự thật khác nhau.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "làm sao biết knob có tác dụng"; đây là câu trả lời có số đo được.
+## 2026-11-27T13:38:53Z | code-technique | score: 8
+
+**Where:** `Functions/generation/expression_builder.py` — `_check_theme_field` / `_holds` / `_why_not_drawable`; `Functions/catalog/data.py` — `drawable_positions(ignore_value_score=...)`
+
+**Pattern:** Kiểm tra "tầng catalog này có trong scope không" phải bỏ chính tầng đó khỏi filter, và phải đọc archive hai lần (có và không cắt value-score) để phân biệt "scope không có" với "scope có nhưng bị cắt".
+
+**Why:** Hai lỗi đo được trong cùng một check: (1) `_holds(scope, "DATASET", name)` lọc bằng `self.dataset`, nên khi kiểm tra tầng DATASET thì filter chính là tầng đó — pool rỗng và check trả lời "scope không có", dù scope có. (2) Thông điệp lỗi báo tầng 4 trong khi tầng 6 mới hỏng, vì các tầng được kiểm tra từ nông sang sâu. Sửa: mỗi tầng kiểm tra dùng filter của các tầng khác; thứ tự kiểm tra từ sâu lên nông; `ignore_value_score` cho phép đọc "scope có giữ tầng này không" tách khỏi "draw được gì".
+
+**Reusable in:** mọi check "cấu hình có hợp với dữ liệu không" — luôn tách câu hỏi "dữ liệu có không" khỏi "bộ lọc khác có làm rỗng nó không", và báo tầng sâu nhất vì đó là tầng operator đặt sai.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao có 2 nhánh lỗi cho cùng một nguyên nhân"; câu trả lời nằm ở việc đọc archive hai lần.
+
+## 2026-11-27T14:46:12Z | code-technique | score: 8
+
+**Where:** `Functions/generation/expression_builder.py` — `_holds` / `_why_not_drawable` / `_why_empty_intersection`
+
+**Pattern:** Check "tầng này có trong scope không" phải bỏ TẤT CẢ tầng khác khỏi filter, và phải tách ba nguyên nhân rỗng pool: không có trong scope / có nhưng thuộc tầng cha khác / có nhưng bị value-score cắt.
+
+**Why:** Ba tầng catalog lồng nhau (dataset thuộc đúng một subcategory, subcategory thuộc đúng một category). Một config gọi dataset của subcategory A và subcategory B là một giao cắt RỗNG dù cả hai giá trị đều hợp lệ. Nếu check DATASET lọc theo subcategory thì nó trả lời "không có" cho đúng cái case operator cần biết. Thứ tự read: (1) đọc không filter gì, không cắt score → tầng có tồn tại không; (2) đọc với filter tầng khác → giao cắt có rỗng không; (3) đọc với filter tầng khác + score → score cắt bao nhiêu.
+
+**Reusable in:** mọi check "cấu hình nhiều tầng có hợp với dữ liệu không" — báo nguyên nhân cụ thể (tầng cha thật của dataset, score cụ thể của dataset) thay vì một câu chung chung.
+
+**Sentiment:** 8 — ba nhánh lỗi, ba câu chữ khác nhau, và chỉ một trong ba là lỗi của operator thật; gộp chung chúng là lỗi thông tin liên quan đến quyết định của operator.

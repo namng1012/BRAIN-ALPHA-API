@@ -139,6 +139,7 @@ Subject `BRAIN STOP` (riêng một mail), hoặc trả lời trong thread của 
 | `FIELD_COUNTS must be between 1 and 3` | ngoài trần |
 | `ALPHA_COUNT must be between 1 and 200` | ngoài trần |
 | `WORKERS must be between 1 and 16` | ngoài trần |
+| `No scope left: …` | ba knob scope không khớp nhau — mail bị từ chối, **không** tốn login |
 
 Giá trị sai bị **từ chối ngay**, run không bắt đầu — không phải báo lỗi sau vài tiếng bên trong platform. Tên knob lạ cũng bị từ chối theo cùng cách: một knob bị nuốt là knob mà run **chạy bằng giá trị mặc định**, và người vận hành không được báo gì.
 
@@ -150,10 +151,27 @@ Tên cũ vẫn chạy: `THEME` (→ `THEME_FIELD`) và `THEME_MODE` (→ `MODE`)
 
 Các knob lọc pool theo scope, nên chúng phải khớp với nhau.
 
-**Scope (`REGION`, `DELAY`, `UNIVERSE`)** — một region mà không còn scope nào sau khi lọc sẽ bị **prune** (in ra danh sách region bị prune), và nếu **không còn scope nào** thì run **báo lỗi và dừng** trước khi tốn quota.
+**Scope (`REGION`, `DELAY`, `UNIVERSE`)** — một region mà không còn scope nào sau khi lọc sẽ bị **prune** (in ra danh sách region bị prune), và nếu **không còn scope nào** thì **mail bị từ chối ngay**, không spawn run ⇒ **không tốn login**:
+
+```
+Không chạy được: No scope left: REGION=['ASI'], DELAY=[0] select no (region,
+delay, universe) the platform accepts. Region bị lọc hết scope: ASI. Scope có
+sẵn của region đó: ASI_1_MINVOL10M, ASI_1_MINVOL1M, ASI_1_TOP500.
+```
 
 **Catalog (`THEME_FIELD`, `SUB_CATEGORY`, `DATASET`)** — một category không có ở mọi scope: `option` chỉ có ở 12 scope, `imbalance` ở 10, `macro` ở 18. Một dataset có median **10/41 scope**, và **19 dataset chỉ có ở đúng 1 scope**. Ép một dataset ⇒ run chỉ sống được ở những scope có nó.
 
-Cặp không khớp ⇒ **run báo lỗi (`ValueError`) và dừng**, không phải "run ra 0 alpha". Xem [`Docs/platform/taxonomy.md`](../platform/taxonomy.md) cho độ phủ đầy đủ.
+Cặp không khớp ở tầng catalog ⇒ **run báo lỗi trong thread của mail** (`Run dừng vì cấu hình không hợp lệ: …`) rồi gửi mail tổng kết kèm CSV của các alpha đã tạo được — **không** phải "run ra 0 alpha" trong im lặng. Xem [`Docs/platform/taxonomy.md`](../platform/taxonomy.md) cho độ phủ đầy đủ.
 
 Ba tầng catalog lồng nhau: `DATASET` ⊂ `SUB_CATEGORY` ⊂ `THEME_FIELD`. Ép tầng sâu tự động lọc tầng nông — `DATASET=model109` là đã ép cả `model` lẫn `model-mlai-models`.
+
+**Pool quá nhỏ không chặn run** — alpha đó bị **skip** (không phải lỗi), và mail tổng kết ghi số skip cùng lý do:
+
+```
+Alphas của run: 0
+Alphas bị skip: 45
+    45  no_fields_in_scope (USA_1_TOP3000: MATRIX=0, VECTOR=0, GROUP=0)
+```
+
+`MODE=regular` **xoá cả bảy knob** trước khi kiểm, nên `MODE=regular` + `REGION=ASI` + `DELAY=0` **không** bị từ chối: đó là một run mọi region.
+
