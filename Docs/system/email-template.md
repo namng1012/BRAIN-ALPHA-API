@@ -48,7 +48,7 @@ Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **
 | `DATASET` | list | 297 giá trị `datasetid`, ví dụ `model109` | rỗng = mọi dataset. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
 | `NEUTRALIZATION` | list | `NONE, MARKET, SECTOR, INDUSTRY, SUBINDUSTRY, STATISTICAL, REVERSION_AND_MOMENTUM, CROWDING, FAST, SLOW, SLOW_AND_FAST` | rỗng = theo trọng số đo được của archive. Có giá trị = **ép đều** 1:1 trong danh sách. |
 | `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. |
-| `ALPHA_COUNT` | int | `1`..`200` | **số alpha MỖI entry của `FIELD_COUNTS`**, không phải tổng. |
+| `ALPHA_COUNT` | int | `1`..`5000` | **số alpha MỖI entry của `FIELD_COUNTS`**, không phải tổng. |
 | `WORKERS` | int | `1`..`16` | số worker process. |
 
 ### ⚠ `ALPHA_COUNT` là số alpha *mỗi* entry của `FIELD_COUNTS`
@@ -58,7 +58,9 @@ Tổng alpha của run = `len(FIELD_COUNTS) × ALPHA_COUNT`.
 - `FIELD_COUNTS=2` + `ALPHA_COUNT=20` ⇒ **20 alpha**
 - `FIELD_COUNTS=2,3` + `ALPHA_COUNT=20` ⇒ **40 alpha**
 
-Mỗi alpha tốn 1 slot simulate của platform (giới hạn đồng thời 3, ~4 slot/ngày). Gửi mail thiếu `ALPHA_COUNT` ⇒ run dùng mặc định `45` ⇒ với `FIELD_COUNTS=2,3` là **90 alpha**.
+Mỗi alpha tốn 1 slot simulate của platform (giới hạn đồng thời 3, quota 5000 simulation/ngày). Gửi mail thiếu `ALPHA_COUNT` ⇒ run dùng mặc định `45` ⇒ với `FIELD_COUNTS=2,3` là **90 alpha**.
+
+**Trần của `ALPHA_COUNT` là 5000 — quota ngày của platform.** Nhưng `ALPHA_COUNT` là số alpha *mỗi* entry của `FIELD_COUNTS`, nên trần nằm trên **một entry**, không phải trên tổng của run: `FIELD_COUNTS=2,3` + `ALPHA_COUNT=5000` ⇒ **10000 alpha**, gấp đôi quota. Khi muốn tổng ≤ 5000 thì đặt `ALPHA_COUNT ≤ 2500` (với 2 entry của `FIELD_COUNTS`).
 
 ---
 
@@ -137,7 +139,7 @@ Subject `BRAIN STOP` (riêng một mail), hoặc trả lời trong thread của 
 | `MODE unknown: XXX` | mode không hợp lệ (chỉ 3 mode ở trên) |
 | `knob unknown: XXX` | tên knob không có trong danh sách — viết sai tên, hoặc dùng tên cũ (`THEME_MODE` → dùng `MODE`) |
 | `FIELD_COUNTS must be between 1 and 3` | ngoài trần |
-| `ALPHA_COUNT must be between 1 and 200` | ngoài trần |
+| `ALPHA_COUNT must be between 1 and 5000` | ngoài trần |
 | `WORKERS must be between 1 and 16` | ngoài trần |
 | `No scope left: …` | ba knob scope không khớp nhau — mail bị từ chối, **không** tốn login |
 

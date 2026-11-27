@@ -7044,3 +7044,19 @@ tests/test_problem_pa_errors.py
 **Open questions:** none
 
 **Sentiment:** 3 — breadcrumb thường, chỉ là kiểm tra trạng thái.
+
+## 2026-11-27T15:54:54Z | chat-summary | score: 6
+
+**Request:** Nâng cap `ALPHA_COUNT` trong `Functions/trigger/knobs.py` (operator tự sửa `MAX_ALPHA_COUNT` 200 → 5000) và đồng bộ hậu quả: test + Docs + comment.
+
+**Outcome:** Cap 5000 chạy được — `ALPHA_COUNT=201` được chấp nhận, `5001` bị từ chối với câu `must be between 1 and 5000`. Sửa hậu quả: test `test_mail_knobs.py:239` đổi 500 → 5001; 4 chỗ Docs đổi 200 → 5000 (`email-template.md:51,63,140`, `notify.md:470,497,641,672`); comment `knobs.py:171` viết lại theo đúng nghĩa (trần là quota ngày của platform, và nằm trên MỘT entry của `FIELD_COUNTS` không phải trên tổng — với 2 entry mặc định thì `ALPHA_COUNT=5000` = 10000 alpha, gấp đôi quota). Full suite 645 passed, 1 skipped.
+
+**Files touched:**
+Functions/trigger/knobs.py
+tests/test_mail_knobs.py
+Docs/system/email-template.md
+Docs/system/notify.md
+
+**Open questions:** Cap đặt trên `ALPHA_COUNT` đơn lẻ nên không chặn được tổng vượt quota khi `FIELD_COUNTS` có nhiều entry — operator tự điều chỉnh trong webmail.
+
+**Sentiment:** 6 — breadcrumb có giá trị: ghi lại rằng cap nằm trên một entry chứ không phải tổng, để người đọc sau không hiểu nhầm.

@@ -467,7 +467,7 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 | `NEUTRALIZATION` | list | `NEUTRALIZATION=MARKET,INDUSTRY` | 11 mode của `ExpressionBuilder.NEUTRALIZATIONS` |
 | `MODE` | enum | `MODE=theme` / `MODE=regular` / `MODE=theme-regular` | `theme`, `regular` hoặc `theme-regular` |
 | `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3 (n lá cần n-1 join, budget operator là 14) |
-| `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..200 (mỗi alpha tốn 1 slot simulate) |
+| `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..5000 (mỗi alpha tốn 1 slot simulate) |
 | `WORKERS` | int | `WORKERS=8` | 1..16 |
 
 Dòng khác không nằm trong danh sách này **không set được** — danh sách là toàn bộ bề mặt mà mail chạm tới. Dòng có `=` mà tên **không phải knob** thì **bị từ chối**: mail trả lời `Không chạy được: knob unknown: <TÊN>` và không có run nào chạy.
@@ -494,7 +494,7 @@ Tên mode cũng có alias: `theme_regular` và `theme-regular` là **cùng một
 
 **Tên cũ vẫn chạy:** `THEME` là tên cũ của `THEME_FIELD` (knob lọc *field* theo `categoryid`, khác với "theme" của platform), và `THEME_MODE` là tên cũ của `MODE`. Mail đã soạn sẵn trong hộp thư vẫn ghi `THEME=model` và `THEME_MODE=theme-regular` và vẫn set được knob hiện hành. Tên cũ được quy về tên hiện hành ở **mọi** cửa vào: thân mail lẫn biến môi trường `BRAIN_RUN_OVERRIDES`. Lý do phải quy ở mọi cửa: tên knob lạ bị **từ chối** — nếu chỉ quy ở một cửa thì cửa kia sẽ âm thầm bỏ yêu cầu và chạy với giá trị mặc định.
 
-**Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme field không có trong `categoryid.md`, subcategory/dataset không có trong `config/taxonomy.yaml`, neutralization không có trong danh sách 11 mode, `ALPHA_COUNT` vượt 200, `FIELD_COUNTS` vượt 3, và **tên knob không có trong danh sách**. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
+**Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme field không có trong `categoryid.md`, subcategory/dataset không có trong `config/taxonomy.yaml`, neutralization không có trong danh sách 11 mode, `ALPHA_COUNT` vượt 5000, `FIELD_COUNTS` vượt 3, và **tên knob không có trong danh sách**. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
 
 **Mail mở đầu run báo cả bảy knob.** Chúng *quyết định* run: mode là ngưỡng mà alpha bị chấm, các knob còn lại là pool mà expression được rút ra. Mail "Bắt đầu simulate." ghi `MODE=…, REGION=…, DELAY=…, UNIVERSE=…, THEME_FIELD=…, SUB_CATEGORY=…, DATASET=…, NEUTRALIZATION=…, FIELD_COUNTS=…, ALPHA_COUNT=…, WORKERS=…` — đó là nơi duy nhất người vận hành thấy được run thực sự chạy mode nào và trên phạm vi nào.
 
@@ -638,7 +638,7 @@ Mỗi mail trigger được server **trả lời lại trong đúng thread của
 
 | Tình huống | Nội dung câu trả lời |
 |---|---|
-| Knob sai (`ALPHA_COUNT=9999`) | `Không chạy được: ALPHA_COUNT must be between 1 and 200.` + nhắc gửi lại |
+| Knob sai (`ALPHA_COUNT=9999`) | `Không chạy được: ALPHA_COUNT must be between 1 and 5000.` + nhắc gửi lại |
 | Đã có run đang chạy | `Một run đang chạy, nên lệnh này không tạo run mới.` + giờ bắt đầu của run đó |
 | Có lệnh dừng | `Đã nhận lệnh dừng. Run đang dừng dần: …` |
 
@@ -669,7 +669,7 @@ Cơ chế chống reply-loop không bị đụng tới: mail của server đã b
 - `TriggerKnobs.parse` **bỏ qua** dòng bắt đầu bằng `>`;
 - `carries_knob` (cùng file) cũng bỏ qua dòng đó, để reply không mang knob cũng không bị coi là trigger.
 
-**Reply mang knob sai vẫn bị từ chối, trong thread.** Đúng luật của một mail trigger mới: `Không chạy được: ALPHA_COUNT must be between 1 and 200.` — cùng một parser, cùng một câu chữ.
+**Reply mang knob sai vẫn bị từ chối, trong thread.** Đúng luật của một mail trigger mới: `Không chạy được: ALPHA_COUNT must be between 1 and 5000.` — cùng một parser, cùng một câu chữ.
 
 **Đã kiểm:** offline (`tests/test_mail_reply_correction.py`, 8 test) + **online trên mailbox thật**: gửi config sai → server từ chối → reply trong thread với config đúng → run khởi động với đúng knob của reply (`REGION=['USA'], DELAY=[1], UNIVERSE=['TOP3000']`), và các mail của run nằm trong thread của reply.
 

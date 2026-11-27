@@ -168,12 +168,17 @@ def carries_knob(body):
     return False
 
 
-# The maximum of alphas one knob may ask for. It is a ceiling, not a
-# target: the batch of the project is FIELD_COUNTS=(2,3) with
-# ALPHA_COUNT=45, which is 90 alphas in total, so a cap of 60 refused
-# mail the operator had every right to send — the trigger died in
-# silence and the operator was told nothing.
-MAX_ALPHA_COUNT = 200
+# The maximum of alphas one knob may ask for. It is the DAILY quota of
+# simulations of the platform, so a mail that asks for more is refused
+# before the run starts — a run that runs out of quota stops in the
+# middle, after it has already spent the login of the day.
+#
+# The cap is on `ALPHA_COUNT` ALONE, and `ALPHA_COUNT` is the number of
+# alphas of ONE entry of `FIELD_COUNTS` (see `main.py`, where the default
+# is two entries). So the total of a run is
+# `len(FIELD_COUNTS) * ALPHA_COUNT` — with the default two entries and
+# this cap, a run may ask for twice the daily quota.
+MAX_ALPHA_COUNT = 5000
 MAX_FIELD_COUNT = 3
 MAX_WORKERS = 16
 

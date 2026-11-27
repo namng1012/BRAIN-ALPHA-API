@@ -236,7 +236,7 @@ def test_a_region_that_is_not_a_number_is_refused():
 
 def test_an_alpha_count_beyond_the_quota_is_refused():
     """Each alpha costs one simulation slot of the platform."""
-    knobs, error = main.parse_mail_knobs("ALPHA_COUNT=500")
+    knobs, error = main.parse_mail_knobs("ALPHA_COUNT=5001")
 
     assert knobs is None
     assert "between 1 and" in error
