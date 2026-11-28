@@ -418,7 +418,8 @@ class SubmitDispatcher:
         simulation is polled again on the next round.
         """
         item = self.registry.get(progress_url)
-        result = self.api.poll_simulation(progress_url, once=True)
+        result = self.api.poll_simulation(progress_url, once=True,
+                                          timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
         if self.guard.dead:
             self.session_dead = True
             return
@@ -482,7 +483,8 @@ class SubmitDispatcher:
             progress_url = item.get("progress_url")
             if progress_url is None:
                 continue
-            result = self.api.poll_simulation(progress_url, once=True)
+            result = self.api.poll_simulation(progress_url, once=True,
+                                              timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
             if result.get("running"):
                 # Still running → onto the poll queue, it does not block the
                 # other slots.

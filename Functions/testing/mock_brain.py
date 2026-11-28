@@ -23,7 +23,8 @@ The behaviour is configured with a `plan` dict, not with code, so a
 scenario is one dict literal:
 
     plan = {
-        "simulate": "ok",        # ok | http_500 | no_alpha
+        "simulate": "ok",        # ok | http_500 | http_400 | no_alpha
+                               # | http_429_concurrent
                                # | session_401_once | session_401_always
         "sharpe": 1.8,           # the sharpe the alpha reports
         "retry_after": 0,        # the Retry-After of the simulation poll
@@ -603,6 +604,21 @@ def _make_handler(mock):
             mode = mock.plan.get("simulate", "ok")
             if mode == "http_500":
                 self._send(500, {"detail": "internal error"})
+                return
+            if mode == "http_400":
+                # The platform refuses the payload. Measured on the real
+                # platform (2026-11-28): HTTP 400 "Neutralization CROWDING
+                # is not available for instrument type EQUITY, region AMR
+                # and universe TOP600." The refusal is permanent — the same
+                # payload is refused again.
+                self._send(400, {"detail": "Neutralization CROWDING is not "
+                                        "available for instrument type EQUITY, "
+                                        "region AMR and universe TOP600."})
+                return
+            if mode == "http_429_concurrent":
+                # The concurrency limit of the platform: no Retry-After, the
+                # client has to wait it out on its own.
+                self._send(429, {"detail": "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"})
                 return
             if mode == "session_401_always":
                 self._send(401, {"detail": "session expired"})

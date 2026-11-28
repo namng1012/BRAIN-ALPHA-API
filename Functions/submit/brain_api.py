@@ -62,8 +62,18 @@ class BrainAPI:
 
         The retry follows the reference (ace_lib.simulation_progress): an HTTP
         error waits SUBMIT_RETRY_WAIT_SECONDS and is tried again, at most
-        SUBMIT_RETRY_ATTEMPTS times. A logical error of the platform (status
-        ERROR) is not handled here — it shows up during polling.
+        SUBMIT_RETRY_ATTEMPTS times.
+        A logical error of the platform (status ERROR) is not handled here —
+        it shows up during polling.
+
+        A 4xx that is not 429 is PERMANENT: the platform is refusing this
+        payload, and the same payload will be refused again (measured on the
+        platform, 2026-11-28: HTTP 400 "Neutralization CROWDING is not
+        available for instrument type EQUITY, region AMR"). Retrying it
+        waits SUBMIT_RETRY_WAIT_SECONDS twice for an answer that cannot
+        change, so the run loses a minute on an alpha that is already dead.
+        A 5xx is the opposite: the platform is unwell, not the payload, so
+        it is still retried.
 
         429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED is handled apart: it is the
         platform's concurrency limit (measured at 7 simultaneous simulations),
@@ -89,8 +99,14 @@ class BrainAPI:
                 self._trace(f"       [429] simulation throttled "
                             f"(CONCURRENT_SIMULATION_LIMIT_EXCEEDED) — retry #{count}, "
                             f"waiting {const.SUBMIT_429_WAIT_SECONDS}s")
-                time.sleep(const.SUBMIT_429_WAIT_SECONDS)
+                if attempt < const.SUBMIT_RETRY_ATTEMPTS:
+                    time.sleep(const.SUBMIT_429_WAIT_SECONDS)
                 continue
+            if 400 <= r.status_code < 500:
+                # Permanent: the platform refuses this payload. A second
+                # attempt would be the same refusal, so the answer is given
+                # back as it is.
+                return r
             if attempt < const.SUBMIT_RETRY_ATTEMPTS:
                 time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
         return r

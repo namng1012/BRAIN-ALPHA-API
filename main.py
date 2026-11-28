@@ -314,6 +314,18 @@ class RunDisplay:
                     outcome = row.get("outcome")
                     if outcome not in const.OUTCOMES:
                         continue
+                    # A row of an EARLIER run. The session files are cleared
+                    # for the mode of the run, but a run of another mode
+                    # leaves its rows behind, and the summary would count
+                    # them as alphas of this one. The moment of the POST
+                    # (`simulated_at`) is the moment the run can be judged by.
+                    stamp = row.get("simulated_at")
+                    if start is not None and stamp:
+                        try:
+                            if datetime.fromisoformat(stamp) < start:
+                                continue
+                        except (TypeError, ValueError):
+                            pass
                     counts[outcome] += 1
                     if row.get("alpha_id"):
                         alpha_ids.append(row["alpha_id"])
@@ -331,10 +343,18 @@ class RunDisplay:
         for outcome, count in counts.most_common():
             print(f"    {outcome:26s} {count:4d}")
         if sharpes:
+            # The line counts the alphas whose sharpe clears the threshold
+            # of their mode — NOT the candidates. The two are different
+            # numbers since 2026-11-28: the modes that follow the platform
+            # (`regular`, `theme-regular`) also ask for the fitness and the
+            # turnover, so an alpha whose sharpe clears the threshold can
+            # still be written into the fail branch. The count of the
+            # candidates is the count of the outcome `potential` above, and
+            # the label of these two lines does not name it.
             above = sum(1 for s, t in sharpes if abs(s) >= t)
             below = sum(1 for s, t in sharpes if abs(s) < t)
-            print(f"  |sharpe| >= ngưỡng của mode (potential) : {above}")
-            print(f"  |sharpe| <  ngưỡng của mode (failed)    : {below}")
+            print(f"  |sharpe| >= ngưỡng của mode : {above}")
+            print(f"  |sharpe| <  ngưỡng của mode : {below}")
         print(f"  session re-logins: {guard.refresh_count} "
               f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
         print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")
