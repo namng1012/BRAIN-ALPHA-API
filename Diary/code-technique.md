@@ -3692,3 +3692,117 @@ Bất biến đã kiểm bằng dữ liệu thật: 7 builtin grouping field **k
 **Reusable in:** mọi phép đếm "input của alpha" (field, operator, dataset) nên lọc theo **type của node** thay vì theo danh sách tên miễn trừ — danh sách tên dễ lệch với dữ liệu thật, còn type là thuộc tính của chính node.
 
 **Sentiment:** 7 — một luật thay vì hai luật chồng nhau; và bài học là danh sách tên miễn trừ là nơi dễ sinh ra bug nhất (vì nó phải được bảo trì song song với dữ liệu).
+
+## 2026-11-28T04:02:22Z | code-technique | score: 8
+
+**Where:** `Functions/submit/brain_api.py::fetch_alpha` (trả `metrics["checks"]`), `Functions/submit/result_store.py::save_results` (ghi `metrics["raw"]` vào `results/*/alphas/{id}.json`)
+
+**Pattern:** Payload `GET /alphas/{id}` của platform đã chứa **phán quyết của chính platform** về alpha, dưới dạng `is.checks[]` — mỗi phần tử có `name`, `result` (`PASS`/`FAIL`/`WARNING`/`ERROR`/`PENDING`), `limit`, `value`. Tên check **không phải ngẫu nhiên**: `LOW_SHARPE`, `LOW_FITNESS`, `LOW_TURNOVER`, `HIGH_TURNOVER`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `IS_LADDER_SHARPE`, `LOW_2Y_SHARPE`, `SELF_CORRELATION`, `PROD_CORRELATION`, `REGULAR_SUBMISSION`, `POWER_POOL_CORRELATION`, `D0_SUBMISSION`, `CLUSTER_TEST`, `DATA_DIVERSITY`.
+
+**Why:** Đo trên 704 alpha: `LOW_SHARPE.limit` = 1.58 / 2.69 / 2.07 / 3.49 theo (region, delay) — **khớp đúng** bảng ngưỡng mà dự án đã hard-code trong `const.MODE_SHARPE_THRESHOLDS_BY_REGION` (đọc từ `limit` này, xem `Docs/platform/ace-simulation.md` §10). `LOW_FITNESS.limit` = 1.0 (delay 1) / 1.5 (delay 0). `HIGH_TURNOVER.limit` = 0.7, nhưng **0.4 ở IND** (cap region). `LOW_TURNOVER.limit` = 0.01 và platform so **inclusive** (FAIL khi value = 0.0; PASS nhỏ nhất quan sát = 0.0105). Nghĩa là: mọi ngưỡng route Regular đều **đọc được từ payload**, không cần hard-code lần nữa — và đọc từ đó thì tự điều chỉnh theo delay/region thay vì phải bảo trì bảng song song.
+
+Ba điểm phải biết trước khi dùng:
+- **`limit` không phải lúc nào cũng có.** `ERROR` chỉ mang `name`/`result`/`limit` (không `value`); `LOW_SUB_UNIVERSE_SHARPE` khi `ERROR` không có cả `limit`. `PROD_CORRELATION` và `SELF_CORRELATION` **luôn PENDING** và **không có `value`** ở 704/704 alpha ⇒ correlation chỉ lấy được qua endpoint riêng `GET /alphas/{id}/correlations/prod` và `/correlations/self` (reference `ACE_API__Gold_/ace_lib.py:530,603`).
+- **`result` không phải boolean.** `WARNING` không phải `PASS` (1 alpha có `LOW_SHARPE=WARNING` với value 1.46 < limit 1.58; 1 alpha có `LOW_FITNESS=WARNING` với value 0.41 < limit 1.0). `ERROR` = platform **không đo được**, không phải alpha sai. `PENDING` = check cần bước khác (correlation, submission check).
+- **Platform so fitness CÓ DẤU.** `LOW_FITNESS` FAIL khi `fitness ≤ limit`, tức fitness âm luôn FAIL. Archive: 296/704 alpha có `fitness < 0`, và **0** alpha có `fitness` và `sharpe` trái dấu nhau ⇒ `abs(fitness)` tương đương "cùng dấu với sharpe".
+
+**Reusable in:** mọi gate "alpha có đủ điều kiện submit không" nên đọc `is.checks[]` thay vì tự tính lại từ metric thô. Nguồn đã có sẵn: `brain_api.fetch_alpha` đã lưu `metrics["checks"]`, và `result_store.save_results` đã ghi `metrics["raw"]` xuống `results/*/alphas/{id}.json` ⇒ phân tích offline được mà không cần gọi API lại.
+
+**Sentiment:** 8 — phát hiện này làm 4/5 điều kiện người dùng đề xuất trở thành việc đọc lại payload đã có; và nó chỉ ra rằng dự án đang hard-code bảng ngưỡng trong khi platform đã gửi kèm con số đó.
+
+## 2026-11-28T06:30:28Z | code-technique | score: 7
+
+**Where:** `Functions/submit/brain_api.py::fetch_alpha` (trả `metrics["checks"]`), `Functions/submit/dispatcher.py::_process_completed`, `Functions/constants.py::OUTCOME_REASON`
+
+**Pattern:** Ngưỡng của platform nằm **trong chính payload** dưới `is.checks[].limit`, và `result` của check là **phán quyết đã có sẵn** — không cần gọi endpoint `/check` để biết ngưỡng, cũng không cần tự tính lại từ metric thô.
+
+**Why:** Đo trên 704 alpha archive: `LOW_SHARPE.limit` = {1.58, 2.69, 2.07, 3.49} theo (region, delay); `LOW_FITNESS.limit` = {1.0 delay 1, 1.5 delay 0} — **không** đổi theo region; `HIGH_TURNOVER.limit` = 0.7 nhưng **0.4 ở IND**. Bảng ngưỡng hardcode trong dự án vốn đã lệch ở CHN và sẽ lệch thêm ở IND. Đọc `limit` từ payload loại bỏ cả hai lệch, tốn 0 request.
+
+**Reusable in:** mọi gate định lượng trên alpha của BRAIN — so số với `limit` của payload, không hardcode; nhưng **phép so** (`>=` hay `>`) là quyết định của dự án và phải ghi rõ, vì `LOW_FITNESS` của platform so có dấu (`fitness ≤ limit` ⇒ FAIL) còn dự án dùng `abs()`.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "sao không dùng luôn `result` của check"; câu trả lời nằm ở chỗ platform so có dấu còn dự án so theo độ lớn, và 1 alpha của archive minh hoạ cho khác biệt đó.
+
+
+## 2026-11-28T07:04:39Z | code-technique | score: 7
+
+**Where:** `Functions/submit/brain_api.py::fetch_alpha`, `Functions/submit/dispatcher.py::_process_completed`, `Functions/constants.py::OUTCOME_REASON`
+
+**Pattern:** Phân biệt "alpha chưa tạo" với "alpha đã tạo nhưng không đo được" bằng **chữ ký metric**, không chỉ bằng `alpha_id`: alpha không đo được có `pnl == 0` **và** `bookSize == 0` **và** `longCount == 0` **và** `fitness is None`, kèm `LOW_FITNESS.result == "ERROR"` trong `is.checks[]`.
+
+**Why:** `fitness=None` không phải alpha tệ — nó là platform báo "không đo được". Nhưng `abs(None)` và `None > limit` đều ném `TypeError` trong Python 3, nên gate phải chặn `fitness is None` **trước** khi so. Không có chữ ký `pnl/bookSize/longCount == 0` thì không phân biệt được với một alpha thật sự có sharpe 0.
+
+**Reusable in:** mọi gate đọc metric của BRAIN; và mọi chỗ đọc `is.checks[]` cần biết `result` có 4 giá trị chứ không phải 2: `PASS` / `FAIL` / `WARNING` (chưa chắc, nhưng không FAIL) / `ERROR` (platform **không đo được**, khác hẳn FAIL) / `PENDING` (cần bước khác).
+
+**Sentiment:** 7 — reviewer sẽ hỏi "vì sao `fitness=None` không vào `measurement_error`"; câu trả lời nằm ở chỗ `measurement_error` là lỗi của lần đo, còn đây là phán quyết của platform về chính alpha.
+
+## 2026-11-28T07:54:24Z | code-technique | score: 8
+
+**Where:** `scripts/online_gate_check.py`, `Functions/submit/dispatcher.py::_process_completed`
+
+**Pattern:** Kiểm chứng một nhánh quyết định online bằng cách **replay alpha đã tồn tại** (`GET /alphas/{id}`) vào đúng hàm quyết định của run, thay vì chờ một alpha ngẫu nhiên rơi vào nhánh đó.
+
+**Why:** Alpha ngẫu nhiên gần như không bao giờ đạt đủ 3 phép của route Regular — đo trên archive: **1/38** alpha của mode `regular` và **0/227** của mode `theme-regular` đạt đủ. Vậy mà test offline chỉ chứng minh code rẽ đúng nhánh với payload do fake platform bịa ra; nó **không** chứng minh `limit` mà code đọc từ payload là `limit` platform áp. Replay trên alpha thật là cách duy nhất đóng khoảng trống đó, và nó tốn vài GET, không simulate, không submit.
+
+**Reusable in:** mọi quyết định phân loại alpha (gate, taxonomy, điều kiện region). Kỹ thuật phụ: dòng CSV phải tìm theo `alpha_id` chứ không theo (mode, delay) — nhiều alpha cùng scope ghi nhiều dòng giống nhau ở hai cột đó, và dòng đầu tiên không phải dòng vừa được quyết định.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "test offline đã đủ chưa, sao cần script online"; câu trả lời nằm ở tỉ lệ 1/38 và 0/227, và ở việc `limit` chỉ platform biết.
+
+## 2026-11-28T07:54:25Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py::_process_completed`
+
+**Pattern:** Guard "số liệu không đo được" phải đứng **trước** phép so ngưỡng, không phải sau.
+
+**Why:** Alpha mà platform tạo ra nhưng không backtest được có `pnl=0`, `bookSize=0`, `longCount=0`, `sharpe=0.0` và `fitness=None`. Nếu guard `fitness is None` đứng sau phép sharpe, alpha đó rơi vào `sharpe_below_threshold` — tức bị gọi là "alpha tệ" trong khi sự thật là **chưa ai đo nó**. Đây là lỗ hổng đo của hệ thống, không phải phán quyết về alpha. Lý do kỹ thuật thêm: `abs(None)` ném `TypeError` trong Python 3, nên thiếu guard thì code crash chứ không cho kết quả sai — dễ bị bỏ sót trong review.
+
+**Reusable in:** mọi gate đọc metric của platform; thứ tự: lỗi hệ thống → chưa đo được → dưới ngưỡng → đủ ngưỡng.
+
+**Sentiment:** 7 — thứ tự các nhánh là thứ reviewer kiểm tra kỹ, và lỗi "phân loại sai thành chất lượng kém" là loại lỗi nguy hiểm nhất trong hệ thống chấm điểm.
+
+## 2026-11-28T09:24:01Z | code-technique | score: 7
+
+**Where:** `.probe/probe_limits_table.py`, `.probe/probe_gate_consistency.py`
+
+**Pattern:** Dung `GET /users/self/alphas` co phan trang `next` de **do bang ngay rang cua platform** thay vi tin bang so sanh rieng cua project.
+
+**Why:** Bang `MODE_SHARPE_THRESHOLDS` / `FITNESS_LIMITS_BY_DELAY` / `HIGH_TURNOVER_LIMIT_BY_REGION` cua project la **hardcode**. De biet co dung khong, phai lay `is.checks[].limit` cua chinh alpha do ve va so sanh voi bang cua project theo tung (region, delay). Ket qua 2026-11-28 tren 1100 alpha: LOW_SHARPE khop 17/17 cap (region, delay), LOW_FITNESS khop 17/17, HIGH_TURNOVER khop 17/17 — **bang cua project dung**, ke ca ngoai le CHN (3.49 / 2.07) va cap turnover IND (0.4). Chi mot truong hop lech: `IS_LADDER_SHARPE.limit = 2.02` tren 4 alpha (USA D1 va GLB D1) trong khi LOW_SHARPE.limit = 1.58 — check ladder chua bao gio duoc project doc.
+
+**Reusable in:** moi bang so sanh hardcode trong project (threshold, cap, taxonomie) — cach kiem chung la lay gia tri tu payload cua chinh object ma platform do, roi dem so (region, delay) ma bang phai dung. Khong dung archive cua project lam chuan.
+
+**Sentiment:** 7 - ky thuat nay bien "tin tuong" thanh "do duoc", va no lo ra mot truong hop lech thuoc nhom check khong gate.
+
+## 2026-11-28T09:27:40Z | code-technique | score: 7
+
+**Where:** `.probe/probe_gate_looseness.py`, `.probe/probe_amr_neutralization.py`, `GET /users/self/alphas`
+
+**Pattern:** Phan biet "hang doi dung" voi "loi cau hinh" khi quet live endpoint, va phan biet "loi bien" (latent) voi "loi da quan sat".
+
+**Why:** Mot probe quet 59 cap (region, delay, universe, neutralization) nhan 58 HTTP 429 `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` — neu dem mot 429 la "bi tu choi cau hinh" thi se bao cao sai rang buoc cua 5/11 neutralization o AMR. Cach dung: chi ket luan tu phan hoi 400 co `settings.neutralization` trong body, va phai **huy** simulation vua tao (`DELETE <Location>`) ngay de giai phong slot. Them: `GET /users/self/alphas` tra HTTP 400 `Cannot display more than the first 1,000 alphas` khi `offset > 1000` → khong the quet deep bang pagination thuần; phai loc theo `region`/`status` de phu them.
+
+**Reusable in:** moi probe quet live endpoint co tao tai nguyen (simulate, submit), va moi so sanh gate so voi payload that cua platform.
+
+**Sentiment:** 7 — "hang doi dung" la nguon nhieu ghi sai nhat trong bao cao online; tach no ra khoi "loi cau hinh" la ky nang tai su dung lai duoc.
+
+## 2026-11-28T14:25:20Z | code-technique | score: 7
+
+**Where:** `Functions/submit/result_store.py::ResultStore._append`, `Functions/constants.py::METRICS_CSV_COLUMNS`
+
+**Pattern:** CSV append với header cũ khác header mới phải **migrate theo tên cột**, không theo vị trí.
+
+**Why:** `METRICS_CSV_COLUMNS` chèn `operator_count`/`operator_count_effective` ở giữa bảng, nên file `total_*.csv` cũ (22 cột) + dòng mới (24 cột) lệch cột khi đọc bằng `csv.DictReader`: `outcome` đọc ra là `"7"` (số operator), `expression` đọc ra là `"potential"`. Tên cột là khóa bất biến, vị trí thì không — nên migrate bằng `DictReader`/`DictWriter` với `fieldnames` mới giữ được dữ liệu cũ nguyên vẹn. Cách rẻ hơn (chuyển 2 cột mới xuống cuối) chỉ đổi lỗi "đọc sai tên cột" thành "mất 2 trường", vẫn là mất dữ liệu.
+
+**Reusable in:** mọi bảng kết quả append-only của dự án (`results/`, `measured_alphas.jsonl`), và bất kỳ schema CSV nào được chèn cột giữa sau khi đã có dữ liệu.
+
+**Sentiment:** 7 — nguyên nhân là "chèn cột giữa", cách sửa là "migrate theo tên"; đơn giản nhưng dễ làm hỏng dữ liệu cũ nếu chọn sai.
+
+## 2026-11-28T15:07:23Z | code-technique | score: 7
+
+**Where:** `Functions/submit/brain_api.py::BrainAPI.post_simulation`, `Functions/generation/expression_builder.py::ExpressionBuilder._draw_neutralization`
+
+**Pattern:** Phân loại HTTP error theo **tính vĩnh viễn** trước khi retry, và lọc một **draw có điều kiện theo scope** bằng cách thu hẹp tập ứng viên trước khi trọng số được áp.
+
+**Why:** (1) 4xx (trừ 429) là câu trả lời cho *payload này* — payload đó bị từ chối y hệt lần sau, nên retry chỉ thêm 60 s/run. 429 là giới hạn đồng thời của platform, nên phải chờ. Phân biệt theo `400 <= status < 500` trước khi tới nhánh 5xx giữ được cả hai. (2) `_draw_neutralization` không thay đổi trọng số đo được (đó là tham số của archive, đã kiểm tra ngoài mẫu) — nó chỉ **loại các mode mà region không có**, rồi trọng số áp lên các mode còn lại. Draw giữ nguyên hình dạng bên trong region.
+
+**Reusable in:** mọi lớp gọi HTTP có vòng retry (dispatcher, poll, measurement); mọi draw có điều kiện theo scope (region/delay/universe) trong `ExpressionBuilder`.
+
+**Sentiment:** 7 — hai mẫu này đều "trả lời dứt khoát ⇒ không hỏi lại", và reviewer sẽ hỏi vì sao 400 không retry trong khi 5xx thì có.

@@ -7245,3 +7245,273 @@ Diary/conversation-log.md (entry này)
 **Follow-up (người dùng):** "mode theme có những phần code và concept đi chung với các mode khác. Bạn cũng nên cân nhắc khi đề xuất rm hay modify bất cứ thứ gì" — đã kiểm blast radius theo 3 mode: `unique_data_fields` được tính cho **mọi** mode (thuộc tính của expression) nhưng chỉ mode `theme` **dùng** nó; `regular` và `theme-regular` bị `if self.mode != "theme": return None` loại ngay, và con số **không** vào CSV (`METRICS_CSV_COLUMNS` không có cột này). Đo thật 40 draw n=3 mỗi mode trên catalog cache: không mode nào vượt 3. Test integration ban đầu **flaky** (fail trong full suite, pass khi chạy riêng) vì `build` với limit 8 và n=3 đôi khi raise `ValueError` — đã bắt `ValueError` trong test.
 
 **Sentiment:** 6 — thay đổi nhỏ, nhưng có phát hiện đáng kể: ngưỡng field của mode `theme` là hệ quả tất yếu của ngân sách operator 8, nên nó không phải nút thắt thật.
+
+## 2026-11-28T04:02:22Z | chat-summary | score: 7
+
+**Request:** "đọc lại BRAIN_Consultant_Alpha_Validity.md ... quay lại mode regular và theme-regular. thay vì chỉ có abs(sharpe), chúng ta cần thêm 4 điều kiện nữa (4 bắt buộc và 1 optional): 1) operator > 8 hoặc prod_correlation < 0.7, 2) 0.01<turnover < 0.7, 3) abs(fitness) > 1.0. Hãy redteam nhưng đừng code, PHÂN TÍCH SÂU"
+
+**Outcome:** Không code. Red-team 5 điều kiện trên archive thật (704 alpha trong `results/*/alphas/*.json` + `results/*/total_*.csv`). Phát hiện then chốt: (1) `is.checks[]` của platform **đã chứa sẵn** `LOW_SHARPE`, `LOW_FITNESS`, `LOW_TURNOVER`, `HIGH_TURNOVER` với `limit` và `result` — 4/5 điều kiện user nêu là **copy** của check platform, chỉ khác ở việc dùng `abs()` và ngưỡng cứng; (2) `PROD_CORRELATION` **luôn PENDING** ở 704/704 alpha ⇒ `prod_correlation` **không lấy được** từ `GET /alphas/{id}` ⇒ điều kiện 1 về mặt kỹ thuật **chưa kiểm được** trong pipeline hiện tại (cần `GET /alphas/{id}/correlations/prod`, 1 request/alpha); (3) `abs(fitness)` **đảo chiều ý nghĩa**: platform so `fitness > limit` (có dấu), archive có 296/704 alpha `fitness < 0`; `abs()` biến alpha đang thua thành "đạt"; (4) biên `0.01 < turnover` là **exclusive**, platform dùng inclusive (`LOW_TURNOVER` FAIL value = 0.0, PASS nhỏ nhất = 0.0105); (5) điều kiện 1 đọc theo nghĩa đen là **OR**, nên alpha `operatorCount ≤ 8` (đúng hình dạng PP) lại bị loại.
+
+**Files touched:** none (chỉ đọc + đo)
+
+**Open questions:** (a) `abs()` hay giữ dấu cho fitness? (b) ngưỡng fitness dùng cứng 1.0 hay `LOW_FITNESS.limit` của platform (1.0 d1 / 1.5 d0)? (c) điều kiện 1 dùng `prod_correlation` thật (cần thêm request) hay bỏ và thay bằng check `PROD_CORRELATION` của platform? (d) có thêm 2 check còn lại của route Regular (`CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `IS_LADDER_SHARPE`) không — trên archive, chỉ 1/704 alpha sạch tất cả.
+
+**Sentiment:** 7 — phân tích sâu trên dữ liệu thật; phát hiện quan trọng nhất là platform đã trả sẵn 4/5 điều kiện dưới dạng `is.checks[]`, nên phần lớn "điều kiện mới" là việc đọc lại payload đã có.
+
+## 2026-11-28T06:30:28Z | chat-summary | score: 7
+
+**Request:** "để tôi mô tả lại ý định của tôi như thế này cho 2 mode là theme-regular và regular — khi 1 alpha được simulate xong thì cần phải check (hệ thống check không phải brain api check) 1) abs(sharpe) 2) abs(fitness) 3) turnover. Nếu cả ba đều pass được thì đưa vào các csv 'potential' không thì đưa thẳng vào failed_alpha. Về vấn đề dùng BRAIN API để /check: tôi nghĩ không cần thiết vì đằng nào tôi cũng phải login vào web của brain để tinh chỉnh. REDTEAM, CHƯA CODE"
+
+**Outcome:** Không code. Xác nhận thiết kế và đề xuất mạnh 3 điều kiện cho `regular`/`theme-regular` (mode `theme` không đổi), bỏ hẳn `GET /alphas/{id}/check`. Redteam 6 điểm trên 704 alpha archive: `abs(fitness)` đưa alpha âm vào potential (ứng viên duy nhất của `regular` là `akRr791v`, sharpe −2.39 / fitness −2.46, platform FAIL cả hai); `HIGH_TURNOVER.limit` = 0.4 ở IND nên phải đọc `limit` từ payload thay vì hardcode 0.7; biên strict của turnover không quan sát được (0 alpha đúng biên 0.01/0.7 trong 692 mẫu); 12 alpha có `fitness = None` với `LOW_FITNESS = ERROR` — cần outcome riêng vì platform **không đo được** ≠ alpha tệ; `outcome=potential` đổi nghĩa nên phải có `reason` riêng theo mode; và ứng viên duy nhất còn FAIL 8 check platform khác (weight, sub-universe, ladder, 2Y).
+
+**Files touched:** none (chỉ đọc + đo)
+
+**Open questions:** (a) có thêm 3 check **miễn phí** đã có trong `is.checks[]` (`CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `IS_LADDER_SHARPE`) vào gate không — 0 request, nhưng làm `regular` từ 1 → 0 ứng viên; (b) ngưỡng fitness lấy theo delay của platform (1.5 d0 / 1.0 d1) hay phẳng 1.0 như bản tóm tắt ban đầu — khác nhau ở delay 0; (c) tên outcome cho 3 kiểu fail và cách diễn đạt lại nghĩa của `potential`.
+
+**Sentiment:** 7 — bỏ `/check` là đúng và tiết kiệm; phần còn lại là làm sao 3 điều kiện đó không tạo ra ứng viên mà platform chắc chắn từ chối.
+
+
+## 2026-11-28T07:03:45Z | chat-summary | score: 6
+
+**Request:** "(a) đúng — (b) cái này bạn nói cho các alpha không có metrics nào bị fail simulation? — (c) có [thêm 3 check miễn phí vào cột reason] — chưa code cho tới khi hiểu rõ"
+
+**Outcome:** Không code. Trả lời (b) bằng số đo trên 704 alpha archive: `simulation_error` (39) + `simulation_cancelled` (2) = **không có alpha_id** (simulation hỏng, không có metrics vì chưa có alpha); 12 alpha có `fitness=None` + `LOW_FITNESS=ERROR` + `pnl=0/bookSize=0/longCount=0` là **alpha đã tạo và simulate xong nhưng platform không đo được** (không tạo ra position nào) — tách thành outcome riêng, không gộp vào `simulation_error`. Chốt blueprint cuối: gate 3 điều kiện cho `regular`/`theme-regular` (mode `theme` không đổi), ngưỡng đọc từ `is.checks[].limit` của payload, 3 outcome mới (`fitness_below_threshold`, `turnover_out_of_band`, `fitness_unmeasured`), và 3 check miễn phí nối vào cột `reason` của dòng ứng viên.
+
+**Files touched:** Diary/conversation-log.md, Diary/methodology.md, Diary/code-technique.md
+
+**Open questions:** (1) có dùng lại outcome `measurement_error` thay vì thêm `fitness_unmeasured` không — đề xuất là thêm outcome riêng; (2) `main.py` in 2 dòng "sharpe >= ngưỡng / < ngưỡng" độc lập với outcome nên phải sửa cho khớp (kèm 3 assertion trong `tests/test_main_display.py`); (3) `Functions/testing/mock_brain.py` phải trả thêm `LOW_FITNESS`/`HIGH_TURNOVER` trong `checks` thì test mới chạy được.
+
+**Sentiment:** 6 — phần còn lại là chờ duyệt rồi code.
+
+## 2026-11-28T07:09:58Z | chat-summary | score: 5
+
+**Request:** "1. duyệt 2. duyệt 3. Duyệt 4. Duyệt — eli5 tiếp câu này 'Có muốn tôi đổi akRr791v (dấu) thành fail không — tức so có dấu thay vì abs cho fitness — không?' — chưa code"
+
+**Outcome:** Không code. Duyệt cả 4 điểm của blueprint. ELI5 câu hỏi dấu: đo trên 704 alpha, **fitness luôn cùng dấu với sharpe** (692 alpha có đủ 2 metric; 61 alpha "khác dấu" đều là sharpe/fitness ≈ 0 nên chỉ là dấu 0 âm 0.0), vì `fitness = sharpe × sqrt(|returns| / max(turnover, 0.125))` (sai số trung vị 1.0%, 442/442 giữ đúng dấu) ⇒ so **có dấu** với `abs` là **hai phép so khác nhau ở đúng 1 alpha duy nhất** của archive (`akRr791v`). Đây là quyết định của user còn treo, chưa code.
+
+**Files touched:** Diary/conversation-log.md, Diary/methodology.md
+
+**Open questions:** (1) `abs(fitness)` hay `fitness > limit` (có dấu) — khác nhau đúng 1 alpha: `akRr791v`; (2) nếu đổi sang có dấu thì mode `regular` có **0 ứng viên** trên toàn archive; (3) mode `theme` có 13/14 ứng viên là sharpe âm nhưng **không** đụng gate mới nên không đổi.
+
+**Sentiment:** 5 — phần còn lại là 1 quyết định của user rồi code.
+
+## 2026-11-28T07:12:00Z | chat-summary | score: 6
+
+**Request:** Chọn phép so cho điều kiện fitness (AskQuestion): `abs(fitness) > limit` hay `fitness > limit` (có dấu).
+
+**Outcome:** User chọn **`abs(fitness) > limit`** (giữ `abs` cho cả sharpe và fitness) — nhất quán với quy ước "độ lớn của tín hiệu" của dự án. Hệ quả được chấp nhận có ý thức: file ứng viên mode `regular` giữ `akRr791v` (alpha mà platform FAIL 8 check) ⇒ cột `reason` của dòng ứng viên **bắt buộc** phải ghi 3 check miễn phí của platform. Điểm 1–4 của blueprint đã duyệt ở lượt trước, nay đủ điều kiện code.
+
+**Files touched:** Diary/methodology.md, Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 6 — mọi quyết định đã chốt, còn lại là triển khai.
+
+## 2026-11-28T07:54:24Z | chat-summary | score: 8
+
+**Request:** "relogin trước rồi mới code, dể có thể test online và offline. đổi với test online để nghi bạn lục lại các alpha thỏa điều kiện để test thử VÌ NẾU RANDOM ALPHA BÂY GIỜ RẤT KHÓ ĐỂ KIẾM ĐƯỢC ALPHA PHÙ HỢP. CHÚNG TA CẦN CÁCH ĐỂ XÁC NHẬN HÀNH VI CỦA SYSTEM ĐAG ĐÚNG"
+
+**Outcome:** Relogin thành công (session cache còn ~12 700 s). Bổ sung gate 3 phép cho mode `regular`/`theme-regular` (fitness + dải turnover, ngưỡng đọc từ `is.checks[].limit`), Guard 0 `fitness is None` → `fitness_unmeasured` đặt TRƯỚC phép sharpe, và ghi 3 check miễn phí + cảnh báo `LOW_FITNESS=FAIL` vào cột `reason` của dòng ứng viên. Offline: `tests/test_platform_gate.py` (18 test) + full suite **686 passed, 1 skipped**. Online: `scripts/online_gate_check.py` replay 7 alpha thật trên platform × 2 mode = **14/14 pass**.
+
+**Files touched:**
+Functions/constants.py
+Functions/submit/dispatcher.py
+Functions/testing/mock_brain.py
+main.py
+tests/conftest.py
+tests/test_platform_gate.py
+scripts/online_gate_check.py
+Docs/research/methodology/candidate-gate.md
+Docs/README.md
+Docs/platform/ace-simulation.md
+
+**Open questions:** Chưa có cách nào xác nhận `abs(fitness)` của dự án khớp phán quyết platform — đã biết là **không** khớp (platform so có dấu, 691/691 check `LOW_FITNESS` trên archive nhất quán với phép so có dấu). Đã ghi cảnh báo vào `reason` thay vì đổi quyết định đã chốt.
+
+**Sentiment:** 8 — đây là bước xác nhận hành vi quan trọng nhất của session: offline chỉ chứng minh code rẽ đúng nhánh, còn online replay mới chứng minh các `limit` đọc từ payload là đúng `limit` của platform.
+
+## 2026-11-28T07:57:30Z | chat-summary | score: 6
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." (thông báo các task nền đã xong: relogin, quét alpha, full suite)
+
+**Outcome:** Các task nền đã xong trước đó: relogin thành công, quét 1050 alpha tài khoản tìm được 13 alpha vượt ngưỡng sharpe (3 POTENTIAL, 3 FIT-FAIL, 4 TO-OOB), full suite 686 passed / 1 skipped. Follow-up: bổ sung 3 alpha mới vào bộ online replay (`gJrOaM7M`, `2r5xoKQw`, `VkNLLNrY`) → **20/20 pass**. `gJrOaM7M` là ca duy nhất mà platform cũng PASS cả 3 check; `2r5xoKQw` có `LOW_FITNESS=WARNING` (không phải FAIL); `VkNLLNrY` là bản mirror dấu âm của nó.
+
+**Files touched:**
+scripts/online_gate_check.py
+Docs/research/methodology/candidate-gate.md
+
+**Open questions:** none
+
+**Sentiment:** 6 — phần mở rộng bộ kiểm chứng, không có quyết định khoa học mới.
+
+## 2026-11-28T09:24:00Z | chat-summary | score: 7
+
+**Request:** "Brainstorm cac test online de test he thong trong khi session con song... thong ke tat ca khong sua cho toi ve sua" — chay moi probe online/offline tren session BRAIN con song (~2h), tim bug, KHONG sua code.
+
+**Outcome:** Chay 12 probe (live POST /simulations, OPTIONS schema, quet 1100 alpha account, replay gate) + 1 run that (4 alpha). Tim 7 bug cu the, doc day du trong chat. Khong sua file nguon. Full suite: 686 passed, 1 skipped.
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+Diary/code-technique.md
+Diary/methodology.md
+
+**Open questions:** 7 bug de user quyet dinh thu tu sua.
+
+**Sentiment:** 7 — vong audit online co bang chung, khong doi hanh vi he thong.
+
+## 2026-11-28T09:27:30Z | chat-summary | score: 7
+
+**Request:** "Briefly inform the user about the task result and perform any follow-up actions (if needed)." — task `Wait loosness probe` (284684) hoan tat, phan buoc cuoi cua vong audit online.
+
+**Outcome:** Probe gate-looseness cuoi cung chot duoc so lieu cuoi cho 5 ung vien `regular` cua project tren tai khoan: platform FAIL 4/5 tren `LOW_2Y_SHARPE`, 3/5 tren `LOW_SUB_UNIVERSE_SHARPE`, 2/5 tren `CONCENTRATED_WEIGHT` va `LOW_RETURNS`; `CLUSTER_TEST` WARNING 4 + ERROR 1. Hai phat hien moi lam thay doi danh gia cua bao cao: (1) het 1100 alpha quet, khong co alpha nao co `|fitness|` bang dung `limit` turnover bang dung `limit` → Bug 5 (chenh bien `>` vs `>=`) la **latent**, chua quan sat duoc tren du lieu thuc; (2) `GET /users/self/alphas` tu choi `offset > 1000` bang HTTP 400 → tran do phu `check` co truc tuyen. 58/59 request tra HTTP 429 `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` trong probe AMR — day la **hang doi dung**, khong phai loi cau hinh.
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+Diary/code-technique.md
+Diary/methodology.md
+
+**Open questions:** nen uu tien sua theo thu tu nao (bug 1 + 6 cho POST error handling truoc, hay bug 2 + 3 cho bao cao/CSV truoc).
+
+**Sentiment:** 7 — hai phat hien tren lam thay doi thang do cua 2 bug, nen bao cao phai dung chung nhip voi bang chung.
+
+## 2026-11-28T14:25:11Z | chat-summary | score: 7
+
+**Request:** "đề xuất hưởng sửa an toàn cho các bug" rồi "nếu tôi yêu cầu cả 6 bước thì sao ? chưa code" — lập kế hoạch sửa 6 bug, CHƯA code.
+
+**Outcome:** Đọc lại code của cả 6 bug (không sửa). Đề xuất 6 bước theo thứ tự rẻ→đắt: (6) retry 400/429 trong `brain_api.post_simulation`; (4) `timeout` cho `poll_simulation(once=True)` ở `dispatcher.py:421,485`; (3) migrate CSV 22→24 cột theo TÊN cột trong `result_store._append`; (2) lọc `simulated_at >= session_start` trong `main.py::run_summary`; (7) sửa nhãn summary; (1) bảng neutralization theo region (cần đo `OPTIONS /simulations` trước). Nêu rõ 2 quyết định còn mở: cách migrate CSV, và cách xử lý alpha đã hỏng trong file cũ.
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+Diary/code-technique.md
+Diary/methodology.md
+
+**Open questions:** (a) session BRAIN đã chết (probe GET trả 429 "API rate limit exceeded", OPTIONS trả 401) → **bước 1 bị chặn** cho tới lần login kế; (b) bảng neutralization theo region chưa có trong repo, phải đo mới sửa được; (c) `results/` không nằm trong git (`.gitignore:21`) nên migrate CSV cần backup thủ công.
+
+**Sentiment:** 7 — kế hoạch có thứ tự và rủi ro, chưa đụng code; blocker session đã được nêu thay vì giấu.
+
+## 2026-11-28T14:29:49Z | chat-summary | score: 4
+
+**Request:** "Briefly inform the user about the task result" — 2 task nền (probe OPTIONS 284685 bị abort, wait-check 284686).
+
+**Outcome:** Task 284685 (đọc OPTIONS /simulations) bị **abort** sau khi treo ~100s: `get_session()` thấy token hết hạn nên gọi `/authentication`, và vòng chờ **persona** (biometric) mở ra — không có ai bấm link nên nó hết giờ. Task 284686 chỉ là lệnh chờ, không có output riêng. Xác nhận lại bằng probe không dùng `get_session()`: `OPTIONS /simulations` → **HTTP 401** "Incorrect authentication credentials" (còn `GET /users/self/alphas` → 429 "API rate limit exceeded", tức là account đang bị throttle chứ không phải chỉ token hết hạn).
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+
+**Open questions:** cần user đăng nhập lại (persona) để bước 6 (đo bảng neutralization theo region) làm được; 5 bước còn lại không cần session.
+
+**Sentiment:** 4 — breadcrumb: xác nhận blocker cụ thể bằng bằng chứng HTTP, không phải suy đoán.
+
+## 2026-11-28T14:30:14Z | chat-summary | score: 2
+
+**Request:** "Briefly inform the user about the task result" — 4 task nền còn lại (284687 retry session, 284688/284691 đọc output, 284689 OPTIONS retry).
+
+**Outcome:** Cả 4 task đều là lệnh chờ/đọc lại output của các probe đã nêu ở message trước: 3 lần `GET /users/self/alphas` đều trả 429 `API rate limit exceeded`, và `OPTIONS /simulations` sau khi nghỉ 90s vẫn trả **401**. Không có phát hiện mới ngoài blocker đã báo.
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+
+**Open questions:** vẫn chờ user chốt (a) cách migrate CSV 22→24 cột, (b) cách xử lý neutralization theo region, (c) `session_start=None` có lọc timestamp không.
+
+**Sentiment:** 2 — breadcrumb thuần, không có hành vi hệ thống nào đổi.
+
+## 2026-11-28T14:30:37Z | chat-summary | score: 1
+
+**Request:** "Briefly inform the user about the task result" — task 284690 (đọc output OPTIONS retry).
+
+**Outcome:** Task 284690 chỉ là lệnh đọc lại file output của probe 284689, không có output mới: kết quả vẫn là `OPTIONS /simulations -> 401 "Incorrect authentication credentials"`. Không có phát hiện mới.
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+
+**Open questions:** vẫn chờ user đăng nhập lại (persona) và chốt 3 câu (a) migrate CSV, (b) neutralization theo region, (c) `session_start=None`.
+
+**Sentiment:** 1 — breadcrumb tối thiểu, task chỉ đọc log.
+
+## 2026-11-28T14:39:00Z | chat-summary | score: 8
+
+**Request:** "đăng nhập lại trước đã" + "đã đăng nhập xong bây giờ tôi sẽ xóa content trong results. bạn hãy đừng dựa vào heuristic để phân tích".
+
+**Outcome:** Đăng nhập lại thành công (persona bấm qua browser, `SESSION_OK`, token hạn 14312s). Đo bảng neutralization theo region từ `OPTIONS /simulations` và **xác nhận bằng POST thật**: chỉ `AMR` từ chối 5 mode (`CROWDING`, `FAST`, `REVERSION_AND_MOMENTUM`, `SLOW`, `SLOW_AND_FAST`), 10 region kia nhận đủ 11; `GLB`/`EUR`/`ASI` nhận thêm `COUNTRY`. Phát hiện `Docs/platform/ace-simulation.md` §9.1.1 khẳng định sai ("11 giá trị chung của mọi region") — tài liệu phải sửa. Sửa payload probe (`regular` phải là **string** FASTEXPR, không phải object) sau khi 400 "Not a valid string."
+
+**Files touched:**
+`.brain/session.json` (do `get_session()` ghi lại)
+`Diary/conversation-log.md` (entry nay)
+`Diary/methodology.md` (bảng neutralization + lý do)
+
+**Open questions:** (1) user sẽ xóa content trong `results/` ⇒ **mọi phân tích dựa trên file kết quả cũ mất hiệu lực**; (2) còn chờ chốt (a) migrate CSV, (b) cách sửa neutralization, (c) `session_start=None`.
+
+**Sentiment:** 8 — đo được bảng và kiểm chứng bằng hành vi thật; đồng thời phát hiện một tuyên bố sai trong tài liệu platform.
+
+## 2026-11-28T14:39:57Z | chat-summary | score: 2
+
+**Request:** "Briefly inform the user about the task result" — task 284692 (đăng nhập lại qua persona).
+
+**Outcome:** Task 284692 exit code 0 sau 132s, in `SESSION_OK` — đăng nhập thành công. Không có phát hiện mới; kết quả này đã được xử lý ở entry 14:39:00Z (đo bảng neutralization theo region).
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+
+**Open questions:** vẫn chờ user chốt (a) cách xử lý CSV (bỏ bước 3 hay migrate), (b) cách sửa neutralization theo region, (c) `session_start=None` có lọc timestamp không.
+
+**Sentiment:** 2 — breadcrumb xác nhận trạng thái, không có hành vi hệ thống nào đổi.
+
+## 2026-11-28T15:07:23Z | chat-summary | score: 7
+
+**Request:** "theo khuyến nghị của bạn" — áp dụng kế hoạch sửa 5 bug đã được duyệt (bỏ bước migrate CSV vì `results/` đang được xóa).
+
+**Outcome:** Sửa xong cả 5 bug, test suite xanh (696 passed, 1 skipped). (6) `brain_api.post_simulation` không retry 4xx vĩnh viễn và không ngủ 60 s ở attempt 429 cuối; (4) `dispatcher._run_poll`/`_recover_inflight` truyền `timeout=SUBMIT_POLL_TIMEOUT_SECONDS`; (2) `main.run_summary` lọc dòng có `simulated_at < session_start`; (7) nhãn console bỏ `(potential)`/`(failed)`; (1) `_draw_neutralization(scope)` lọc theo region — AMR chỉ rút trong 6 mode hợp lệ, các region khác giữ đủ 11. Xác minh live: cả 6 mode AMR trả HTTP 201 sau khi sửa.
+
+**Files touched:**
+`Functions/submit/brain_api.py`
+`Functions/submit/dispatcher.py`
+`Functions/generation/expression_builder.py`
+`Functions/testing/mock_brain.py` (thêm mode `http_400`, `http_429_concurrent`)
+`main.py`
+`tests/test_main_display.py`
+`tests/test_knob_taxonomy.py`
+`tests/test_bug_fixes_2026_11_28.py` (mới, 8 test hồi quy)
+`Docs/platform/ace-simulation.md` §9.1.2
+`Docs/platform/all-operators.md` (bảng setting)
+
+**Open questions:** (1) số liệu AMR trước/sau 2026-11-28 không so sánh trực tiếp (phân bổ neutralization đổi) — cần khai trong báo cáo; (2) `results/` còn đang chờ user xóa.
+
+**Sentiment:** 7 — năm lỗi có bằng chứng đo đều đã được sửa và khoá lại bằng test; thay đổi duy nhất có ảnh hưởng khoa học là phân bổ neutralization của AMR.
+
+## 2026-11-28T15:08:30Z | chat-summary | score: 2
+
+**Request:** "Briefly inform the user about the task result" — task 284693 (full test suite sau khi sửa bug 6).
+
+**Outcome:** Task 284693 exit code 0: `686 passed, 1 skipped` trong 240 s — suite xanh ngay sau bản sửa đầu tiên (4xx không retry, 429 không ngủ ở attempt cuối). Kết quả này đã bị supersede: lần chạy cuối (sau cả 5 bug + 10 test mới) là `696 passed, 1 skipped`.
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+
+**Open questions:** không có.
+
+**Sentiment:** 2 — breadcrumb xác nhận trạng thái; không có hành vi hệ thống nào đổi.
+
+## 2026-11-28T15:55:00Z | chat-summary | score: 5
+
+**Request:** "tất cả các bug đã fix hết chưa" — kiểm lại trạng thái 7 bug của vòng audit online 2026-11-28.
+
+**Outcome:** Đối chiếu lại từng bug với CODE HIỆN TẠI (không dựa vào diary cũ): Bug 1 (lọc neutralization theo region) — đã sửa, `NEUTRALIZATIONS_BY_REGION` tồn tại và `_draw_neutralization(scope)` dùng nó; Bug 2 (lọc `simulated_at >= session_start`) — đã sửa ở `main.py:320-328`; Bug 4 (timeout cho `poll_simulation(once=True)`) — đã sửa ở `dispatcher.py:421,486`; Bug 6 (4xx không retry, 429 không ngủ ở attempt cuối) — đã sửa ở `brain_api.py:104-111`; Bug 7 (nhãn summary) — đã sửa ở `main.py:357-358`. Bug 3 (CSV 22 vs 24 cột) **chưa sửa** nhưng hiện **không còn là bug**: `results/` đã được user xóa và chỉ file 24 cột mới được tạo — kiểm bằng script đọc header mọi file CSV trong `results/` (0 file lệch cột, 0 dòng ragged). Bug 5 (biên `>` vs `>=`) là **latent**, chủ động không sửa. Chạy lại full suite: **696 passed, 1 skipped** trong 239 s.
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+
+**Open questions:** Bug 6 còn một nửa chưa làm: 429 hết số lần retry vẫn bị ghi `simulation_error` thay vì được xếp lại vào hàng đợi (29 dòng 429 trong `results/2026-11-26/total_fail_alphas.csv` là bằng chứng). Phần đã sửa chỉ là bỏ 60 s ngủ vô ích ở attempt cuối.
+
+**Sentiment:** 5 — kiểm lại là bước cần thiết, và nó cho ra một câu trả lời không phải "100% xong" mà là "5/7 đã xong, 1 tự biến mất, 1 còn nửa".
+
+## 2026-11-28T16:08:00Z | chat-summary | score: 3
+
+**Request:** "eli5 cho tôi 2 việc" — giải thích hai việc còn lại (re-queue 429, và khai báo gate lỏng hơn platform) bằng ngôn ngữ đơn giản, không code.
+
+**Outcome:** Giải thích bằng ẩn dụ "quầy cửa sổ 8 chỗ" (giới hạn concurrency của platform) cho việc 1, và "bài thi 4 trong 29 câu" cho việc 2. Không sửa code, không tạo file mới. Đọc lại `dispatcher.py` (`queue_normal`/`poll_queue`/`_take`, nhánh 429 ở `_run_slot`) và `Docs/research/methodology/candidate-gate.md` §6 để mô tả đúng hành vi hiện tại.
+
+**Files touched:**
+Diary/conversation-log.md (entry nay)
+
+**Open questions:** Cả hai vẫn chờ user chọn: (1) re-queue 429 có làm dài run không (alpha bị throttle sẽ chờ slot, có thể vượt deadline của run); (2) `candidate-gate.md` §6 đã nói 3 check miễn phí nhưng chưa nêu số liệu "4/5 ứng viên regular FAIL platform".
+
+**Sentiment:** 3 — lượt giải thích, không có quyết định khoa học mới.

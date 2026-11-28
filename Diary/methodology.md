@@ -4889,3 +4889,218 @@ Hệ quả về GROUP: chỉ **8 dataset** mang GROUP field (`pv30, pv1, pv13, p
 **Phạm vi giữa các mode:** `unique_data_fields` là thuộc tính của **expression**, nên nó được tính cho **mọi** mode và nằm trong profile của mọi alpha. Nhưng chỉ mode `theme` **dùng** nó: `dispatcher._pp_shape_violation` có `if self.mode != "theme": return None`, nên `regular` và `theme-regular` **không** có điều kiện hình dạng. Con số cũng **không** đi vào CSV (`METRICS_CSV_COLUMNS` chỉ có `operator_count` và `operator_count_effective`), nên nó không đọc được trong file của run nào — kể cả run `theme`. Đo thật trên catalog cache (USA_1_TOP500, 40 draw n=3 mỗi mode): `regular` (limit 14) → histogram {2: 11, 3: 29}, `theme-regular` (limit 14) → {2: 11, 3: 29}, `theme` (limit 8) → {2: 6, 3: 34}; **không mode nào vượt 3**, và cả ba mode đều không dùng gate.
 
 **Sentiment:** 8 — đảo chiều một quyết định đã có số đo, kèm phép kiểm bằng catalog thật (82 file) chứng minh builtin grouping field không bao giờ là lá; và phát hiện quan trọng rằng gate field vốn đã là hệ quả tất yếu của budget 8.
+
+## 2026-11-28T04:02:22Z | methodology | score: 9
+
+**Decision:** (chưa chốt — red-team) Trong 5 điều kiện người dùng đề xuất cho mode `regular` / `theme-regular`, **4 điều kiện là bản sao của check mà platform đã trả sẵn** trong `is.checks[]` (`LOW_SHARPE`, `LOW_FITNESS`, `LOW_TURNOVER`, `HIGH_TURNOVER`), mỗi cái mang `limit` và `result` riêng. Điều kiện thứ 5 (`prod_correlation < 0.7`) là cái duy nhất **không** có trong payload của `GET /alphas/{id}`.
+
+**Alternatives considered:**
+- **Viết lại 4 điều kiện bằng metric thô + ngưỡng cứng của người dùng** (`abs(fitness) > 1.0`, `0.01 < turnover < 0.7`) — **bác bỏ**: đo trên 704 alpha, cách này **lệch với phán quyết của platform** ở 2 trục độc lập: (i) dấu của fitness (platform so có dấu; `abs()` biến 296 alpha đang thua thành "đạt"), (ii) ngưỡng fitness theo delay (platform dùng 1.5 ở delay 0, 1.0 ở delay 1 — ngưỡng cứng 1.0 **nới** ở delay 0). Biên turnover cũng lệch: platform inclusive, đề xuất exclusive.
+- **Dùng `is.checks[]` làm nguồn ngưỡng** (`LOW_FITNESS.limit`, `LOW_TURNOVER.limit`, `HIGH_TURNOVER.limit`) — **chọn**: ngưỡng đến từ chính platform, tự điều chỉnh theo delay và region (archive: `HIGH_TURNOVER.limit = 0.4` ở IND, `0.7` ở region khác; `LOW_FITNESS.limit = 1.0` d1 / `1.5` d0).
+- **Giữ `abs()`** như luật của dự án — **cần user chốt**: luật `abs(sharpe)` có tiền lệ (`const.sharpe_threshold` so `abs(sharpe)`), nhưng áp `abs()` lên fitness là **đảo chiều** ý nghĩa "alpha này đang thua". Đo: 692 alpha có cả hai metric, **0** alpha có `fitness` và `sharpe` trái dấu nhau ⇒ `abs(fitness)` và `abs(sharpe)` luôn cùng dấu, tức `abs(fitness) > 1.0` **tương đương** "alpha có |sharpe| đủ lớn VÀ fitness cùng dấu".
+
+**Rationale:** `is.checks[]` là phán quyết của chính platform về alpha đó, tính trên đúng universe/delay/settings mà alpha được đo. Viết lại bằng metric thô + ngưỡng cứng là **đo lại thứ đã có sẵn**, và làm sai ở các case có dấu và ở ngưỡng theo delay. Quy tắc đã được dùng xuyên suốt dự án: `const.MODE_SHARPE_THRESHOLDS` đọc thẳng từ `limit` trong `is.checks[]` (xem `Docs/platform/ace-simulation.md` §10) — cùng nguyên tắc, mở rộng sang fitness và turnover.
+
+**Impact on reported results:** Funnel trên 704 alpha (đo 2026-11-28, `results/*/alphas/*.json` + `results/*/total_*.csv`):
+
+| mode | A có metrics | B qua ngưỡng sharpe | C + `abs(fitness)>1.0` | D + band turnover | E + ngưỡng platform | F + band platform | G + sạch weight/sub-univ/ladder |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `regular` | 38 | 2 | 1 | 1 | 1 | 1 | **0** |
+| `theme-regular` | 227 | **0** | 0 | 0 | 0 | 0 | **0** |
+| `theme` | 439 | 14 | 9 | 6 | 7 | 4 | **1** |
+
+Ba phát hiện có tác động đến con số báo cáo:
+1. **`theme-regular` không có alpha nào qua ngưỡng sharpe** (0/227) — vì mode này dùng ngưỡng **Regular** (2.69 d0 / 1.58 d1) chứ không phải 1.0. Thêm 4 điều kiện không làm thay đổi con số này.
+2. **`abs(fitness)` nới 2× so với ngưỡng platform**: C (theo đề xuất) = 9 ở `theme` so với E (theo platform) = 7. Lý do: `abs()` + ngưỡng cứng 1.0 ở delay 0 (platform dùng 1.5).
+3. **Không alpha nào sạch hoàn toàn**: chỉ **1/704** alpha (`9qGZddM1`, USA delay 1) không FAIL bất kỳ check cứng nào (`CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `IS_LADDER_SHARPE`, `LOW_2Y_SHARPE`). Ở `regular`, số này là **0**.
+
+**Rủi ro đo đạc (cần user chốt trước khi code):**
+- **Điều kiện 1 không kiểm được trong pipeline hiện tại.** `PROD_CORRELATION` PENDING ở **704/704** alpha ⇒ `prod_correlation` không có trong `GET /alphas/{id}`. Muốn có nó phải gọi thêm `GET /alphas/{id}/correlations/prod` (reference `ACE_API__Gold_/ace_lib.py:530`), tức **+1 request/alpha** và một payload khác (bin theo correlation, lấy `max` của bin `alphas > 0`). Ước lượng: 704 alpha × 1 request ≈ 704 request, cộng vào 704 `POST /simulations` + 704 `GET /alphas` hiện có.
+- **Nghĩa của điều kiện 1 phải chốt.** Đọc theo nghĩa đen (`operator > 8` **OR** `prod_corr < 0.7`) thì alpha có `operatorCount ≤ 8` — tức **đúng** hình dạng Power Pool — lại **không** thoát điều kiện 1 (trừ khi prod_corr < 0.7). Đọc theo nghĩa "điều kiện route" (`operator > 8` ⇒ không phải PP ⇒ phải qua prod_corr; `operator ≤ 8` ⇒ có thể là PP) thì điều kiện là **AND** với prod_corr cho alpha có shape PP. Hai cách đọc cho kết quả khác nhau, và cách thứ hai cũng cần prod_corr thật.
+- **Điều kiện 1 có thể vô nghĩa với mode `regular`/`theme-regular`:** trong `BRAIN_Consultant_Alpha_Validity.md` §1, route Regular có "Operator count: Không có giới hạn PP" ⇒ `operator > 8` không phải tiêu chí loại của route Regular. Nó chỉ có nghĩa như **cầu nối**: "alpha này không phải PP → phải đạt prod_corr".
+- **Ngưỡng 8 của `operator > 8` là ngưỡng Power Pool**, không phải ngưỡng Regular. Với mode `regular`, ngân sách operator thực tế của dự án là **14** (`main.py:739`), nên `operator > 8` loại alpha ở mức 9–14 — tức một ngưỡng **không có ý nghĩa** với route Regular.
+- **Biên `operator > 8` nên dùng ngưỡng nào?** Archive: dùng `operatorCount` của platform (khớp `ExpressionBuilder.operator_count(code)` **704/704** — đã verify) cho 185/704 alpha `> 8`. Nếu dùng `operator_count_effective` (bỏ `ts_backfill`/`group_backfill`) thì **4 alpha** đổi verdict (platform 9 → effective 8). Với mode `theme`, budget 8 đã ép lúc sinh nên `pp_shape_violation` loại trước; với `regular`/`theme-regular` (budget 14) thì con số này có thật sự phân biệt.
+
+**Sentiment:** 9 — 4/5 điều kiện là bản sao của payload có sẵn; `abs(fitness)` đảo chiều ý nghĩa; `prod_correlation` không lấy được từ endpoint hiện tại; và con số 1/704 cho thấy route Regular thực tế còn chặn nhiều hơn 4 điều kiện này.
+
+## 2026-11-28T06:30:28Z | methodology | score: 8
+
+**Decision:** Gate ứng viên của mode `regular` và `theme-regular` là **3 điều kiện do dự án tự kiểm**, không gọi `GET /alphas/{id}/check` của platform:
+1. `abs(sharpe) >= limit` (limit đọc từ `is.checks[LOW_SHARPE].limit`)
+2. `abs(fitness) > limit` (limit đọc từ `is.checks[LOW_FITNESS].limit`)
+3. `0.01 < turnover < limit` (limit đọc từ `is.checks[HIGH_TURNOVER].limit`)
+
+Cả ba đều đạt → `potential`; sai một → `fail_alphas` với outcome riêng.
+
+**Alternatives considered:**
+- Gọi `/alphas/{id}/check` để lấy `SELF_CORRELATION`/`PROD_CORRELATION` — rejected: endpoint đắt (thang retry riêng, body rỗng lúc check chưa tính xong), `PENDING` ở 704/704 alpha trong archive ⇒ có thể ra 0 ứng viên vĩnh viễn, và ngoại lệ correlation (§2.1 consultant) cần dữ liệu mà `/check` không trả. Operator vẫn phải mở web để tinh chỉnh, nên verdict cuối nằm ở UI chứ không ở pipeline.
+- Dùng `result` của check thay vì tự so số — rejected (cho mode `regular`: 1 → 0 ứng viên): `LOW_FITNESS` của platform so **có dấu**, nên alpha âm luôn FAIL; quy ước `abs()` của dự án là "độ lớn của tín hiệu", không phải "hướng đặt cược".
+- Hardcode ngưỡng 1.0 (fitness) và 0.7 (turnover) — rejected: `HIGH_TURNOVER.limit` là **0.4 ở IND** (4/704 alpha), `LOW_FITNESS.limit` là 1.5 ở delay 0. Hardcode sai ở chính các region mà mode `regular` chạy (mode này chạy **mọi** region).
+
+**Rationale:** `is.checks[]` đã nằm sẵn trong payload `GET /alphas/{id}` mà `fetch_alpha` đã tải và `result_store` đã lưu xuống `results/*/alphas/{id}.json` ⇒ 3 điều kiện tốn **0 request thêm**. Ngưỡng đọc từ `limit` của payload là phán quyết của chính platform, đo trên đúng (region, delay, universe) của alpha đó. Phép so (`>=` cho sharpe, `>` cho fitness, strict cho turnover) là quy ước của dự án và được ghi rõ trong code.
+
+**Impact on reported results:** Funnel đo 2026-11-28 trên 704 alpha archive:
+
+| mode | A qua sharpe | + fitness | + turnover | (platform `result` thay vì tự so) |
+|---|---:|---:|---:|---:|
+| `regular` | 2 | 1 | **1** | 0 |
+| `theme-regular` | 0 | 0 | **0** | 0 |
+| `theme` | 14 | 14 | 14 (không đổi) | 1 |
+
+Ba hệ quả phải nói ra trong báo cáo: (1) ứng viên duy nhất của mode `regular` là `akRr791v` — CHN delay 1, **sharpe −2.39, fitness −2.46**, và platform đánh FAIL cả `LOW_SHARPE`/`LOW_FITNESS`; (2) mode `theme-regular` cho **0 ứng viên** trên toàn bộ archive (227 alpha, `|sharpe|` tối đa 1.41 so với ngưỡng 2.69 ở delay 0) ⇒ mode này về cơ bản không sinh ra ứng viên với ngưỡng Regular; (3) cột `outcome=potential` **không còn mang nghĩa "Regular-valid"** — nó nghĩa là "đạt 3 bộ lọc của dự án", còn `CONCENTRATED_WEIGHT`/`LOW_SUB_UNIVERSE_SHARPE`/`IS_LADDER_SHARPE`/`LOW_2Y_SHARPE` vẫn có thể FAIL.
+
+**Sentiment:** 8 — bỏ `/check` là quyết định có cơ sở (0 request, tránh PENDING vô hạn, verdict cuối ở UI), nhưng nó làm thay đổi **định nghĩa** của file ứng viên và đưa 1 alpha âm vào danh sách mà operator sẽ phải mở ra rồi đóng lại.
+
+
+## 2026-11-28T07:04:39Z | methodology | score: 7
+
+**Decision:** Tách outcome `fitness_unmeasured` khỏi `simulation_error`, và ghi 3 check miễn phí của platform (`CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `IS_LADDER_SHARPE`/`LOW_2Y_SHARPE`) vào cột `reason` của dòng ứng viên — **không** đưa chúng vào gate.
+
+**Alternatives considered:**
+- Dùng lại `measurement_error` cho alpha có `fitness=None` — rejected: `measurement_error` là lỗi **hệ thống** của lần đo (HTTP không trả / body không phải JSON / poll timeout), còn `fitness=None` là **platform đã trả kết quả** và nói thẳng là không đo được (`LOW_FITNESS=ERROR`). Gộp chung làm người đọc tưởng cần đo lại.
+- Đưa 3 check miễn phí vào gate — rejected (đo được): chỉ 1/704 alpha sạch mọi check cứng ⇒ `regular` từ 1 → 0 ứng viên. Gate cứng 3 điều kiện là **screening của dự án**; các check còn lại là phán quyết của platform mà operator đọc trên web.
+- Không ghi gì vào `reason` — rejected: ứng viên duy nhất (`akRr791v`) FAIL 8 check của platform; đọc `reason` mới biết ngay cần xem gì khi mở web tinh chỉnh.
+
+**Rationale:** Đo trên 704 alpha archive (2026-11-28): 12 alpha có `fitness=None` và **toàn bộ metric bằng 0** (`pnl=0, bookSize=0, longCount=0, shortCount=0`) ⇒ platform không tạo ra position nào; cả 12 đều `LOW_SHARPE=FAIL, LOW_FITNESS=ERROR, LOW_TURNOVER=FAIL` ⇒ không alpha nào có sharpe ≥ ngưỡng mode, nên nhánh `fitness_unmeasured` là nhánh **an toàn** (không đổi kết quả đo được hôm nay) nhưng tránh `TypeError` khi `abs(None)`. Ba check miễn phí đã nằm sẵn trong `is.checks[]` ⇒ 0 request thêm.
+
+**Impact on reported results:** Funnel `regular` trên archive: 33 `sharpe_below_threshold` + 3 `fitness_unmeasured` + 1 `fitness_below_threshold` + **1 `potential`** (`akRr791v`). `theme-regular`: 225 `sharpe_below_threshold` + 2 `fitness_unmeasured` + 0 ứng viên. Mode `theme` không đổi (14 ứng viên). Cột `reason` của ứng viên nay mang 3 kết quả check platform ⇒ người đọc không phải mở JSON payload.
+
+**Sentiment:** 7 — ảnh hưởng trực tiếp tới danh sách ứng viên mà operator sẽ mở; nhưng mọi quyết định đều có số đo kèm theo.
+
+## 2026-11-28T07:09:58Z | methodology | score: 7
+
+**Decision:** Ghi nhận `abs(fitness)` vs `fitness > limit` (có dấu) là **hai phép so khác nhau**, không phải cùng một thứ qua `abs()` — và chúng khác nhau đúng **1 alpha** trên toàn archive (`akRr791v`, CHN d1, sharpe −2.39 / fitness −2.46). Chưa chốt; user còn treo.
+
+**Alternatives considered:**
+- Không coi `abs()` là "chỉ là quy ước tương đương" — rejected: đo được. `fitness = sharpe × sqrt(|returns| / max(turnover, 0.125))` ⇒ fitness **mang đúng dấu của sharpe**: 442/442 alpha mẫu (|fitness| ≥ 0.05) giữ đúng dấu, sai số trung vị 1.0%, p95 6.0%. 61 alpha "khác dấu" trong 692 chỉ là sharpe/fitness ≈ 0 (`fitness = -0.0`). Vậy nên `abs(fitness) > L` **không** tương đương `fitness > L`: với alpha âm, platform FAIL cả hai, còn `abs()` thì PASS.
+- Suy ra từ `fitness = sharpe × sqrt(...)` rằng điều kiện fitness là **thừa** so với sharpe — rejected: hằng số nhân `sqrt(|returns|/max(to,0.125))` thay đổi theo alpha, không phải hằng; `akRrK2R5` (sharpe 1.58 = đúng ngưỡng GLB d1) có fitness 0.41 < 1.0 ⇒ điều kiện fitness **bắt được** alpha mà điều kiện sharpe không bắt.
+
+**Rationale:** Nếu giữ `abs(fitness)`, danh sách ứng viên của mode `regular` chứa alpha mà platform chắc chắn từ chối (`LOW_SHARPE=FAIL`, `LOW_FITNESS=FAIL`, `LOW_RETURNS=FAIL`, `CONCENTRATED_WEIGHT=FAIL`, `LOW_SUB_UNIVERSE_SHARPE=FAIL`, `LOW_2Y_SHARPE=FAIL`, `LOW_ROBUST_UNIVERSE_SHARPE.WITH_RATIO=FAIL`, `LOW_ROBUST_UNIVERSE_RETURNS=FAIL` — 8 FAIL). Nếu đổi sang có dấu, mode `regular` có **0 ứng viên** trên 704 alpha archive — kết quả đúng, nhưng không còn gì để kiểm chứng gate.
+
+**Impact on reported results:** Bảng funnel trên archive (2026-11-28, 704 alpha):
+
+| phép so | `regular` potential | `theme-regular` potential | `theme` potential |
+|---|---:|---:|---:|
+| `abs(sharpe) >= L` **và** `abs(fitness) > L` | **1** (`akRr791v`) | 0 | 14 (không đổi) |
+| `abs(sharpe) >= L` **và** `fitness > L` (có dấu) | **0** | 0 | 14 (không đổi) |
+
+Mode `theme` không đụng gate mới ⇒ 13/14 ứng viên `theme` có sharpe âm vẫn giữ nguyên. Đây là điểm duy nhất gate mới lệch với platform.
+
+**Sentiment:** 7 — ảnh hưởng trực tiếp tới ý nghĩa của file ứng viên mà operator sẽ mở; dữ liệu đo được và không mơ hồ.
+
+## 2026-11-28T07:12:00Z | methodology | score: 8
+
+**Decision:** Giữ `abs(fitness) > limit` (so theo **độ lớn**) cho mode `regular` / `theme-regular` — quyết định của user, chốt 2026-11-28.
+
+**Alternatives considered:**
+- `fitness > limit` (có dấu, giống platform) — rejected bởi user: làm mode `regular` mất **hết** ứng viên trên toàn archive (0/265), tức không còn dòng nào để kiểm chứng gate có hoạt động. `abs(sharpe)` đã chốt giữ `abs` ⇒ giữ `abs` cho cả hai là **nhất quán**, không phải vô tình.
+- Bỏ điều kiện fitness khỏi gate — rejected: `akRrK2R5` (sharpe 1.58 = **đúng** ngưỡng GLB d1) có fitness 0.41 < 1.0 ⇒ điều kiện fitness bắt được alpha mà điều kiện sharpe không bắt. Hằng số nhân `sqrt(|returns|/max(to,0.125))` thay đổi theo alpha, không phải hằng số.
+
+**Rationale:** Quy ước của dự án là "độ lớn của tín hiệu", không phải "hướng đặt cược": một alpha `sharpe = -2.5` mạnh ngang `+2.5`, và dấu được giữ nguyên trong cột `sharpe` để người đọc tự nhìn. Hệ quả **đã biết và được chấp nhận**: file ứng viên của mode `regular` có thể chứa alpha mà platform đánh FAIL (`akRr791v` — 8 check FAIL). Vì vậy cột `reason` của dòng ứng viên bắt buộc phải ghi kèm kết quả 3 check miễn phí của platform (`CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `IS_LADDER_SHARPE`/`LOW_2Y_SHARPE`) để người đọc thấy ngay từ file mà không phải mở web.
+
+**Impact on reported results:** Funnel trên archive (2026-11-28, 704 alpha): `regular` = 33 `sharpe_below_threshold` + 3 `fitness_unmeasured` + 1 `fitness_below_threshold` + **1 `potential`** (`akRr791v`); `theme-regular` = 225 `sharpe_below_threshold` + 2 `fitness_unmeasured` + **0 potential**; `theme` = 14 potential (không đổi). Khi viết báo cáo, phải nói rõ cột `outcome=potential` nghĩa là "đạt 3 bộ lọc **của dự án**", không phải "Regular-valid" của platform.
+
+**Sentiment:** 8 — đây là quyết định ảnh hưởng trực tiếp tới định nghĩa của file ứng viên; đã được đo và được user chốt có ý thức, không phải mặc định.
+
+## 2026-11-28T07:54:26Z | methodology | score: 8
+
+**Decision:** Chốt **thứ tự nhánh** của gate và **ranh giới biên** của từng phép; ghi lại như một tài liệu methodology riêng (`Docs/research/methodology/candidate-gate.md`).
+
+**Alternatives considered:**
+- Để Guard 0 (`fitness is None`) sau phép sharpe — rejected: alpha không đo được có sharpe 0.0 nên bị gọi nhầm là "alpha tệ", trong khi sự thật là chưa ai đo nó.
+- So biên của turnover **inclusive** (`low <= turnover <= high`) — rejected: đo trên 704 alpha, phán quyết `LOW_TURNOVER`/`HIGH_TURNOVER` của platform nhất quán với phép **strict** (`low < turnover < high`) ở 704/704 alpha, 0 ngoại lệ.
+- So biên của sharpe **exclusive** (`abs(sharpe) > limit`) — rejected: đo 1394 check sharpe trên archive, phán quyết platform nhất quán với `>=` (sai số 12 case đều là alpha có sharpe ÂM, tức platform so CÓ DẮU chứ không phải lỗi biên).
+
+**Rationale:** Ba phép của route Regular lấy từ BRAIN Consultant mục 1. Ngưỡng đọc từ `is.checks[].limit` của payload (region + delay quyết định ngưỡng; riêng cap turnover IND là 0.4). Vì dự án so **độ lớn** còn platform so **có dấu**, 12/1394 check sharpe và 7/691 check fitness trên archive lệch dấu — hệ quả này **đã biết và được chấp nhận**, và nó là lý do cột `reason` của dòng ứng viên phải mang cảnh báo `LOW_FITNESS=FAIL` thay vì im lặng.
+
+**Impact on reported results:** Funnel trên archive (2026-11-28, 704 alpha): `regular` = 33 `sharpe_below_threshold` + 3 `fitness_unmeasured` + 1 `fitness_below_threshold` + **1 `potential`** (`akRr791v`); `theme-regular` = 225 `sharpe_below_threshold` + 2 `fitness_unmeasured` + **0 potential**; `theme` = 14 potential (không đổi). Kiểm chứng online replay 14/14 pass (`scripts/online_gate_check.py`). `outcome=potential` nghĩa là "đạt 3 phép của dự án", **không** phải "Regular-valid" của platform.
+
+**Sentiment:** 8 — tài liệu này là nguồn duy nhất cho gate; reviewer sẽ hỏi về thứ tự nhánh và về việc dự án lệch platform, và cả hai câu trả lời đều đã có sẵn ở đây.
+
+## 2026-11-28T09:24:02Z | methodology | score: 8
+
+**Decision:** Ghi nhan vao methodology rang buoc "do khong sua": mot phong dieu tra online phai tach **phat hien** (co bang chung do) khoi **quyet dinh sua** (can nguoi dung chon). Vong audit nay chi ghi lai, khong dong vao code.
+
+**Alternatives considered:**
+- Sua luon cac bug phat hien (de xong truoc khi user ve) — rejected: user noi ro "khong sua cho toi ve sua"; va Rule 18 §3 cam ghi hanh vi he thong tu du lieu cua run truoc, ngoai ra khi user cho phep.
+- Ghi bao cao bug vao mot file trong `Docs/` — rejected: `Docs/` theo rule 20 chi chua noi dung da chot, co do dac, lai lap. Bug chua duoc sua la **concept** (de xu), va con ca `Docs/research/concept/`. Chua tao file: user chua yeu cau va tao artifact la thuoc Rule 19 §3.
+
+**Rationale:** Phat hien online co bang chung (HTTP status, so alpha quet, xac suat) thi duoc bao cao ngay trong chat, khong can file. Phan "nen sua" can thu tu va phan do co the bien thanh methodology sau khi user chot.
+
+**Impact on reported results:** Khong doi. Nhung phat hien nao chua duoc sua van la hien trang, va phai duoc ghi ro trong bao cao de reviewer khong doc nham rang buoc da duoc chap nhan.
+
+**Sentiment:** 8 — anh huong cach bao cao: mot bug online duoc do la bang chung, nhung quyet dinh sua la cua user, va bao cao phai tach hai thu do.
+
+## 2026-11-28T09:27:50Z | methodology | score: 8
+
+**Decision:** Ghi nhan hanh nghiem do bao cao: phat hien duoc **do duoc** va phat hien **chi co the xay ra** phai tach hai trong bao cao bug; va tran do phu cua mot phep kiem chung online co **truc** (noi ro), khong duoc bao cao nhu day la "toan bo tai khoan".
+
+**Alternatives considered:**
+- Bao cao Bug 5 (chenh bien `>` vs `>=` tren `LOW_FITNESS`/turnover) nhu bug dang xay ra — rejected: tren 1100 alpha quet, 0 case co `|fitness|` bang dung `limit` va 0 case turnover bang dung `limit`; chenh bien chi la **latent**, dung de gan choi ngay o ranh gioi.
+- Bao cao "quet 1100 alpha cua tai khoan" nhu day la toan bo — rejected: platform chan `offset > 1000` bang HTTP 400; con so 1100 la do con dem sai do phu (nhieu alpha trung `dateCreated`). Tran do phu thuc te phai ghi la "1,000 alpha gan nhat theo `-dateCreated`".
+
+**Rationale:** Rule 19 §1 — khong duoc trinh bay mot gioi han cua phep do nhu bang chung toan dien. Voi nghien cuu, phan biet "da thay" voi "co the xay ra" la phan biet giua mot bug duoc bao cao va mot hypothesis; reviewer se hoi "vi sao ban khong dua bang chung vao?" va cau tra loi phai ton tai.
+
+**Impact on reported results:** Khong doi hanh vi he thong. Nhung phan "bug" duoc ha muc uu tien (Bug 5) hoac chuyen sang muc "latent risk" (Bug 5) de khi user chon thu tu sua, muc do uu tien phai phan anh bang chung chu khong phai so luong bug.
+
+**Sentiment:** 8 — quyet dinh nay quyet dinh cach trinh bay bao cao cho reviewer: bao cao co bang chung va co phan biet, tach biet thuc hanh science khoi convention reporting.
+
+## 2026-11-28T14:25:30Z | methodology | score: 8
+
+**Decision:** Chốt thứ tự sửa 6 bug theo nguyên tắc **rẻ trước, đắt sau, và fix đổi-hành-vị-khoa-học sau cùng**; và tách bước 1 (bảng neutralization) thành hai pha: **đo** trước, **code** sau.
+
+**Alternatives considered:**
+- Sửa cả 6 trong một lần — rejected: bước 1 đổi *phân bổ neutralization của AMR*, tức đổi expression sinh ra ⇒ đổi kết quả đo. Gộp nó vào vòng sửa lỗi khiến không tách được "sửa lỗi" và "thay đổi thiết kế", mà reviewer sẽ hỏi cái nào.
+- Lọc neutralization theo region **bằng bảng hardcode trong code** — rejected: bảng phải đến từ `OPTIONS /simulations` (nguồn sự thật của platform), và repo đã có cơ chế snapshot cho scopes (`config/scopes.yaml` + `CatalogBuilder.refresh`) nên bảng neutralization đi cùng đường đó, không phải một list trong source.
+- Không lọc mà **fallback** về `MARKET` khi mode rút ra không hợp lệ — rejected như phương án chính: nó giữ 11 mode trong pool và để "sự may mắn" quyết định; lọc pool theo region là có kiểm chứng (mọi mode còn lại đều được platform chấp nhận ở region đó).
+
+**Rationale:** Thứ tự theo blast radius: (6) và (4) chỉ đổi *thời gian* của một alpha lỗi, không đổi kết quả của alpha thành công; (3) bảo vệ dữ liệu kết quả đã có (và `results/` không có trong git ⇒ không có bản sao); (2) làm console khớp email; (7) cosmetic; (1) là thay đổi khoa học và phải khai báo.
+
+**Impact on reported results:** Bước 1 làm phân bổ neutralization của AMR thay đổi ⇒ alpha của AMR sinh ra khác ⇒ mọi số liệu sau ngày sửa **không so sánh trực tiếp** với số liệu trước đó cho AMR. Phải ghi vào methodology và giữ nguyên cột `mode`/`region` trong CSV để tách được hai thời kỳ.
+
+**Sentiment:** 8 — quyết định này quyết định cả *thứ tự* lẫn *cách báo cáo*, và nó nói rõ cái nào trong 6 bước là sửa lỗi và cái nào là thay đổi thiết kế.
+
+## 2026-11-28T14:38:47Z | methodology | score: 9
+
+**Decision:** Bảng neutralization hợp lệ **theo region** được đo trực tiếp từ `OPTIONS /simulations` (2026-11-28T14:37Z, session đăng nhập lại lúc 14:35Z) và xác nhận lại bằng `POST /simulations` thật. Kết quả: **chỉ `AMR` là ngoại lệ** — nó nhận 7 mode (`COUNTRY, INDUSTRY, MARKET, NONE, SECTOR, STATISTICAL, SUBINDUSTRY`) và từ chối 5 mode (`CROWDING, FAST, REVERSION_AND_MOMENTUM, SLOW, SLOW_AND_FAST`). 10 region còn lại nhận đủ 11 mode; `GLB`, `EUR`, `ASI` nhận thêm `COUNTRY` (12).
+
+**Alternatives considered:**
+- Dùng bảng của `Docs/platform/ace-simulation.md` (khẳng định "11 giá trị chung của mọi region") — rejected: **sai**, và đây là bằng chứng cho Rule 19 §1 (doc là giả thuyết về quá khứ, code và platform mới là sự thật). Tài liệu phải sửa.
+- Suy ra từ `NEUTRALIZATION_WEIGHTS` (tổng 38, 5 mode bị loại = 14/38 = 36.8 %) — rejected: đó là *hệ quả* của bảng đo, không phải bảng.
+- Chỉ sửa AMR, giữ 11 mode cho 10 region kia — đây là hệ quả của chính bảng đo, không phải lựa chọn.
+
+**Rationale:** Bảng đo được, không phải suy đoán. Xác nhận bằng POST thật: AMR `CROWDING` → HTTP 400 "Neutralization CROWDING is not available for instrument type EQUITY, region AMR"; AMR `SLOW_AND_FAST` → HTTP 400 tương tự; AMR `NONE`/`STATISTICAL`/`COUNTRY` → HTTP 201; USA `CROWDING` → 201; GLB `COUNTRY` → 201. Schema và hành vi khớp.
+
+**Impact on reported results:** Sửa theo bảng này làm **phân bổ neutralization của AMR thay đổi** ⇒ alpha AMR sinh ra khác ⇒ số liệu AMR trước/sau ngày sửa **không so sánh trực tiếp**. Với 10 region kia, phân bổ **không đổi** (đủ 11 mode, 11 mode vẫn hợp lệ) ⇒ số liệu của chúng không bị ảnh hưởng. Cột `region` trong CSV cho phép tách hai thời kỳ.
+
+**Sentiment:** 9 — bảng đo được kiểm chứng hai lần (schema + POST thật) nên nó là dữ liệu, không phải giả định; đây là phần khó nhất của 6 bước và nó đã xong.
+
+## 2026-11-28T15:07:23Z | methodology | score: 8
+
+**Decision:** 4xx không phải 429 được coi là **vĩnh viễn** — `post_simulation` trả về ngay, không retry. 429 vẫn retry, nhưng attempt cuối **không ngủ** (không có attempt kế tiếp để chờ). Poll một lần của một simulation luôn có `timeout=SUBMIT_POLL_TIMEOUT_SECONDS` (120 s). Summary của run lọc dòng theo `simulated_at >= session_start` khi có `session_start`. Neutralization lọc theo region theo bảng đo.
+
+**Alternatives considered:**
+- Retry mọi 4xx (hiện trạng) — rejected: 400 là câu trả lời cho *payload này*, payload đó sẽ bị từ chối y hệt lần sau; 2 lần ngủ 30 s là 60 s/run cho một alpha đã chết.
+- Ngủ 429 cuối (hiện trạng) — rejected: sleep để attempt kế tiếp có cơ hội; attempt cuối không có attempt kế tiếp.
+- Lọc summary bằng mốc file (mtime) — rejected: mốc thời gian thật của một alpha là `simulated_at` (lúc POST), và đó cũng là mốc mà `SessionReport` (email) đã dùng từ trước — dùng cùng một mốc là console và email nói cùng một câu.
+- Lọc summary **luôn**, kể cả khi `session_start=None` — rejected: `session_start=None` là "không biết lúc nào run bắt đầu", không phải "chạy từ đầu đời"; lọc theo một mốc bịa ra sẽ âm thầm bỏ dòng hợp lệ.
+
+**Rationale:** Cả ba đều là quyết định về *hành vi quan sát được*, không phải về khoa học của alpha: một alpha thành công có cùng kết quả trước và sau. Điểm mấu chốt là **đồng nhất giữa console và email**: email đã lọc theo `simulated_at` từ trước (`SessionReport.rows`), console thì không — nên hai báo cáo của cùng một run có thể nói hai số khác nhau.
+
+**Impact on reported results:** (1) là bước duy nhất đổi kết quả: phân bổ neutralization của **AMR** thay đổi (5 mode bị loại = 14/38 = 36.8 % trọng số) ⇒ alpha AMR sinh ra khác ⇒ số liệu AMR trước/sau ngày sửa không so sánh trực tiếp. 10 region còn lại không đổi. (2) làm summary của run đúng với email ⇒ các số "alphas processed" đã in trước đây có thể **cao hơn** thực tế; đó là sửa báo cáo, không phải mất alpha (mọi alpha vẫn nằm trong CSV).
+
+**Sentiment:** 8 — bốn quyết định đều thay đổi *số được báo cáo* hoặc *thời gian của run*, và mỗi cái đều có một lý do đo được; giá phải trả duy nhất là số liệu AMR phải tách hai thời kỳ.
+
+## 2026-11-28T15:55:30Z | methodology | score: 6
+
+**Decision:** Báo cáo trạng thái bug bằng **ba nhãn riêng** — "đã sửa", "tự biến mất", "còn nửa" — thay vì "xong / chưa xong". Bug 3 (CSV 22 vs 24 cột) được đánh dấu *tự biến mất* sau khi đo lại: `results/` đã bị xóa và mọi file CSV còn lại đều có header 24 cột, không file nào lệch. Bug 6 được đánh dấu *còn nửa*: đã bỏ 60 s ngủ vô ích ở attempt cuối, nhưng 429 hết số lần retry vẫn ghi `simulation_error` thay vì được xếp lại.
+
+**Alternatives considered:**
+- Báo "5/7 bug đã fix, 2 bug còn lại" — rejected: Bug 3 không còn là bug (không còn file 22 cột trên đĩa), nên đếm nó là "còn lại" là báo cáo sai trạng thái thật.
+- Sửa nốt Bug 6 (re-queue 429) trong lượt trả lời — rejected: user hỏi trạng thái, không yêu cầu sửa thêm; Rule 12 + Rule 19 §2 (hỏi thay vì tự mở nhánh).
+
+**Rationale:** Rule 19 §1 — trạng thái phải đo lại trên code và dữ liệu hiện tại, không lấy từ kế hoạch cũ. Ba nhãn tách biệt giữ "lỗi đã xử lý" với "lỗi không còn tồn tại" với "lỗi còn một phần", và chỉ nhãn cuối mới cần quyết định của user.
+
+**Impact on reported results:** Không đổi hành vi hệ thống. 29 dòng 429 trong `results/2026-11-26/total_fail_alphas.csv` vẫn là bằng chứng rằng một alpha bị throttle sau 3 lần thử vẫn mất; con số này phải được nêu khi báo cáo về ảnh hưởng của việc throttle lên tổng số alpha của một run.
+
+**Sentiment:** 6 — nhãn "còn nửa" quan trọng hơn con số "5/7", vì nó nói đúng phần nào của hành vi vẫn chưa đúng.
