@@ -217,6 +217,24 @@ MODE_SHARPE_THRESHOLDS_BY_REGION = {
 # this set uses `MODE_SHARPE_THRESHOLDS` alone.
 PLATFORM_THRESHOLD_MODES = ("regular", "theme-regular")
 
+# The fallback limits of the fitness and turnover gates, used when the
+# payload of the alpha carries no check to read them from.
+#
+# `LOW_FITNESS.limit` follows the delay alone: 1.5 on delay 0, 1.0 on delay
+# 1, in every region. `LOW_TURNOVER.limit` is 0.01 everywhere, and
+# `HIGH_TURNOVER.limit` is 0.7 everywhere but IND, whose cap is 0.4.
+#
+# These are the values the platform sends in its own payload (measured on
+# every alpha of the archive); they are only a fallback for an alpha whose
+# payload carries no check at all, and for the IND cap that the payload of
+# another region does not carry.
+FITNESS_LIMITS_BY_DELAY = {0: 1.5, 1: 1.0}
+LOW_TURNOVER_LIMIT = 0.01
+HIGH_TURNOVER_LIMIT = 0.7
+# The region whose turnover cap of the platform is lower than the standard
+# one (BRAIN Consultant, mục 5.1: "IND — Turnover cap 40%").
+HIGH_TURNOVER_LIMIT_BY_REGION = {"IND": 0.4}
+
 # The operator budget of each mode, counted with the rule of the project
 # (the backfill operators are free — see
 # `ExpressionBuilder.effective_operator_count`).
@@ -254,6 +272,28 @@ PP_GROUPING_FIELDS = (
 # The number of unique data fields a Power Pool Alpha may read.
 PP_MAX_DATA_FIELDS = 3
 
+# The checks of the platform that the project does NOT gate on, but writes
+# down on the row of a candidate.
+#
+# They are in the payload of the alpha already (`is.checks[]`), so reading
+# them costs no request. They are the checks of the route Regular that the
+# project cannot decide by itself — the platform's verdict on the weight
+# test, the sub-universe test and the IS ladder — and the operator reads
+# them on the web when it tunes the alpha by hand. Writing them on the row
+# of the candidate means the reader of the CSV sees them without opening
+# the alpha on the platform.
+#
+# `IS_LADDER_SHARPE` and `LOW_2Y_SHARPE` are two names of the same check:
+# the payload carries one of them depending on the region and the delay
+# (measured: 382 alphas carry `IS_LADDER_SHARPE`, 322 carry `LOW_2Y_SHARPE`,
+# and no alpha carries both).
+FREE_CHECKS = (
+    "CONCENTRATED_WEIGHT",
+    "LOW_SUB_UNIVERSE_SHARPE",
+    "IS_LADDER_SHARPE",
+    "LOW_2Y_SHARPE",
+)
+
 
 def sharpe_threshold(mode, delay, region=None):
     """The |sharpe| an alpha has to reach to be a candidate of this mode.
@@ -280,6 +320,91 @@ def sharpe_threshold(mode, delay, region=None):
     if delay in by_delay:
         return by_delay[delay]
     return by_delay[min(by_delay)]
+
+
+def check_limit(checks, name):
+    """The `limit` of a check of the platform, or None when it has none.
+
+    `checks` is the `is.checks[]` list of the payload of an alpha. The
+    `limit` is the threshold the platform itself applies to that check for
+    this alpha — it depends on the region and the delay, so it is read from
+    the payload rather than from a table of the project.
+
+    A check the payload does not carry, or one whose `limit` is null, has
+    no limit: the caller decides what to do about that.
+    """
+    for check in checks or ():
+        if check.get("name") != name:
+            continue
+        limit = check.get("limit")
+        return limit if isinstance(limit, (int, float)) else None
+    return None
+
+
+def fitness_threshold(checks, delay):
+    """The |fitness| an alpha has to clear to be a candidate.
+
+    The limit is the one of the platform's `LOW_FITNESS` check, read from
+    the payload: 1.5 on delay 0 and 1.0 on delay 1, the same in every
+    region. The table of the project is only a fallback for a payload that
+    carries no check at all.
+    """
+    limit = check_limit(checks, "LOW_FITNESS")
+    if limit is not None:
+        return limit
+    delay = int(delay) if delay is not None and str(delay).strip() != "" else None
+    return FITNESS_LIMITS_BY_DELAY.get(delay, FITNESS_LIMITS_BY_DELAY[0])
+
+
+def turnover_band(checks, region):
+    """The (low, high) band of turnover an alpha has to sit in.
+
+    The low bound is the platform's `LOW_TURNOVER` limit (0.01) and the
+    high one its `HIGH_TURNOVER` limit (0.7, but 0.4 in IND). Both are
+    read from the payload of the alpha, because the cap of IND is not the
+    standard one and the project runs IND like any other region.
+    """
+    low = check_limit(checks, "LOW_TURNOVER")
+    if low is None:
+        low = LOW_TURNOVER_LIMIT
+    high = check_limit(checks, "HIGH_TURNOVER")
+    if high is None:
+        high = HIGH_TURNOVER_LIMIT_BY_REGION.get(region, HIGH_TURNOVER_LIMIT)
+    return low, high
+
+
+def check_result(checks, name):
+    """The `result` of a check of the platform, or None when it has none.
+
+    The result is one of `PASS`, `FAIL`, `WARNING`, `ERROR` and `PENDING`.
+    It is what the platform itself concluded about the check, so it is the
+    thing to compare the decision of the project against.
+    """
+    for check in checks or ():
+        if check.get("name") == name:
+            return check.get("result")
+    return None
+
+
+def free_check_results(checks):
+    """The results of the checks the project does not gate on, as text.
+
+    The result of a check of the platform is one of `PASS`, `FAIL`,
+    `WARNING`, `ERROR` (the platform could not measure it) and `PENDING`
+    (it needs another step). Only the checks the payload actually carries
+    are named, so the reader sees what the platform measured and nothing
+    else.
+    """
+    results = []
+    for check in checks or ():
+        name = check.get("name")
+        if name not in FREE_CHECKS:
+            continue
+        result = check.get("result")
+        if result is None:
+            continue
+        results.append(f"{name}={result}")
+    return "; ".join(results)
 
 
 def potential_branch(mode, delay):
@@ -674,6 +799,9 @@ OUTCOME_REASON = {
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
     "simulation_cancelled": "Simulation đã bị huỷ trên platform (DELETE /simulations) trước khi sinh ra alpha — không có alpha_id, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này.",
     "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại, chưa có kết luận nào về alpha.",
+    "fitness_unmeasured": "Platform đã tạo alpha nhưng không đo được fitness (`LOW_FITNESS` = ERROR, toàn bộ metric bằng 0) — chưa có kết luận nào về alpha, không phải alpha bị loại.",
+    "fitness_below_threshold": "|Fitness| không vượt ngưỡng của platform (`LOW_FITNESS`) nên không đủ điều kiện làm ứng viên.",
+    "turnover_out_of_band": "Turnover nằm ngoài dải của platform (`LOW_TURNOVER` < turnover < `HIGH_TURNOVER`) nên không đủ điều kiện làm ứng viên.",
     "pp_shape_violation": "|Sharpe| đạt ngưỡng của mode nhưng hình dạng expression không đủ điều kiện Power Pool (operator hiệu lực vượt ngân sách của mode, hoặc nhiều hơn 3 unique MATRIX/VECTOR data field) — không phải ứng viên của mode theme.",
 }
 

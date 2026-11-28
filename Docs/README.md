@@ -47,6 +47,7 @@ Quy trình có thể lặp lại: ai đọc cũng chạy lại được và ra c
 | [expression-builder.md](research/methodology/expression-builder.md) | sinh FASTEXPR, ngân sách operator, profile, replicate |
 | [readable-alpha.md](research/methodology/readable-alpha.md) | dựng bản đọc được của expression |
 | [alpha-description.md](research/methodology/alpha-description.md) | sinh description cho alpha |
+| [candidate-gate.md](research/methodology/candidate-gate.md) | **gate ứng viên**: 3 phép của route Regular, thứ tự nhánh, cách kiểm chứng offline và online |
 
 ### results/ — số đo thật
 

@@ -117,8 +117,13 @@ def dispatcher(mock_brain, results_dir):
     )
 
 
-def run_dispatcher(dispatcher, items=1, timeout=60):
+def run_dispatcher(dispatcher, items=1, timeout=60, expression="add(a, b)"):
     """Enqueue `items` payloads, run the dispatcher and wait for the end.
+
+    `expression` is the FASTEXPR of the payloads. The number inside it is
+    how a scenario addresses ONE alpha of the batch (`plan["metrics_error"]
+    = {3: ...}` means the alpha whose expression carries a 3), so a test
+    that needs to break one alpha names it here.
 
     Returns the list of the enqueued items.
     """
@@ -128,9 +133,9 @@ def run_dispatcher(dispatcher, items=1, timeout=60):
     enqueued = []
     for _ in range(items):
         item = {
-            "payload": {"type": "REGULAR", "settings": {}, "regular": {"code": "add(a, b)"}},
+            "payload": {"type": "REGULAR", "settings": {}, "regular": {"code": expression}},
             "description": "test description",
-            "expression": "add(a, b)",
+            "expression": expression,
             "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
             "source": "original",
         }

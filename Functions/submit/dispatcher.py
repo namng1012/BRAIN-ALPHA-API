@@ -544,6 +544,11 @@ class SubmitDispatcher:
           broken metrics              → fail branch (a system error)
           |sharpe| < threshold        → fail branch (below the threshold)
           |sharpe| >= threshold       → potential (the candidate branch)
+
+        The two modes that follow the platform (`regular`, `theme-regular`)
+        insert two more branches between the sharpe and the candidate: the
+        fitness and the turnover of the platform. The mode `theme` does not
+        — it is a threshold pool, not a submission list.
         """
         try:
             metrics = self.api.fetch_alpha(alpha_id)
@@ -593,7 +598,37 @@ class SubmitDispatcher:
             self._log(row)
             return
 
-        # -- 1. Below the threshold ⇒ it is not a candidate.
+        # -- 1. The mode `theme` is the threshold pool of the Power Pool: it
+        # asks nothing but the sharpe. The two modes that follow the platform
+        # ask three things, and the FIRST of them is not a threshold at all:
+        # the platform has to have measured the fitness. A fitness the
+        # platform did not measure is a GAP OF THE MEASUREMENT, not a
+        # verdict on the alpha — `abs(None)` raises, and an alpha that was
+        # never measured is neither a candidate nor a failure.
+        #
+        # The guard stands BEFORE the sharpe on purpose: an alpha whose
+        # sharpe is 0.0 because the platform could not measure anything
+        # (the shape of the alphas the platform creates when it cannot
+        # backtest the expression) is not an alpha below the threshold — it
+        # is an alpha nobody measured. Measured on the archive: 5 alphas of
+        # the routes that follow the platform are in this shape, and without
+        # the guard they would be counted as "below the threshold".
+        if self.mode in const.PLATFORM_THRESHOLD_MODES:
+            if metrics.get("fitness") is None:
+                self._attach_description(alpha_id, item)
+                with self._lock:
+                    row = self.store.save_results(
+                        metrics, item["source"], item["scope"], item["expression"],
+                        "fitness_unmeasured", simulated_at=simulated_at,
+                        reason=("Platform không đo được fitness của alpha này "
+                                "(`LOW_FITNESS` = ERROR) — chưa có kết luận nào về "
+                                "alpha, không phải alpha bị loại."),
+                        operator_count=item.get("operator_count"),
+                        operator_count_effective=item.get("operator_count_effective"))
+                self._log(row)
+                return
+
+        # -- 2. Below the threshold ⇒ it is not a candidate.
         # The comparison is on `abs(sharpe)`: the sign of the sharpe says which
         # way the alpha bets, not how strong it is. A sharpe of -2.5 is as
         # strong a signal as a sharpe of +2.5, so both are candidates.
@@ -615,7 +650,30 @@ class SubmitDispatcher:
             self._log(row)
             return
 
-        # -- 2. The SHAPE of the alpha. The mode `theme` is the mode of the
+        # -- 3. The two modes that follow the platform are judged by the
+        # platform's own numbers, not by the sharpe alone: the fitness and
+        # the turnover have to clear their limits too. The limits are read
+        # from the payload of the alpha (`is.checks[]`), so they are the
+        # thresholds the platform applies to THIS alpha — the region and
+        # the delay decide them (the turnover cap of IND is 0.4, not 0.7).
+        #
+        # The mode `theme` does not come here: it is the threshold pool of
+        # the Power Pool, and the Power Pool is exempt from fitness and
+        # from the turnover band.
+        if self.mode in const.PLATFORM_THRESHOLD_MODES:
+            verdict = self._platform_gate(metrics, item)
+            if verdict is not None:
+                outcome, reason = verdict
+                with self._lock:
+                    row = self.store.save_results(metrics, item["source"], item["scope"],
+                                                  item["expression"], outcome,
+                                                  simulated_at=simulated_at, reason=reason,
+                                                  operator_count=item.get("operator_count"),
+                                                  operator_count_effective=item.get("operator_count_effective"))
+                self._log(row)
+                return
+
+        # -- 4. The SHAPE of the alpha. The mode `theme` is the mode of the
         # Power Pool Alpha, and a Power Pool candidate has to have the shape
         # of a Power Pool Alpha: at most 8 operators (the backfill operators
         # are free — see `ExpressionBuilder.effective_operator_count`) and at
@@ -641,17 +699,82 @@ class SubmitDispatcher:
             self._log(row)
             return
 
-        # -- 3. |sharpe| clears the threshold. The alpha is written down in
+        # -- 5. |sharpe| clears the threshold. The alpha is written down in
         # the file the operator opens to pick what to submit by hand. The
         # project does NOT submit: the operator does that on the web.
+        #
+        # The reason of the candidate carries the results of the checks of
+        # the platform that the project does NOT gate on (the weight test,
+        # the sub-universe test, the IS ladder): they are in the payload
+        # already, and the operator reads them on the web when it tunes
+        # the alpha by hand. A candidate whose platform checks are mostly
+        # FAIL has to be visible as such from the CSV alone.
         self._attach_description(alpha_id, item)
+        reason = const.OUTCOME_REASON["potential"]
+        free = const.free_check_results(metrics.get("checks"))
+        if free:
+            reason = f"{reason} Check của platform: {free}."
+        # The platform compares the SIGNED fitness, the project compares its
+        # magnitude. An alpha with a negative fitness is a candidate here and
+        # a FAIL there, so the row has to say it: the operator opens the
+        # alpha on the web and sees a red check.
+        if const.check_result(metrics.get("checks"), "LOW_FITNESS") == "FAIL":
+            reason = (f"{reason} Lưu ý: check `LOW_FITNESS` của platform FAIL "
+                      f"(platform so sánh fitness có dấu, dự án so sánh "
+                      f"|fitness|) — cần xem lại trên web.")
         with self._lock:
             row = self.store.save_results(metrics, item["source"], item["scope"],
                                           item["expression"], "potential",
-                                          simulated_at=simulated_at,
+                                          simulated_at=simulated_at, reason=reason,
                                           operator_count=item.get("operator_count"),
                                           operator_count_effective=item.get("operator_count_effective"))
         self._log(row)
+
+    def _platform_gate(self, metrics, item):
+        """Why the alpha is not a candidate of the platform's route, or None.
+
+        The route Regular of the platform asks three things of an alpha
+        (BRAIN Consultant, mục 1 — Regular D1 / D0):
+
+        - `|Sharpe|` clears the `LOW_SHARPE` limit — checked by the
+          caller, before this;
+        - `|Fitness|` clears the `LOW_FITNESS` limit — 1.0 on delay 1 and
+          1.5 on delay 0;
+        - the turnover sits between the `LOW_TURNOVER` limit (1 %) and the
+          `HIGH_TURNOVER` limit (70 %, and 40 % in IND).
+
+        The comparison is on `abs(fitness)`, the same convention as the
+        sharpe: the sign says which way the alpha bets, not how strong it
+        is. The platform itself compares the signed value, so a negative
+        fitness is a FAIL there — the row of the candidate says so in its
+        reason, so the reader sees it before opening the alpha.
+
+        A fitness the platform did not measure (`None`, with `LOW_FITNESS`
+        = ERROR) is NOT a verdict on the alpha: the platform created it and
+        could not measure it. That case is decided by the caller, before
+        the sharpe — see the guard in `_process_completed`.
+
+        Returns the (outcome, reason) of the failure, or None when the
+        alpha clears all three.
+        """
+        checks = metrics.get("checks")
+        delay = item["scope"]["delay"]
+        region = item["scope"]["region"]
+        fitness = metrics.get("fitness")
+        fitness_limit = const.fitness_threshold(checks, delay)
+        if not abs(fitness) > fitness_limit:
+            return ("fitness_below_threshold",
+                    f"|Fitness| = {abs(fitness):.4f} không vượt ngưỡng của "
+                    f"platform (`LOW_FITNESS` = {fitness_limit}) nên không đủ "
+                    f"điều kiện làm ứng viên.")
+        turnover = metrics.get("turnover")
+        low, high = const.turnover_band(checks, region)
+        if not (low < turnover < high):
+            return ("turnover_out_of_band",
+                    f"Turnover = {turnover:.4f} nằm ngoài dải của platform "
+                    f"(`LOW_TURNOVER` = {low} < turnover < `HIGH_TURNOVER` = "
+                    f"{high}) nên không đủ điều kiện làm ứng viên.")
+        return None
 
     def _pp_shape_violation(self, item):
         """Why the alpha is not a Power Pool candidate, or None when it is.

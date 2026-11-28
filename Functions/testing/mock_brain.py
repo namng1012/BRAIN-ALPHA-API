@@ -339,6 +339,7 @@ class MockBrain:
             if metric_mode:
                 self._alpha_error[alpha_id] = metric_mode
         turnover = 0.21
+        fitness = 1.1
         if metric_mode == "null":
             # The turnover is missing: the platform answered, but the field
             # is None. The client has to notice it cannot compute with it.
@@ -347,6 +348,15 @@ class MockBrain:
             # The sharpe is a NaN: every comparison with it is False, so the
             # client cannot tell "too low" from "not a number".
             sharpe = float("nan")
+        if metric_mode == "fitness_null":
+            # The platform created the alpha but could not measure it: the
+            # fitness is None and `LOW_FITNESS` is ERROR. The client has to
+            # tell this apart from an alpha that measured badly.
+            fitness = None
+            turnover = 0.0
+        if metric_mode not in ("null", "NaN", "fitness_null"):
+            fitness = self._metric_for("fitness", fitness, payload, index)
+            turnover = self._metric_for("turnover", turnover, payload, index)
         self._alphas[alpha_id] = {
             "id": alpha_id,
             "dateCreated": _now(),
@@ -361,13 +371,51 @@ class MockBrain:
                 "drawdown": 0.05,
                 "margin": 0.02,
                 "sharpe": sharpe,
-                "fitness": 1.1,
+                "fitness": fitness,
                 "startDate": "2020-01-01",
-                "checks": [{"name": "LOW_SHARPE", "result": "PASS", "value": sharpe, "limit": 1.25}],
+                "checks": self._checks_for(sharpe, fitness, turnover),
             },
             "regular": {"description": ""},
         }
         return alpha_id
+
+    def _checks_for(self, sharpe, fitness, turnover):
+        """The checks of the platform, as the payload of a real alpha has them.
+
+        The mock used to answer with a single `LOW_SHARPE` check, which was
+        enough when the client only compared the sharpe. The client now
+        reads the `limit` of `LOW_FITNESS` and of the two turnover checks
+        out of the payload, so the fake platform has to carry them too — a
+        fake that answers less than the real one would test a client that
+        never meets the real one.
+        """
+        low_sharpe = 1.25
+        low_fitness = 1.0
+        if fitness is None:
+            return [
+                {"name": "LOW_SHARPE", "result": "FAIL", "value": sharpe,
+                 "limit": low_sharpe},
+                {"name": "LOW_FITNESS", "result": "ERROR", "value": None,
+                 "limit": low_fitness},
+                {"name": "LOW_TURNOVER", "result": "FAIL", "value": turnover,
+                 "limit": const.LOW_TURNOVER_LIMIT},
+                {"name": "HIGH_TURNOVER", "result": "PASS", "value": turnover,
+                 "limit": const.HIGH_TURNOVER_LIMIT},
+            ]
+        return [
+            {"name": "LOW_SHARPE", "result": "PASS", "value": sharpe,
+             "limit": low_sharpe},
+            {"name": "LOW_FITNESS", "result": "PASS", "value": fitness,
+             "limit": low_fitness},
+            {"name": "LOW_TURNOVER", "result": "PASS", "value": turnover,
+             "limit": const.LOW_TURNOVER_LIMIT},
+            {"name": "HIGH_TURNOVER", "result": "PASS", "value": turnover,
+             "limit": const.HIGH_TURNOVER_LIMIT},
+            {"name": "CONCENTRATED_WEIGHT", "result": "PASS", "value": 0.05,
+             "limit": 0.1},
+            {"name": "LOW_SUB_UNIVERSE_SHARPE", "result": "PASS", "value": sharpe,
+             "limit": -1.7},
+        ]
 
     def _sharpe_for(self, payload, index=None):
         """The sharpe of the alpha that comes out of this payload.
@@ -390,6 +438,22 @@ class MockBrain:
                     sharpe = by_index[key]
                     break
         return sharpe
+
+    def _metric_for(self, name, default, payload=None, index=None):
+        """The value of a metric of the alpha: the plan's, or the default.
+
+        `plan["fitness"]`, `plan["turnover"]` and their `_by_index` variants
+        let a scenario give one alpha a different fitness or turnover — the
+        two metrics the gate of the platform's route reads beside the sharpe.
+        """
+        value = self.plan.get(name, default)
+        by_index = self.plan.get(f"{name}_by_index") or {}
+        if index is not None:
+            for key in (index, str(index)):
+                if key in by_index:
+                    value = by_index[key]
+                    break
+        return value
 
     def _delay_for(self, sim_id):
         """How long this simulation takes to finish.

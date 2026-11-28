@@ -342,7 +342,9 @@ Hành vi trên được kiểm tra bằng `tests/test_submit_smoke.py` (mock) v�
 
 ### 10.7 Dự án **không** submit
 
-Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `GET /alphas/{id}` (đo) → so `abs(sharpe)` với ngưỡng của mode → ghi dòng vào CSV. Không có `POST /alphas/{id}/submit` ở đâu trong mã nguồn, không có bộ đếm quota submit, và **không** hỏi `GET /alphas/{id}/check` của platform.
+Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `GET /alphas/{id}` (đo) → chạy qua **gate** để quyết định ứng viên → ghi dòng vào CSV. Không có `POST /alphas/{id}/submit` ở đâu trong mã nguồn, không có bộ đếm quota submit, và **không** hỏi `GET /alphas/{id}/check` của platform.
+
+Gate gồm nhiều hơn một phép so sharpe: hai mode theo platform còn hỏi fitness và turnover. Xem [`../research/methodology/candidate-gate.md`](../research/methodology/candidate-gate.md).
 
 Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/session_theme_potential.csv` (mode `theme`), `session_regular_potential_D0.csv` / `session_regular_potential_D1.csv` (mode `regular`), hoặc `session_theme_regular_potential_D0.csv` / `session_theme_regular_potential_D1.csv` (mode `theme-regular`) — đó là những file chứa alpha có `abs(sharpe)` vượt ngưỡng của mode.
 
@@ -381,6 +383,8 @@ Con số này **không phải do dự án đặt ra**: chúng đọc thẳng t�
 CHN bị siết vì là emerging market của platform, **không** phải vì classification: một alpha CHN không được gắn nhãn `Single Data Set Alpha` vẫn nhận 2.07, còn alpha DEU/USA/KOR **có** nhãn đó vẫn giữ 2.69/1.58. `LOW_FITNESS` thì theo delay một mình (1.5 ở delay 0, 1.0 ở delay 1) và **không** đổi theo region, kể cả CHN.
 
 Biên là **inclusive**: `abs(sharpe) >= ngưỡng` thì là ứng viên. Dấu của sharpe giữ nguyên trong CSV — file ứng viên chứa cả alpha âm.
+
+**Hai mode theo platform còn hai phép nữa** (fitness và dải turnover), và thứ tự các nhánh cũng là một phần của quyết định. Toàn bộ gate, cùng kỳ vọng và cách kiểm chứng, nằm ở [`../research/methodology/candidate-gate.md`](../research/methodology/candidate-gate.md).
 
 Tính đến 2026-11-14: qua nhiều lần run online với `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` (90 alpha), **chưa alpha nào** đạt ngưỡng `1.0`. Run online ngày 2026-11-24 với `MODE=regular`, `ALPHA_COUNT=20` cũng vậy: 20/20 alpha rơi vào `session_fail_alphas.csv` với `outcome=sharpe_below_threshold`, không ứng viên nào. Đó là kết quả đo của alpha, không phải lỗi của pipeline.
 
