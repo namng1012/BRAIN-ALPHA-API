@@ -587,7 +587,9 @@ class SubmitDispatcher:
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
                                               item["expression"], "measurement_error",
-                                              simulated_at=simulated_at, reason=reason)
+                                              simulated_at=simulated_at, reason=reason,
+                                              operator_count=item.get("operator_count"),
+                                              operator_count_effective=item.get("operator_count_effective"))
             self._log(row)
             return
 
@@ -607,20 +609,84 @@ class SubmitDispatcher:
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
                                               item["expression"], "sharpe_below_threshold",
-                                              simulated_at=simulated_at)
+                                              simulated_at=simulated_at,
+                                              operator_count=item.get("operator_count"),
+                                              operator_count_effective=item.get("operator_count_effective"))
             self._log(row)
             return
 
-        # -- 2. |sharpe| clears the threshold. The alpha is written down in
+        # -- 2. The SHAPE of the alpha. The mode `theme` is the mode of the
+        # Power Pool Alpha, and a Power Pool candidate has to have the shape
+        # of a Power Pool Alpha: at most 8 operators (the backfill operators
+        # are free — see `ExpressionBuilder.effective_operator_count`) and at
+        # most 3 unique data fields (the builtin grouping fields do not
+        # count). The alpha may have a good sharpe and still not be a Power
+        # Pool candidate, so the check stands between the sharpe and the
+        # candidate branch.
+        #
+        # The two other modes have no shape of their own: they follow the
+        # route Regular, which counts no operator and no field.
+        #
+        # A count the item does not carry is NOT a violation: the alpha may
+        # come from the recovery sweep, which reads the alphas of an earlier
+        # run and has no profile to count from.
+        shape = self._pp_shape_violation(item)
+        if shape is not None:
+            with self._lock:
+                row = self.store.save_results(metrics, item["source"], item["scope"],
+                                              item["expression"], "pp_shape_violation",
+                                              simulated_at=simulated_at, reason=shape,
+                                              operator_count=item.get("operator_count"),
+                                              operator_count_effective=item.get("operator_count_effective"))
+            self._log(row)
+            return
+
+        # -- 3. |sharpe| clears the threshold. The alpha is written down in
         # the file the operator opens to pick what to submit by hand. The
         # project does NOT submit: the operator does that on the web.
         self._attach_description(alpha_id, item)
         with self._lock:
             row = self.store.save_results(metrics, item["source"], item["scope"],
                                           item["expression"], "potential",
-                                          simulated_at=simulated_at)
+                                          simulated_at=simulated_at,
+                                          operator_count=item.get("operator_count"),
+                                          operator_count_effective=item.get("operator_count_effective"))
         self._log(row)
 
+    def _pp_shape_violation(self, item):
+        """Why the alpha is not a Power Pool candidate, or None when it is.
+
+        The shape of a Power Pool Alpha (BRAIN Consultant, "Power Pool
+        Alpha", mục 3.1):
+
+        - at most 8 operators, counting every use of an operator and
+          EXEMPTING `ts_backfill` and `group_backfill`;
+        - at most 3 unique MATRIX and VECTOR data fields, the grouping
+          fields not counting — neither the builtin ones (`country`,
+          `industry`, `subindustry`, `currency`, `market`, `sector`,
+          `exchange`) nor the GROUP field the group operators group by.
+
+        Only the mode `theme` has this shape: it is the mode of the Power
+        Pool. The other two modes follow the route Regular.
+
+        Returns None when the alpha has the shape, and when the counts are
+        not known — a count that is missing is not a violation, it is an
+        absence of information.
+        """
+        if self.mode != "theme":
+            return None
+        budget = const.OPERATOR_LIMIT_BY_MODE["theme"]
+        effective = item.get("operator_count_effective")
+        if effective is not None and effective > budget:
+            return (f"|Sharpe| đạt ngưỡng của mode theme nhưng expression dùng "
+                    f"{effective} operator hiệu lực (giới hạn Power Pool: {budget}) "
+                    f"— không phải ứng viên Power Pool.")
+        fields = item.get("unique_data_fields")
+        if fields is not None and fields > const.PP_MAX_DATA_FIELDS:
+            return (f"|Sharpe| đạt ngưỡng của mode theme nhưng expression đọc "
+                    f"{fields} unique MATRIX/VECTOR data field (giới hạn Power Pool: "
+                    f"{const.PP_MAX_DATA_FIELDS}) — không phải ứng viên Power Pool.")
+        return None
     # -- 5. The log of the run ------------------------------------------------
 
     def _log(self, record):

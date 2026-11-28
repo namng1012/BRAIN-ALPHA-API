@@ -3644,3 +3644,51 @@ Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Fail
 **Reusable in:** mọi check "cấu hình nhiều tầng có hợp với dữ liệu không" — báo nguyên nhân cụ thể (tầng cha thật của dataset, score cụ thể của dataset) thay vì một câu chung chung.
 
 **Sentiment:** 8 — ba nhánh lỗi, ba câu chữ khác nhau, và chỉ một trong ba là lỗi của operator thật; gộp chung chúng là lỗi thông tin liên quan đến quyết định của operator.
+
+## 2026-11-27T16:54:17Z | code-technique | score: 6
+
+**Where:** `Functions/generation/expression_builder.py` — `ExpressionBuilder.operator_count` (line ~453), `OPERATOR_INFIX` (line 44)
+
+**Pattern:** Bộ đếm operator của platform = (số function call) + (số infix arithmetic/comparison), trừ comment, string literal, keyword argument. Bộ đếm riêng cho Power Pool = bộ đếm đó **trừ** số lần gọi `ts_backfill` / `group_backfill`.
+
+**Why:** `ts_backfill`/`group_backfill` là operator "miễn phí" theo luật Power Pool nhưng vẫn là operator thật mà platform đếm trong `regular.operatorCount`. Nếu dùng thẳng `operator_count` để gate mode `theme` thì alpha hợp lệ vẫn bị loại oan, và ngược lại alpha vượt ngân sách PP vẫn lọt. Đo trên 704 alpha: sai số 4 alpha (platform ≥ 9 nhưng PP ≤ 8).
+
+**Reusable in:** bất kỳ gate hình dạng nào theo luật riêng của Power Pool: `pp_operator_count(expr) = operator_count(expr) - count(ts_backfill|group_backfill)`. Cần cẩn thận: `operator_count` hiện trả về **tổng** (không distinct), và backfill phải được loại **trước** khi so ngưỡng, không phải loại sau.
+
+**Sentiment:** 6 — pattern đơn giản, đo được, nhưng dễ sai vì tên hàm nghe giống nhau giữa hai bộ đếm.
+
+## 2026-11-27T18:52:00Z | code-technique | score: 7
+
+**Where:** `Functions/generation/expression_builder.py` — `_code_text()`, `operator_count()`, `effective_operator_count()`; `Functions/submit/dispatcher.py` — `_pp_shape_violation()`
+
+**Pattern:** Tách phần "loại bỏ cái không phải code" ra khỏi bộ đếm, rồi dựng bộ đếm thứ hai **trên cùng nền đó**:
+```python
+text = cls._code_text(expression)          # bỏ comment, string literal, keyword arg
+count = len(cls.OPERATOR_CALL.findall(text)) + len(cls.OPERATOR_INFIX.findall(text))
+effective = count - len(cls.OPERATOR_BACKFILL.findall(text))
+```
+`_code_text` phải bỏ **comment trước** (backfill nằm trong comment của bản đọc được không được tính).
+
+**Why:** Một bộ đếm phải trả lời **hai** câu hỏi khác nhau (số platform vs số của dự án), và chúng chỉ khác nhau ở một phép trừ. Tách `_code_text` ra giữ cho hai bộ đếm **không thể lệch** nhau — nếu viết riêng, một lần sửa comment của bộ đếm này sẽ quên bộ đếm kia.
+
+**Reusable in:** mọi cặp "số của platform" / "số của luật riêng" (ví dụ `operator_count` vs `operator_count_effective`); và cho shape gate: **thiếu số thì KHÔNG phải vi phạm** — alpha của recovery sweep không có profile để đếm, nên `item.get("operator_count_effective") is None` phải trả về "không vi phạm", không phải "vi phạm".
+
+**Sentiment:** 7 — tách nền chung là cách chống lệch hai bộ đếm; và quy tắc "thiếu số ≠ vi phạm" là bẫy dễ gặp trong mọi gate đọc từ dữ liệu mang theo.
+
+## 2026-11-28T03:20:17Z | code-technique | score: 7
+
+**Where:** `Functions/generation/expression_builder.py` — `_unique_data_fields()`; `Functions/constants.py` — `PP_GROUPING_FIELDS`, `PP_MAX_DATA_FIELDS`
+
+**Pattern:** Đếm field của một expression bằng **bộ lọc theo type**, không bằng danh sách tên field được miễn:
+```python
+return len({str(field["fieldid"]) for field in fields
+            if field.get("type") in ("MATRIX", "VECTOR")})
+```
+
+**Why:** Cách cũ loại miễn bằng **danh sách tên** (`PP_GROUPING_FIELDS`) rồi cộng thêm GROUP field của expression — hai luật chồng lên nhau, và kết quả là một custom group field bị đếm vào. Lọc theo type là **một luật duy nhất**: "field là input của alpha ⇔ nó là lá ⇔ type là MATRIX/VECTOR". Danh sách tên chỉ còn là **văn bản mô tả luật** (7 builtin), không còn là logic.
+
+Bất biến đã kiểm bằng dữ liệu thật: 7 builtin grouping field **không** xuất hiện trong bất kỳ `matrix.npz`/`vector.npz` nào (82 file) — chúng chỉ tồn tại ở `group.npz` với type `GROUP`. Nên lọc theo type không loại nhầm gì.
+
+**Reusable in:** mọi phép đếm "input của alpha" (field, operator, dataset) nên lọc theo **type của node** thay vì theo danh sách tên miễn trừ — danh sách tên dễ lệch với dữ liệu thật, còn type là thuộc tính của chính node.
+
+**Sentiment:** 7 — một luật thay vì hai luật chồng nhau; và bài học là danh sách tên miễn trừ là nơi dễ sinh ra bug nhất (vì nó phải được bảo trì song song với dữ liệu).

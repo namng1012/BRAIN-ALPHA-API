@@ -566,6 +566,12 @@ class RunLogic:
             "expression": expression,
             "scope": profile["scope"],
             "source": "original",
+            # The two operator counts travel with the alpha: the row of the
+            # CSV has to say how many operators the alpha spends, and the
+            # row is written by the slot, far from the builder.
+            "operator_count": profile.get("operator_count"),
+            "operator_count_effective": profile.get("operator_count_effective"),
+            "unique_data_fields": profile.get("unique_data_fields"),
         })
 
     @staticmethod

@@ -356,6 +356,19 @@ Việc submit là của **operator**, làm tay trên web, từ file `results/<ng
 
 Mode `theme` là một **theme power pool**, không phải danh sách submit: ngưỡng của nó là 1.0 ở mọi delay và mọi region.
 
+**Mode `theme` còn một điều kiện nữa: hình dạng của Power Pool Alpha.** Ứng viên của mode `theme` không chỉ cần vượt ngưỡng 1.0, mà còn phải có đúng hình dạng:
+
+| Điều kiện | Ngưỡng | Nguồn |
+|---|---|---|
+| Operator hiệu lực | ≤ 8 | BRAIN Consultant, "Power Pool Alpha" mục 3.1 (backfill miễn) |
+| Unique MATRIX/VECTOR field | ≤ 3 | mục 3.1 ("Grouping fields được loại khỏi phép đếm field") |
+
+Alpha có `abs(sharpe)` vượt ngưỡng nhưng **thiếu hình dạng** thì đi vào nhánh `fail_alphas` với `outcome=pp_shape_violation`, không phải ứng viên. Ngân sách 8 được áp lúc **sinh** (`const.OPERATOR_LIMIT_BY_MODE`, xem `../research/methodology/expression-builder.md` §4.0), nên run `theme` vốn đã sinh ra expression vừa ngân sách.
+
+Điều kiện field **chưa từng bắt được alpha nào** trong mode `theme`, và đó là hệ quả tất yếu chứ không phải tình cờ: một expression n lá tối thiểu cần `JOIN_COST*(n-1) + n = 3n - 2` operator, mà `3n - 2 ≤ 8` ⇒ **n ≤ 3**. Số unique MATRIX/VECTOR field ≤ số lá ≤ 3 = `PP_MAX_DATA_FIELDS`. (Ngưỡng 3 chỉ bắt được gì khi `FIELD_COUNTS ≥ 4`, mà khi đó `build` đã raise `ValueError` vì `3*4-2 = 10 > 8`.)
+
+**Grouping field không bao giờ tính** — kể cả GROUP field custom mà các `group_*` dùng. Quyết định chốt 2026-11-28; chi tiết và phép kiểm trong `../research/methodology/expression-builder.md` §5.
+
 Hai mode còn lại dùng **giới hạn `LOW_SHARPE` của platform** (`const.MODE_SHARPE_THRESHOLDS_BY_REGION`):
 
 | region | delay 0 | delay 1 |
@@ -415,7 +428,9 @@ results/
 
 **Ngày được resolve lúc ghi dòng, không lúc import.** Một run qua nửa đêm sẽ ghi các dòng phía sau nửa đêm vào file của ngày mới (`daily_results_dir(now)`), nên `session_` của ngày cũ giữ đúng phần đầu của run và `session_` của ngày mới giữ phần cuối.
 
-**Nhánh theo mode và delay.** Ứng viên của một run đi vào nhánh `theme_potential` (mode `theme`), `regular_potential_D0` / `regular_potential_D1` (mode `regular`, theo delay của scope), hoặc `theme_regular_potential_D0` / `theme_regular_potential_D1` (mode `theme-regular`, theo delay của scope). Mọi thứ còn lại — lỗi hệ thống (`measurement_error`, `simulation_error`, `simulation_cancelled`) và alpha có `abs(sharpe)` dưới ngưỡng của mode — đi vào `fail_alphas`; cột `outcome` phân biệt chúng.
+**Nhánh theo mode và delay.** Ứng viên của một run đi vào nhánh `theme_potential` (mode `theme`), `regular_potential_D0` / `regular_potential_D1` (mode `regular`, theo delay của scope), hoặc `theme_regular_potential_D0` / `theme_regular_potential_D1` (mode `theme-regular`, theo delay của scope). Mọi thứ còn lại — lỗi hệ thống (`measurement_error`, `simulation_error`, `simulation_cancelled`), alpha có `abs(sharpe)` dưới ngưỡng của mode, và alpha thiếu hình dạng Power Pool (`pp_shape_violation`, chỉ mode `theme`) — đi vào `fail_alphas`; cột `outcome` phân biệt chúng.
+
+**Cột `operator_count` và `operator_count_effective`.** Mỗi dòng mang **hai** con số operator: `operator_count` là con số platform tính, `operator_count_effective` là con số dự án tính (trừ mọi lần dùng `ts_backfill` / `group_backfill`, vì luật Power Pool miễn hai operator đó). Người đọc file ứng viên kiểm tra hình dạng Power Pool bằng cột thứ hai. Lý do và cách đếm ở `../research/methodology/expression-builder.md` §4.0.
 
 **Vì sao chia theo ngày:** các file outcome được **append**, không truncate — một file chứa alpha của mọi run từ trước. Tách theo ngày cho phép đọc trọn vẹn file của một ngày mà không phải lọc theo timestamp, và alpha của hôm qua không bị đếm nhầm vào hôm nay.
 

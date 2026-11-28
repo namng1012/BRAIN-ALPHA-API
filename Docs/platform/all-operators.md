@@ -704,6 +704,8 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 {
   "expression": "...",
   "operator_count": 13,
+  "operator_count_effective": 11,
+  "unique_data_fields": 2,
   "scope": {
     "region": "USA",
     "delay": 1,
@@ -748,6 +750,8 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 Bộ ba này truyền thẳng vào `ExpressionBuilder.simulation_payload(profile, expr)`, và platform echo lại **đúng y như profile** (đã verify: `decay=6, neutralization=SUBINDUSTRY, truncation=0.0685` → `POST /simulations` 201 → `GET /alphas/{id}` trả đúng ba giá trị đó).
 
 **`tree`:** cây operator mà `ExpressionBuilder.replicate` đọc để dựng lại expression. `levels` chỉ gom operator theo tên nên không nói được operator nào bọc operator nào; `tree` giữ thông tin đó. Chi tiết ở `../research/methodology/expression-builder.md` §5.4 và §6.
+
+**Hai con số operator, và một con số field.** `operator_count` là con số **platform** tính (khớp `regular.operatorCount` của server). `operator_count_effective` là con số **dự án** tính: nó trừ đi mọi lần dùng `ts_backfill` và `group_backfill`, vì luật của Power Pool Alpha miễn hai operator đó. `unique_data_fields` là số unique **MATRIX và VECTOR** field mà expression đọc: field lặp chỉ tính một lần, và **mọi grouping field không tính** — cả 7 builtin lẫn GROUP field mà các `group_*` dùng (builtin hay custom). Cả ba lý do và cách dùng ở `../research/methodology/expression-builder.md` §4.0 và §5.
 
 **Ba tầng (`levels`):**
 

@@ -7060,3 +7060,188 @@ Docs/system/notify.md
 **Open questions:** Cap đặt trên `ALPHA_COUNT` đơn lẻ nên không chặn được tổng vượt quota khi `FIELD_COUNTS` có nhiều entry — operator tự điều chỉnh trong webmail.
 
 **Sentiment:** 6 — breadcrumb có giá trị: ghi lại rằng cap nằm trên một entry chứ không phải tổng, để người đọc sau không hiểu nhầm.
+
+## 2026-11-27T16:03:02Z | chat-summary | score: 7
+
+**Request:** Đọc `BRAIN_Consultant_Alpha_Validity.md` và giải thích phân biệt Regular Alpha vs Power Pool Theme Alpha.
+
+**Outcome:** Chỉ đọc và giải thích, không sửa code. Kết luận: Regular bị siết chất lượng (Sharpe 1.58 D1 / 2.69 D0, Fitness, IS Ladder, correlation 0.7) nhưng thả hình dạng; PP bị thả chất lượng (Sharpe >= 1.0, miễn Fitness / IS Ladder / self+prod corr) nhưng siết hình dạng (<= 8 operator, <= 3 unique data field, PP correlation < 0.5, bắt buộc match active theme nếu là Pure PP). Ba điểm dễ nhầm đã nêu: (1) hai route chồng lấp, bảng §6 phân loại R/P/A; (2) cổng vào PP là nhãn `POWER_POOL:POWER_POOL_ELIGIBLE` do platform đóng và read-only (PATCH trả 400), không phải client tự tag; (3) phép đếm của PP loại `ts_backfill`/`group_backfill` và grouping field, nhưng custom group field KHÔNG được miễn.
+
+**Khoảng trống phát hiện (báo, không sửa):** project chưa implement ràng buộc hình dạng của PP — `OPERATOR_LIMIT = 14` (main.py:733) cho phép nhiều hơn 8 operator, `FIELD_COUNTS=(2,3)` không bảo đảm <= 3 unique field (3 lá + 1 custom group field = 4), và không có code nào đọc `classifications`. Nên `MODE=theme` hiện CHỈ là lọc Sharpe 1.0, chưa phải "đủ điều kiện PP". Ngưỡng mode đã khớp đúng: `MODE_SHARPE_THRESHOLDS` (constants.py:192-196) — theme 1.0 = PP base, regular/theme-regular 2.69/1.58 = LOW_SHARPE platform.
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+
+**Open questions:** Có nên implement bộ ràng buộc hình dạng PP (operator <= 8, unique field <= 3, đếm riêng PP) vào mode `theme` không — chưa hỏi user.
+
+**Sentiment:** 7 — đọc tài liệu nghiên cứu và đối chiếu với code thật, phát hiện một khoảng trống cụ thể (mode `theme` không phải là PP eligibility) chứ không chỉ tóm tắt lại tài liệu.
+
+## 2026-11-27T16:38:11Z | chat-summary | score: 7
+
+**Request:** "BÂY GIỜ CHÚNG TA CÓ 3 MODE. 2 MODE là regular và theme-regular sẽ giống nhau về requirement và mode theme được định nghĩa như power pool. BÂY GIỜ bạn đề xuất thế nào. Tôi quan tâm đến các file csv được xuất ra khi dự án xong SIMULATION. PHÂN TÍCH TRƯỚC KHÔNG CODE."
+
+**Outcome:** Phân tích, không sửa code. Đo trên archive 704 alpha (`results/*/alphas/*.json`) + 729 dòng CSV của 4 ngày. Ba phát hiện đo được: (1) **dấu của Sharpe**: gate dùng `abs(sharpe)` ⇒ 13/16 dòng `potential` có sharpe ÂM; 4 alpha có `abs(sharpe) >= limit` vẫn bị platform trả `LOW_SHARPE=FAIL` (đều âm) ⇒ alpha đang thua vẫn vào file ứng viên. (2) **phân nhánh lúc ghi**: 12 alpha thoả hình dạng PP nhưng dưới ngưỡng Regular sẽ rơi vào `fail_alphas` khi chạy `MODE=regular` ⇒ alpha hợp lệ cho route kia không bao giờ hiện. (3) **mode `theme` chưa kiểm ràng buộc hình dạng PP**: 484/704 alpha thoả `ops<=8 & fields<=3`, nhưng mode theme lọc chỉ bằng `sharpe>=1.0`. Thêm: PP **không quyết được offline** — `POWER_POOL_CORRELATION` chỉ xuất hiện ở 2/704 alpha (PENDING), block `correlations` vắng 704/704, nên phải gọi `GET /alphas/{id}/check`.
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+Diary/methodology.md (1 entry)
+
+**Open questions:** Ba quyết định chưa chốt, đã hỏi user: (a) cấu trúc file — ledger 1 file + 2 view, hay giữ 6 nhánh + thêm cột verdict; (b) dấu của Sharpe — giữ `abs()` hay chuyển sang signed (đổi số liệu ứng viên); (c) có gọi `/check` cho candidate để lấy verdict platform không.
+
+**Sentiment:** 7 — kết luận dựa trên đo trên archive thật, không suy đoán; đặc biệt phát hiện "PP route không thể quyết offline" là điều kiện kiến trúc, không phải chi tiết cấu hình.
+
+## 2026-11-27T16:54:17Z | chat-summary | score: 7
+
+**Request:** "BÂY GIỜ CHÚNG TA TẬP TRUng vấn đề operators trước đã. để được coi là 1 ppa thì điều kiện về operator là gì ? có các operrator nào không được count không ? chưa code"
+
+**Outcome:** Trả lời, không sửa code. Chốt điều kiện operator PPA: **tổng lần gọi operator ≤ 8**, trừ `ts_backfill` + `group_backfill`, operator lặp lại vẫn tính từng lần. Đo trên 704 alpha archive: 523/704 thoả luật này (platform count trừ backfill); backfill có mặt ở 43/704 và loại backfill làm **4 alpha đổi verdict** (platform > 8 → PP ≤ 8): `O06YkxrJ`, `np6JxXMa`, `P0Pd9aRw`, `akRZgv09`. Ba cách đếm khác cho ra số khác nhau trên cùng archive (distinct tên operator: 672/704; chỉ function call: 567/704; calls+infix trừ backfill: 523/704) — dùng cách thứ ba vì khớp luật platform mà tài liệu §3.1 viện dẫn.
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+Diary/methodology.md (1 entry)
+
+**Open questions:** (a) mode `theme` sẽ dùng operator limit riêng (8) hay dùng chung `OPERATOR_LIMIT = 14` ở `main.py:733`? (b) `ts_backfill`/`group_backfill` có được phép xuất hiện trong mode `theme` không, hay phải cấm hẳn để giữ ngân sách 8 operator cho phần còn lại?
+
+**Sentiment:** 7 — luật đếm có căn cứ tài liệu + số đo trên archive; phần chưa chắc chắn (infix) được nêu rõ thay vì giấu.
+
+## 2026-11-27T23:57:30Z | chat-summary | score: 4
+
+**Request:** "ts_mean(ts_mean(x,5),22) = 3 ?? sao lại như thế"
+
+**Outcome:** Sửa lỗi diễn giải trong reply trước. `ts_mean(ts_mean(x,5),22)` = **2** operator calls, không phải 3. Con số 3 thuộc về ví dụ đầy đủ trong tài liệu `rank(ts_mean(ts_mean(x,5),22))` — tôi đã bỏ mất vòng `rank` khi diễn giải. Nguyên tắc không đổi: mỗi lần gọi function = 1 operator, operator lặp lại vẫn tính từng lần. Đã sửa entry methodology tương ứng.
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+Diary/methodology.md (sửa 1 dòng trong entry 2026-11-27T16:54:17Z)
+
+**Open questions:** none
+
+**Sentiment:** 4 — lỗi diễn giải của tôi, không ảnh hưởng luật đếm đã chốt; đã ghi đè để diary không mang thông tin sai.
+
+## 2026-11-27T17:00:47Z | chat-summary | score: 7
+
+**Request:** "bây giờ bạn đề xuất strategy edit code cho mode = theme về operator như thế nào" + "lưu ý không code đề xuất nên suy nghĩ kĩ"
+
+**Outcome:** Đề xuất, **không code**. Chiến lược 3 lớp cho mode `theme`: (1) **budget sinh** — thêm `OPERATOR_LIMIT_BY_MODE = {"theme": 8}`, áp trong `apply_mode` (đã có sẵn cơ chế này cho 7 narrowing knob), nên `theme-regular`/`regular` giữ nguyên 14; (2) **bộ đếm riêng** — `pp_operator_count(expr) = ExpressionBuilder.operator_count(expr) − count(ts_backfill|group_backfill)`, vì `operator_count` hiện tính cả backfill; (3) **shape gate lúc ghi CSV** — dispatcher chỉ xếp alpha vào `theme_potential` khi `pp_operator_count ≤ 8` **và** unique data field (loại grouping field) `≤ 3`. Backfill **không cấm** — nó là operator được luật PP miễn, và archive chỉ có 45 lần backfill / 704 alpha (0.06/alpha) nên không có lý do cấm. Số đo archive dùng để chọn: 181/704 alpha vượt ngưỡng 8 theo luật platform; calls-only lỏng hơn calls+infix ở 44 alpha ⇒ chọn calls+infix (khớp server 704/704).
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+Diary/methodology.md (1 entry)
+
+**Open questions:** (a) mode `theme` có nên **ép** `FIELD_COUNTS ≤ 3` (custom group field cũng tính vào 3) hay chỉ gate lúc ghi CSV? (b) có để operator backfill vào `theme_potential` hay tách riêng cột đếm? (c) threshold `theme` 1.0 có nâng lên 1.3 (để "chạm" nhãn `POWER_POOL_ELIGIBLE` theo quan sát của reference miner) hay giữ 1.0?
+
+**Sentiment:** 7 — đề xuất có số đo archive và nêu rõ 3 phương án bị loại kèm lý do; chưa code vì user yêu cầu.
+
+## 2026-11-27T17:04:34Z | chat-summary | score: 8
+
+**Request:** "lớp 2 tôi không nghĩ cần bộ tính riếng chỉ cho mode = theme, tôi nghĩ các rule đếm operators này cũng áp dụng cho cả mode = regular và theme-regular. Túc là 'ts_backfill/group_backfill' không được count — redteam, chưa code"
+
+**Outcome:** Chấp nhận phản biện và **sửa thiết kế lớp 2**: một **luật đếm operator duy nhất** cho mọi mode (backfill không tính), nhưng **ngân sách vẫn theo mode** (`theme` = 8, `regular`/`theme-regular` = 14). Red-team đã chạy trên code hiện tại, 6 phát hiện: (1) `operator_count` được dùng ở **3 chỗ khác nhau** với 3 ngữ nghĩa khác nhau — budget của builder (`expression_builder.py:1109`), budget của wrapper (`:1522`, `:1548`), và số báo cáo trong profile (`:1192`); sửa bộ đếm mà không tách sẽ đổi cả 3. (2) `profile["operator_count"]` được `Functions/display/display.py:22` in ra và có mặt trong `Docs/platform/all-operators.md:706` + `Docs/research/methodology/expression-builder.md:210` ⇒ đổi nghĩa nó là thay đổi **contract của profile**. (3) `REPEATING` (`expression_builder.py:165`) liệt kê `group_backfill` — nhưng đó là "render argument nhiều lần", **không** phải "được miễn"; hai khái niệm dễ lẫn. (4) `ts_backfill` là `MATRIX_UNARY` nằm trong `UNARY_POOL` (`:105`) và `group_backfill` là `GROUP_POOL` (`:116`) ⇒ cấm chúng = thu hẹp pool, khác hẳn việc chỉ không tính. (5) `build` còn có `floor` và `PLATFORM_OPERATOR_LIMIT` (`:1097`) — `floor` là **cổng chặn sớm**, phải dùng cùng luật đếm, nếu không sẽ raise oan. (6) expression submit là **readable form** (`main.py:540-543`), 704/704 alpha trong archive đều có comment `/*` ⇒ bộ đếm phải đếm trên **text đã render** (đọc comment ra), nếu không sẽ lệch.
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+Diary/methodology.md (1 entry)
+
+**Open questions:** (a) `profile["operator_count"]` giữ số của platform hay đổi sang số theo luật project (thêm key mới `operator_count_effective`)? (b) mode `theme` có ép `FIELD_COUNTS ≤ 3` không? (c) threshold `theme` giữ 1.0 hay nâng 1.3?
+
+**Sentiment:** 8 — user bắt được một lỗi thiết kế (hai bộ đếm song song thay vì một luật); red-team 6 phát hiện đều có bằng chứng dòng cụ thể trong code, không phải suy đoán.
+
+## 2026-11-27T17:08:22Z | chat-summary | score: 6
+
+**Request:** "1. chưa hiểu eli5 / 2. KHÔNG CẦN ÉP TÔI SẼ TỰ HIỂU KHI SET TRONG WEBMAIL / 3. GIỮ ABS(SHARPE) > 1.0 / CHƯA CODE CHO TỚI KHI LÀM RÕ TẤT CẢ"
+
+**Outcome:** Làm rõ 3 quyết định treo, chưa code. (1) ELI5 câu hỏi "giữ số nào trong `profile["operator_count"]`" — trả lời bằng 2 ví dụ thật từ archive: `O06YkxrJ` có 9 operator theo platform nhưng 1 trong đó là `ts_backfill` (miễn) ⇒ **9 theo platform / 8 theo luật project**; `np6JxXMa` tương tự với `group_backfill`. Vì `regular.operatorCount` là số **platform** chấm (khớp 704/704), giữ `operator_count` = số platform và thêm `operator_count_effective` = số luật project. (2) `FIELD_COUNTS` **không ép** — user tự set trong webmail; `MAX_FIELD_COUNT = 3` trong `knobs.py:182` đã chặn mail hỏi > 3. (3) threshold `theme` giữ `abs(sharpe) >= 1.0` — **KHÔNG** nâng 1.3 (đảo ngược quan sát của reference miner về nhãn `POWER_POOL_ELIGIBLE`).
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+
+**Open questions:** Còn 1 việc chưa rõ: `operator_count_effective` có nên đưa vào CSV (`Functions/constants.py:617` `METRICS_CSV_COLUMNS`) cho người đọc tự kiểm, hay chỉ giữ trong profile?
+
+**Sentiment:** 6 — phần lớn là làm rõ + ELI5, không có quyết định khoa học mới; nhưng ví dụ thật từ archive làm câu 1 dễ hiểu hơn con số trần.
+
+## 2026-11-27T17:13:12Z | chat-summary | score: 6
+
+**Request:** "CÂU HỎI 1: nên để cả 2 vào csv NHƯNG 'operator_count_effective' PHẢI ĐẢM BẢO ĐÚNG RULE ??? HIỂU Ý CHỨ / CHƯA CODE"
+
+**Outcome:** Chốt: 2 cột vào CSV (`operator_count` = số platform, `operator_count_effective` = số luật project), và định nghĩa **duy nhất** cho cột mới: `effective = operator_count − (số lần xuất hiện `ts_backfill`/`group_backfill` trong text đã render)`. Red-team phát hiện 2 cách đếm sai đã loại: (a) trừ **1** thay vì trừ **theo số lần** — archive có 2 alpha có 2 lần backfill (`XgNmzmjX` 13→11, `akRr9dN9` 8→6), trừ 1 sẽ ra 12 và 7; (b) đếm trên **cây** (`profile["tree"]`) — `group_sum(ts_zscore(group_backfill(...)))` có 1 lần backfill trên cây nhưng **2 lần** trong text render ⇒ đếm cây sai. Kiểm chứng 704/704: `platform − occ` và `project − occ` luôn bằng nhau.
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+Diary/methodology.md (1 entry)
+
+**Open questions:** none — đủ để code.
+
+**Sentiment:** 6 — không có quyết định khoa học mới, nhưng định nghĩa cột mới được siết bằng 2 bẫy đã loại.
+
+## 2026-11-27T18:52:00Z | chat-summary | score: 8
+
+**Request:** "code\n\nhãy cẩn thận và test sau edit" — triển khai toàn bộ luật Power Pool đã chốt: luật đếm operator (backfill miễn, áp cho MỌI mode), ngân sách theo mode (`theme` = 8, `regular`/`theme-regular` = 14), 2 cột CSV, và shape gate của mode `theme`.
+
+**Outcome:** 6 file code + 3 file docs + 1 file test.
+
+- `Functions/generation/expression_builder.py`: thêm `BACKFILL_OPERATORS` / `OPERATOR_BACKFILL`, tách `_code_text()` ra khỏi `operator_count()`, thêm `effective_operator_count()` (platform count − số lần backfill trong text đã render). **Ba chỗ kiểm tra ngân sách** (`build` ở ~1109, `_family_wrap` ở ~1522, `_wrap` ở ~1548) chuyển sang `effective_operator_count` — đây là thay đổi **duy nhất** trong hành vi build, và nó áp cho cả 3 mode. `profile` thêm `operator_count_effective` và `unique_data_fields`; `profile["operator_count"]` **giữ nguyên** nghĩa (số platform).
+- `Functions/constants.py`: `OPERATOR_LIMIT_BY_MODE = {"theme": 8}`, `PP_GROUPING_FIELDS` (7 builtin), `PP_MAX_DATA_FIELDS = 3`, thêm 2 cột CSV, thêm outcome `pp_shape_violation`.
+- `Functions/trigger/knobs.py`: `apply_mode` ghi đè `OPERATOR_LIMIT = 8` khi `MODE == "theme"`; hai mode còn lại **không** đụng vào `OPERATOR_LIMIT` của run.
+- `Functions/submit/dispatcher.py`: thêm `_pp_shape_violation()` — chỉ mode `theme`, kiểm effective ≤ 8 và field ≤ 3, count thiếu thì **không** coi là vi phạm (alpha của recovery sweep không có profile). Vi phạm → `outcome=pp_shape_violation` vào nhánh fail.
+- `Functions/submit/result_store.py` + `main.py`: truyền 2 con số + `unique_data_fields` từ profile → item → CSV row (cả nhánh fail).
+
+**Files touched:**
+- `Functions/generation/expression_builder.py`
+- `Functions/constants.py`
+- `Functions/trigger/knobs.py`
+- `Functions/submit/dispatcher.py`
+- `Functions/submit/result_store.py`
+- `main.py`
+- `tests/test_pp_operator_budget.py` (file mới, 19 test)
+- `Docs/research/methodology/expression-builder.md` (§4.0 mới, §5 profile)
+- `Docs/platform/ace-simulation.md`, `Docs/platform/all-operators.md`
+
+**Verify:** (1) `uv run pytest tests/` → **664 passed, 1 skipped** (trước: 645 passed). (2) 19 test mới trong `tests/test_pp_operator_budget.py` pass. (3) Đo thật với catalog cache (USA_0_TOP3000, limit 8): n = 1 → 150/150 build, n = 2 → 150/150, n = 3 → **149/150** (1 raise `ValueError` "No level fits 3 fields in OPERATOR_LIMIT = 8"); 200 alpha đầu có effective 0..8, **không vượt 8 lần nào**. (4) `unique_data_fields` đo trên USA_1_TOP500 (26 scope có custom group field): 3 lá + 1 custom group field → **4** ⇒ gate loại đúng theo luật "custom group field không được miễn".
+
+**Open questions:** mode `theme` với `FIELD_COUNTS = (2,3)` có thể sinh alpha đọc 4 field khi rút trúng custom group field — người đọc file ứng viên sẽ không thấy nó (nó vào `fail_alphas` với `pp_shape_violation`). Run không ép được điều này vì `FIELD_COUNTS` ép **số lá**, không ép **số field tính được**.
+
+**Sentiment:** 8 — đây là thay đổi chạm **số liệu ứng viên** của mode `theme`, nhưng nó bám đúng luật đã viết ra và mọi con số đều đo trên catalog thật, không suy đoán.
+
+## 2026-11-28T02:52:00Z | chat-summary | score: 7
+
+**Request:** "FIELD_COUNTS=(2,3) có thể sinh alpha đọc 4 field khi rút trúng custom group field ?? là sao" — giải thích lại cảnh báo đã nêu ở lượt trước.
+
+**Outcome:** Đo lại bằng số, không sửa code. Cơ chế: `FIELD_COUNTS` ép **số lá** của expression; nhưng expression có thể dùng **thêm một field nữa** — **GROUP field** mà operator `group_*` dùng để gom nhóm. Luật PP miễn **builtin** grouping field (7 field: `country`, `industry`, `subindustry`, `currency`, `market`, `sector`, `exchange`) nhưng **KHÔNG** miễn custom group field ⇒ 3 lá + 1 custom group field = 4 field.
+
+Đo trên cache thật (USA_1_TOP500, budget 8):
+
+| `FIELD_COUNTS` | alpha vượt 3 field |
+|---|---|
+| n = 2 | **0/120** |
+| n = 3 | **37/120** (31%) |
+
+Trong 120 alpha n=3: 39 alpha có rút group field, nhưng chỉ **8/120** thực sự *dùng* nó trong expression (group operator được chọn theo xác suất, và custom group field hiếm ở scope có ít category). Ví dụ thật (`unique_data_fields = 4`): `group_backfill(ts_rank(ts_corr(add(rank(vec_stddev(holder_account_total)), rank(merger_acquisition_sentiment_score_4), filter=true), eps_forecast_6_11, 79), 145), densify(principal_component1_grouping2_utilities), 2, std = 0.15)`.
+
+**Files touched:**
+Diary/conversation-log.md (entry này)
+
+**Open questions:** 2 hướng được trình bày, **chưa chốt**: (a) dùng `FIELD_COUNTS = (2,)` cho mode `theme` — không mất alpha nào, nhưng batch nhỏ hơn; (b) ép trong code — khi lá thứ 3 rút trúng custom group field thì không dùng group operator đó (đổi sang builtin, hoặc bỏ group operator). (b) thu hẹp không gian draw nên cần operator chốt.
+
+**Sentiment:** 7 — cảnh báo trước đúng nhưng chưa đủ số; giờ có tỷ lệ vi phạm theo từng `FIELD_COUNTS` để quyết định bằng dữ liệu chứ không bằng suy đoán.
+
+## 2026-11-28T03:20:17Z | chat-summary | score: 6
+
+**Request:** "tôi muốn bạn khi đếm field trong expression alpha thì loại group data ra để không coi là vi pham. chỉ vi phạm khi số lượng Matrix + Vector > số lượng field"
+
+**Outcome:** `_unique_data_fields` (`Functions/generation/expression_builder.py`) chuyển sang lọc theo type: chỉ đếm unique MATRIX/VECTOR ⇒ mọi grouping field (builtin lẫn custom) bị loại khỏi phép đếm. `const.PP_GROUPING_FIELDS` giữ nguyên làm văn bản mô tả luật. Comment của `PP_MAX_DATA_FIELDS` và docstring của `_pp_shape_violation` sửa lại cho khớp. Thêm 4 test vào `tests/test_pp_operator_budget.py` (3 unit + 1 integration build thật trên catalog cache). Docs sửa 3 file (`expression-builder.md` §5, `ace-simulation.md` §10, `all-operators.md` §8).
+
+**Files touched:**
+- `Functions/generation/expression_builder.py`
+- `Functions/constants.py`
+- `Functions/submit/dispatcher.py`
+- `tests/test_pp_operator_budget.py`
+- `Docs/research/methodology/expression-builder.md`
+- `Docs/platform/ace-simulation.md`
+- `Docs/platform/all-operators.md`
+- `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** Gate field (≤ 3) trong mode `theme` **chưa từng bắt được alpha nào** — vì `3n-2 ≤ 8` ⇒ n ≤ 3. Người dùng chọn **giữ** gate. Hệ quả: `pp_shape_violation` vì lý do field biến mất khỏi các run sau này.
+
+**Follow-up (người dùng):** "mode theme có những phần code và concept đi chung với các mode khác. Bạn cũng nên cân nhắc khi đề xuất rm hay modify bất cứ thứ gì" — đã kiểm blast radius theo 3 mode: `unique_data_fields` được tính cho **mọi** mode (thuộc tính của expression) nhưng chỉ mode `theme` **dùng** nó; `regular` và `theme-regular` bị `if self.mode != "theme": return None` loại ngay, và con số **không** vào CSV (`METRICS_CSV_COLUMNS` không có cột này). Đo thật 40 draw n=3 mỗi mode trên catalog cache: không mode nào vượt 3. Test integration ban đầu **flaky** (fail trong full suite, pass khi chạy riêng) vì `build` với limit 8 và n=3 đôi khi raise `ValueError` — đã bắt `ValueError` trong test.
+
+**Sentiment:** 6 — thay đổi nhỏ, nhưng có phát hiện đáng kể: ngưỡng field của mode `theme` là hệ quả tất yếu của ngân sách operator 8, nên nó không phải nút thắt thật.

@@ -92,10 +92,13 @@ class ResultStore:
         return self.save_results(
             metrics, item["source"], item["scope"], item["expression"],
             outcome, simulated_at=simulated_at, reason=reason,
+            operator_count=item.get("operator_count"),
+            operator_count_effective=item.get("operator_count_effective"),
         )
 
     def save_results(self, metrics, source, scope, expression, outcome,
-                     simulated_at=None, reason=None):
+                     simulated_at=None, reason=None, operator_count=None,
+                     operator_count_effective=None):
         """Store the result of one alpha in results/.
 
         `simulated_at` is when we posted /simulations — passed in from outside
@@ -104,6 +107,12 @@ class ResultStore:
         `reason` is why the alpha did not make it, in words a reader
         understands. By default it comes from const.OUTCOME_REASON[outcome]; the
         caller can pass a more specific reason.
+
+        `operator_count` is the number of operators the platform charges and
+        `operator_count_effective` the number the project charges (the
+        backfill operators are free). They are the numbers a reader checks
+        the Power Pool shape of a candidate against, so they are written on
+        every row, not only on the candidates.
         """
         row = {
             "simulated_at": simulated_at or datetime.now(const.TZ).isoformat(timespec="seconds"),
@@ -125,6 +134,8 @@ class ResultStore:
             "long_count": metrics.get("long_count"),
             "short_count": metrics.get("short_count"),
             "start_date": metrics.get("start_date"),
+            "operator_count": operator_count,
+            "operator_count_effective": operator_count_effective,
             "outcome": outcome,
             "reason": reason or const.OUTCOME_REASON[outcome],
             "expression": expression,

@@ -218,6 +218,12 @@ def apply_mode(config):
     takes everything — every region, every category — so every knob is
     emptied to say so.
 
+    The mode also decides the OPERATOR BUDGET of the run. `MODE=theme` is
+    the mode of the Power Pool Alpha, and the Power Pool charges at most 8
+    operators (the backfill operators are free), so the run is built with
+    that budget. The two other modes follow the route Regular and keep the
+    budget they have always had.
+
     The mode is applied HERE, once, after every override has landed, so
     that every reader of the knobs downstream sees the same value.
     Deciding it in two places would let the scope be drawn from one set of
@@ -226,6 +232,9 @@ def apply_mode(config):
     if config.get("MODE") == "regular":
         for knob in NARROWING_KNOBS:
             config[knob] = []
+    budget = const.OPERATOR_LIMIT_BY_MODE.get(config.get("MODE"))
+    if budget is not None:
+        config["OPERATOR_LIMIT"] = budget
     return config
 
 

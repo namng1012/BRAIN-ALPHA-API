@@ -29,6 +29,7 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
+from Functions import constants as const
 from Functions.generation.llm.builder import ReadableAlphaBuilder
 from Functions.generation.llm.description import explain as explain_description
 from Functions.generation.operator_builders import Group, MatrixBinary, MatrixUnary, Variadic, Vector
@@ -49,6 +50,19 @@ class ExpressionBuilder:
     OPERATOR_STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
     # The comment of the readable form is not code either.
     OPERATOR_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+
+    # The operators the Power Pool rule does NOT count: every USE of one of
+    # them is free, however many times the expression uses it.
+    #
+    # `ts_backfill` and `group_backfill` are the two of them (BRAIN
+    # Consultant, "Power Pool Alpha", mục 3.1: "Operator lặp lại vẫn tính
+    # từng lần; ts_backfill và group_backfill không tính").
+    #
+    # They are NOT banned: the rule only says they are free, so they stay in
+    # the pools. This constant is not the same thing as `REPEATING`, which
+    # means "renders its argument several times" (a cost multiplier).
+    BACKFILL_OPERATORS = ("ts_backfill", "group_backfill")
+    OPERATOR_BACKFILL = re.compile(r"\b(?:ts_backfill|group_backfill)\s*\(")
 
     # The unary transforms, grouped by the question they ask of the field.
     # The family decides what a leaf says about its field, so two leaves that
@@ -450,6 +464,20 @@ class ExpressionBuilder:
         )
 
     @classmethod
+    def _code_text(cls, expression):
+        """The text of `expression` with everything that is not code removed.
+
+        The comment, the string literals and the keyword arguments are not
+        code, so they are not counted. The order matters: a backfill inside
+        the comment of the readable form must not be counted, so the comment
+        goes first.
+        """
+        text = cls.OPERATOR_COMMENT.sub(" ", expression)
+        text = cls.OPERATOR_STRING.sub("''", text)
+        text = cls.OPERATOR_ASSIGNMENT.sub("", text)
+        return text
+
+    @classmethod
     def operator_count(cls, expression):
         """The number of operators the platform counts in `expression`.
 
@@ -460,11 +488,36 @@ class ExpressionBuilder:
 
         The comment, the string literals and the keyword arguments are not
         code and are not counted.
+
+        This is the number the PLATFORM charges. The number the PROJECT
+        charges — the one that exempts the backfill operators — is
+        `effective_operator_count`.
         """
-        text = cls.OPERATOR_COMMENT.sub(" ", expression)
-        text = cls.OPERATOR_STRING.sub("''", text)
-        text = cls.OPERATOR_ASSIGNMENT.sub("", text)
+        text = cls._code_text(expression)
         return len(cls.OPERATOR_CALL.findall(text)) + len(cls.OPERATOR_INFIX.findall(text))
+
+    @classmethod
+    def effective_operator_count(cls, expression):
+        """The number of operators the PROJECT charges in `expression`.
+
+        The rule of the Power Pool Alpha (BRAIN Consultant, "Power Pool
+        Alpha", mục 3.1): every use of `ts_backfill` or `group_backfill` is
+        free. The count is therefore the platform's count MINUS the number
+        of backfill calls in the rendered text.
+
+        It is counted on the TEXT and not on the tree: the tree holds one
+        node per operator call, but a rendering operator (`group_sum`, ...)
+        repeats its argument, so the text carries more backfill calls than
+        the tree has nodes. The CSV carries the text, so the number has to be
+        derivable from the text alone.
+
+        The rule holds for EVERY mode: the exemption is a rule of the
+        project, not a mode. What differs per mode is the BUDGET the number
+        is compared against.
+        """
+        text = cls._code_text(expression)
+        count = len(cls.OPERATOR_CALL.findall(text)) + len(cls.OPERATOR_INFIX.findall(text))
+        return count - len(cls.OPERATOR_BACKFILL.findall(text))
 
     @staticmethod
     def _pick(pool):
@@ -1106,7 +1159,7 @@ class ExpressionBuilder:
             allowance = max(1, (self.operator_limit - self.join_cost * (n - 1)) // n)
             while True:
                 tree = self._tree(field_ids, field_types, max_wrappers, allowance, pools)
-                if self.operator_count(tree["expression"]) <= self.operator_limit:
+                if self.effective_operator_count(tree["expression"]) <= self.operator_limit:
                     # The post-join wrappers transform the combined signal, a
                     # position the leaf stage cannot reach. They are charged
                     # against whatever the tree left over, so they never push
@@ -1189,7 +1242,14 @@ class ExpressionBuilder:
 
         return {
             "expression": expression,
+            # The number the PLATFORM charges (its own `operatorCount`), and
+            # the number the PROJECT charges (the backfill operators are
+            # free). Both are kept: the first is what the platform says, the
+            # second is what the budget of the mode is compared against.
             "operator_count": self.operator_count(expression),
+            "operator_count_effective": self.effective_operator_count(expression),
+            # The number of unique data fields the Power Pool rule counts.
+            "unique_data_fields": self._unique_data_fields(fields),
             "scope": {
                 "region": scope["region"],
                 "delay": scope["delay"],
@@ -1345,6 +1405,34 @@ class ExpressionBuilder:
                 len(calls_by_name) for calls_by_name in operators_by_level.values()
             ),
         }
+
+    def _unique_data_fields(self, fields):
+        """The number of unique data fields the Power Pool rule counts.
+
+        A field that is read twice counts once ("Field lặp lại chỉ tính một
+        lần" — BRAIN Consultant, "Power Pool Alpha", mục 3.1).
+
+        The GROUPING fields are not counted at all: they say what the stocks
+        are grouped into, they are not an input of the alpha ("Grouping
+        fields được loại khỏi phép đếm field"). The builtin grouping fields
+        are the ones of `const.PP_GROUPING_FIELDS`.
+
+        The GROUP field of the expression — the one the group operators group
+        by — is a GROUPING field, so it is not counted either, whether it is
+        a builtin or a CUSTOM one. It is not an input of the alpha: it says
+        how the stocks are grouped, not what the alpha measures.
+
+        What counts is therefore the unique MATRIX and VECTOR fields the
+        expression reads, and the only way to be over the limit of 3 is to
+        read more than 3 of them.
+
+        The count is a property of the EXPRESSION, so it is computed for
+        every mode. Only the mode `theme` has a shape rule that reads it
+        (see `SubmitDispatcher._pp_shape_violation`); the two modes of the
+        route Regular ignore it.
+        """
+        return len({str(field["fieldid"]) for field in fields
+                    if field.get("type") in ("MATRIX", "VECTOR")})
 
     def _group_metadata(self):
         """The catalog metadata of the GROUP field, or None when there is none."""
@@ -1519,7 +1607,7 @@ class ExpressionBuilder:
         if not pool:
             return None
         wrapped, operator = MatrixUnary.get(self._pick(pool), expression)
-        if self.operator_count(wrapped) > budget:
+        if self.effective_operator_count(wrapped) > budget:
             return None
         return wrapped, operator
 
@@ -1545,7 +1633,7 @@ class ExpressionBuilder:
             wrapped, operator = MatrixUnary.get(self._pick(pool), expression)
         else:
             return None
-        if self.operator_count(wrapped) > budget:
+        if self.effective_operator_count(wrapped) > budget:
             return None
         return wrapped, operator
 

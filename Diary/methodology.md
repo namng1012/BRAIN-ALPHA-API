@@ -4762,3 +4762,130 @@ Hệ quả về GROUP: chỉ **8 dataset** mang GROUP field (`pv30, pv1, pv13, p
 **Impact on reported results:** Mọi con số pool cũ (329 085 / 85 594 / 27 006 dòng) không còn đúng; số mới là 346 227 / 81 788 / 30 105. Mọi claim "tầng 6 dùng được ở scope X" giờ đúng hơn: `ai_equity_alpha` (score 4.0) dùng được ở EUR_1_TOP2500 (582 field VECTOR).
 
 **Sentiment:** 8 — đổi một ký hiệu so sánh làm pool lớn hơn 26 %, nhưng đây là điều kiện mà operator đã chốt và tài liệu phải đo lại được.
+
+## 2026-11-27T16:38:12Z | methodology | score: 8
+
+**Decision:** Đề xuất chuyển từ "phân nhánh lúc ghi dòng" sang "phân loại lúc đọc": một ledger duy nhất cho mọi alpha, và route verdict là **cột** (`route_regular`, `route_pp`) chứ không phải tên file.
+
+**Alternatives considered:**
+- Giữ 6 nhánh (`theme_potential`, `regular_potential_D0/D1`, `theme_regular_potential_D0/D1`, `fail_alphas`) và chỉ thêm cột verdict — **rẻ hơn nhưng không giải quyết gốc**: nhánh vẫn được chọn bằng mode lúc ghi, nên alpha hợp lệ cho route B vẫn nằm trong `fail_alphas` của route A. Đo: 12/704 alpha mất theo cơ chế này.
+- Tách ledger thành nhiều file theo route — **không làm**: nhân bản cùng một dòng vào nhiều file ⇒ hai nguồn sự thật phải đồng bộ.
+
+**Rationale:** Route của một alpha là **thuộc tính của chính alpha** (Sharpe, turnover, hình dạng, theme, correlation), không phải thuộc tính của run. Gộp theo mode ở thời điểm ghi là đặt nhầm thứ tự phép toán: chạy `MODE=regular` không làm mất eligibility của PP của một alpha, nó chỉ quyết định run được vẽ ra sao. Kiến trúc ledger + view giữ đúng điều đó, và làm một run có thể sinh ra ứng viên của cả hai route.
+
+**Impact on reported results:** Mọi con số "số ứng viên" trong diary đo bằng `|sharpe| >= 1.0` **đã đo sai mục tiêu**: 13/16 dòng ứng viên là alpha đang thua (sharpe âm), và 4 alpha có `abs(sharpe) >= limit` vẫn bị platform FAIL `LOW_SHARPE` ⇒ `abs()` đo "độ lớn", không đo "đạt". Nếu chuyển sang signed, số ứng viên sẽ **giảm**, và phải ghi lại con số cũ là đo bằng tiêu chí khác.
+
+**Sentiment:** 8 — đề xuất đổi cấu trúc file nhưng không đổi hành vi khoa học; kèm một phát hiện làm thay đổi cách đọc mọi con số ứng viên trong archive cũ.
+
+## 2026-11-27T16:38:13Z | methodology | score: 9
+
+**Decision:** Route Power Pool **không thể quyết offline**. Kết luận: client chỉ có thể làm *screening* (Sharpe, turnover, hình dạng, theme match) — verdict cuối của route PP phải đến từ `GET /alphas/{id}/check` của platform.
+
+**Alternatives considered:**
+- Dùng `is.checks[]` của `GET /alphas/{id}` làm nguồn verdict PP — **không đủ**: block `correlations` vắng ở 704/704 alpha, và check `POWER_POOL_CORRELATION` chỉ xuất hiện ở 2/704 alpha (cả hai đều `PENDING`). Tức là 99.7 % alpha không có tín hiệu PP nào trong payload thường.
+- Suy ra PP từ `MATCHES_THEMES` — **không đủ**: 704/704 alpha đều `WARNING` với theme `ASI/D1 Power Pool Dec`26`, kể cả alpha USA D0. Theme khớp không phải eligibility.
+- Đọc `classifications` — **không dùng được**: 704/704 alpha có `classifications = []`; không alpha nào mang `POWER_POOL_ELIGIBLE`. Nhãn này do platform đóng sau, không phải tiêu chí có thể kiểm trước.
+
+**Rationale:** Ba nguồn tín hiệu PP mà payload thường mang (classification, theme, check) đều **không phân biệt được** alpha đủ điều kiện với alpha không đủ: nhãn chưa được đóng, theme khớp với mọi alpha, và check PP chỉ xuất hiện khi platform đã bắt đầu đánh giá. Đo trên archive: 12 alpha thoả screening PP (Sharpe ≥ 1.0, TO trong [1 %, 70 %], ops ≤ 8, unique field ≤ 3, có theme), nhưng **chỉ 1** (`9qGZddM1`) có **không check nào FAIL**; 11 còn lại FAIL ít nhất 2 check. ⇒ screening offline cho 12, verdict thật cho 1.
+
+**Impact on reported results:** Mọi tuyên bố "alpha này đủ điều kiện PP" trong tài liệu phải được đổi thành "**ứng viên sàng lọc**", kèm cột `pp_verdict` = `platform_confirmed` | `screening_only` | `not_eligible`. `Screening` và `eligible` là hai đẳng cấp khác nhau và không được trộn.
+
+**Sentiment:** 9 — đây là điều kiện kiến trúc quyết định cách thiết kế file CSV, có bằng chứng đo trên archive và giải thích vì sao mọi nguồn tín hiệu PP "có sẵn" đều không dùng được.
+
+## 2026-11-27T16:54:17Z | methodology | score: 7
+
+**Decision:** Điều kiện operator của PPA được chốt là: **tổng số lần gọi operator ≤ 8**, trong đó `ts_backfill` và `group_backfill` **không tính**; operator lặp lại **vẫn tính từng lần**. Không có miễn trừ nào khác được coi là chắc chắn (arithmetic, logical, vector operator, và custom Group field đều **không** mặc định miễn).
+
+**Alternatives considered:**
+- "≤ 8 operator **distinct**" (đếm tên operator khác nhau) — **bác bỏ**: vô lý về mặt ý nghĩa, vì `ts_mean(ts_mean(x,5),22)` tốn 2 operator (2 lần gọi `ts_mean`) chứ không phải 1; tài liệu PP nói rõ "including repeated operators, ≤ 8". (Ví dụ 3 operator của tài liệu là `rank(ts_mean(ts_mean(x,5),22))` — có thêm vòng `rank`.)
+- "Chỉ đếm function call, không đếm infix" — **không chắc chắn**: `BRAIN_Consultant_Alpha_Validity.md` §3.1 ghi "dùng operator count của platform nếu có", mà platform đếm cả infix (đo trên 704 alpha: `regular.operatorCount` == calls + infix cho 704/704). Vì vậy dùng calls + infix.
+- "Tính cả `densify(...)` / `bucket(...)` / `rank(...)` là plumbing miễn" — **không mặc định**: tài liệu nói rõ không mặc định vector operator được miễn.
+
+**Rationale:** Đo trên 704 alpha của archive: theo luật platform (calls + infix, trừ backfill) thì 523/704 thoả ≤ 8; nếu đếm distinct tên operator thì 672/704 (quá lỏng, loại được alpha có 10–14 operator thật); nếu chỉ đếm function call thì 567/704 (lỏng hơn luật platform 44 alpha, trong đó có alpha 10 operator mà luật platform coi là FAIL). Backfill xuất hiện ở 43/704 alpha; loại backfill làm **4 alpha đổi verdict** từ FAIL → PASS (platform ≥ 9 → PP ≤ 8): `O06YkxrJ`, `np6JxXMa`, `P0Pd9aRw`, `akRZgv09`.
+
+**Impact on reported results:** `OPERATOR_LIMIT = 14` ở `main.py:733` là budget của project cho route Regular, **vượt** giới hạn PP 8. Nếu mode `theme` không có operator limit riêng thì alpha sinh ra có thể tới 14 operator ⇒ **không đủ điều kiện hình dạng PP**. Bộ đếm dùng cho route PP phải là `ExpressionBuilder.operator_count` **trừ** số lần gọi `ts_backfill`/`group_backfill` — khác với bộ đếm hiện tại, vốn tính cả backfill.
+
+**Sentiment:** 7 — luật đếm được đối chiếu với cả tài liệu PP và đo trên archive; nhưng vẫn còn một điểm chưa chắc chắn (infix có được tính trong luật PP hay không) vì chưa có alpha nào mang nhãn `POWER_POOL_ELIGIBLE` để đối chiếu.
+
+## 2026-11-27T17:00:47Z | methodology | score: 8
+
+**Decision:** Mode `theme` (PPA) phải có **operator budget riêng = 8**, tách khỏi `OPERATOR_LIMIT = 14` của route Regular, và phải dùng **bộ đếm riêng** (`pp_operator_count` = platform count trừ `ts_backfill`/`group_backfill`). Ba lớp ràng buộc được chốt theo thứ tự: **(1) budget sinh** (builder không được vượt 8 PP operator), **(2) shape gate** (alpha đo xong phải thoả 8 operator + ≤ 3 field mới vào nhánh `theme_potential`), **(3) backfill vẫn được dùng nhưng miễn khỏi phép đếm**.
+
+**Alternatives considered:**
+- Dùng chung `OPERATOR_LIMIT = 14` cho cả `theme` — **bác bỏ**: 14 > 8 ⇒ alpha sinh ra có thể không đủ điều kiện hình dạng PP. Đo trên archive: 181/704 alpha vượt ngưỡng 8 theo luật platform; trong đó 44 alpha chỉ lệch vì phép đếm calls-only không tính infix.
+- Dùng `OPERATOR_LIMIT = 8` chung cho **mọi** mode — **bác bỏ**: `theme-regular` và `regular` là route Regular, không có giới hạn operator của PP; siết chung làm thu hẹp không cần thiết và thay đổi hành vi của run đang chạy.
+- Cấm hẳn `ts_backfill`/`group_backfill` ở mode `theme` — **không chọn**: backfill là 1 trong 2 operator được luật PP miễn, nên cấm nó là tự tạo hạn chế không có trong luật. Đo trên archive backfill chỉ xuất hiện ở 45 lần / 704 alpha (0.06 operator/alpha) ⇒ chi phí cơ hội gần như bằng 0.
+- Gate PP chỉ ở lúc ghi CSV, không gate lúc sinh — **không đủ**: alpha vượt 8 operator vẫn tốn 1 simulation slot của platform (quota 5000/ngày) rồi mới bị loại. Gate lúc sinh rẻ hơn.
+
+**Rationale:** Ba luật PP về operator đều đã đo trên 704 alpha của archive: platform count (calls + infix) khớp `regular.operatorCount` 704/704; backfill có mặt 43/704 alpha và loại nó làm 4 alpha đổi verdict (platform ≥ 9 → PP ≤ 8); calls-only lỏng hơn calls+infix ở 44 alpha (chỉ 138/704 alpha có infix, mỗi alpha trung bình 0.44 infix). Vì luật PP không nói rõ có tính infix hay không, chọn **calls + infix** (bám platform) vì đó là bộ đếm đã được kiểm chứng khớp server 704/704, còn bộ đếm calls-only là xấp xỉ riêng của project.
+
+**Impact on reported results:** Mode `theme` sinh ra ít alpha hơn (ngân sách 8 thay vì 14 ⇒ expression đơn giản hơn) nhưng **mọi alpha của mode `theme` thoả hình dạng PP về operator**. Số liệu Sharpe của mode `theme` trong CSV trước đây lẫn alpha vượt 8 operator ⇒ sau thay đổi, dòng `theme_potential` là tập con thật sự của ứng viên PP, và phải bổ sung cột đếm operator riêng để người đọc tự kiểm. Ước lượng: 100% alpha mode `theme` cũ vẫn thoả (vì ≤ 8 ≤ 14) nhưng **khoảng 26 %** (181/704) sẽ không còn được sinh ra ở dạng phức tạp.
+
+**Sentiment:** 8 — đây là quyết định kiến trúc (budget riêng + bộ đếm riêng + gate 2 tầng), có số đo archive và giải thích vì sao 3 phương án bị loại.
+
+## 2026-11-27T17:04:34Z | methodology | score: 8
+
+**Decision:** User chốt: luật đếm operator **không phải riêng của mode `theme`** — nó là luật **đếm operator của project**, áp cho cả `theme`, `regular`, `theme-regular`. `ts_backfill`/`group_backfill` **không được tính** ở mọi mode. Nhưng **ngân sách** (8 vs 14) vẫn là đặc thù của mode: `theme` = 8, hai mode kia = 14. Tách rõ hai khái niệm: *luật đếm* (chung) và *ngân sách* (theo mode).
+
+**Alternatives considered:**
+- Giữ `operator_count` (tính cả backfill) làm luật chung, chỉ dùng bộ đếm PP riêng cho mode `theme` — **bác bỏ** theo phản biện của user: một bộ đếm khác nhau giữa các mode là điều kiện phải giải thích trước reviewer; luật đếm là **đặc tính của cách đếm**, không phải của mode.
+- Dùng luật chung cho **budget** luôn (= 8 cho mọi mode) — **bác bỏ**: route Regular không có giới hạn operator của PP; siết chung làm thay đổi hành vi run `regular`/`theme-regular` đang chạy, vượt phạm vi.
+- Cấm hẳn backfill để khỏi phải có luật miễn — **bác bỏ**: backfill là 1 trong 2 operator **được luật PP miễn**; cấm là tự đặt hạn chế không có trong luật.
+
+**Rationale:** Đo lại trên 704 alpha: `regular.operatorCount` khớp `ExpressionBuilder.operator_count` cho **704/704** (residual 0) ⇒ bộ đếm hiện tại là bộ đếm của platform, và chi tiết "trừ backfill" là một **luật phía trên** nó, không phải một bộ đếm khác. Backfill có mặt ở 43/704 alpha (45 lần gọi, 0.06/alpha) ⇒ ảnh hưởng nhỏ nhưng **có tính đúng hướng**: 4 alpha đổi verdict từ platform FAIL (≥9) sang PP PASS (≤8).
+
+**Impact on reported results:** `OPERATOR_LIMIT = 14` (main.py) **không đổi**, `operator_count` **không đổi giá trị trả về** (đổi = số đếm được, không phải ngưỡng). Thay đổi là: (a) thêm một hàm đếm **mới** dùng cho gate hình dạng; (b) `profile["operator_count"]` phải giữ **hai** số (platform count và count theo luật project) để người đọc CSV tự kiểm; (c) mode `theme` có budget 8. Với mode `regular`/`theme-regular`, hành vi sinh alpha **không đổi** (vì backfill chiếm 0.06 operator/alpha và budget 14 không bị chạm).
+
+**Sentiment:** 8 — user bắt được một lỗi thiết kế của tôi: tôi đã tạo hai bộ đếm song song thay vì một luật đếm duy nhất. Phân biệt luật-đếm / ngân sách là điều chỉnh đúng và có thể trình bày cho reviewer.
+
+## 2026-11-27T17:13:12Z | methodology | score: 7
+
+**Decision:** Cột CSV mới `operator_count_effective` được định nghĩa bằng **công thức duy nhất**: `operator_count_effective = operator_count − (số lần xuất hiện `ts_backfill` hoặc `group_backfill` trong text đã render)`. Cột `operator_count` (số platform chấm) **giữ nguyên**. Cả hai cột vào CSV.
+
+**Alternatives considered:**
+- Đếm backfill **một lần** cho mọi alpha (coi như "backfill là 1 operator miễn duy nhất") — **bác bỏ**: luật PP nói *mỗi lần dùng* backfill đều không tính, nên phải trừ **theo số lần xuất hiện**, không phải theo số loại operator. Archive có 2 alpha có 2 lần backfill (`XgNmzmjX` 13→11, `akRr9dN9` 8→6) — trừ 1 sẽ cho 12 và 7, sai.
+- Đếm backfill trên **cây** (`profile["tree"]`) thay vì text render — **bác bỏ**: cây là dữ liệu nội bộ của builder, còn CSV là bản ghi của alpha đã đo; đọc lại từ CSV phải tự suy ra được từ `expression` mà CSV mang. Ngoài ra `group_sum(ts_zscore(group_backfill(...)))` có 1 lần backfill trên cây nhưng text render có 2 lần (một ở chỗ khai báo `intermediate_component_1`, một ở chỗ dùng lại) ⇒ đếm trên cây **sai với text**.
+
+**Rationale:** Kiểm chứng trên 704 alpha: `regular.operatorCount` khớp `ExpressionBuilder.operator_count` cho 704/704 ⇒ hai số "platform − occ" và "project − occ" **luôn bằng nhau** (0/704 sai). Tổng 45 lần backfill trong archive; loại backfill làm **4 alpha đổi verdict** (platform ≥ 9 → effective ≤ 8): `O06YkxrJ`, `np6JxXMa`, `P0Pd9aRw`, `akRZgv09`.
+
+**Impact on reported results:** CSV có thêm 2 cột (`operator_count`, `operator_count_effective`) — người đọc tự kiểm được ngân sách mà mode đang áp: `theme` ≤ 8, `regular`/`theme-regular` ≤ 14. Vì `operator_count_effective` là số **luật project** (không phải số platform), nó là số duy nhất dùng để gate; `operator_count` giữ để đối chiếu với `regular.operatorCount` của server.
+
+**Sentiment:** 7 — công thức đơn, kiểm chứng bằng dữ liệu thật, và bắt được 2 cách đếm sai (trừ 1 thay vì trừ theo số lần; đếm trên cây thay vì text).
+
+## 2026-11-27T18:52:00Z | methodology | score: 8
+
+**Decision:** Ba luật được **triển khai** (không còn là đề xuất):
+
+1. **Luật đếm** (chung cho MỌI mode): `effective_operator_count(expr) = operator_count(expr) − (số lần `ts_backfill`/`group_backfill` trong text đã render)`. `operator_count` giữ nguyên nghĩa và giá trị — nó là **số platform**.
+2. **Ngân sách theo mode** (`const.OPERATOR_LIMIT_BY_MODE = {"theme": 8}`), áp trong `apply_mode` (`Functions/trigger/knobs.py`) **sau** mọi override đã đổ ⇒ mail không nâng được ngân sách. `regular` / `theme-regular` **không** đụng `OPERATOR_LIMIT` của run.
+3. **Shape gate của mode `theme`** (dispatcher, giữa ngưỡng sharpe và nhánh ứng viên): `effective ≤ 8` **và** `unique_data_fields ≤ 3`. Vi phạm ⇒ `outcome=pp_shape_violation`, vào nhánh `fail_alphas`.
+
+**Alternatives considered:**
+- Ép `FIELD_COUNTS ≤ 3` trong code cho mode `theme` — **bác bỏ** (operator đã chốt không ép): `FIELD_COUNTS` ép **số lá**, còn luật PP ép **số field tính được** (một lá VECTOR đọc 1 field, nhưng một lá có thể là custom group field ⇒ count vào). Ép `FIELD_COUNTS` không loại được alpha đọc 4 field; ngược lại nó **loại oan** alpha đọc 2 field (1 lá + 1 custom group field) — số lá ≤ 3 nhưng số field = 2 vẫn hợp lệ. Vì vậy gate phải đo trên **profile**, lúc ghi dòng.
+- Gate ở lúc **sinh** thay vì lúc ghi dòng — **không đủ**: điều kiện field phụ thuộc custom group field được rút ngẫu nhiên trong lúc dựng cây, nên chỉ biết được sau khi dựng xong. Điều kiện operator thì đã ép được lúc sinh (budget 8).
+- Trả `pp_shape_violation` về **nhánh ứng viên** kèm cột verdict — **bác bỏ**: nhánh ứng viên là nơi operator **mở ra để submit**, mọi dòng trong đó phải là ứng viên thật. Alpha thiếu hình dạng PP không phải ứng viên của mode `theme`, nên nó vào `fail_alphas` với outcome riêng để phân biệt với alpha dưới ngưỡng.
+
+**Rationale:** Luật PP về operator đã kiểm chứng trên 704 alpha (platform count khớp server 704/704; loại backfill làm 4 alpha đổi verdict). Luật PP về field: mục 3.1 nói rõ "Grouping fields được loại khỏi phép đếm field" và liệt kê 7 builtin, đồng thời nói "Không mặc định custom Group field được miễn" ⇒ custom group field **có** tính. Đo trên 26 scope có custom group field: 3 lá + 1 custom group field ⇒ **4 field** ⇒ gate loại đúng.
+
+**Impact on reported results:** Mode `theme` sinh expression **đơn giản hơn** (budget 8 thay vì 14 ⇒ ít wrapper, ít join phức tạp). Dòng `theme_potential` nay là tập con thật sự của ứng viên PP. Đo khả thi (catalog cache thật, USA_0_TOP3000, limit 8): n = 1 → 150/150 build, n = 2 → 150/150, n = 3 → **149/150** (1 raise `ValueError`: "No level fits 3 fields in OPERATOR_LIMIT = 8"). Với `FIELD_COUNTS = (2,3)`, alpha rút trúng custom group field sẽ bị loại khỏi nhánh ứng viên — đây là hành vi **đúng theo luật**, không phải lỗi.
+
+**Sentiment:** 8 — ba luật được đưa vào code với số đo kèm theo; quyết định quan trọng nhất là **gate đo trên profile, không ép `FIELD_COUNTS`**, vì ép số lá không tương đương luật đếm field.
+
+## 2026-11-28T03:20:17Z | methodology | score: 8
+
+**Decision:** `unique_data_fields` chỉ đếm **MATRIX và VECTOR** field. **Mọi grouping field đều bị loại** khỏi phép đếm — cả 7 builtin (`country`, `industry`, `subindustry`, `currency`, `market`, `sector`, `exchange`) lẫn GROUP field mà các `group_*` dùng, **kể cả custom**. Vi phạm chỉ xảy ra khi số unique MATRIX+VECTOR > `PP_MAX_DATA_FIELDS` (3).
+
+Đây là **sửa đảo chiều** quyết định trước (2026-11-27T18:52:00Z), vốn quy mượn câu "Không mặc định custom Group field được miễn" của mục 3.1 để tính custom group field vào.
+
+**Alternatives considered:**
+- **Giữ gate, chỉ sửa cách đếm** — **chọn**. Gate field không bao giờ bắt được gì trong mode `theme` (xem "Impact"), nhưng nó vẫn là một kiểm tra có nghĩa nếu `FIELD_COUNTS` tăng lên; bỏ nó là thay đổi contract, không cần thiết cho yêu cầu này.
+- **Bỏ hẳn gate field, chỉ giữ gate operator** — **bác bỏ**: thay đổi lớn hơn yêu cầu, và gate field là điều kiện luật PP thật (mục 3.1).
+- **Ép `FIELD_COUNTS ≤ 3` cho mode `theme`** — vẫn bác bỏ như lần trước: `FIELD_COUNTS` ép **số lá**, luật PP ép **số field đọc được**; hai thứ khác nhau.
+
+**Rationale:** Một grouping field nói **cổ phiếu được gom theo đâu**, không phải alpha đo cái gì — nó không phải input của alpha. Kiểm chứng bằng catalog cache thật: 82 file `matrix.npz`/`vector.npz` **không** chứa field nào trong 7 builtin; chúng chỉ tồn tại ở `group.npz` với type `GROUP` (`USA_1_TOP500/group.npz`: 1621 field, tất cả type `GROUP`). Nên builtin grouping field **không bao giờ** là lá của expression — lá chỉ có MATRIX và VECTOR (`_draw_leaf`). Vì vậy số unique MATRIX+VECTOR **luôn ≤ số lá**, và loại grouping field là **nới** gate, không siết.
+
+**Impact on reported results:** Gate field **chưa từng bắt được alpha nào** trong mode `theme`, và đó là hệ quả tất yếu: n lá cần tối thiểu `JOIN_COST*(n-1) + n = 3n - 2` operator, mà `3n - 2 ≤ 8` ⇒ **n ≤ 3** ⇒ unique field ≤ 3. (Ngưỡng 3 chỉ bắt được gì khi `FIELD_COUNTS ≥ 4`, mà khi đó `build` đã raise `ValueError` vì `3*4-2 = 10 > 8`.) Hệ quả thực tế của việc sửa này: các alpha có 3 lá + 1 custom group field **không còn** bị loại khỏi nhánh ứng viên của mode `theme` — tức là `pp_shape_violation` vì lý do field **biến mất** khỏi mọi run sau này.
+
+**Phạm vi giữa các mode:** `unique_data_fields` là thuộc tính của **expression**, nên nó được tính cho **mọi** mode và nằm trong profile của mọi alpha. Nhưng chỉ mode `theme` **dùng** nó: `dispatcher._pp_shape_violation` có `if self.mode != "theme": return None`, nên `regular` và `theme-regular` **không** có điều kiện hình dạng. Con số cũng **không** đi vào CSV (`METRICS_CSV_COLUMNS` chỉ có `operator_count` và `operator_count_effective`), nên nó không đọc được trong file của run nào — kể cả run `theme`. Đo thật trên catalog cache (USA_1_TOP500, 40 draw n=3 mỗi mode): `regular` (limit 14) → histogram {2: 11, 3: 29}, `theme-regular` (limit 14) → {2: 11, 3: 29}, `theme` (limit 8) → {2: 6, 3: 34}; **không mode nào vượt 3**, và cả ba mode đều không dùng gate.
+
+**Sentiment:** 8 — đảo chiều một quyết định đã có số đo, kèm phép kiểm bằng catalog thật (82 file) chứng minh builtin grouping field không bao giờ là lá; và phát hiện quan trọng rằng gate field vốn đã là hệ quả tất yếu của budget 8.

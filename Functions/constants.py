@@ -217,6 +217,43 @@ MODE_SHARPE_THRESHOLDS_BY_REGION = {
 # this set uses `MODE_SHARPE_THRESHOLDS` alone.
 PLATFORM_THRESHOLD_MODES = ("regular", "theme-regular")
 
+# The operator budget of each mode, counted with the rule of the project
+# (the backfill operators are free — see
+# `ExpressionBuilder.effective_operator_count`).
+#
+# `theme` is the mode of the Power Pool Alpha, and the Power Pool counts
+# at most 8 operators (BRAIN Consultant, "Power Pool Alpha", mục 3.1:
+# "Tổng số lần sử dụng operator được tính <= 8"). The two other modes
+# follow the route Regular, which has no operator limit of its own, so they
+# keep the budget the project has always used.
+#
+# The budget is a property of the MODE, not of the platform: the platform
+# allows 64 operators per expression (see
+# `ExpressionBuilder.PLATFORM_OPERATOR_LIMIT`), and the mode is what
+# decides how many of them the project is willing to spend.
+OPERATOR_LIMIT_BY_MODE = {
+    "theme": 8,
+}
+
+# The number of unique data fields a Power Pool Alpha may read.
+#
+# What counts is the unique MATRIX and VECTOR fields the expression reads.
+# The GROUPING fields do not count (BRAIN Consultant, "Power Pool Alpha",
+# mục 3.1: "Grouping fields được loại khỏi phép đếm field") — they say what
+# the stocks are grouped into, they are not an input of the alpha. The GROUP
+# field of an expression is such a grouping field, whether it is a builtin
+# one or a custom one, so it never counts.
+#
+# A builtin grouping field only exists in the catalog with the type `GROUP`,
+# so it is never one of the leaves of an expression (the leaves are MATRIX
+# and VECTOR). `PP_GROUPING_FIELDS` names them for the reader of the rule.
+PP_GROUPING_FIELDS = (
+    "country", "industry", "subindustry", "currency", "market", "sector", "exchange",
+)
+
+# The number of unique data fields a Power Pool Alpha may read.
+PP_MAX_DATA_FIELDS = 3
+
 
 def sharpe_threshold(mode, delay, region=None):
     """The |sharpe| an alpha has to reach to be a candidate of this mode.
@@ -614,11 +651,18 @@ SUBMIT_SIMULATION_DEADLINE_SECONDS = 2700
 # `mode` = the mode of the run the alpha belongs to. The threshold the
 # alpha was judged by depends on it, so a reader of a file that holds
 # several runs has to know which mode each row was measured under.
+#
+# `operator_count` = the number of operators the PLATFORM charges (its own
+# `operatorCount`). `operator_count_effective` = the number the PROJECT
+# charges, with the backfill operators (`ts_backfill`, `group_backfill`)
+# exempted. Both are there because the reader has to check the Power Pool
+# shape of a candidate, and the effective one is the number that decides it.
 METRICS_CSV_COLUMNS = [
     "simulated_at", "alpha_created_at", "alpha_id", "source",
     "mode", "region", "delay", "universe",
     "sharpe", "turnover", "fitness", "returns", "drawdown", "margin",
     "pnl", "book_size", "long_count", "short_count", "start_date",
+    "operator_count", "operator_count_effective",
     "outcome", "reason", "expression",
 ]
 
@@ -630,6 +674,7 @@ OUTCOME_REASON = {
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
     "simulation_cancelled": "Simulation đã bị huỷ trên platform (DELETE /simulations) trước khi sinh ra alpha — không có alpha_id, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này.",
     "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại, chưa có kết luận nào về alpha.",
+    "pp_shape_violation": "|Sharpe| đạt ngưỡng của mode nhưng hình dạng expression không đủ điều kiện Power Pool (operator hiệu lực vượt ngân sách của mode, hoặc nhiều hơn 3 unique MATRIX/VECTOR data field) — không phải ứng viên của mode theme.",
 }
 
 # Every outcome the run can write. A row whose outcome is not one of these

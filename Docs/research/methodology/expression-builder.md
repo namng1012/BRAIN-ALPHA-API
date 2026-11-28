@@ -146,6 +146,33 @@ Platform giới hạn **64 operator** trong một FASTEXPR (`OPERATOR_LIMIT` tro
 - Operator **lặp argument** nhân chi phí của cả cây con bên dưới. `REPEATING` gồm `sqrt` (4 lần), `trade_when` (3), `if_else` (2) và đa số `group_*` (2). Ví dụ `sqrt` lồng 3 tầng quanh một field tốn 5 + 4*25 = 105.
 - Regex chỉ match **function call**. Toán tử infix (nhóm BOOLEAN) sẽ bị đếm thiếu; đó là lý do BOOLEAN chưa có builder.
 
+### 4.0 Hai bộ đếm: của platform và của dự án
+
+Dự án giữ **hai** con số khác nhau, và chúng phải trả lời hai câu hỏi khác nhau:
+
+| | Hàm | Câu hỏi |
+| --- | --- | --- |
+| Con số của **platform** | `ExpressionBuilder.operator_count(expr)` | Platform tính operator thế nào? (khớp `regular.operatorCount` của server: 704/704 alpha trong archive) |
+| Con số của **dự án** | `ExpressionBuilder.effective_operator_count(expr)` | Run này tốn bao nhiêu operator? |
+
+Con số của dự án = con số của platform **trừ** số lần dùng `ts_backfill` và `group_backfill`. Đây là luật của Power Pool Alpha (BRAIN Consultant, "Power Pool Alpha", mục 3.1: "Operator lặp lại vẫn tính từng lần; `ts_backfill` và `group_backfill` không tính").
+
+**Vì sao đếm trên text chứ không đếm trên cây.** Cây giữ **một node cho mỗi lời gọi operator**, nhưng một operator render (`group_sum`, `if_else`, …) lặp argument của nó, nên text mang **nhiều lời gọi backfill hơn** số node của cây. Cột CSV mang text, nên con số phải suy ra được từ text.
+
+**Luật này áp cho MỌI mode.** Miễn trừ là luật của dự án, không phải của mode; cái khác nhau giữa các mode là **ngân sách** mà con số đó được so với.
+
+**Ngân sách theo mode** (`const.OPERATOR_LIMIT_BY_MODE`, áp trong `apply_mode` của `Functions/trigger/knobs.py`):
+
+| Mode | Ngân sách operator | Vì sao |
+| --- | --- | --- |
+| `theme` | **8** | Mode của Power Pool Alpha: Power Pool tính tối đa 8 operator (mục 3.1) |
+| `regular` | giữ `OPERATOR_LIMIT` của run (14) | Route Regular, không có giới hạn operator riêng |
+| `theme-regular` | giữ `OPERATOR_LIMIT` của run (14) | Như trên |
+
+Mode `theme` **ghi đè** `OPERATOR_LIMIT` sau mọi override đã đổ, nên mail không nâng được ngân sách lên.
+
+**Đo lại tính khả thi của ngân sách 8** (2026-11-28, catalog cache thật, USA_0_TOP3000): n = 1 → 150/150 build; n = 2 → 150/150; n = 3 → **149/150** (1 lần raise `ValueError`: "No level fits 3 fields in OPERATOR_LIMIT = 8"). Con số hiệu lực của 200 alpha đầu: 0..8, không vượt 8 lần nào.
+
 ### 4.1 Cấp phát và hạ cấp (`build`)
 
 n lá cần ít nhất `n - 1` join, mỗi join tốn tối đa `JOIN_COST = 3`, và mỗi lá VECTOR tốn thêm đúng 1 `vec_*`. Sàn chính xác của level nghèo nhất (chỉ `add`, không wrapper) là `3 * (n - 1) + V` với V là số lá VECTOR. Nhưng V được draw ngẫu nhiên (n = 5 cho V từ 0 đến 5, trung bình 2.5), nên dùng V làm ngưỡng khiến cùng một `OPERATOR_LIMIT` lúc raise lúc không (n = 5, limit 14: raise 23/40 lần). Vì vậy ngưỡng dùng trường hợp xấu nhất V = n: `floor = JOIN_COST * (n - 1) + n = 4n - 3`, chỉ phụ thuộc n. Nếu `floor > operator_limit` thì `build` **raise `ValueError`** nêu `floor` và yêu cầu tăng `OPERATOR_LIMIT` hoặc draw ít field hơn. Trần cứng là `PLATFORM_OPERATOR_LIMIT = 64` (platform từ chối expression nhiều hơn): `OPERATOR_LIMIT > 64` làm constructor raise, và `floor > 64` làm `build` raise nêu số field tối đa `(64 + JOIN_COST) // (JOIN_COST + 1) = 16`. Đã kiểm worst case toàn VECTOR ở limit `4n - 3` với n = 1, 2, 3, 5, 8, 16: luôn vừa; n = 17 cho floor 65 nên raise. Nếu không level nào vừa (chỉ xảy ra khi `join_cost` thấp hơn chi phí thật của một join), `build` raise thay vì trả `None`. Đổi lại ngưỡng có thể cao hơn mức cần thiết khi draw ít VECTOR. Build không bao giờ bỏ field: mọi field truyền vào đều có trong expression. Công thức `POST_WRAPPERS * n` không đủ làm sàn (n = 22 cho 44, trong khi sàn thật có lúc 78). `POST_WRAPPERS` không nằm trong floor: `_post_wrap` bỏ wrapper làm vượt limit, nên post wrapper là best-effort (0/300 vi phạm ở mọi limit đã đo), và thay `JOIN_COST` bằng `POST_WRAPPERS + 1` chỉ khớp khi `POST_WRAPPERS = 2`.
@@ -208,6 +235,8 @@ Kết quả đo gần đây (scope `USA_1_TOP3000`, 60 mẫu mỗi n):
 {
   "expression": "...",
   "operator_count": 13,
+  "operator_count_effective": 11,
+  "unique_data_fields": 2,
   "scope":  {"region": ..., "delay": ..., "universe": ...},
   "settings": {"decay": ..., "neutralization": ..., "truncation": ...},
   "data":   {"fields": [...], "group": {...} | None},
@@ -216,6 +245,18 @@ Kết quả đo gần đây (scope `USA_1_TOP3000`, 60 mẫu mỗi n):
   "tree":   {...},
 }
 ```
+
+Ba key mới (2026-11-28), cùng một ngày với luật Power Pool ở §4.0:
+
+- `operator_count` — **giữ nguyên** nghĩa cũ: con số của platform. Không đổi contract của profile.
+- `operator_count_effective` — con số của dự án (backfill miễn). Đây là con số ngân sách của mode so với.
+- `unique_data_fields` — số unique **MATRIX và VECTOR** field mà expression đọc, theo luật Power Pool: field lặp chỉ tính một lần, **mọi grouping field không tính** — cả 7 builtin (`country`, `industry`, `subindustry`, `currency`, `market`, `sector`, `exchange`) lẫn GROUP field mà các `group_*` dùng (builtin hay custom). Quyết định này chốt ngày 2026-11-28: một grouping field nói **cổ phiếu được gom theo đâu**, không phải alpha đo cái gì, nên nó không phải input của alpha và không vi phạm.
+
+  Nguồn: mục 3.1 của BRAIN Consultant, "Power Pool Alpha", nói "Grouping fields được loại khỏi phép đếm field" rồi liệt kê 7 builtin; câu "Không mặc định custom Group field được miễn" là **do dự án tự suy ra**, và dự án đã chọn cách loại **mọi** grouping field.
+
+  Kiểm chứng bằng catalog cache (82 file `matrix.npz`/`vector.npz`): **không** field nào trong 7 builtin có mặt ở MATRIX/VECTOR; chúng chỉ tồn tại ở `group.npz` với type `GROUP`. Nên builtin grouping field **không bao giờ** là lá của expression, và số unique MATRIX+VECTOR luôn ≤ số lá.
+
+  **Phạm vi:** con số này là một **thuộc tính của expression**, nên nó được tính cho **mọi** mode và nằm trong profile của mọi alpha. Nhưng chỉ mode `theme` **dùng** nó: `dispatcher._pp_shape_violation` trả về `None` ngay với mode khác (`if self.mode != "theme"`), nên mode `regular` và `theme-regular` **không** có điều kiện hình dạng. Cột CSV cũng **không** mang con số này (`METRICS_CSV_COLUMNS` chỉ có `operator_count` và `operator_count_effective`), nên nó không đi vào file của run nào.
 
 ### 5.1 `data`
 
