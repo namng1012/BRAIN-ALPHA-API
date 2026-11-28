@@ -700,7 +700,7 @@ def test_drain_dispatcher_gives_up_when_the_slots_do_not_finish():
 
     assert stop_event.is_set()
     # The drain gave up: the simulations that are still on the platform
-    # are cancelled, or they keep one of its seven concurrency slots for
+    # are cancelled, or they keep one of its eight concurrency slots for
     # the rest of the day.
     assert calls == ["cancel_pending"]
 

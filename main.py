@@ -712,7 +712,7 @@ class RunLogic:
 
         When the drain gives up, the simulations that are still on the
         platform are CANCELLED: a simulation left in the platform's queue
-        keeps one of its seven concurrency slots for the rest of the day.
+        keeps one of its eight concurrency slots for the rest of the day.
         Every new simulation of the next run pays for it with a 429.
         Walking away is what the drain must not do.
         """

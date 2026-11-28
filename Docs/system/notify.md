@@ -714,7 +714,7 @@ Slot là **daemon thread** ⇒ những slot còn kẹt chết cùng tiến trìn
 
 Trần drain **ngắn hơn** trần poll ⇒ nhánh huỷ nằm trong poll (`_run_slot`, khi hết `SUBMIT_POLL_BUDGET_SECONDS`) **không bao giờ kịp chạy** trong đúng kịch bản nó sinh ra: run dừng lúc một simulation đang bị platform đẩy vào `progress: 0.1`.
 
-Đo lại bằng mock platform (`stuck` mode): `drain finished cleanly: False`, `DELETE /simulations calls: 0`, `simulations still alive on the platform: 1`. Simulation treo **giữ 1 trong 7 slot đồng thời của platform** ⇒ mọi simulation mới của run sau đó trả giá bằng `429`.
+Đo lại bằng mock platform (`stuck` mode): `drain finished cleanly: False`, `DELETE /simulations calls: 0`, `simulations still alive on the platform: 1`. Simulation treo **giữ 1 trong 8 slot đồng thời của platform** (giới hạn đo lại 2026-11-26 là 8, xem [`../platform/ace-simulation.md`](../platform/ace-simulation.md) §9.5) ⇒ mọi simulation mới của run sau đó trả giá bằng `429`.
 
 Cách sửa: khi drain **hết trần** mà vẫn còn slot đang làm việc, run **chủ động huỷ** mọi simulation còn treo (`SubmitDispatcher.cancel_pending()` — `DELETE /simulations/{id}`) và viết một row cho mỗi cái:
 

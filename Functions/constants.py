@@ -674,7 +674,11 @@ PART_LIMIT = 400
 
 # Number of simulations running in parallel. Each slot is its own single
 # POST /simulations (not a multi-simulation) so one failing slot cannot
-# spoil the whole batch. The platform's measured concurrency limit is 7.
+# spoil the whole batch. The platform's measured concurrency limit is 8
+# (measured 2026-11-26, Docs/research/results/multi-simulation-measurements.md
+# §3.1–3.2). The run holds a slot of the platform for every simulation it
+# posted that has not finished, and it never posts while its own count is at
+# `SUBMIT_SLOTS`.
 SUBMIT_SLOTS = 3
 
 # The threshold of |sharpe| an alpha has to clear is decided by the MODE of
@@ -722,6 +726,18 @@ SUBMIT_POLL_BUDGET_SECONDS = 5400
 # Retry-After header, so the client has to wait on its own. Three slots sit
 # below the limit, but a slot stuck in a slow poll can push the total over.
 SUBMIT_429_WAIT_SECONDS = 60
+
+# How many times a payload that the platform refused with a 429 goes back on
+# the queue before it is given up.
+#
+# A 429 is not an error of the alpha: the platform is full and refuses to
+# start one more simulation. The alpha is fine, so it waits. But it cannot
+# wait for ever — a platform that stays full would keep the run from ever
+# finishing. Three requeues cost about six minutes (each requeue pays the
+# two minutes of retries inside `post_simulation` before it gives the
+# answer back), which is longer than a normal simulation takes, so a
+# platform that is merely busy gets its chance.
+SUBMIT_THROTTLE_MAX_REQUEUE = 3
 
 # How long the run waits for the simulation slots to finish before it gives up
 # on them. The wait has to be bounded: a simulation that the platform keeps

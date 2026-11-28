@@ -3806,3 +3806,27 @@ Ba điểm phải biết trước khi dùng:
 **Reusable in:** mọi lớp gọi HTTP có vòng retry (dispatcher, poll, measurement); mọi draw có điều kiện theo scope (region/delay/universe) trong `ExpressionBuilder`.
 
 **Sentiment:** 7 — hai mẫu này đều "trả lời dứt khoát ⇒ không hỏi lại", và reviewer sẽ hỏi vì sao 400 không retry trong khi 5xx thì có.
+
+## 2026-11-28T17:28:01Z | code-technique | score: 6
+
+**Where:** audit session 2026-11-29 (MCP `analyzer` + `python-checkup`)
+
+**Pattern:** Chạy `python_checkup_diagnose` ở cấp thư mục gốc để lấy điểm tổng thể, **rồi chạy lại ở cấp package** (`Functions/`) và tách riêng `security` scan cho `ACE_API__Gold_/` + `Reference-System/` + `.probe/` + `LLM_example/`.
+
+**Why:** `diagnose` quét theo cây thư mục, không có khái niệm "source của dự án" — repo này chứa reference code theo Rule 16, nên điểm gốc (55/100) pha trộn 168 issue của reference với 9 issue thật. Chạy scoped lại biến "1.611 vấn đề quality" thành con số có thể hành động. Tương tự, `python_checkup_security` trong thực tế chỉ chạy Ruff với rule set `S*`/`SIM*` — **không phải Bandit/CWE**; gọi nó là "security scan" mà không đọc `ruleId` sẽ ra báo cáo sai.
+
+**Reusable in:** mọi lần audit repo có `ACE_API__Gold_/`, `Reference-System/`, `.probe/` — luôn tách phần reference trước khi chấm điểm hoặc xếp severity.
+
+**Sentiment:** 6 — kỹ thuật tổ chức cuộc audit, dùng lại được cho mọi repo có reference tree.
+## 2026-11-28T17:36:00Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py` — `_take()`, `_simulation_started()`, `_simulation_ended()`, `_abandon_simulation()`
+
+**Pattern:** Đặt việc tăng bộ đếm **bên trong** lock của hàm lấy việc, không phải ở đầu hàm xử lý.
+
+**Why:** Hai slot cùng thức dậy sẽ cùng đọc `holds_count()` rồi cùng quyết định "còn chỗ" nếu việc tăng bộ đếm nằm ở hàm khác. Tăng ngay trong `_take()` (dưới lock, cùng lệnh `popleft()`) làm việc kiểm tra và việc đặt chỗ là **một hành động nguyên tử**.
+
+**Reusable in:** mọi hàng đợi có giới hạn tài nguyên dùng chung (kết nối, worker, quota) — bộ đếm phải tăng ở nơi quyết định lấy việc, không ở nơi xử lý việc.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "sao không kiểm tra ở đầu `_run_slot`?"; câu trả lời nằm ở race condition giữa hai thread.
+

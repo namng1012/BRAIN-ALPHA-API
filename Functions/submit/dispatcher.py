@@ -22,6 +22,7 @@ from Functions.submit.brain_api import (
     BrainAPI,
     MeasurementError,
     is_broken_metrics,
+    is_concurrent_limit,
     simulation_id,
 )
 from Functions.submit.result_store import ResultStore
@@ -80,12 +81,73 @@ class SubmitDispatcher:
         self._trace_lock = threading.Lock()  # protects the trace file only
         self._active = 0               # slots currently working on something
         self._recovered = False        # the in-flight recovery ran already
+        # The number of slots of the PLATFORM that this run is holding.
+        # It counts two things, because both of them take a slot of the
+        # platform: a simulation that is POSTed and not finished, and a
+        # payload whose POST is in flight right now.
+        #
+        # This is NOT the number of busy slots. A slot that polled a running
+        # simulation gives the slot back and can take a new payload, so the
+        # two numbers drift apart — and the platform counts THIS one: a
+        # simulation left in its queue holds one of its eight concurrency
+        # slots, and every new simulation pays for it with a 429. So the
+        # client counts it too, and never POSTs while the count is at the
+        # limit.
+        self._sim_alive = 0            # POSTed, not finished, not cancelled
+        self._posting = 0              # POST in flight right now
         # The guard tells the dispatcher when a re-login happened, so the
         # event lands in the trace next to the verdicts it affects.
         if hasattr(guard, "refresh_listener"):
             guard.refresh_listener = self._event
 
     # -- 1. The queues -------------------------------------------------------
+
+    def holds_count(self):
+        """The number of slots of the platform this run is holding right now.
+
+        A simulation that is POSTed and not finished holds one, and a POST
+        that is in flight holds one. The platform counts exactly these, so
+        this is the number the client has to keep below the platform's own
+        limit.
+        """
+        with self._lock:
+            return self._sim_alive + self._posting
+
+    def _release_post(self):
+        """Give the slot of a POST back.
+
+        Called when the POST did not start a simulation: the platform refused
+        it (429, or an error of the payload), so nothing of it is running on
+        the platform.
+        """
+        with self._lock:
+            if self._posting > 0:
+                self._posting -= 1
+
+    def _simulation_started(self):
+        """Count a simulation that the platform has accepted.
+
+        From now on it holds one of the slots of the platform, until it is
+        finished or cancelled. The reservation of the POST becomes the
+        simulation: the slot of the platform is not given back and taken
+        again, it simply changes its name.
+        """
+        with self._lock:
+            if self._posting > 0:
+                self._posting -= 1
+            self._sim_alive += 1
+
+    def _simulation_ended(self):
+        """Give the slot of a finished (or cancelled) simulation back.
+
+        Called exactly once per simulation: whoever takes the simulation out
+        of the registry owns it, and only that one gives the slot back. The
+        registry is the claim that makes this single — the same claim that
+        makes sure the alpha is processed once.
+        """
+        with self._lock:
+            if self._sim_alive > 0:
+                self._sim_alive -= 1
 
     def pending_count(self):
         """Return the total number of payloads pending (not yet taken by a slot).
@@ -107,6 +169,42 @@ class SubmitDispatcher:
             if self._draining:
                 return
             self.queue_normal.append(item)
+
+    def _requeue_throttled(self, item):
+        """Put a throttled payload back on the queue, or give it up.
+
+        A 429 of the platform is not an error of the alpha: the platform is
+        full and it refuses to start one more simulation. The alpha is fine,
+        so it goes back on the queue and is simulated when the platform has
+        room again. Without this the alpha is lost — it gets a row of a
+        system error and is never simulated again.
+
+        The payload goes to the END of the queue, so the alphas that are
+        already waiting are simulated first: the queue is a fair one.
+
+        It is given up after `SUBMIT_THROTTLE_MAX_REQUEUE` refusals: a
+        platform that stays full for that long is not going to take this
+        alpha, and a payload that waits for ever is a run that never ends.
+        The cost of a requeue is the wait of `post_simulation` (two minutes
+        of retries inside it), so three requeues cost about six minutes
+        before the alpha is given up.
+
+        Returns True when the payload was put back on the queue, False when
+        it was given up (the caller then writes its row).
+        """
+        count = item.get("throttle_count", 0) + 1
+        item["throttle_count"] = count
+        if count > const.SUBMIT_THROTTLE_MAX_REQUEUE:
+            return False
+        with self._lock:
+            if self._draining:
+                # The run was told to stop: a new simulation is not wanted.
+                return False
+            self.queue_normal.append(item)
+        self._trace_line(f"       [429] alpha bị xếp lại hàng đợi "
+                         f"(lần {count}/{const.SUBMIT_THROTTLE_MAX_REQUEUE}) — "
+                         f"platform đang đầy, chưa mô phỏng được")
+        return True
 
     def begin_drain(self):
         """Stop taking new payloads, keep the simulations that are running.
@@ -143,6 +241,13 @@ class SubmitDispatcher:
         simulation that has run finishes on its own — all that is left is to
         take its result.
 
+        A payload is only taken when the run is holding FEWER slots of the
+        platform than the limit. A simulation that is still running holds one
+        of them, and the platform refuses every new simulation with a 429
+        once its own count is full. So the client counts the same thing and
+        waits: the payload stays in the queue until one of the running
+        simulations is over.
+
         Returns ("payload", item) for a payload, ("poll", progress_url) for a
         progress URL, or None when there is no work left or the session is
         dead.
@@ -159,10 +264,30 @@ class SubmitDispatcher:
                 job = ("poll", self.poll_queue.popleft())
                 self._active += 1
                 return job
-            if self.queue_normal:
+            # The platform holds a slot for every simulation that is running
+            # on its side — and the run holds one for every simulation it
+            # posted that has not finished. The two counts are the same
+            # thing seen from the two ends, so the run never POSTs while its
+            # count is at the limit.
+            #
+            # The reservation of the slot happens HERE, under the same lock
+            # as the pop: two slots that wake up at the same moment must not
+            # both decide that there is room. The reservation is given back
+            # when the POST did not start a simulation, and becomes a live
+            # simulation when it did.
+            at_limit = (self._sim_alive + self._posting) >= self.slots
+            if self.queue_normal and not at_limit:
                 job = ("payload", self.queue_normal.popleft())
+                self._posting += 1
             elif self.poll_queue:
                 job = ("poll", self.poll_queue.popleft())
+            elif self.queue_normal:
+                # Every slot of the platform is held by a simulation that is
+                # still running: the payload waits for one of them to be
+                # over. Returning None (instead of the payload) is what
+                # stops the slot from posting a simulation the platform
+                # would refuse with a 429.
+                return None
             else:
                 return None
             self._active += 1
@@ -204,6 +329,12 @@ class SubmitDispatcher:
         # real simulate time, even when the alpha dies later while polling.
         simulated_at = self._now()
         alpha_id = None
+        # The slot of the platform was reserved by `_take`, under the same
+        # lock as the pop of the payload: from here on the POST is in flight,
+        # so the platform may already be counting it. It becomes a live
+        # simulation when the POST is accepted, and it is given back when
+        # the POST did not start anything.
+        posted = False
         try:
             response = self.api.post_simulation(item["payload"])
             # What the platform answered to the POST. It is the one line
@@ -221,6 +352,7 @@ class SubmitDispatcher:
                              f"sim={simulation_id(location)}")
             if self.guard.dead:
                 self.session_dead = True
+                self._release_post()
                 self._log({"alpha_id": None, "source": item["source"],
                            "error": self._session_dead_reason("session lost — run stopped")})
                 return
@@ -228,11 +360,31 @@ class SubmitDispatcher:
                 # The guard used its re-login and still got a 401: the token
                 # was revoked, which cannot be recovered in this run. Stop.
                 self.session_dead = True
+                self._release_post()
                 self._log({"alpha_id": None, "source": item["source"],
                            "error": self._session_dead_reason(
                                "session expired (401) — run stopped")})
                 return
+            if response.status_code == 429 and is_concurrent_limit(response):
+                # The platform is full: it holds as many simulations as it
+                # can, and this one was refused. Nothing was started, so
+                # the slot of the platform is given back right away, and
+                # the payload goes back to the queue: it is not a broken
+                # alpha, it is an alpha that arrived too early. It is
+                # given up only after too many refusals.
+                self._release_post()
+                if self._requeue_throttled(item):
+                    return
+                reason = (f"POST /simulations bị từ chối vì platform đang đầy "
+                          f"(HTTP 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED) "
+                          f"{item.get('throttle_count', 0)} lần liên tiếp — "
+                          f"alpha này không được mô phỏng.")
+                self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                with self._lock:
+                    self.store.save_failure(item, simulated_at, reason)
+                return
             if response.status_code // 100 != 2:
+                self._release_post()
                 reason = (f"POST /simulations thất bại với HTTP {response.status_code}: "
                           f"{response.text[:300]}")
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
@@ -240,6 +392,11 @@ class SubmitDispatcher:
                     self.store.save_failure(item, simulated_at, reason)
                 return
             progress_url = response.headers["Location"]
+            # The platform has accepted the simulation: from now on it holds
+            # one of the slots of the platform until it is finished or
+            # cancelled. The reservation of the POST becomes that slot.
+            posted = True
+            self._simulation_started()
             # Written into the registry BEFORE the poll, so that a session
             # that dies during the poll still leaves this progress URL
             # behind for the recovery.
@@ -290,6 +447,12 @@ class SubmitDispatcher:
                 budget=min(const.SUBMIT_POLL_BUDGET_SECONDS, max(remaining, 0.01)))
             if self.guard.dead:
                 self.session_dead = True
+                # The simulation is still running on the platform and the run
+                # is over: nobody will ever poll it again. It is cancelled
+                # here, so it does not hold one of the slots of the platform
+                # for the rest of the day.
+                self._abandon_simulation(progress_url, item,
+                                        "session lost during polling")
                 self._log({"alpha_id": None, "source": item["source"],
                            "error": self._session_dead_reason(
                                "session lost during polling — run stopped")})
@@ -305,13 +468,17 @@ class SubmitDispatcher:
                 # cancelled the simulation when the drain gave up.
                 if not self.registry.complete(progress_url):
                     return
+                # The simulation is over from the point of view of the
+                # platform — either it is cancelled below, or it never held
+                # a slot any more. The slot of the platform comes back.
+                self._simulation_ended()
                 if result.get("error") == "poll budget exceeded":
                     # The platform had the whole budget and the simulation is
                     # still not done — it is one of the ones the platform
                     # parks at `progress: 0.1` (measured 2026-11-17). The
                     # slot is taken back, and the simulation is cancelled on
                     # the platform: a simulation left in the platform's queue
-                    # occupies one of its concurrency slots (the limit is 7)
+                    # occupies one of its concurrency slots (the limit is 8)
                     # and makes every new simulation of the run pay for it
                     # with a 429. This is a SYSTEM error, not a verdict on
                     # the alpha — the expression is not what is wrong. But the
@@ -331,14 +498,21 @@ class SubmitDispatcher:
                     # The platform stopped answering the poll. The
                     # simulation keeps running on its side, so the alpha
                     # may still be born — it is a SYSTEM error, not a
-                    # verdict on the alpha. It goes to the fail branch
-                    # with its own outcome, which says "not measured yet"
-                    # and not "measured and blocked".
+                    # verdict on the alpha. But it holds a slot of the
+                    # platform, and the run must not take a new payload while
+                    # it does: the platform counts the simulations that are
+                    # still in its queue, so a simulation left behind makes
+                    # every new simulation of the run pay for it with a 429.
+                    # So it is CANCELLED here: it never produced an alpha,
+                    # and the row says so.
+                    status = self.api.cancel_simulation(progress_url)
                     reason = ("Poll simulation timeout — nền tảng không trả kết quả "
-                              "trong thời hạn. Simulation vẫn chạy trên server, alpha "
-                              "có thể vẫn được tạo; đây là lỗi hệ thống, không phải "
-                              "lỗi của alpha.")
-                    outcome = "measurement_error"
+                              "trong thời hạn. Simulation đã bị huỷ trên platform "
+                              f"(HTTP {status}) để không giữ slot của nền tảng: nó "
+                              "vẫn chạy ở đó và sẽ chặn các simulation mới của "
+                              "run bằng HTTP 429. Không có alpha nào được tạo ra, "
+                              "đây là lỗi hệ thống, không phải lỗi của alpha.")
+                    outcome = "simulation_cancelled"
                 elif result.get("error") == "simulation gone (HTTP 404)":
                     # The simulation is gone from the platform: it was
                     # deleted (by the run that cancelled it, or by the
@@ -350,6 +524,19 @@ class SubmitDispatcher:
                               "huỷ hoặc bị nền tảng dọn. Không có alpha nào được tạo "
                               "ra, ngày mai sẽ sinh expression khác chứ không thử lại "
                               "alpha này.")
+                    outcome = "simulation_cancelled"
+                elif result.get("alive"):
+                    # The platform did not answer the poll, and the
+                    # simulation is still running there: it holds a slot of
+                    # the platform. It is cancelled here for the same reason
+                    # as the timeout above — a simulation left behind makes
+                    # every new simulation of the run pay for it with a 429.
+                    status = self.api.cancel_simulation(progress_url)
+                    reason = (f"Platform không trả kết quả của simulation "
+                              f"({result.get('error')}) — simulation đã bị huỷ trên "
+                              f"platform (HTTP {status}) để không giữ slot của nền "
+                              "tảng. Không có alpha nào được tạo ra, đây là lỗi hệ "
+                              "thống, không phải lỗi của alpha.")
                     outcome = "simulation_cancelled"
                 else:
                     reason = f"Simulation không sinh ra alpha: {result.get('error')}"
@@ -364,6 +551,9 @@ class SubmitDispatcher:
             # second time.
             if not self.registry.complete(progress_url):
                 return
+            # The simulation is over: the platform does not hold a slot for
+            # it any more, so the slot of the platform comes back.
+            self._simulation_ended()
             alpha_id = result["alpha_id"]
             self._process_completed(item, alpha_id, simulated_at)
             # If the session has just been refreshed successfully (guard.
@@ -383,10 +573,28 @@ class SubmitDispatcher:
                     f"Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {exc}",
                     outcome="measurement_error", alpha_id=alpha_id)
         except Exception as exc:
+            # The POST itself may have failed — the network, the session. The
+            # reservation of the slot of the platform goes back, because
+            # nothing was started.
+            if not posted:
+                self._release_post()
             # The alpha must not disappear: it gets a row of its own, with
             # the reason, so that "one row per alpha" holds even when the
             # platform or the network fails in an unexpected place.
             self._log({"alpha_id": alpha_id, "source": item["source"], "error": str(exc)})
+            # A simulation that is still running on the platform is not
+            # abandoned: it would hold one of its slots for the rest of the
+            # day and every new simulation of the next run would pay for it
+            # with a 429. It is deleted here.
+            progress_url = item.get("progress_url")
+            if progress_url is not None and alpha_id is None:
+                if self._abandon_simulation(progress_url, item,
+                                            f"lỗi ngoại lệ: {exc}"):
+                    # The row of the cancellation is the row of this alpha:
+                    # it says why it is gone and that it never produced an
+                    # alpha. Writing a second row would break "one row per
+                    # alpha".
+                    return
             # The measurement, when there is one: the alpha was measured and
             # the failure came later. The numbers are real, so the row
             # carries them.
@@ -405,6 +613,44 @@ class SubmitDispatcher:
                                              outcome="measurement_error", alpha_id=alpha_id,
                                              metrics=metrics)
 
+    def _abandon_simulation(self, progress_url, item, why):
+        """Give up a simulation that is still running on the platform.
+
+        The run is over (the session died, or an unexpected error broke the
+        slot) and nobody will ever poll this simulation again. Walking away
+        from it is the thing that causes the 429s: the simulation keeps
+        running in the platform's queue and holds one of its concurrency
+        slots (the limit is 8, measured on the platform 2026-11-26) for the
+        rest of the day, and every new simulation of the next runs pays for
+        it with a 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED.
+
+        So the simulation is DELETED here, and the slot of the platform comes
+        back. The row of the alpha says the simulation was cancelled: it
+        never produced an alpha, so there is nothing to submit tomorrow.
+
+        The claim of the registry is taken first, so a slot that is polling
+        the same simulation at this very moment does not write a second row
+        for it.
+
+        Returns True when this call wrote the row, False when somebody else
+        owns the simulation and writes it.
+        """
+        if not self.registry.complete(progress_url):
+            # Somebody else owns this simulation: it is writing its row.
+            return False
+        # The simulation is cancelled, so it does not hold a slot of the
+        # platform any more.
+        self._simulation_ended()
+        status = self.api.cancel_simulation(progress_url)
+        reason = (f"Simulation bị bỏ rơi ({why}) — đã bị huỷ trên platform "
+                  f"(HTTP {status}) để không giữ slot của nền tảng. Không có "
+                  "alpha nào được tạo ra.")
+        self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
+        with self._lock:
+            self.store.save_failure(item, item.get("simulated_at"), reason,
+                                    outcome="simulation_cancelled")
+        return True
+
     def _run_poll(self, progress_url):
         """Poll a simulation that has been posted but is not finished.
 
@@ -422,6 +668,10 @@ class SubmitDispatcher:
                                           timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
         if self.guard.dead:
             self.session_dead = True
+            # The session is gone and nobody will ever poll this simulation
+            # again. It is deleted, so it does not hold one of the slots of
+            # the platform for the rest of the day.
+            self._abandon_simulation(progress_url, item, "session lost while polling")
             return
         if result.get("running"):
             # Still running: back onto the poll queue, tried again later.
@@ -436,9 +686,28 @@ class SubmitDispatcher:
         # be measured twice.
         if not self.registry.complete(progress_url):
             return
+        # The simulation is over from the point of view of the platform, so
+        # the slot of the platform comes back.
+        self._simulation_ended()
         if result["alpha_id"] is None:
-            self._log({"alpha_id": None, "source": item["source"],
-                       "error": f"simulation failed: {result.get('error')}"})
+            if result.get("alive"):
+                # The simulation is still running there and holds a slot of
+                # the platform. It is cancelled: a simulation left behind
+                # makes every new simulation of the run pay for it with a
+                # 429, and this one already failed to answer its poll.
+                status = self.api.cancel_simulation(progress_url)
+                reason = (f"Simulation không trả kết quả khi được poll lại "
+                          f"({result.get('error')}) — đã bị huỷ trên platform "
+                          f"(HTTP {status}) để không giữ slot của nền tảng. Không có "
+                          "alpha nào được tạo ra.")
+                outcome = "simulation_cancelled"
+            else:
+                reason = f"simulation failed: {result.get('error')}"
+                outcome = "simulation_error"
+            self._log({"alpha_id": None, "source": item["source"], "error": reason})
+            with self._lock:
+                self.store.save_failure(item, item.get("simulated_at"), reason,
+                                        outcome=outcome)
             return
         self._process_completed(item, result["alpha_id"], item.get("simulated_at"))
         self._maybe_recover()
@@ -496,9 +765,28 @@ class SubmitDispatcher:
             # loses the claim and does nothing.
             if not self.registry.complete(progress_url):
                 continue
+            # The simulation is over from the point of view of the platform,
+            # so the slot of the platform comes back.
+            self._simulation_ended()
             if result["alpha_id"] is None:
-                self._log({"alpha_id": None, "source": item["source"],
-                           "error": f"recovered simulation failed: {result.get('error')}"})
+                if result.get("alive"):
+                    # The simulation is still running there and holds a slot
+                    # of the platform. It is cancelled, for the same reason
+                    # as everywhere else: a simulation left behind makes
+                    # every new simulation of the run pay for it with a 429.
+                    status = self.api.cancel_simulation(progress_url)
+                    reason = (f"Simulation sau khi đăng nhập lại không trả kết quả "
+                              f"({result.get('error')}) — đã bị huỷ trên platform "
+                              f"(HTTP {status}) để không giữ slot của nền tảng. Không "
+                              "có alpha nào được tạo ra.")
+                    outcome = "simulation_cancelled"
+                else:
+                    reason = f"recovered simulation failed: {result.get('error')}"
+                    outcome = "simulation_error"
+                self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                with self._lock:
+                    self.store.save_failure(item, item.get("simulated_at"), reason,
+                                            outcome=outcome)
                 continue
             # Done → take the result like any other alpha.
             self._process_completed(item, result["alpha_id"], item.get("simulated_at"))
@@ -1036,6 +1324,9 @@ class SubmitDispatcher:
                 # A slot owns this simulation: it is polling it right now
                 # and it will write the row itself.
                 continue
+            # The simulation is cancelled on the platform, so it does not
+            # hold a slot of the platform any more.
+            self._simulation_ended()
             status = self.api.cancel_simulation(progress_url)
             reason = ("Simulation vượt quá thời hạn của riêng nó "
                       f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc POST) "
@@ -1078,6 +1369,9 @@ class SubmitDispatcher:
                 # A slot owns this simulation: it is polling it right now
                 # and it will write the row itself.
                 continue
+            # The simulation is cancelled on the platform, so it does not
+            # hold a slot of the platform any more.
+            self._simulation_ended()
             status = self.api.cancel_simulation(progress_url)
             reason = ("Run kết thúc trước khi simulation xong — simulation đã bị "
                       f"huỷ trên platform (HTTP {status}). Không có alpha nào được "

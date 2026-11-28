@@ -23,6 +23,17 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "bughunt>=0.11.1",
+    "crosshair-tool>=0.0.114",
+    "hypothesis>=6.170.23",
+    "mutmut>=3.9.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
 ]
+
+[tool.pytest.ini_options]
+# Only the tests of THIS project. The reference folders (`Reference-System/`,
+# `ACE_API__Gold_/`) hold other people's code with their own test suites and
+# their own dependencies (scipy, ...); collecting them pulls foreign modules
+# into the run of this project.
+testpaths = ["tests"]

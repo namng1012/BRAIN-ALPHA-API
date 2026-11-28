@@ -305,6 +305,15 @@ Response 429 **không** có header `Retry-After` — client phải tự quyết 
 
 **Cách duy nhất để biết đang bận trước khi POST:** giữ số simulation đồng thời dưới giới hạn (client-side), vì giới hạn không công bố.
 
+**Cơ chế client-side của dự án (2026-11-28):** `SubmitDispatcher` đếm số slot của platform mà run đang giữ — `holds_count() = _sim_alive + _posting`:
+
+- `_sim_alive`: số simulation đã POST mà chưa xong (đếm lên khi POST 2xx, trừ khi nó xong hoặc bị huỷ).
+- `_posting`: số POST đang bay (đếm lên ngay trong `_take()`, dưới cùng lock với việc pop payload — để hai slot cùng thức dậy không cùng quyết định "còn chỗ").
+
+`_take()` chỉ lấy payload khi `holds_count() < SUBMIT_SLOTS`; nếu đang ở trần thì nó lấy job poll, hoặc trả `None` để slot chờ. Xem `../system/submit-pipeline.md`.
+
+**Và quan trọng hơn: phải trả lại slot.** Một simulation bị bỏ rơi (poll timeout, body rỗng, session chết) vẫn nằm trong queue của platform và giữ 1 slot cho tới hết ngày. Mọi nhánh bỏ rơi đều gọi `DELETE /simulations/{id}` (`BrainAPI.cancel_simulation`) trước khi đi tiếp — xem §7 và `../system/submit-pipeline.md`.
+
 ### 9.6 Reference code không xử lý 429
 
 `ACE_API__Gold_/ace_lib.py` có `_check_rate_limit` (dòng 1166) đọc 4 header `x-ratelimit-{limit,remaining}-{minute,second}` và ngủ 1 s / 60 s khi hết. Đó là **rate limit theo request**, không phải giới hạn concurrency — và tên header trong reference **đúng** với header live (`X-RateLimit-Remaining-Second`, `X-RateLimit-Limit-Minute`, …).

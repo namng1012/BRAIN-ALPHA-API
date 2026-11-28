@@ -438,6 +438,13 @@ def test_session_401_then_dead(mock_brain, results_dir):
     keep their rows; the ones that were still queued are not processed —
     and, crucially, they are not written down as failures either, because
     nothing is known about them.
+
+    The alpha whose poll hit the dead session is a third case: it WAS
+    posted, so a simulation is running on the platform, and nobody will
+    ever poll it again. It is DELETED there and written down as
+    `simulation_cancelled` — it holds one of the concurrency slots of the
+    platform, and every new simulation of the next run would pay for it
+    with a 429.
     """
     mock_brain.plan = {
         "simulate": "ok", "sharpe": 1.8,
@@ -466,8 +473,10 @@ def test_session_401_then_dead(mock_brain, results_dir):
     assert guard.persona_failed
     # One re-login was spent and it failed.
     assert login.get_session_calls == 1
-    # The two alphas before the dead one were measured.
-    assert_invariants(results_dir, mock_brain, {"potential": 2})
+    # The two alphas before the dead one were measured; the one whose poll
+    # hit the dead session was cancelled on the platform.
+    assert_invariants(results_dir, mock_brain,
+                      {"potential": 2, "simulation_cancelled": 1})
     # The three after it were never processed — no row.
     assert mock_brain.count("POST", "/alphas/") == 0
     # The log says WHY the run stopped: the persona is a human problem.
@@ -485,6 +494,12 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
     in the fail branch as a SYSTEM error (the simulation is still running
     on the platform, the alpha may still be born), with the `outcome`
     column saying which of the two it is.
+
+    The timeout also DELETES the simulation: it is still running on the
+    platform and holds one of its concurrency slots, so every new
+    simulation of the next run would pay for it with a 429. The outcome
+    is `simulation_cancelled` — the simulation is gone, it never produced
+    an alpha and there is nothing to submit tomorrow.
     """
     mock_brain.plan = {
         "simulate": "ok", "sharpe": 1.8,
@@ -502,12 +517,15 @@ def test_poll_timeout(mock_brain, dispatcher, results_dir):
         const.SUBMIT_POLL_TIMEOUT_SECONDS = original
 
     assert_invariants(results_dir, mock_brain,
-                      {"potential": 3, "measurement_error": 2})
+                      {"potential": 3, "simulation_cancelled": 2})
     errors = branch_rows(results_dir, const.FAIL_BRANCH)
     assert len(errors) == 2
     assert all("timeout" in r["reason"].lower() for r in errors)
     # The platform logged the timeout.
     assert len(mock_brain.events_of("Timeout")) == 2
+    # The two simulations were DELETED on the platform: they were still
+    # running there and would have held its slots for the rest of the day.
+    assert mock_brain.count("DELETE", "/simulations/") == 2
 
 
 def test_platform_metrics_error(mock_brain, dispatcher, results_dir):

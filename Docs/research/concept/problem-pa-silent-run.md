@@ -81,7 +81,7 @@ ASI_1_MINVOL10M, ASI_1_MINVOL1M, ASI_1_TOP500.
 
 `RunPipeline.run()` bắt `ValueError` (ngoài `except SystemExit` sẵn có) và theo đúng thứ tự:
 
-1. **Drain dispatcher trước** — simulation đang nằm trên platform giữ 1 trong 7 slot đồng thời; bỏ qua thì run sau phải trả giá bằng `429` cả ngày.
+1. **Drain dispatcher trước** — simulation đang nằm trên platform giữ 1 trong 8 slot đồng thời (giới hạn đo 2026-11-26); bỏ qua thì run sau phải trả giá bằng `429` cả ngày.
 2. **`send_notice`** trong thread của mail trigger: `Run dừng vì cấu hình không hợp lệ: <lý do>`.
 3. **`summary()`** — mail tổng kết với CSV của các alpha đã tạo được trước lúc lỗi nổ ra.
 4. Rồi mới `raise` — lỗi vẫn nổi lên, không bị nuốt.

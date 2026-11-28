@@ -5104,3 +5104,47 @@ Mode `theme` không đụng gate mới ⇒ 13/14 ứng viên `theme` có sharpe 
 **Impact on reported results:** Không đổi hành vi hệ thống. 29 dòng 429 trong `results/2026-11-26/total_fail_alphas.csv` vẫn là bằng chứng rằng một alpha bị throttle sau 3 lần thử vẫn mất; con số này phải được nêu khi báo cáo về ảnh hưởng của việc throttle lên tổng số alpha của một run.
 
 **Sentiment:** 6 — nhãn "còn nửa" quan trọng hơn con số "5/7", vì nó nói đúng phần nào của hành vi vẫn chưa đúng.
+
+## 2026-11-28T17:28:01Z | methodology | score: 6
+
+**Decision:** Đánh giá sức khoẻ code của dự án bằng **scope `Functions/` (45 file, 15.315 dòng)** làm mốc chính, với số liệu toàn repo (213 file, 70.175 dòng) đi kèm để tham chiếu.
+
+**Alternatives considered:**
+- Chỉ dùng điểm toàn repo — bị loãng vì 168/181 "security issue" và phần lớn issue quality đến từ reference code (Rule 16, không sửa được).
+- Chỉ dùng `analyzer` per-file — bỏ sót type checking (mypy) và complexity grading (Radon), vốn chỉ có ở `python-checkup`.
+- Không chạy analyzer, chỉ dùng python-checkup — bỏ sót `BLE001`, `RUF012`, `ISC004`, `RUF059`, `PIE807`, `TRY004`, `UP035/UP017`, `I001`; và Vulture-per-file bắt được `frame`/`signum`/`kwargs` mà Vulture-toàn-repo không báo.
+
+**Rationale:** Mỗi server bỏ sót lớp lỗi khác nhau: `python-checkup` có mypy + Radon + framework-checks nhưng không có rule `RUF*`/`BLE`/`ISC`; `analyzer` có rule set đầy đủ hơn nhưng không có type checker. Cross-check hai nguồn là cách duy nhất để phủ cả 5 nhóm mà yêu cầu nêu (bugs, type, undefined, unused, complexity).
+
+**Impact on reported results:** Điểm "55/100 (Needs work)" và "48/100 (Critical)" là hai số khác nhau đo trên hai phạm vi khác nhau — trong báo cáo phải ghi rõ phạm vi, nếu không sẽ gây hiểu nhầm là repo sụt 7 điểm. Với code dự án thực sự, số lỗi thật là **10 High / 16 Medium / 17 Low, 0 Critical**, và **0 lỗ hổng bảo mật** — con số này có giá trị hơn nhiều so với điểm tổng thể.
+
+**Sentiment:** 6 — quyết định về cách đo, ảnh hưởng trực tiếp tới mọi con số trong báo cáo.
+## 2026-11-28T17:35:00Z | methodology | score: 9
+
+**Decision:** Run đếm slot của platform theo `holds_count() = _sim_alive + _posting`, và mọi nhánh bỏ rơi một simulation đều gọi `DELETE /simulations/{id}` trước khi đi tiếp.
+
+**Alternatives considered:**
+- Chỉ dựa vào `SUBMIT_SLOTS = 3` slot client — rejected: một slot đang poll vẫn trả slot cho client, nhưng platform không trả; hai bên đếm khác nhau.
+- Đếm bằng registry (`len(pending_items())`) — rejected: registry chỉ biết các simulation client còn nhớ; exception/session chết làm nó lệch.
+- Bỏ rơi thì để platform tự dọn — rejected: simulation đó giữ slot tới hết ngày, mọi run sau trả giá bằng 429.
+
+**Rationale:** Giới hạn đồng thời của platform là 8 (đo 2026-11-26). Platform đếm simulation *đang chạy trên nó*, kể cả cái client đã bỏ rơi. Client phải đếm đúng cái đó, và phải trả lại slot bằng DELETE khi bỏ rơi. Bộ đếm đặt trong `_take()` dưới cùng lock với việc pop payload, để hai slot cùng thức dậy không cùng quyết định là còn chỗ.
+
+**Impact on reported results:** Dòng CSV của các alpha bị timeout/bỏ rơi đổi từ `measurement_error` sang `simulation_cancelled` — số dòng trong nhánh fail không đổi, nhãn của chúng đổi. Payload bị 429 giờ được xếp lại hàng đợi tối đa 3 lần, nên một alpha thuộc loại "bị throttle" có thể vẫn được mô phỏng ⇒ số alpha thực sự mô phỏng của một run tăng.
+
+**Sentiment:** 9 — nguyên nhân gốc của 429 là rò slot, không phải thiếu thận trọng; sửa được ở client vì DELETE là endpoint có thật.
+
+
+## 2026-11-28T18:00:00Z | methodology | score: 8
+
+**Decision:** Xác nhận online bằng một run `theme-regular` ở USA với 12 alpha (`FIELD_COUNTS=[2]`, `ALPHA_COUNT=12`), và **đo độc lập** số simulation đang sống trên platform bằng một probe ngoài run (poll `GET /simulations/{id}` của từng sim trong trace, mỗi 14 s) — không tin vào bộ đếm trong RAM của dispatcher.
+
+**Alternatives considered:**
+- Tin `dispatcher.holds_count()` — rejected: nó chỉ nói trạng thái client, không nói trạng thái platform; con số cần xác nhận là của platform.
+- Không probe, chỉ đọc trace — rejected: trace không cho biết có bao nhiêu simulation *đang chạy* trên platform cùng lúc, mà đó mới là thứ quyết định 429.
+
+**Rationale:** Nguyên nhân 429 là số slot platform đang giữ. Chỉ một phép đo duy nhất trả lời được câu hỏi đó: bao nhiêu simulation của chính run này còn sống trên platform. Kết quả: **max 3 alive cùng lúc** (đo ở 8 mốc, 00:55:36–00:57:28), **0 lần 429**, và sau run **0 simulation còn sống** ⇒ không rò slot.
+
+**Impact on reported results:** Trạng thái hiện tại của cơ chế slot (P1–P5) là đúng trên platform: 3 slot client ⇒ ≤ 3 slot platform ⇒ không 429. Nhưng con số "3" vẫn là **lựa chọn của client**, không phải trần của platform (trần đo là 8). Nếu nâng `SUBMIT_SLOTS` thì phải đo lại theo cùng phép đo này — và cân với cảnh báo đã ghi (`multi-simulation-measurements.md` §9.3: 8 luồng song song đã gây `504` và `status=ERROR`).
+
+**Sentiment:** 8 — sửa đúng trọng tâm (rò slot), nhưng ngưỡng 3 vẫn chưa được chứng minh là tối ưu; đo mới chỉ chứng minh là an toàn.

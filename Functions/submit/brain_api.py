@@ -76,8 +76,9 @@ class BrainAPI:
         it is still retried.
 
         429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED is handled apart: it is the
-        platform's concurrency limit (measured at 7 simultaneous simulations),
-        not an error of the payload, so it has to be waited out and retried.
+        platform's concurrency limit (measured at 8 simultaneous simulations,
+        2026-11-26), not an error of the payload, so it has to be waited out
+        and retried.
 
         The 429s are counted: the platform's concurrency limit is a number the
         stress test has to be able to report (how many times the client was
@@ -121,7 +122,7 @@ class BrainAPI:
 
         Why cancel and not just walk away: a simulation that the platform
         keeps in its queue occupies one of its concurrency slots (the limit
-        is 7, measured) until it finishes or is evicted. Walking away from
+        is 8, measured 2026-11-26) until it finishes or is evicted. Walking away from
         a stuck simulation therefore does not only lose that one alpha — it
         also makes every NEW simulation of the run pay for it with a 429
         CONCURRENT_SIMULATION_LIMIT_EXCEEDED.
@@ -167,6 +168,15 @@ class BrainAPI:
         the loop — when it is spent the poll gives up and says so, so the
         caller can cancel the simulation and take the slot back.
 
+        The result says whether the simulation is STILL ALIVE on the platform
+        (`alive`), because that decides what the caller has to do with it: a
+        simulation that is still alive holds one of the platform's
+        concurrency slots, so the caller must cancel it before it takes a
+        new payload — otherwise the platform's slot count grows past its
+        limit and every new simulation is refused with a 429. A simulation
+        that is over (it produced an alpha, it failed, or the platform
+        deleted it) holds no slot any more.
+
         The budget is checked AFTER a poll that says "still running", not
         before the request: a simulation that is already done must be read
         out even when its budget is spent. Otherwise a simulation that
@@ -184,7 +194,10 @@ class BrainAPI:
                 r = session.get(progress_url, timeout=timeout)
             except requests.exceptions.Timeout:
                 # The socket itself timed out: the server is not answering.
-                return {"alpha_id": None, "error": "timeout", "running": False}
+                # The simulation keeps running on the platform — it is still
+                # ALIVE, so it still holds a slot of the platform.
+                return {"alpha_id": None, "error": "timeout", "running": False,
+                        "alive": True}
             if r.status_code == 401:
                 # The session died. Re-login once, then poll OUR OWN url again.
                 # `observed` is the count before the request: it tells the guard
@@ -192,7 +205,7 @@ class BrainAPI:
                 # meantime, in which case no new login is needed.
                 if not self.guard.refresh(observed):
                     return {"alpha_id": None, "error": "session lost while polling",
-                            "running": False}
+                            "running": False, "alive": True}
                 continue
             if r.status_code // 100 != 2:
                 # 503 without a Retry-After means the platform gave up on the
@@ -201,7 +214,8 @@ class BrainAPI:
                 # simulation keeps running, so the alpha is not lost — but the
                 # poll has to give up rather than spin.
                 if r.status_code == 503 and not r.headers.get("Retry-After"):
-                    return {"alpha_id": None, "error": "timeout", "running": False}
+                    return {"alpha_id": None, "error": "timeout", "running": False,
+                            "alive": True}
                 if r.status_code == 404:
                     # The simulation is GONE: the platform deleted it (a
                     # cancelled simulation answers 404 on every later poll —
@@ -210,10 +224,10 @@ class BrainAPI:
                     # simulation that will never answer. The slot is given
                     # back at once.
                     return {"alpha_id": None, "error": "simulation gone (HTTP 404)",
-                            "running": False}
+                            "running": False, "alive": False}
                 if once:
                     return {"alpha_id": None, "error": f"HTTP {r.status_code}",
-                            "running": False}
+                            "running": False, "alive": True}
                 time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
                 continue
             retry_after = retry_after_seconds(r.headers)
@@ -222,9 +236,10 @@ class BrainAPI:
                     # The platform answered 200 with an empty body: the poll
                     # has no verdict to give. It is a system error of this
                     # attempt, not a verdict on the alpha — and it must not
-                    # raise, or the slot thread dies with it.
+                    # raise, or the slot thread dies with it. The simulation
+                    # is still alive on the platform: it holds a slot.
                     return {"alpha_id": None, "error": "empty poll body",
-                            "running": False}
+                            "running": False, "alive": True}
                 body = r.json()
                 # The simulation is over: the platform says what it produced.
                 # The line is the measurement of how long the whole cycle took
@@ -234,27 +249,30 @@ class BrainAPI:
                             f"alpha={body.get('alpha')} "
                             f"sim={simulation_id(progress_url)}")
                 if body.get("status") == "ERROR":
-                    return {"alpha_id": None, "error": body, "running": False}
+                    return {"alpha_id": None, "error": body, "running": False,
+                            "alive": False}
                 alpha_id = body.get("alpha")
                 if not alpha_id:
                     # The simulation finished without producing an alpha
                     # (alpha == 0). There is nothing to recover — it failed, and
                     # it is not simulated again.
                     return {"alpha_id": None, "error": "simulation produced no alpha",
-                            "running": False}
+                            "running": False, "alive": False}
                 return {"alpha_id": alpha_id, "status": body.get("status"),
-                        "running": False}
+                        "running": False, "alive": False}
             if once:
                 # Retry-After above 0: still running. No `alpha` in the body yet.
-                return {"alpha_id": None, "running": True, "retry_after": retry_after}
+                return {"alpha_id": None, "running": True, "retry_after": retry_after,
+                        "alive": True}
             time.sleep(retry_after)
             if deadline is not None and time.monotonic() > deadline:
                 # The platform has had the whole budget and the simulation is
                 # still not done. The poll gives up: it is not going to
                 # answer, and a slot that waits for it is a slot that is
-                # lost for the rest of the run.
+                # lost for the rest of the run. The simulation is still alive
+                # on the platform — it holds a slot until it is cancelled.
                 return {"alpha_id": None, "error": "poll budget exceeded",
-                        "running": False}
+                        "running": False, "alive": True}
 
     # -- 2. Measurement ------------------------------------------------------
 
@@ -396,6 +414,19 @@ def simulation_id(progress_url):
     if not progress_url:
         return "-"
     return progress_url.rstrip("/").rsplit("/", 1)[-1]
+
+
+def is_concurrent_limit(response):
+    """Is this the refusal of the platform's concurrency limit?
+
+    The platform answers HTTP 429 with the body
+    `{"detail": "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"}` when it is already
+    holding as many simulations as it can (measured on the platform,
+    2026-11-17 and 2026-11-26). It is not an error of the payload: the
+    same payload is accepted once the platform has room again.
+    """
+    return (response.status_code == 429
+            and "CONCURRENT_SIMULATION_LIMIT_EXCEEDED" in response.text)
 
 
 def is_broken_metrics(sharpe, turnover):

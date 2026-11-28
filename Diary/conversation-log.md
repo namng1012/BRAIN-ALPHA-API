@@ -7528,3 +7528,51 @@ Functions/constants.py, Functions/submit/brain_api.py, Functions/submit/dispatch
 **Open questions:** Việc 1 (re-queue 429) chưa bàn — cần chốt: alpha bị throttle có được xếp lại hàng đợi không, chờ bao giờ thì bỏ, và deadline của run ảnh hưởng thế nào.
 
 **Sentiment:** 6 — 4 commit sạch, mỗi commit có test riêng và message nêu lý do; việc 1 vẫn là quyết định của user.
+
+## 2026-11-28T17:28:01Z | chat-summary | score: 6
+
+**Request:** "Perform a comprehensive code audit of the current Python project using both installed MCP servers: analyzer and python-checkup" — 5 bước: verify MCP connectivity, chạy python-checkup, chạy analyzer, cross-check, sinh `CODE_AUDIT.md`. Không sửa code, không fix tự động, không cài dependency, không bịa kết quả.
+
+**Outcome:** Cả hai MCP server `ready`, mọi tool đều chạy được (chỉ `python_checkup_explain_rule` từ chối rule id `mypy-import-not-found` — server không có rule đó trong DB). Điểm health score: **55/100 toàn repo** (213 file / 70.175 dòng, gồm reference + `.probe/` + `LLM_example/`) và **48/100 riêng `Functions/`** (45 file / 15.315 dòng). Đã tách sạch phần reference (168/181 "security issue" thuộc `ACE_API__Gold_/` + `Reference-System/`, Rule 16 cấm sửa) — chỉ còn **9 issue thật** trong source dự án. Kết luận: **0 lỗ hổng bảo mật**, **0 undefined variable**, **0 unreachable code** trong code dự án. Vấn đề thật tập trung ở 3 trục: (1) **mypy 34 lỗi type thật** — nổi bật là `catalog/data.py:45` thiếu `return` trong `_get()`, `data.py:672` truyền `BrainData | None` vào `fetch_scope`, `operator_table.py:70` `.group()` trên `re.match` có thể `None`, `operator_builders.py:1683` `Group.get(**config)` với `bucket_range` là list chứ không phải tuple; (2) **độ phức tạp**: `knobs.py:457 TriggerKnobs.parse` = **67 (grade F)**, `pipeline.py:131 RunPipeline.run` = **39 (grade E)**; (3) **dependency**: `numpy` được import trực tiếp ở 4 file nhưng **không khai báo trong `pyproject.toml`** (chỉ tồn tại nhờ `pandas` kéo theo), và `matplotlib`/`plotly`/`seaborn`/`networkx` khai báo mà không dùng. Phát hiện thêm: `patch_description` có **docstring nói "status is traced … has to be visible, not silent"** nhưng code bỏ `status` không dùng → stale docstring (Rule 18 §1b).
+
+**Files touched:** CODE_AUDIT.md (tạo mới), Diary/conversation-log.md (entry nay)
+
+**Open questions:** 10 issue High + 16 Medium đều **chưa được sửa** (đúng yêu cầu "do not automatically fix"). Ba việc cần user chốt trước khi động vào code: (1) có muốn thêm `numpy` vào `pyproject.toml` (cần `uv add numpy`) và gỡ 4 dependency thừa không; (2) có muốn thêm `__all__` vào `main.py` để dập 19 false-positive F401 không (đây là facade re-export, `tests/` dùng qua `main.X` — xoá import sẽ phá test); (3) `patch_description` nên xử lý status 400/429 thế nào để khớp với docstring.
+
+**Sentiment:** 6 — audit toàn diện, cross-check hai server và tách được phần reference khỏi phần dự án; giá trị chính nằm ở việc phát hiện `numpy` không khai báo và docstring lệch với code, không phải ở danh sách lint thường.
+
+## 2026-11-28T17:38:00Z | chat-summary | score: 8
+
+**Request:** Quay lại bàn về 429 của Brain API: hệ thống có làm đúng không, và implement bản sửa 5 phần đã chốt (P1 đếm slot, P2 DELETE khi bỏ rơi, P3 re-queue 429, P4 sửa comment "limit is 7", P5 test + docs). Thêm lượt sau: cách ly folder `Reference-System/` khỏi test.
+
+**Outcome:** Đã sửa xong toàn bộ. `SubmitDispatcher` giữ `holds_count() = _sim_alive + _posting`, đặt trong `_take()` dưới cùng lock với việc pop payload; mọi nhánh bỏ rơi (poll timeout, budget hết, body rỗng, session chết giữa chừng, exception) gọi `DELETE /simulations/{id}` và ghi `outcome=simulation_cancelled`; 429 `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` xếp lại cuối hàng đợi tối đa 3 lần rồi mới bỏ. Test suite: **701 pass, 1 skipped** (thêm `tests/test_platform_slot_budget.py` 5 test). `Reference-System/` được cách ly bằng `testpaths = ["tests"]` trong `pyproject.toml`.
+
+**Files touched:**
+- `Functions/submit/dispatcher.py` — bộ đếm slot, `_abandon_simulation()`, DELETE ở mọi nhánh bỏ rơi, re-queue 429
+- `Functions/submit/brain_api.py` — `is_concurrent_limit()`, trường `alive` trong kết quả poll
+- `Functions/constants.py` — `SUBMIT_THROTTLE_MAX_REQUEUE = 3`, sửa comment "limit is 7" → 8
+- `main.py` — sửa comment "seven concurrency slots" → eight
+- `pyproject.toml` — `[tool.pytest.ini_options] testpaths = ["tests"]`
+- `tests/test_platform_slot_budget.py` (mới, 5 test), `tests/test_submit_smoke.py` (2 test cập nhật), `tests/test_anti_hang.py`, `tests/test_main_logic.py` (comment)
+- `Docs/system/submit-pipeline.md` (mới), `Docs/platform/ace-simulation.md` §9.5, `Docs/system/notify.md`, `Docs/research/concept/problem-pa-silent-run.md`, `Docs/README.md`
+- `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Open questions:** Bộ đếm sống trong RAM của process, nên run bị `kill -9` vẫn để lại simulation trên platform — không có endpoint nào để biết chúng (`GET /simulations` → 405). Chưa đo lại số 429 thật sau sửa.
+
+**Sentiment:** 8 — nguyên nhân gốc của 429 là rò slot, có cách sửa ở client; giá phải trả duy nhất là nhãn outcome của các dòng bị timeout đổi.
+
+
+## 2026-11-28T18:00:00Z | chat-summary | score: 8
+
+**Request:** "hãy chuẩn bị 1 run online để xác nhận, bạn nên relogin vào Brain API", rồi "dung region usa", "mode theme-regular", "@.probe xóa anyf".
+
+**Outcome:** Relogin thật (POST /authentication → persona link → bấm xác minh → session mới 14399s, ghi vào `.brain/session.json`). Xoá `.probe/` (13 file probe tạm). Chạy run online `REGION=["USA"], ALPHA_COUNT=12, FIELD_COUNTS=[2], MODE=theme-regular`. Kết quả: 12 alpha đo được, 14 POST, **0 lần 429**, 0 re-login, 0 simulation rò (14/14 COMPLETE, `still_alive=0` sau run). Đo độc lập bằng probe ngoài (poll `/simulations/{id}` mỗi 14s): **max 3 simulation alive cùng lúc** — khớp `SUBMIT_SLOTS=3`. 12/12 alpha rơi vào `sharpe_below_threshold` (sharpe từ -0.83 đến +0.20, ngưỡng mode theme-regular ở USA là 2.69/1.58) ⇒ 0 potential, đúng kỳ vọng.
+
+**Files touched:**
+`.probe/` (xoá)
+`results/2026-11-29/` (log + CSV của run)
+`Diary/conversation-log.md` (entry nay)
+
+**Open questions:** (1) Trace ghi 14 POST nhưng CSV có 12 alpha — 2 POST không sinh dòng; cần tra xem là alpha trùng (`identical=True`) hay payload bị từ chối. (2) `SUBMIT_SLOTS=3` còn dưới trần 8 của platform: có nên nâng không chưa đo được lợi ích/rủi ro trên production.
+
+**Sentiment:** 8 — lần đầu xác nhận trực tiếp trên platform rằng cơ chế slot mới giữ đúng 3 và không rò slot nào.

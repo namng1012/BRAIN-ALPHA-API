@@ -11,7 +11,7 @@ These tests pin the three layers of the defence:
    the slot is given back when the budget is spent;
 2. the simulation is CANCELLED on the platform when the budget runs out —
    a simulation left in the platform's queue occupies one of its
-   concurrency slots (the limit is 7) and makes every new simulation of
+   concurrency slots (the limit is 8) and makes every new simulation of
    the run pay for it with a 429;
 3. the alpha is written down as `simulation_cancelled` — the simulation
    was DELETED on the platform, so it never produced an alpha and there is
@@ -165,7 +165,7 @@ def test_the_drain_cancels_the_simulations_it_gives_up_on(
     branch that cancels a stuck simulation inside the poll never runs
     in the scenario it was written for: the run stops while a simulation
     is still at `progress: 0.1`. A simulation left on the platform holds
-    one of its seven concurrency slots for the rest of the day, and every
+    one of its eight concurrency slots for the rest of the day, and every
     new simulation of the next run pays for it with a 429.
 
     So the run that gives up cancels the simulations itself.
