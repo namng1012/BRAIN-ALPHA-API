@@ -293,6 +293,29 @@ class ExpressionBuilder:
         "SLOW_AND_FAST",
     )
 
+    # The regions whose platform schema does NOT accept the whole list above.
+    #
+    # Measured on OPTIONS /simulations (2026-11-28, live): AMR offers only
+    # seven neutralizations — NONE, MARKET, SECTOR, INDUSTRY, SUBINDUSTRY,
+    # STATISTICAL and COUNTRY — and rejects REVERSION_AND_MOMENTUM, CROWDING,
+    # FAST, SLOW and SLOW_AND_FAST. A simulation that names one of those in
+    # AMR is refused BEFORE it is created:
+    #   HTTP 400 "Neutralization CROWDING is not available for instrument
+    #   type EQUITY, region AMR and universe TOP600."
+    # Every other region of the project (USA, GLB, EUR, ASI, CHN, DEU, GBR,
+    # HKG, IND, KOR) accepts all eleven; ASI, EUR and GLB accept COUNTRY on
+    # top of them, which this project does not draw.
+    #
+    # The modes left out of AMR carry 14 of the 38 units of the measured
+    # weights, so 36.8 % of the draws of an AMR alpha used to be refused.
+    #
+    # The table below holds the modes a draw may pick in that region. A
+    # region the table does not name accepts the whole list above.
+    NEUTRALIZATIONS_BY_REGION = {
+        "AMR": ("NONE", "MARKET", "SECTOR", "INDUSTRY", "SUBINDUSTRY",
+                "STATISTICAL"),
+    }
+
     # How often each neutralization is drawn, relative to the others.
     #
     # The weights follow the platform's two gates, which pull in opposite
@@ -1009,7 +1032,7 @@ class ExpressionBuilder:
             distribution="uniform",
         )
 
-    def _draw_neutralization(self):
+    def _draw_neutralization(self, scope=None):
         """Draw the exposure the platform neutralizes.
 
         Neutralization removes a common factor from the positions: MARKET
@@ -1019,20 +1042,39 @@ class ExpressionBuilder:
         among them — with the weights the archive measured (see
         `NEUTRALIZATION_WEIGHTS`), not uniformly.
 
+        The draw is narrowed by the REGION of the scope: the platform does
+        not offer the same modes everywhere, and a mode it does not offer
+        is refused before the simulation is created (HTTP 400, measured
+        2026-11-28). AMR accepts six of the eleven modes of the project
+        (see `NEUTRALIZATIONS_BY_REGION`); every other region accepts all
+        of them. The weights are the measured ones of the modes that are
+        left, so the draw keeps its shape inside the region.
+
         A configured `NEUTRALIZATION` FORCES the mode: the draw then picks
         among the modes it names, UNIFORMLY — the measured weights are the
         weights of the archive, and an archive drawn with them is not the
         experiment the operator asked for when they named two modes to
-        compare. Forcing the neutralization also FORCES the family, so the
+        compare. A mode the region does not accept is dropped, and a knob
+        that names ONLY such modes is a configuration error: the platform
+        would refuse every alpha of the run.
+        Forcing the neutralization also FORCES the family, so the
         decay and the truncation follow it (see `DECAY_BY_FAMILY` and
         `TRUNCATION_BY_FAMILY`): the three settings are one decision.
         """
+        region = (scope or {}).get("region")
+        allowed = self.NEUTRALIZATIONS_BY_REGION.get(region, self.NEUTRALIZATIONS)
         if self.neutralization:
-            modes = self.neutralization
+            modes = [name for name in self.neutralization if name in allowed]
+            if not modes:
+                raise ValueError(
+                    f"NEUTRALIZATION={list(self.neutralization)} names no mode "
+                    f"the platform accepts in region {region}: it accepts "
+                    f"{list(allowed)}."
+                )
         else:
             modes = [
                 name
-                for name in self.NEUTRALIZATIONS
+                for name in allowed
                 for _ in range(self.NEUTRALIZATION_WEIGHTS[name])
             ]
         return modes[
@@ -1165,7 +1207,7 @@ class ExpressionBuilder:
                     # against whatever the tree left over, so they never push
                     # the expression past the limit.
                     expression, post = self._post_wrap(tree, pools[1], pools[2])
-                    neutralization = self._draw_neutralization()
+                    neutralization = self._draw_neutralization(scope)
                     family = self.NEUTRALIZATION_FAMILY[neutralization]
                     settings = {
                         "decay": self._draw_decay(family),

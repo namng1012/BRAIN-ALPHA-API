@@ -239,6 +239,36 @@ def test_a_named_neutralization_forces_one_of_the_named_modes(builder):
     assert 0.45 < counts["INDUSTRY"] / 5000 < 0.55
 
 
+def test_the_draw_of_a_region_picks_only_the_modes_it_accepts(builder):
+    """The scope narrows the draw: AMR takes six modes, not eleven.
+
+    The platform refuses the modes AMR does not offer, before the
+    simulation is created (measured on the real platform, 2026-11-28:
+    HTTP 400 "Neutralization CROWDING is not available for instrument
+    type EQUITY, region AMR and universe TOP600.").
+    """
+    pool = _pool(builder)
+    b = _neutralization_builder(builder, pool, [])
+
+    amr = {b._draw_neutralization({"region": "AMR"}) for _ in range(2000)}
+
+    assert amr <= set(ExpressionBuilder.NEUTRALIZATIONS_BY_REGION["AMR"])
+    assert amr == set(ExpressionBuilder.NEUTRALIZATIONS_BY_REGION["AMR"])
+
+
+def test_a_knob_that_names_only_refused_modes_is_refused(builder):
+    """A knob the region cannot serve is a configuration error.
+
+    Every alpha of the run would be refused by the platform, so the run
+    says so instead of wasting a session on it.
+    """
+    pool = _pool(builder)
+    b = _neutralization_builder(builder, pool, ["CROWDING", "FAST"])
+
+    with pytest.raises(ValueError, match="region AMR"):
+        b._draw_neutralization({"region": "AMR"})
+
+
 def test_a_named_neutralization_never_draws_another_mode(builder):
     pool = _pool(builder)
     b = _neutralization_builder(builder, pool, ["SLOW"])

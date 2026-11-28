@@ -206,7 +206,25 @@ Ba setting còn lại **không cố định** vì chúng đổi cách platform �
 
 Ba giá trị mặc định lấy đúng của platform. `neutralization` hợp lệ ở **mọi** region của dự án: `INDUSTRY` có trong list của cả 11 region (3 region thêm `COUNTRY`: ASI, EUR, GLB).
 
-**Trong thực tế dự án không dùng mặc định:** `ExpressionBuilder.build` rút một bộ riêng cho mỗi expression và ghi vào `profile["settings"]` — `decay` uniform `0`–`20`, `neutralization` uniform trong 11 giá trị chung của mọi region, `truncation` balanced `0.01`–`0.15`. Payload dùng đúng bộ đó:
+**Nhưng list của platform KHÔNG giống nhau giữa các region.** Đo live `OPTIONS /simulations` ngày 2026-11-28:
+
+| Region | Số neutralization | So với 11 mode của dự án |
+| --- | --- | --- |
+| `AMR` | 7 | thiếu `REVERSION_AND_MOMENTUM`, `CROWDING`, `FAST`, `SLOW`, `SLOW_AND_FAST`; thêm `COUNTRY` |
+| `ASI`, `EUR`, `GLB` | 12 | đủ 11, thêm `COUNTRY` |
+| `USA`, `CHN`, `DEU`, `GBR`, `HKG`, `IND`, `KOR` | 11 | đủ 11 |
+
+Platform **từ chối trước khi tạo simulation** khi alpha đặt mode không có ở region đó (đo live cùng ngày, `POST /simulations`):
+
+```
+HTTP 400 "Neutralization CROWDING is not available for instrument type EQUITY, region AMR and universe TOP600."
+```
+
+`COUNTRY` của AMR là mode hợp lệ nhưng dự án **không** rút nó — xem `test_an_unknown_neutralization_is_refused` trong `tests/test_mail_knobs.py`: một alpha phải so sánh được với alpha khác, nên cả 11 mode phải có ở mọi region.
+
+Vì vậy `ExpressionBuilder._draw_neutralization(scope)` **lọc theo region**: `NEUTRALIZATIONS_BY_REGION` giữ 6 mode hợp lệ của AMR (trong 7 mode platform cho, bỏ `COUNTRY`), các region còn lại dùng đủ 11. 5 mode bị loại khỏi AMR mang 14/38 đơn vị trọng số đo được, tức **36.8 %** các lần rút của một alpha AMR trước đây bị platform từ chối.
+
+**Trong thực tế dự án không dùng mặc định:** `ExpressionBuilder.build` rút một bộ riêng cho mỗi expression và ghi vào `profile["settings"]` — `decay` uniform `0`–`20`, `neutralization` theo trọng số đo được trong các mode mà region chấp nhận, `truncation` balanced `0.01`–`0.15`. Payload dùng đúng bộ đó:
 
 ```python
 payload = ExpressionBuilder.simulation_payload(profile, expression)
