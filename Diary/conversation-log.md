@@ -7515,3 +7515,16 @@ Diary/conversation-log.md (entry nay)
 **Open questions:** Cả hai vẫn chờ user chọn: (1) re-queue 429 có làm dài run không (alpha bị throttle sẽ chờ slot, có thể vượt deadline của run); (2) `candidate-gate.md` §6 đã nói 3 check miễn phí nhưng chưa nêu số liệu "4/5 ứng viên regular FAIL platform".
 
 **Sentiment:** 3 — lượt giải thích, không có quyết định khoa học mới.
+
+## 2026-11-28T16:22:00Z | chat-summary | score: 6
+
+**Request:** "việc 2 tôi sẽ người trực tiếp quyết bạn để nguyên hiện trạng cho tôi / chúng ta bàn tiếp việc 1 sau khi commit" — user giữ nguyên hiện trạng gate (không khai báo thêm), và yêu cầu commit trước khi bàn việc 1.
+
+**Outcome:** Đã commit 4 commit theo đơn vị logic, không push: (1) `76a0a43` platform candidate gate (fitness + dải turnover + 3 check free + `candidate-gate.md` + `online_gate_check.py` + 18 test); (2) `712f11c` 4 lỗi runtime (4xx permanent, 429 không ngủ ở attempt cuối, poll timeout, lọc summary theo `simulated_at` + nhãn); (3) `20e2e63` lọc neutralization theo region (bảng đo live, đổi phân bổ AMR); (4) `ed17cec` diary. Tách `tests/test_bug_fixes_2026_11_28.py` thành 2 file: phần runtime giữ lại, phần neutralization tách sang `tests/test_neutralization_by_region.py` (để mỗi commit có test tương ứng). Full suite sau 4 commit: **696 passed, 1 skipped** (250 s). `.probe/` để user tự commit theo yêu cầu; `Reference-System/worldquant-miner/generation_one` là submodule dirty (file bị xoá trong working tree, không đụng).
+
+**Files touched:**
+Functions/constants.py, Functions/submit/brain_api.py, Functions/submit/dispatcher.py, Functions/generation/expression_builder.py, Functions/testing/mock_brain.py, main.py, tests/conftest.py, tests/test_bug_fixes_2026_11_28.py, tests/test_neutralization_by_region.py, tests/test_platform_gate.py, tests/test_knob_taxonomy.py, tests/test_main_display.py, scripts/online_gate_check.py, Docs/README.md, Docs/platform/ace-simulation.md, Docs/platform/all-operators.md, Docs/research/methodology/candidate-gate.md, Diary/*.md
+
+**Open questions:** Việc 1 (re-queue 429) chưa bàn — cần chốt: alpha bị throttle có được xếp lại hàng đợi không, chờ bao giờ thì bỏ, và deadline của run ảnh hưởng thế nào.
+
+**Sentiment:** 6 — 4 commit sạch, mỗi commit có test riêng và message nêu lý do; việc 1 vẫn là quyết định của user.
