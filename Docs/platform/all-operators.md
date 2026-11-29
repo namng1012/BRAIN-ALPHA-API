@@ -742,7 +742,7 @@ Bucket `BOOLEAN` không có builder vì phần lớn operator trong đó là **s
 | Setting | Cách rút | Khoảng |
 | --- | --- | --- |
 | `decay` | `IntegerSampler`, uniform | `0`–`20` |
-| `neutralization` | `IntegerSampler`, theo trọng số đo được trong các mode region chấp nhận | `NONE` … `SLOW_AND_FAST` |
+| `neutralization` | `IntegerSampler`, uniform trong các mode region chấp nhận | `NONE` … `SLOW_AND_FAST` |
 | `truncation` | `FloatSampler`, **balanced**, 4 chữ số thập phân | `0.01`–`0.15` |
 
 `neutralization` chỉ rút trong **các mode mà region của alpha chấp nhận** (đo live 2026-11-28: `AMR` chỉ nhận 7 mode — thiếu `REVERSION_AND_MOMENTUM`, `CROWDING`, `FAST`, `SLOW`, `SLOW_AND_FAST`; các region còn lại nhận đủ 11). Nhờ vậy neutralization của một alpha vẫn so sánh được với alpha của alpha khác ở region bất kỳ, **và** không alpha nào bị platform từ chối vì mode không có ở region của nó. Chi tiết: `../platform/ace-simulation.md` §9.1.2.

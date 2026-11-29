@@ -46,7 +46,7 @@ Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **
 | `THEME_FIELD` | list | `model, analyst, other, pv, fundamental, sentiment, risk, option, news, earnings, socialmedia, insiders, macro, shortinterest, institutions, imbalance` | rỗng = mọi category. |
 | `SUB_CATEGORY` | list | 40 giá trị `subcategoryid`, ví dụ `model-mlai-models` | rỗng = mọi subcategory. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
 | `DATASET` | list | 297 giá trị `datasetid`, ví dụ `model109` | rỗng = mọi dataset. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
-| `NEUTRALIZATION` | list | `NONE, MARKET, SECTOR, INDUSTRY, SUBINDUSTRY, STATISTICAL, REVERSION_AND_MOMENTUM, CROWDING, FAST, SLOW, SLOW_AND_FAST` | rỗng = theo trọng số đo được của archive. Có giá trị = **ép đều** 1:1 trong danh sách. |
+| `NEUTRALIZATION` | list | `NONE, MARKET, SECTOR, INDUSTRY, SUBINDUSTRY, STATISTICAL, REVERSION_AND_MOMENTUM, CROWDING, FAST, SLOW, SLOW_AND_FAST` | rỗng = rút đều trong mọi mode region chấp nhận. Có giá trị = **ép đều** 1:1 trong danh sách. |
 | `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. |
 | `ALPHA_COUNT` | int | `1`..`5000` | **số alpha MỖI entry của `FIELD_COUNTS`**, không phải tổng. |
 | `WORKERS` | int | `1`..`16` | số worker process. |

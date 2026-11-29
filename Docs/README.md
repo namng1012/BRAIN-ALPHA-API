@@ -65,6 +65,7 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 | [data-field-sampling-measurements.md](research/results/data-field-sampling-measurements.md) | số đo nền về catalog, frame, coverage |
 | [notify-http-lessons.md](research/results/notify-http-lessons.md) | khoảng trống giữa HTTP 200 và kết quả thật |
 | [multi-simulation-measurements.md](research/results/multi-simulation-measurements.md) | đo multi vs single: giới hạn slot, điều kiện batch, throughput |
+| [neutralization-weights.md](research/results/neutralization-weights.md) | trọng số neutralization cũ, số đo lệch, điều kiện LOW_FITNESS, lý do chuyển sang phân phối đều |
 
 ### concept/ — chưa chốt
 
