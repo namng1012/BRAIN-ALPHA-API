@@ -25,6 +25,13 @@ cache/
 .ruff_cache/
 .coverage
 htmlcov/
+
+# Cache của python-checkup (MCP tool), sinh lại mỗi lần chạy
+.python-checkup-cache/
+
+# Database của MemoryGraph (MCP) — chứa ký ức nội bộ của project.
+# `.cursor/mcp.json` được commit vì không chứa đường dẫn tuyệt đối.
+.cursor/memory.db*
 # Secrets
 .env
 .brain/

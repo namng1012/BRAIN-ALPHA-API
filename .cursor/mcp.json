@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "memorygraph": {
+      "command": "${userHome}/.local/bin/memorygraph",
+      "args": ["--backend", "sqlite", "--profile", "extended"],
+      "env": {
+        "MEMORY_SQLITE_PATH": "${workspaceFolder}/.cursor/memory.db"
+      }
+    }
+  }
+}
