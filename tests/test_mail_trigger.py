@@ -64,7 +64,7 @@ class FakeImap:
             raw["Subject"] = self.subjects[uid - 1]
             raw["Message-ID"] = f"<m{uid}@test>"
             raw.set_content(self.bodies[uid - 1])
-            payload.append((b"1 (BODY[] {1}", raw.as_bytes()))
+            payload.append((f"1 (UID {uid} BODY[] {{1}}".encode(), raw.as_bytes()))
             payload.append(b")")
         return ("OK", payload)
 
@@ -396,3 +396,119 @@ def test_the_watcher_stops_when_it_is_told(monkeypatch):
     thread.join(timeout=2)
 
     assert not thread.is_alive()
+
+
+# -- the pairing of a mail with its uid ---------------------------------------
+
+
+class DroppingImap(FakeImap):
+    """A mailbox that loses a mail between the SEARCH and the FETCH.
+
+    A mail that is expunged while the watcher is reading the mailbox is
+    simply NOT in the answer of the FETCH — and every mail after it then
+    sits one position ahead of the uid that was asked for.
+    """
+
+    def __init__(self, subjects, bodies=None, drop=()):
+        super().__init__(subjects, bodies)
+        # The uids that are missing from the answer.
+        self.drop = set(drop)
+
+    def fetch(self, message_set, parts):
+        wanted = [int(uid) for uid in message_set.split(b",")]
+        payload = []
+        for uid in wanted:
+            if uid in self.drop:
+                continue
+            raw = email.message.EmailMessage()
+            raw["Subject"] = self.subjects[uid - 1]
+            raw["Message-ID"] = f"<m{uid}@test>"
+            raw.set_content(self.bodies[uid - 1])
+            payload.append((f"1 (UID {uid} BODY[] {{1}}".encode(),
+                            raw.as_bytes()))
+            payload.append(b")")
+        return ("OK", payload)
+
+
+def test_a_mail_is_paired_with_its_own_uid(monkeypatch):
+    """The uid of a mail comes from the answer of the server.
+
+    A mail that is missing from the answer shifts every mail after it,
+    so the position cannot say which mail is which. The UID that the
+    server sends with the mail does.
+    """
+    trigger = FakeTrigger()
+    watcher = main.MailTrigger(trigger=trigger)
+    # Three mails: uid 1 is a BRAIN RUN, uid 2 is dropped by the server,
+    # uid 3 is a "Hello" that must not start anything.
+    client = DroppingImap(["BRAIN RUN", "BRAIN RUN", "Hello"], drop=(2,))
+    monkeypatch.setattr(watcher, "_connect", lambda: client)
+
+    watcher.poll_once()
+
+    # The mail that started the run is the one of uid 1 — not the one of
+    # uid 3 that the shifted position would have given.
+    assert read_handled_mails() == ["<m1@test>"]
+
+
+def test_a_mail_is_not_paired_by_position_when_the_answer_is_short(monkeypatch):
+    """Without a UID in the answer, a shifted pairing is not trusted.
+
+    A server that does not send the UID leaves the position as the only
+    clue — and the position only says something when EVERY mail that was
+    asked for is in the answer. When one is missing, the mails that are
+    in the answer cannot be paired, so the watcher acts on none of them:
+    acting on the wrong mail is worse than not acting.
+    """
+    trigger = FakeTrigger()
+    watcher = main.MailTrigger(trigger=trigger)
+    # Three mails match the subject, so three uids are asked for; the
+    # answer carries only two of them and no UID at all.
+    client = DroppingImap(["BRAIN RUN", "BRAIN RUN", "BRAIN RUN"], drop=(2,))
+    original_fetch = client.fetch
+
+    def fetch_without_uid(message_set, parts):
+        status, payload = original_fetch(message_set, parts)
+        stripped = []
+        for part in payload:
+            if isinstance(part, tuple):
+                stripped.append((b"1 (BODY[] {1}", part[1]))
+            else:
+                stripped.append(part)
+        return status, stripped
+
+    monkeypatch.setattr(client, "fetch", fetch_without_uid)
+    monkeypatch.setattr(watcher, "_connect", lambda: client)
+
+    watcher.poll_once()
+
+    assert read_handled_mails() == []
+
+
+def test_a_full_answer_without_a_uid_still_pairs_by_position(monkeypatch):
+    """A server that sends no UID still works, as long as nothing is missing.
+
+    This is the case the fallback is for: the number of mails is the
+    number of uids, so the position cannot have slipped.
+    """
+    trigger = FakeTrigger()
+    watcher = main.MailTrigger(trigger=trigger)
+    client = FakeImap(["BRAIN RUN", "Hello"])
+    original_fetch = client.fetch
+
+    def fetch_without_uid(message_set, parts):
+        status, payload = original_fetch(message_set, parts)
+        stripped = []
+        for part in payload:
+            if isinstance(part, tuple):
+                stripped.append((b"1 (BODY[] {1}", part[1]))
+            else:
+                stripped.append(part)
+        return status, stripped
+
+    monkeypatch.setattr(client, "fetch", fetch_without_uid)
+    monkeypatch.setattr(watcher, "_connect", lambda: client)
+
+    watcher.poll_once()
+
+    assert read_handled_mails() == ["<m1@test>"]

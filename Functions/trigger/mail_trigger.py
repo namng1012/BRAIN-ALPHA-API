@@ -12,6 +12,7 @@ from another address, so a reply loop cannot happen.
 
 import email
 import os
+import re
 import threading
 
 from Functions.notify import status_report
@@ -282,18 +283,62 @@ class MailTrigger:
 
     @staticmethod
     def _messages_from_payload(payload):
-        """The mails of a fetch answer, in order.
+        """The mails of a fetch answer, each with the uid it belongs to.
 
         The answer of `imaplib` holds, for each mail, a pair and then a
-        closing parenthesis; only the pairs carry the mail. The pairs
-        come in the order of the uids that were asked for.
+        closing parenthesis; only the pairs carry the mail. The first part
+        of the pair is the raw response line of the server, and it carries
+        the UID of the mail ("1 (UID 12345 BODY[] {50}") — which is the
+        ONLY thing that says which mail is which.
+
+        The pairs do NOT always come in the order of the uids that were
+        asked for: a mail that is expunged between the SEARCH and the
+        FETCH is simply not in the answer, and then every mail after it
+        would be paired with the WRONG uid. So the uid of the mail is
+        taken from the answer itself, and the position is only a fallback
+        for a server that does not send the UID.
+
+        The fallback is only trusted when the two lists have the SAME
+        length: a position that has slipped is a wrong pairing, and a
+        wrong pairing is a run started by the wrong mail.
         """
-        messages = []
+        fetched = []
         for part in payload:
             if not isinstance(part, tuple):
                 continue
-            messages.append(email.message_from_bytes(part[1]))
-        return messages
+            head = part[0].decode("latin-1", errors="replace")
+            match = re.search(r"\bUID\s+(\d+)", head)
+            # The uid of the SEARCH is BYTES, so the uid of the answer is
+            # bytes too — the two are compared with each other.
+            fetched.append((match.group(1).encode() if match else None,
+                            email.message_from_bytes(part[1])))
+        return fetched
+
+    @staticmethod
+    def _pair_uids(wanted, fetched):
+        """The (uid, message) pairs of the window, in the order asked for.
+
+        The uid of a mail comes from the answer of the server when it sent
+        one — that pairing is exact. A server that does not send the UID
+        leaves the position as the only clue, and the position is only
+        trusted when the number of mails is the number of uids that were
+        asked for: a mail that was expunged between the SEARCH and the
+        FETCH shifts every mail after it, and a shifted pairing would
+        start a run from the wrong mail.
+
+        A mail whose uid cannot be established is DROPPED, never paired
+        by guesswork: acting on the wrong mail is worse than not acting.
+        """
+        pairs = []
+        positional = [f for f in fetched if f[0] is None]
+        by_uid = {f[0]: f[1] for f in fetched if f[0] is not None}
+        trust_position = len(positional) == len(wanted) and not by_uid
+        for index, uid in enumerate(wanted):
+            if uid in by_uid:
+                pairs.append((uid, by_uid[uid]))
+            elif trust_position:
+                pairs.append((uid, positional[index][1]))
+        return pairs
 
     def _candidate_uids(self, client):
         r"""The uids of the mails that could be an action, newest last.
@@ -360,16 +405,17 @@ class MailTrigger:
             return None
         wanted = uids[-MAIL_SCAN_LIMIT:]
         status, payload = client.fetch(
-            b",".join(wanted), "(BODY.PEEK[])")
+            b",".join(wanted), "(UID BODY.PEEK[])")
         if status != "OK":
             return None
-        messages = self._messages_from_payload(payload)
+        fetched = self._messages_from_payload(payload)
+        pairs = self._pair_uids(wanted, fetched)
         # The mails that were already acted on are skipped. The `\Seen`
         # flag cannot say that (see `_candidate_uids`), so the watcher
         # keeps its own list of the Message-IDs it has handled.
         handled = set(read_handled_mails())
         # The newest mail is examined first.
-        for uid, message in zip(reversed(wanted), reversed(messages)):
+        for uid, message in reversed(pairs):
             subject = message.get("Subject")
             # A mail that was already handled is skipped before anything
             # else: it must not start a run again, and it must not stop
@@ -388,7 +434,7 @@ class MailTrigger:
             # hide the stop and the run would go on for hours.
             if self.subject_stops_run(subject):
                 return uid, message, "stop", self._superseded(
-                    wanted, messages, uid)
+                    pairs, uid)
             # A STOP is also allowed to travel in the body of a reply: the
             # subject of a reply is the subject of the mail it answers, so
             # a user who writes "BRAIN STOP" into the thread of the run
@@ -397,7 +443,7 @@ class MailTrigger:
             if message.get("In-Reply-To") and self.body_stops_run(
                     self._body_of(message)):
                 return uid, message, "stop", self._superseded(
-                    wanted, messages, uid)
+                    pairs, uid)
             # A question about the progress travels in the body of a reply
             # too, for the same reason the stop does. It is answered and
             # nothing else: a question does not replace the mails that are
@@ -422,15 +468,15 @@ class MailTrigger:
             if message.get("In-Reply-To"):
                 if carries_knob(self._body_of(message)):
                     return uid, message, "run", self._superseded(
-                        wanted, messages, uid)
+                        pairs, uid)
                 continue
             if self.subject_starts_run(subject):
                 return uid, message, "run", self._superseded(
-                    wanted, messages, uid)
+                    pairs, uid)
         return None
 
     @staticmethod
-    def _superseded(wanted, messages, acted_uid):
+    def _superseded(pairs, acted_uid):
         """The action mails of the window that the action made obsolete.
 
         They are the action mails that are OLDER than the one acted on. A
@@ -445,7 +491,7 @@ class MailTrigger:
         """
         older = []
         handled = set(read_handled_mails())
-        for uid, message in zip(wanted, messages):
+        for uid, message in pairs:
             if uid == acted_uid:
                 break
             subject = message.get("Subject")

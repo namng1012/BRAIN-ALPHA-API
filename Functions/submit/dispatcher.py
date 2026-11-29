@@ -391,7 +391,22 @@ class SubmitDispatcher:
                 with self._lock:
                     self.store.save_failure(item, simulated_at, reason)
                 return
-            progress_url = response.headers["Location"]
+            progress_url = response.headers.get("Location")
+            if progress_url is None:
+                # A 2xx WITHOUT a Location: the platform accepted the
+                # payload but did not say which simulation it started. There
+                # is no url to poll and no id to cancel, so the simulation
+                # cannot be followed nor given back — it may hold a slot of
+                # the platform for the rest of the day. Nothing can be done
+                # about it, but the row has to say it: reading the missing
+                # header as a plain failure would hide it.
+                self._release_post()
+                reason = ("POST /simulations trả HTTP 2xx nhưng thiếu header Location — "
+                          "không xác định được simulation để theo dõi hoặc huỷ.")
+                self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                with self._lock:
+                    self.store.save_failure(item, simulated_at, reason)
+                return
             # The platform has accepted the simulation: from now on it holds
             # one of the slots of the platform until it is finished or
             # cancelled. The reservation of the POST becomes that slot.

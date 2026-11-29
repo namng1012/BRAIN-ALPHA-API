@@ -5148,3 +5148,50 @@ Mode `theme` không đụng gate mới ⇒ 13/14 ứng viên `theme` có sharpe 
 **Impact on reported results:** Trạng thái hiện tại của cơ chế slot (P1–P5) là đúng trên platform: 3 slot client ⇒ ≤ 3 slot platform ⇒ không 429. Nhưng con số "3" vẫn là **lựa chọn của client**, không phải trần của platform (trần đo là 8). Nếu nâng `SUBMIT_SLOTS` thì phải đo lại theo cùng phép đo này — và cân với cảnh báo đã ghi (`multi-simulation-measurements.md` §9.3: 8 luồng song song đã gây `504` và `status=ERROR`).
 
 **Sentiment:** 8 — sửa đúng trọng tâm (rò slot), nhưng ngưỡng 3 vẫn chưa được chứng minh là tối ưu; đo mới chỉ chứng minh là an toàn.
+
+## 2026-11-28T19:57:33Z | methodology | score: 8
+
+**Decision:** Chạy mutation testing theo **phạm vi hẹp có kiểm soát** (chỉ `Functions/constants.py`) thay vì toàn bộ `Functions/`, và coi kết quả "survived" là **bằng chứng về độ mạnh của test**, không phải bằng chứng về lỗi.
+
+**Alternatives considered:**
+- Mutate toàn bộ `Functions/` — 15.519 mutant, 11.853 rơi vào "no tests" (code path không được test chạm tới): tỉ lệ 76% "no tests" làm nhiễu tín hiệu, tốn ~23 phút/run.
+- Chỉ chạy `source_paths = ["Functions/constants.py"]` — mutmut chỉ copy file bị mutate vào `mutants/`, nên `Functions.display` của `tests/conftest.py` không tồn tại → `ModuleNotFoundError`. Phải đặt `source_paths = ["Functions/"]` + `paths_to_mutate = ["Functions/constants.py"]` để copy nguyên package.
+
+**Rationale:** Mutant "survived" chỉ có giá trị nếu test suite **có thể** phát hiện thay đổi đó. Kết quả cụ thể đáng chú ý: `HIGH_TURNOVER_LIMIT_BY_REGION.get(region, ...)` → `.get(None, ...)` **survived** ⇒ không có test nào phủ cap turnover 40% của IND, dù code đúng và tài liệu (`BRAIN_Consultant_Alpha_Validity.md` mục 5.1) nói rõ. Tương tự, `check_limit(checks, "LOW_FITNESS")` → `check_limit(checks, "XXLOW_FITNESSXX")` survived ⇒ nhánh "payload mang giới hạn riêng" không được assert trực tiếp.
+
+**Impact on reported results:** Không đổi con số nào đã báo cáo. Giá trị nằm ở việc chỉ ra **khoảng trống kiểm thử**: 2.547 mutant survived trên `Functions/` là con số đo "test suite không bảo vệ được bao nhiêu hành vi", và 11.853 "no tests" là phần code chưa từng được chạy trong test.
+
+**Sentiment:** 8 — ảnh hưởng tới niềm tin vào độ mạnh của test, reviewer sẽ hỏi về tỉ lệ kill, có thể trích số liệu trong footnote.
+## 2026-11-29T01:11:45Z | methodology | score: 8
+
+**Decision:** Trước khi sửa bất kỳ bug nào, audit tính bias của test suite hiện tại, và không dùng `pytest xanh` làm bằng chứng "không đổi hành vi".
+
+**Alternatives considered:**
+- Sửa code rồi chạy full suite, coi 701 test pass là bằng chứng an toàn — từ chối: suite hiện pass 701 test mà KHÔNG bắt được cả 5 bug, nên nó không phải là chốt chặn.
+- Chỉ mutation testing như lượt trước — tốn ~23 phút/run và cho tín hiệu nhiễu; audit bias đọc test+fake là rẻ hơn và đủ để quyết định.
+
+**Rationale:** Audit tập trung vào 4 câu hỏi: (1) mock có tạo ra được case hỏng không; (2) test có khóa message/outcome không; (3) hằng số thời gian nào bị trung hòa trong test; (4) trace thật có chứng minh case đó xảy ra không.
+
+Kết quả audit — 4 điểm bias:
+- Mock `MockBrain` KHÔNG tạo được POST 2xx thiếu `Location`: `_post_simulations` luôn gửi header (mock_brain.py:636). Không có test nào phủ BUG-01.
+- `fetch_refusals: "always"` + `fetch: "empty_body"` (200 + Retry-After ở MỌI attempt) chưa tồn tại trong test: `empty_body` chỉ được dùng với refusals mặc định = 1. Không có test nào phủ BUG-02.
+- `SUBMIT_FETCH_MAX_WAIT_SECONDS` KHÔNG được trung hòa trong `conftest.py` (chỉ `SUBMIT_RETRY_WAIT_SECONDS` và `SUBMIT_429_WAIT_SECONDS` được đặt về 0) ⇒ test `empty_body` ngủ thật theo `Retry-After`.
+- Test `poll budget exceeded` dùng `stuck_retry_after: 0.01` và `budget: 0.05` ⇒ `retry_after` luôn nhỏ hơn budget, nên nhánh "ngủ vượt budget" không bao giờ được chạm tới. Không có test nào phủ BUG-04.
+
+**Impact on reported results:** Không đổi con số nào. Giá trị nằm ở việc xác định kế hoạch sửa phải kèm **test hồi quy mới** cho từng bug, vì test hiện có không bảo vệ được bất kỳ bug nào trong 5 bug đó.
+
+**Sentiment:** 8 — đây là phần có giá trị nhất của lượt này: kết luận "701 test pass" là thông tin về độ phủ, không phải về tính đúng.
+
+## 2026-11-29T01:38:13Z | methodology | score: 8
+
+**Decision:** Dung mutation check lam bang chung "test moi bat duoc bug" cho TUNG bug, va giữ nguyên message cua nhanh loi that (4xx/5xx) trong `fetch_alpha` byte-exact.
+
+**Alternatives considered:**
+- Chi dua vao full suite xanh — tu chori: baseline 701 test pass MA khong bat duoc bug nao trong 5 bug (mock khong tao duoc 2xx thieu Location; khong co test nao cho 200+Retry-After o moi attempt; test poll dung retry_after < budget nen nhanh "ngu vuot budget" khong bao gio chaym).
+- Sua `fetch_alpha` de doi ca message cua duong 4xx/5xx — tu choi: message do duoc ghi vao trace va cot `reason`; doi no la doi cam hon, va khong co gi tri kho hoc nao.
+
+**Rationale:** Voi mot thay doi ma "hanh vi co" la thay doi TEXT, bang chung phai la so sanh byte-exact cua message cu, khong phai su "van raise MeasurementError". Voi BUG-02 da viet test assert chinh xac chuoi message cua 429 va no xanh tren ca code cu va code moi — day la bang chung rang nhanh loi that khong doi.
+
+**Impact on reported results:** Khong doi con so nao da bao cao. BUG-05 chung minh bit-exact bang 1440 draw tren 10 khoang that: 0 khac biet. BUG-02/BUG-01 doi chi TEXT cua cot `reason` — `outcome` giong het (measurement_error / simulation_error) va nhanh CSV giong het. BUG-04 doi thoi gian ngu, khong doi ket qua tra ve.
+
+**Sentiment:** 8 — bien "pytest xanh" tu bang chung thanh chi bao do phu, va day la thu tach quan trong nhat cua ca dot sua nay.

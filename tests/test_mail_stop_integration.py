@@ -68,7 +68,7 @@ class FakeImap:
         raw["Subject"] = self.subject
         raw["Message-ID"] = "<stop@test>"
         raw.set_content(self.body)
-        return ("OK", [(b"1 (BODY[] {1}", raw.as_bytes()), b")"])
+        return ("OK", [(b"1 (UID 1 BODY[] {1}", raw.as_bytes()), b")"])
 
     def store(self, uid, command, flags):
         self.stored.append((uid, flags))

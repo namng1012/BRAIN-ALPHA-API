@@ -13,6 +13,7 @@ The fixes under test:
 """
 
 import csv
+import json
 
 import pytest
 
@@ -210,3 +211,137 @@ def test_simulation_id_is_the_last_segment_of_the_progress_url():
     assert simulation_id("https://api.worldquantbrain.com/simulations/abc123/") == "abc123"
     assert simulation_id("") == "-"
     assert simulation_id(None) == "-"
+
+
+# -- 3. A 200 that is not a refusal --------------------------------------------
+
+def test_a_200_that_is_still_being_written_is_not_reported_as_a_refusal():
+    """HTTP 200 with a Retry-After is a success, not a refusal.
+
+    The platform writes the alpha a moment after the simulation ends, so
+    the GET answers 200 with a Retry-After while it is still writing. When
+    that happens on EVERY attempt, the measurement never comes back — but
+    the platform did not refuse anything. Saying "answered HTTP 200 after
+    3 attempts" reports a success as a refusal, and the reader of the row
+    cannot tell the two apart.
+    """
+    from Functions.submit.brain_api import BrainAPI, MeasurementError
+
+    class Response:
+        def __init__(self, status, headers=None, text=""):
+            self.status_code = status
+            self.headers = headers or {}
+            self.text = text
+
+    class Guard:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.calls = 0
+
+        def request(self, method, path):
+            self.calls += 1
+            return self.responses.pop(0)
+
+    guard = Guard([Response(200, {"Retry-After": "1"}, "") for _ in range(3)])
+    api = BrainAPI(guard)
+
+    with pytest.raises(MeasurementError) as caught:
+        api.fetch_alpha("alpha0001")
+
+    message = str(caught.value)
+    # The alpha was never refused: it is still being written.
+    assert "answered HTTP 200 after" not in message
+    assert "chưa sẵn sàng" in message
+    # The number of attempts is the same as before: 1 + SUBMIT_RETRY_ATTEMPTS.
+    assert guard.calls == const.SUBMIT_RETRY_ATTEMPTS + 1
+
+
+def test_a_refused_measurement_still_reports_the_refusal():
+    """The message of a real refusal is NOT changed.
+
+    A 429 or a 500 is the platform refusing. That message is the one the
+    trace and the row carry, and it must stay exactly as it was.
+    """
+    from Functions.submit.brain_api import BrainAPI, MeasurementError
+
+    class Response:
+        def __init__(self, status, headers=None, text=""):
+            self.status_code = status
+            self.headers = headers or {}
+            self.text = text
+
+    class Guard:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.calls = 0
+
+        def request(self, method, path):
+            self.calls += 1
+            return self.responses.pop(0)
+
+    guard = Guard([Response(429, {"Retry-After": "1"}, '{"message": "limited"}')
+                   for _ in range(3)])
+    api = BrainAPI(guard)
+
+    with pytest.raises(MeasurementError) as caught:
+        api.fetch_alpha("alpha0001")
+
+    assert str(caught.value) == (
+        "GET /alphas/alpha0001 answered HTTP 429 after 3 attempts: "
+        '{"message": "limited"}')
+
+
+def test_a_measurement_that_comes_back_is_unchanged():
+    """The normal path of the measurement is not touched."""
+    from Functions.submit.brain_api import BrainAPI
+
+    class Response:
+        def __init__(self, status, headers=None, text=""):
+            self.status_code = status
+            self.headers = headers or {}
+            self.text = text
+
+        def json(self):
+            return json.loads(self.text)
+
+    class Guard:
+        def __init__(self, responses):
+            self.responses = list(responses)
+            self.calls = 0
+
+        def request(self, method, path):
+            self.calls += 1
+            return self.responses.pop(0)
+
+    body = '{"is": {"sharpe": 1.8, "fitness": 1.2, "turnover": 0.15}}'
+    guard = Guard([Response(200, {}, body)])
+    api = BrainAPI(guard)
+
+    metrics = api.fetch_alpha("alpha0001")
+
+    assert guard.calls == 1
+    assert metrics["sharpe"] == 1.8
+    assert metrics["fitness"] == 1.2
+    assert metrics["turnover"] == 0.15
+
+
+def test_an_alpha_that_is_still_being_written_is_kept_for_tomorrow(mock_brain,
+                                                                  dispatcher,
+                                                                  results_dir):
+    """The row of an alpha that was never measured says why.
+
+    It is a system error of the platform, not a verdict on the alpha, so
+    the alpha is KEPT: it is measured again on another day.
+    """
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8, "fetch": "empty_body",
+                        "fetch_refusals": "always"}
+
+    run_dispatcher(dispatcher, items=1)
+
+    rows = branch_rows(results_dir, const.FAIL_BRANCH)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "measurement_error"
+    assert rows[0]["alpha_id"]
+    # The reason says the platform was still writing, not that it refused.
+    assert "chưa sẵn sàng" in rows[0]["reason"]
+    assert "answered HTTP 200 after" not in rows[0]["reason"]

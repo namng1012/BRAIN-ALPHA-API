@@ -91,7 +91,7 @@ class FakeImap:
             if self.own:
                 raw[Mailer.OWN_HEADER] = Mailer.OWN_VALUE
             raw.set_content(self.bodies[uid - 1])
-            payload.append((b"1 (BODY[] {1}", raw.as_bytes()))
+            payload.append((f"1 (UID {uid} BODY[] {{1}}".encode(), raw.as_bytes()))
             payload.append(b")")
         return ("OK", payload)
 

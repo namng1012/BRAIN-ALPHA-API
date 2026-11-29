@@ -229,4 +229,10 @@ class FloatSampler:
             bucket = buckets[int(rng.integers(0, len(buckets)))]
             value = float(rng.uniform(bucket[0], bucket[1]))
 
-        return round(value, cls.DECIMALS)
+        # The rounding is a STEP AFTER the draw, so it can push the value out
+        # of the range it was drawn from: a range whose bounds carry more
+        # than `DECIMALS` decimals (1.65625) rounds to 1.6562, which is
+        # BELOW the lower bound. The range is inclusive, so the value that
+        # comes back has to be inside it.
+        rounded = round(value, cls.DECIMALS)
+        return min(max(rounded, min_value), max_value)

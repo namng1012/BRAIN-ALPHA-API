@@ -3830,3 +3830,38 @@ Ba điểm phải biết trước khi dùng:
 
 **Sentiment:** 7 — reviewer sẽ hỏi "sao không kiểm tra ở đầu `_run_slot`?"; câu trả lời nằm ở race condition giữa hai thread.
 
+
+## 2026-11-28T19:57:33Z | code-technique | score: 8
+
+**Where:** `Functions/utils/random.py` — `FloatSampler.sample` (dòng ~233, `return round(value, cls.DECIMALS)`)
+
+**Pattern:** Rounding-after-draw có thể đẩy giá trị ra ngoài khoảng inclusive đã yêu cầu.
+
+**Why:** `round(value, 4)` làm tròn *sau* khi rút, nên khi cận của khoảng có >4 chữ số thập phân (ví dụ `(1.65625, 1.65625)`) giá trị trả về rơi ra ngoài `[min, max]`: `1.65625 → 1.6562`. Đã tái hiện bằng Hypothesis (`Failing test case: lo=1.65625, hi=1.65625`). Lưu ý: **không** reachable với các khoảng thật của pipeline (mọi khoảng đều align 2 chữ số thập phân: `(0.01,0.02)`, `(1.0,2.0)`, `(0.0,1.0)`, `(0.0,0.7)`, `(0.3,1.0)`, `(0.0,0.1)`, `(0.0,0.8)`, `(0.2,1.0)`, `(0.02,0.15)`) — đo 20.000 draw/khoảng ra 0 case vi phạm. Vì vậy đây là **latent bug** (xếp hạng Medium), chỉ thành bug thật nếu ai đó thêm một khoảng không align.
+
+**Reusable in:** mọi sampler có bước làm tròn hậu kỳ. Bài học chung: một bước hậu kỳ (rounding, clamping, filtering) phải được kiểm tra lại tính bất biến "kết quả nằm trong miền đầu vào", vì nó là nơi dễ phá invariant mà không raise.
+
+**Sentiment:** 8 — reviewer sẽ hỏi "tại sao không clamp sau khi round?"; không thấy được trong diff; tái sử dụng được cho mọi sampler.
+## 2026-11-29T01:11:45Z | code-technique | score: 7
+
+**Where:** `Functions/submit/brain_api.py` — `fetch_alpha` (vong for/else), `poll_simulation`; `Functions/testing/mock_brain.py` — `_get_alpha`
+
+**Pattern:** `for ... else` khong phan biet duoc "platform tu choi" voi "platform chua san sang", va mock bao gio cung cap case loi.
+
+**Why:** `fetch_alpha` vong `for/else` — khi moi attempt tra HTTP 2xx kem `Retry-After` (alpha chua duoc ghi xong) thi `continue` het luot va rơi vao `else`, raise `MeasurementError("... answered HTTP 200 after 3 attempts")` — bao loi la platform DA TU CHOI, trong khi su that la no CHUA TRA LOI. Da tai hien: message chua "answered HTTP 200 after 3 attempts", so 3 request. Da xac minh `imaplib` gom moi literal thanh tuple `(dat, data)` voi `dat` = dong response tho, nen UID doc duoc tu payload bang regex `UID\s+(\d+)` — dung cho BUG-03.
+
+**Reusable in:** moi vong retry co `else` nen tach "het luot" thanh "het cach", va moi mock HTTP nen co it nhat mot che do sinh ra response khong hop le (thieu header, body rong, so lan tra loi > so attempt) — neu khong, test suite khong bao gio chaym nhanh.
+
+**Sentiment:** 7 — `for/else` la mau hinh sai nham vao; reviewer se hoi "tai sao 200 lai bi bao la tu choi?".
+
+## 2026-11-29T01:38:13Z | code-technique | score: 8
+
+**Where:** `Functions/trigger/mail_trigger.py` — `_messages_from_payload`, `_pair_uids`; `Functions/submit/brain_api.py` — `fetch_alpha`
+
+**Pattern:** Do NOT pair two lists by position unless their lengths are equal — read the identity from the payload itself when the server sends it.
+
+**Why:** `imaplib` gom moi literal thanh tuple `(dat, data)` voi `dat` = dong response tho cua server, va dong do chua UID ("1 (UID 12345 BODY[] {50}"). Ma mail bi expunge giua SEARCH va FETCH thi vang ra nhung moi mail sau no lech MOT vi tri — `zip(reversed(wanted), reversed(messages))` gan UID 104 voi mail cua UID 103. Fix: doc UID tu payload bang regex, va chi fallback sang ghep theo vi tri khi so mail == so uid; mail nao khong xac dinh duoc UID thi BO (khong doan). Verified: mutant "tin vi tri" va mutant "khong doc UID" deu bi test moi giet.
+
+**Reusable in:** moi noi doc danh sach tu server roi ghep theo vi tri — luon hoi "server co gui dinh danh khong?" truoc khi ghep theo thu tu. Ke sung cho `_fetch_alpha`: `for/else` khong phan biet "platform tu choi" voi "platform chua san sang" — phai luu `last_status` de thong diep phan biet.
+
+**Sentiment:** 8 — reviewer se hoi "tai sao doi `(BODY.PEEK[])` thanh `(UID BODY.PEEK[])`?"; cau tra loi nam o payload imaplib, va khong co cach nao khac.

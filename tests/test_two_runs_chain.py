@@ -59,7 +59,7 @@ class FakeImap:
             raw = _mail(self.subjects[uid - 1], self.bodies[uid - 1],
                         self.message_ids[uid - 1],
                         self.in_reply_to[uid - 1] if self.in_reply_to else None)
-            payload.append((b"1 (BODY[] {1}", raw))
+            payload.append((f"1 (UID {uid} BODY[] {{1}}".encode(), raw))
             payload.append(b")")
         return ("OK", payload)
 

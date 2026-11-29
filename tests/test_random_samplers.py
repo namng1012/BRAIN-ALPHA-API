@@ -130,3 +130,62 @@ def test_a_fresh_draw_without_a_seed_is_not_anchored():
     draws = [IntegerSampler.sample((0, 999), None, 1) for _ in range(50)]
 
     assert len(set(draws)) > 40
+
+
+# -- the range of a float draw is INCLUSIVE ------------------------------------
+
+def test_a_rounded_float_stays_inside_its_range():
+    """The rounding cannot push the value out of the range.
+
+    The draw is rounded AFTER it is made, and the rounding is a step of
+    its own: a range whose bounds carry more decimals than the rounding
+    keeps (1.65625 → 1.6562) would otherwise return a value BELOW the
+    lower bound of an inclusive range.
+    """
+    for value_range in [(1.65625, 1.65625), (0.00005, 0.00015),
+                        (2.00005, 2.00015), (0.123456, 0.123457)]:
+        low, high = value_range
+        for seed in range(20):
+            for distribution in ("uniform", "balanced"):
+                value = FloatSampler.sample(value_range, seed, 3,
+                                            distribution=distribution)
+                assert low <= value <= high, (
+                    f"{value} is outside {value_range} "
+                    f"({distribution}, seed {seed})")
+
+
+def test_the_float_draws_do_not_change():
+    """The values of the real ranges are the SAME as before the clamp.
+
+    Every range the pipeline uses is aligned on two decimals, so the
+    rounding never pushed a value out of it — and the clamp must not
+    change a single one of them.
+    """
+    ranges = [(0.01, 0.02), (1.0, 2.0), (0.0, 1.0), (0.0, 0.7),
+              (0.3, 1.0), (0.0, 0.1), (0.0, 0.8), (0.2, 1.0), (0.02, 0.15)]
+    for value_range in ranges:
+        for seed in (4242, 7, 999, 123456):
+            for stream in range(6):
+                for distribution in ("uniform", "balanced"):
+                    assert FloatSampler.sample(
+                        value_range, seed, stream,
+                        distribution=distribution) == _expected(
+                            value_range, seed, stream, distribution)
+
+
+def _expected(value_range, seed, stream, distribution):
+    """What the sampler returned before the clamp was added.
+
+    The draw is the same, and the rounding is the same — the clamp only
+    bites when the rounding leaves the range, which never happens for
+    these ranges.
+    """
+    min_value, max_value = value_range
+    rng = np.random.default_rng([seed, stream])
+    if distribution == "uniform":
+        value = float(rng.uniform(min_value, max_value))
+    else:
+        buckets = FloatSampler.buckets(min_value, max_value)
+        bucket = buckets[int(rng.integers(0, len(buckets)))]
+        value = float(rng.uniform(bucket[0], bucket[1]))
+    return round(value, FloatSampler.DECIMALS)

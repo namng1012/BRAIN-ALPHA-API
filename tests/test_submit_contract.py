@@ -8,7 +8,9 @@ The simulation pipeline trusts the platform in two places where it must not:
    never closes held a slot for ever.
 """
 
+from Functions import constants as const
 from Functions.submit.brain_api import retry_after_seconds
+from conftest import branch_rows, run_dispatcher
 
 
 # -- 1. Retry-After that is not a number -------------------------------------
@@ -64,3 +66,48 @@ def test_every_http_call_carries_a_timeout():
 
     assert seen == [const.SESSION_REQUEST_TIMEOUT_SECONDS]
     assert const.SESSION_REQUEST_TIMEOUT_SECONDS > 0
+
+
+# -- 3. A 2xx without a Location ---------------------------------------------
+
+def test_a_2xx_without_a_location_is_a_system_error(mock_brain, dispatcher,
+                                                     results_dir):
+    """A 2xx that names no simulation is written down, not hidden.
+
+    The platform accepted the payload but did not say which simulation it
+    started. There is no url to poll and no id to cancel, so nothing can
+    be followed and nothing can be given back — but the row has to say it,
+    and the slot of the platform has to come back to the run.
+    """
+    mock_brain.plan = {"simulate": "no_location"}
+
+    run_dispatcher(dispatcher, items=1)
+
+    rows = branch_rows(results_dir, const.FAIL_BRANCH)
+    assert len(rows) == 1
+    # It is a system error of the platform, not a verdict on the alpha.
+    assert rows[0]["outcome"] == "simulation_error"
+    assert "Location" in rows[0]["reason"]
+    # No simulation was started, so nothing was cancelled and the slot of
+    # the platform came back.
+    assert mock_brain.count("DELETE", "/simulations/") == 0
+    assert dispatcher.holds_count() == 0
+
+
+def test_a_2xx_with_a_location_behaves_exactly_as_before(mock_brain, dispatcher,
+                                                          results_dir):
+    """The normal answer of the platform is not touched.
+
+    The 201 with its Location is the path every real simulation takes: the
+    simulation is polled, the alpha is measured, and the row carries the
+    numbers.
+    """
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+
+    run_dispatcher(dispatcher, items=1)
+
+    rows = branch_rows(results_dir, "theme_potential")
+    assert len(rows) == 1
+    assert rows[0]["sharpe"] == "1.8"
+    assert mock_brain.count("GET", "/simulations/") >= 1
+    assert dispatcher.holds_count() == 0

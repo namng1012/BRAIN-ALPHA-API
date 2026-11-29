@@ -264,7 +264,19 @@ class BrainAPI:
                 # Retry-After above 0: still running. No `alpha` in the body yet.
                 return {"alpha_id": None, "running": True, "retry_after": retry_after,
                         "alive": True}
-            time.sleep(retry_after)
+            # The wait is CAPPED by what is left of the budget. A Retry-After
+            # of 53 minutes (the platform answered 429 with "Retry-After:
+            # 3191" — measured 2026-11-13) would sleep the slot past its own
+            # deadline: the budget is checked AFTER the wait, so the sleep has
+            # to fit inside it or the poll overruns the budget it was given.
+            wait = retry_after
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return {"alpha_id": None, "error": "poll budget exceeded",
+                            "running": False, "alive": True}
+                wait = min(wait, remaining)
+            time.sleep(wait)
             if deadline is not None and time.monotonic() > deadline:
                 # The platform has had the whole budget and the simulation is
                 # still not done. The poll gives up: it is not going to
@@ -297,8 +309,17 @@ class BrainAPI:
         # alpha would then be written down as a broken measurement when the
         # platform had simply refused to answer. Both are system errors of
         # THIS attempt, so they are waited out and asked again.
+        #
+        # The status of the LAST answer is kept, because the loop can end
+        # without a verdict for two different reasons — the platform
+        # refused, or the platform answered 200 while the alpha was still
+        # being written — and the message has to tell them apart.
+        last_status = None
+        last_body = ""
         for attempt in range(const.SUBMIT_RETRY_ATTEMPTS + 1):
             r = self.guard.request("GET", "/alphas/" + alpha_id)
+            last_status = r.status_code
+            last_body = r.text
             if r.status_code // 100 == 2:
                 if r.headers.get("Retry-After"):
                     # The alpha is still being written. The wait is capped
@@ -332,10 +353,18 @@ class BrainAPI:
             # r.json() would raise on it, and the exception would travel to
             # the dispatcher as a broken measurement. The status is raised
             # instead, so the caller can tell what the platform said.
+            if last_status is not None and last_status // 100 == 2:
+                # The platform did NOT refuse: it answered 200 and the alpha
+                # was still being written. Saying "answered HTTP 200 after
+                # N attempts" would report a success as a refusal.
+                raise MeasurementError(
+                    f"GET /alphas/{alpha_id} answered HTTP {last_status} nhưng body "
+                    f"chưa sẵn sàng sau {const.SUBMIT_RETRY_ATTEMPTS + 1} lần hỏi — "
+                    f"alpha vẫn đang được ghi trên platform.")
             raise MeasurementError(
-                f"GET /alphas/{alpha_id} answered HTTP {r.status_code} after "
+                f"GET /alphas/{alpha_id} answered HTTP {last_status} after "
                 f"{const.SUBMIT_RETRY_ATTEMPTS + 1} attempts: "
-                f"{r.text[:200]}")
+                f"{last_body[:200]}")
         try:
             result = r.json()
         except ValueError as exc:

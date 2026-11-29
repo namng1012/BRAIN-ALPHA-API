@@ -24,7 +24,7 @@ scenario is one dict literal:
 
     plan = {
         "simulate": "ok",        # ok | http_500 | http_400 | no_alpha
-                               # | http_429_concurrent
+                               # | http_429_concurrent | no_location
                                # | session_401_once | session_401_always
         "sharpe": 1.8,           # the sharpe the alpha reports
         "retry_after": 0,        # the Retry-After of the simulation poll
@@ -604,6 +604,13 @@ def _make_handler(mock):
             mode = mock.plan.get("simulate", "ok")
             if mode == "http_500":
                 self._send(500, {"detail": "internal error"})
+                return
+            if mode == "no_location":
+                # A 2xx WITHOUT the Location header: the platform accepted
+                # the payload but did not say which simulation it started.
+                # There is no url to poll and no id to cancel.
+                mock.log_event("SimulationAcceptedWithoutLocation")
+                self._send(201, {"progress": "simulation started"})
                 return
             if mode == "http_400":
                 # The platform refuses the payload. Measured on the real

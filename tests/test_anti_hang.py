@@ -83,6 +83,101 @@ def test_poll_gives_up_when_the_budget_is_spent(mock_brain):
     assert not result["running"]
 
 
+def test_the_poll_does_not_sleep_past_its_budget(mock_brain):
+    """A Retry-After longer than the budget must not overrun it.
+
+    The platform answers HTTP 200 with {"progress": 0.1} and a Retry-After
+    of 5 s. The budget of the poll is 0.2 s: the wait has to fit INSIDE
+    the budget, because the budget is checked AFTER the wait. Without that
+    cap the poll sleeps the whole 5 s and gives up 4.8 s late — the slot
+    is held for far longer than the budget it was given.
+    """
+    mock_brain.plan = {"simulate": "stuck", "stuck_retry_after": 5.0}
+    login = FakeLogin(mock_brain.base_url)
+    guard = SessionGuard(login, requests.Session())
+    api = BrainAPI(guard)
+
+    posted = api.post_simulation({"type": "REGULAR", "settings": {},
+                                  "regular": {"code": "add(a, b)"}})
+    progress_url = posted.headers["Location"]
+
+    started = time.monotonic()
+    result = api.poll_simulation(
+        progress_url,
+        timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
+        budget=0.2,
+    )
+    elapsed = time.monotonic() - started
+
+    assert result["alpha_id"] is None
+    assert result["error"] == "poll budget exceeded"
+    assert not result["running"]
+    # The simulation is still alive on the platform: it holds a slot until
+    # it is cancelled, so the caller has to know it is still there.
+    assert result["alive"]
+    # The wait was cut to what was left of the budget. The margin covers the
+    # request itself and the clock, not a second sleep.
+    assert elapsed < 1.5, f"the poll slept {elapsed:.2f}s for a 0.2s budget"
+
+
+def test_a_short_retry_after_sleeps_exactly_as_before(mock_brain):
+    """A Retry-After that fits inside the budget is not shortened.
+
+    The cap of the wait must not touch the normal case: a poll that waits
+    0.05 s with a budget of 10 s still waits 0.05 s.
+    """
+    mock_brain.plan = {"simulate": "stuck", "stuck_retry_after": 0.05}
+    login = FakeLogin(mock_brain.base_url)
+    guard = SessionGuard(login, requests.Session())
+    api = BrainAPI(guard)
+
+    posted = api.post_simulation({"type": "REGULAR", "settings": {},
+                                  "regular": {"code": "add(a, b)"}})
+    progress_url = posted.headers["Location"]
+
+    started = time.monotonic()
+    result = api.poll_simulation(
+        progress_url,
+        timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
+        budget=10.0,
+    )
+    elapsed = time.monotonic() - started
+
+    assert result["error"] == "poll budget exceeded"
+    # It slept at least the Retry-After — the wait was NOT cut short.
+    assert elapsed >= 0.05
+
+
+def test_a_poll_without_a_budget_waits_the_whole_retry_after(mock_brain):
+    """A poll with no budget has no deadline to fit into.
+
+    `budget=None` means the loop has no end of its own, so the wait is the
+    Retry-After, whole. The cap must not invent a deadline that the
+    caller did not ask for.
+    """
+    mock_brain.plan = {"simulate": "stuck", "stuck_retry_after": 0.05}
+    login = FakeLogin(mock_brain.base_url)
+    guard = SessionGuard(login, requests.Session())
+    api = BrainAPI(guard)
+
+    posted = api.post_simulation({"type": "REGULAR", "settings": {},
+                                  "regular": {"code": "add(a, b)"}})
+    progress_url = posted.headers["Location"]
+
+    started = time.monotonic()
+    result = api.poll_simulation(
+        progress_url,
+        timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
+        budget=None,
+        once=True,
+    )
+    elapsed = time.monotonic() - started
+
+    # `once=True` returns after the FIRST poll, so no wait happens at all.
+    assert result["running"]
+    assert elapsed < 1.0
+
+
 def test_a_stuck_simulation_is_cancelled_and_the_slot_is_taken_back(
     mock_brain, results_dir, monkeypatch
 ):

@@ -7577,6 +7577,57 @@ Functions/constants.py, Functions/submit/brain_api.py, Functions/submit/dispatch
 
 **Sentiment:** 8 — lần đầu xác nhận trực tiếp trên platform rằng cơ chế slot mới giữ đúng 3 và không rò slot nào.
 
+## 2026-11-28T19:57:33Z | chat-summary | score: 7
+
+**Request:** "# Comprehensive Project Bug Investigation" — điều tra read-only toàn bộ project (static analysis, property/fuzz testing, mutation testing, kiểm chứng toán học), loại trừ tuyệt đối `Reference-System/`, cấm sửa bất kỳ file nào của project gốc, báo cáo cuối bằng tiếng Việt.
+
+**Outcome:** Điều tra hoàn tất trong `/tmp/ba_iso` và `/tmp/ba_mut/proj` (bản sao tách biệt). Baseline **701 passed, 1 skipped**; coverage **80%** (5.842 statement, 1.181 miss). Mutation (mutmut 3.x, 15.519 mutant trên `Functions/`): 1.093 killed, 2.547 survived, 11.853 "no tests". Semgrep 326 rule trên 50 file: 0 finding (2 cảnh báo `subprocess` — không có shell=True nên không có command injection). Tìm được **5 confirmed bug** (đều có test tái hiện) và **7 potential bug**. Xác nhận project gốc không đổi: `git status` sạch trên `Functions/ main.py tests/ scripts/ config/ pyproject.toml uv.lock`, HEAD vẫn `19a1a4f`, md5 toàn bộ source khớp manifest lúc đầu (chỉ `results/` đổi do run nền của chính user).
+
+**Files touched:** không có file nào của project gốc bị sửa. Chỉ ghi `Diary/conversation-log.md` (entry này). Mọi script/artifact tạm nằm ở `/tmp/ba_iso`, `/tmp/ba_mut`, `/tmp/ba_mut/proj`.
+
+**Open questions:** (1) Chưa có test nào phủ cap turnover 40% của IND dù code đúng — mutation chứng minh test suite không phát hiện được việc xoá cap đó. (2) Các module `Functions/generation/llm/*` và `Functions/catalog/*` có coverage 15–30% nên chưa thể kết luận bug-free. (3) Cần user quyết định có sửa 5 confirmed bug này hay không.
+
+**Sentiment:** 7 — 5 bug xác nhận được bằng test tái hiện, đặc biệt nghiêm trọng vì 2 bug trong đó (orphan simulation + fetch_alpha 200) đều làm rò slot platform.
+
+## 2026-11-29T01:11:45Z | chat-summary | score: 8
+
+**Request:** `lên kế hoạch sửa các Bug. tôi muốn đảm bảo rằng PHẢI THẬT CẨN THẬN, KHÔNG THAY ĐỔI HÀNH VI VỐN CÓ CỦA HỆ THỐNG CỦA PROJECT` — sau khi đã có báo cáo điều tra 5 confirmed bug + 7 potential bug.
+
+**Outcome:** Lên kế hoạch sửa 5 bug (BUG-01 orphan simulation / BUG-02 fetch_alpha 200+Retry-After / BUG-03 zip UID-mail / BUG-04 poll ngủ quá budget / BUG-05 float rounding), kèm cơ chế bảo vệ 3 tầng (golden snapshot + property test + mutation check) cho từng bug. Trước khi sửa code, chạy **audit bias của test suite** theo yêu cầu user. Baseline xác nhận lại: **701 passed, 1 skipped**. Audit phát hiện 4 điểm bias có ảnh hưởng trực tiếp tới độ tin cậy của kế hoạch (chi tiết ở entry methodology cùng timestamp). Tái hiện cả 5 bug bằng script đọc-only trong `/tmp/ba_iso/`. User chọn: hướng B cho BUG-03 (lấy UID từ payload FETCH), cho phép sửa test, **không commit** (user tự review diff).
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+- `Diary/methodology.md` (entry cùng timestamp)
+- `Diary/code-technique.md` (entry cùng timestamp)
+- (chưa sửa file source nào — kế hoạch mới được duyệt)
+
+**Open questions:** (1) BUG-03 hướng B đòi hỏi đổi FETCH thành `(UID BODY.PEEK[])` — chưa xác nhận được Gmail chấp nhận (không có mailbox trong môi trường này). (2) Fake IMAP trong `tests/test_mail_trigger.py` trả `b'1 (BODY[] {1}'` — không có UID, phải cập nhật fake. (3) `SUBMIT_FETCH_MAX_WAIT_SECONDS` không được trung hòa trong conftest nên test `empty_body` hiện ngủ thật.
+
+**Sentiment:** 8 — audit bias là phần có giá trị nhất của lượt này: nó cho thấy test suite pass 701 test mà vẫn không bắt được cả 5 bug, nên kế hoạch sửa không thể dựa vào `pytest xanh` làm bằng chứng.
+
+## 2026-11-29T01:38:13Z | chat-summary | score: 9
+
+**Request:** `lên kế hoạch sửa các Bug. tôi muốn đảm bảo rằng PHẢI THẬT CẨN THẬN, KHÔNG THAY ĐỔI HÀNH VI VỐN CÓ CỦA HỆ THỐNG CỦA PROJECT` — kèm 3 quyết định: BUG-03 dùng hướng B (UID từ payload FETCH), cho phép sửa test, **không commit**.
+
+**Outcome:** Đã lên kế hoạch (audit bias 4 điểm + thứ tự 5 bug + cơ chế 3 tầng bằng chứng) rồi **sửa cả 5 bug**. Mỗi bug đều đi qua: snapshot → sửa → mutation check (mutant phải bị test mới giết) → full suite → `git diff` review.
+
+- **BUG-04** (`brain_api.py`): cap `time.sleep(retry_after)` bằng phần budget còn lại. Trước: budget 0.5s + retry_after 5s ⇒ **elapsed 5.04s**; sau: **elapsed 0.50s**.
+- **BUG-02** (`brain_api.py`): thêm `last_status`/`last_body`, tách "platform từ chối" khỏi "platform chưa ghi xong". Message của **đường lỗi thật (4xx/5xx) giữ nguyên byte-exact** (có test assert chính xác chuỗi).
+- **BUG-05** (`random.py`): clamp sau `round()`. Chứng minh **bit-exact**: 1440 draw trên 10 khoảng thật × 2 distribution × 6 seed × 12 stream ⇒ **0 khác biệt**.
+- **BUG-01** (`dispatcher.py`): `headers["Location"]` → `.get()` + nhánh guard. Cùng `outcome` (`simulation_error`) với cũ, chỉ khác text cột `reason`.
+- **BUG-03** (`mail_trigger.py`): fetch thành `(UID BODY.PEEK[])`, đọc UID từ dòng response thô của server bằng regex; fallback ghép theo vị trí **chỉ khi số mail == số uid**. Cập nhật 8 fake IMAP trong `tests/` gửi UID.
+
+**Files touched:**
+- `Functions/submit/brain_api.py`, `Functions/submit/dispatcher.py`, `Functions/trigger/mail_trigger.py`, `Functions/utils/random.py`, `Functions/testing/mock_brain.py`
+- `tests/conftest.py` (thêm `SUBMIT_FETCH_MAX_WAIT_SECONDS` = 0), `tests/test_anti_hang.py` (+3), `tests/test_online_run_fixes.py` (+4), `tests/test_random_samplers.py` (+2), `tests/test_submit_contract.py` (+2), `tests/test_mail_trigger.py` (+3)
+- 8 fake IMAP: `test_mail_status_reply.py`, `test_mail_stop_integration.py`, `test_mail_thread.py`, `test_two_runs_chain.py`, `test_mail_trigger.py`, `test_run_lifecycle_mail.py`, `test_scenario_offline.py`, `test_second_run_traps.py`
+
+**Kết quả kiểm chứng:** baseline 701 → **715 passed, 1 skipped** (+14 test mới, 0 regression). Mutation check: **mọi mutant của dòng sửa đều bị test mới giết** (BUG-04: "slept 5.04s for a 0.2s budget"; BUG-02: 2 test fail; BUG-01: reason cũ là "'location'"; BUG-03: 2 mutant — ghép theo vị trí và bỏ đọc UID). Ruff: không có lint mới (có file còn ** ít** lỗi hơn HEAD).
+
+**Open questions:** (1) BUG-03 đổi FETCH thành `(UID BODY.PEEK[])` — **chưa xác minh được trên Gmail thật** (môi trường không có mailbox). Cần test trên mailbox thật trước khi deploy. (2) BUG-01 **không** giải quyết được rò slot nếu platform thực sự nhận simulation mà không trả `Location` — không có URL để huỷ; sửa chỉ ngăn lỗi im lặng. (3) Chưa commit theo yêu cầu.
+
+**Sentiment:** 9 — 5 bug đã sửa với bằng chứng 3 tầng cho từng cái; quan trọng nhất là phát hiện audit bias: test suite pass 701 test mà **không bắt được bug nào** trong 5 bug đó, nên `pytest xanh` không phải là chốt chặn.
+
 ## 2026-11-29T02:56:00Z | chat-summary | score: 8
 
 **Request:** `@.cursor REDTEAM LẠI CÁC RULE ĐẢM BẢO CHÚNG KHÔNG ĐỐI NGỊCH NHAU VÀ PHẢI BỔ TRỢ NHAU` — kèm toàn quyền thoát khỏi rule để nói thẳng nỗi lòng.
