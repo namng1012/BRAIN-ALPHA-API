@@ -1,0 +1,42 @@
+---
+description: Persistent project knowledge graph — store verified findings, decisions, confirmed bugs and lessons; verify stored memories against current code
+alwaysApply: true
+---
+
+# Rule 06 — Automatic Project Memory
+
+The project keeps a knowledge graph in `.cursor/memory.db`, reachable through the MemoryGraph MCP server (configured in `.cursor/mcp.json`).
+
+## Before starting a task
+
+- Retrieve relevant project memories (previous decisions, known bugs, experiments, constraints, lessons learned).
+- Treat them as **supporting context, not unquestionable facts** — verify against the current implementation before relying on them (Rule 05 §1).
+
+## During the task
+
+Store important **verified** findings automatically:
+
+- Architectural decisions and their rationale.
+- Confirmed bugs and their root causes.
+- Successful and unsuccessful experiments.
+- Important mathematical and algorithmic assumptions.
+- Connect related memories using knowledge-graph relationships.
+
+## Before completing the task
+
+- Update relevant memories.
+- Consolidate duplicated information.
+- Mark outdated information as obsolete.
+- Distinguish verified facts from unconfirmed hypotheses.
+
+## Strict constraints
+
+- Never store information from unrelated projects.
+- **Never store** the contents of the read-only reference folders: `ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/`. Facts *about the platform* learned from them are fine; the code itself is not.
+- Never store credentials, API keys, passwords, or secrets.
+- Do not modify source code merely to update memory.
+- Do not wait for explicit instructions to remember important project information.
+
+## Practical note
+
+The graph is only useful if it is non-empty. If a task produces a finding worth keeping (a confirmed bug with a root cause, an architecture decision, a rejected approach) and no memory exists for it, store it — an empty graph means the next session re-derives what this one already paid for.

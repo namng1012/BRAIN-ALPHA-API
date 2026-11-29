@@ -1,5 +1,5 @@
 ---
-description: Language policy — Vietnamese outside code, English inside code
+description: Language policy — Vietnamese prose outside code, English inside code, English docstrings
 alwaysApply: true
 ---
 
@@ -25,12 +25,13 @@ Quantitative-finance, ML, and software-engineering terms are kept in English whe
 | tensor, dataloader, dropout | (giữ nguyên) |
 | ablation, baseline, benchmark | (giữ nguyên) |
 
-Rule: if a quant researcher or ML engineer would write the English term in a paper, keep it English in the chat reply. Translate only the surrounding explanatory prose.
+Rule: if a quant researcher or ML engineer would write the English term in a paper, keep it in English in the chat reply. Translate only the surrounding explanatory prose.
 
 ## Code
 
 - **Identifiers** (variables, functions, classes): English.
-- **Comments and docstrings**: English.
+- **Comments and docstrings**: English. This is the one place where the prose policy does not apply — a docstring lives inside the source file, not inside `Docs/`.
+- Vietnamese **string literals** are allowed when they are user-facing text on the platform (email body, terminal summary in the project's established voice). This is data, not prose.
 - Scientific terms can remain English when commonly used in the field.
 
 ## Rule priority

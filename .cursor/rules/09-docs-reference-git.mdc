@@ -1,0 +1,66 @@
+---
+description: Reference folders are read-only and excluded from analysis tooling; git writes need an explicit user request
+alwaysApply: true
+---
+
+# Rule 09 — Reference Code and Git
+
+Two unrelated hard boundaries that share one file because each is short. The **single exclusion list** in §1 replaces three conflicting lists that used to live in separate rules. The documentation taxonomy lives in Rule 10.
+
+## 1. Reference folders — read-only, and excluded from analysis
+
+These folders belong to other projects. They are **never** part of this project's source, never modified, never analysed as source:
+
+- `ACE_API__Gold_/` — WorldQuant BRAIN Alpha Creation Engine reference implementation
+- `Reference-System/` — other people's miner / pipeline / synthesis systems
+- `Reference-System-md/` — other people's documentation
+
+### Read-only
+
+**Allowed:** Read, Grep, Glob to understand API contract, endpoint names, payload schema, expected behaviour. Quote in a chat reply with a `startLine:endLine:filepath` citation.
+
+**Forbidden, without exception:**
+
+- StrReplace / Edit / Write anywhere under those folders.
+- Creating, deleting, renaming, or moving files there.
+- `git add` / `mv`ing files out so they can be edited.
+- Copying a code block verbatim from reference into `main.py`, `Functions/`, `tests/`.
+
+When you need reference code to write new code: read it to understand the API behaviour, cite a paper / textbook / official docs as the primary source, then **write from the original source** — not from their implementation.
+
+### Excluded from analysis tooling
+
+Apply these exclusions to **all** MCP servers, CLI tools, agents and subagents:
+
+- Do not read or analyse their source code as if it were this project.
+- Do not scan or index their contents.
+- Do not execute their programs or tests.
+- Do not include them in coverage calculations, dependency analysis, or mutation testing.
+- Do not copy them into temporary testing environments.
+- Do not report findings originating from them.
+
+Also exclude virtual environments, installed third-party packages, generated artefacts and caches.
+
+### Bugs found in reference code
+
+Do **not** fix them. Report them in chat or in `Diary/methodology.md` with the tag `reference-bug-not-fixed`. The project's own code must be written correctly from the start, based on paper/docs — not patched by copying a reference's shape.
+
+### Reading reference code is allowed and encouraged
+
+Auditing reference code is permitted and encouraged: it is how the platform's API contract is learned. Only *editing* is forbidden. A claim about how the platform behaves, read from the reference implementation, is evidence about the platform — it may be used directly (Rule 05 §1).
+
+## 2. Git — no writes without an explicit request
+
+The agent may READ the repository freely. It may not WRITE to it — the git history and the working tree belong to the user.
+
+**Read-only, always allowed:** `git status`, `git diff`, `git log`, `git show`, `git blame`, `git ls-files`.
+
+**Requires an explicit request naming the operation:** `git commit`, `add`, `rm`, `mv`, `restore`, `checkout -- <path>`, `reset`, `revert`, `push`, `pull`, `fetch`, `clone`, `branch`, `merge`, `rebase`, `cherry-pick`, `stash`, `tag`, `gc`, `clean`, `config`, `init`, `remote add/set-url`.
+
+**Why.** A commit is a claim about what a run produced; making that claim is the user's call. Silent commits destroy the user's ability to review a diff before it is sealed.
+
+**When the user asks for a commit,** report the message used and the hash. Do exactly that operation, nothing more (no extra `--amend`, no extra `push`).
+
+**Exception.** The user's own tooling (IDE, pre-commit hook, CI script) performs the commit — not the agent's action.
+
+**Note.** The agent DOES edit files and DOES report that files are modified. It stops there. Leaving the working tree dirty is the correct default state.

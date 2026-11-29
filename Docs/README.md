@@ -36,6 +36,12 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [email-template.md](system/email-template.md) | mẫu mail và các lỗi mà operator gặp |
 | [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, và mọi nhánh bỏ rơi một simulation |
 
+Ngoài `system/`, có một tài liệu ở gốc `Docs/`:
+
+| File | Nội dung |
+|---|---|
+| [Tool-Install.md](Tool-Install.md) | cài đặt môi trường, dependency, systemd unit, trigger |
+
 ## research/ — nghiên cứu
 
 ### methodology/ — cách làm đã chốt
@@ -76,7 +82,7 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 
 ## Quy tắc khi viết
 
-> Quy tắc đầy đủ: `.cursor/rules/20-docs-organization.mdc`.
+> Quy tắc đầy đủ: `.cursor/rules/10-docs.mdc`.
 
 Một tài liệu thuộc loại nào được quyết định bởi **mức chắc chắn của nội dung**, không phải bởi chủ đề:
 

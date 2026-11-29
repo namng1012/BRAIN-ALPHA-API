@@ -8,11 +8,11 @@ Research log for the Brain-Alpha-API project. Three files, one per category, app
 | `code-technique.md` | reusable coding patterns, non-trivial fixes, helper functions |
 | `methodology.md` | data split policy, normalization, evaluation protocol, research decisions |
 
-Each entry carries a 1–10 importance score. Every assistant turn writes at least one entry; the score is a label for later filtering, not a write gate.
+Each entry carries a 1–10 importance score. Entries are written at the end of a chat session, and mid-session for any item scoring 6 or above; the score is a label for later filtering, not a write gate.
 
 ## Tags
 
-Every entry carries a `**Tags:**` line. Tags are lowercase, hyphenated, and reused across entries so a topic can be pulled up in one search.
+Entries **may** carry a `**Tags:**` line. Tags are lowercase, hyphenated, and reused across entries so a topic can be pulled up in one search. A tag is optional — an entry without tags is still valid.
 
 Current tags:
 
@@ -47,3 +47,55 @@ rg -o "\*\*Tags:\*\* (.+)" -r '$1' Diary/*.md | sort | uniq -c | sort -rn
 ```
 
 Một tag mới phải được thêm vào bảng trên khi được tạo lần đầu.
+
+## Mẫu entry
+
+### `conversation-log.md`
+
+```markdown
+## 2026-09-20T10:06:00Z | chat-summary | score: 6
+
+**Request:** <user's exact phrasing, ≤ 2 sentences>
+
+**Outcome:** <what was done / what changed, ≤ 3 sentences>
+
+**Files touched:** <one per line>
+
+**Open questions:** <or "none">
+
+**Sentiment:** 6 — solid breadcrumb for replaying the session.
+```
+
+### `code-technique.md`
+
+```markdown
+## 2026-09-20T10:06:00Z | code-technique | score: 7
+
+**Where:** <file:line-range, or function name>
+
+**Pattern:** <one-line name>
+
+**Why:** <what problem it solves, what bug it prevented>
+
+**Reusable in:** <other modules where the same pattern should apply>
+
+**Sentiment:** 7 — non-obvious, reviewer would ask why not `df.loc[t1:t2]`.
+```
+
+### `methodology.md`
+
+```markdown
+## 2026-09-20T10:06:00Z | methodology | score: 8
+
+**Decision:** <the choice that was made>
+
+**Alternatives considered:** <one per line, with one-line reason each>
+
+**Rationale:** <why this choice, citing domain convention when relevant>
+
+**Impact on reported results:** <what changes if a reviewer asks us to flip this>
+
+**Sentiment:** 8 — affects IS/OS numbers, defensible via quant convention.
+```
+
+Header: `## <ISO-8601 UTC> | <kind> | score: <1-10>`, `<kind>` ∈ {`chat-summary`, `code-technique`, `methodology`}. Một timestamp không dùng lại trong cùng file — thêm `Z.1`, `Z.2` nếu hai entry rơi cùng giây.

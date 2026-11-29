@@ -1,99 +1,102 @@
 # Rules Index
 
-Quick reference for all rules in `.cursor/rules/`. Read this first; load a specific rule only when you need its detail.
+The single precedence table for `.cursor/rules/`. Every rule file points back here; **this file is the only place the order is defined.**
 
 ## Precedence (highest → lowest)
 
-1. **Correctness** — `04-scientific-ml`, `09-research-paper` (merged content)
-2. **Safety** — `13-no-silent-control-flow`
-3. **Output style** — `15-no-yapping` > `07-output-format` > `12-do-only-what-asked`
-4. **Scope** — `12-do-only-what-asked` (default for new work)
-5. **Docs** — `20-docs-organization` (where a doc lives, how it is written; a docstring contradicting the code is a defect)
-6. **Edit discipline** — `18-audit-before-edit` (audit before edit, contain the blast radius, ask before using past data)
-7. **Time & grounding** — `19-no-history-heuristic-no-analysis-spiral` (history is not truth about the present; detect the spiral and ask)
-8. **Git** — `17-no-unrequested-git` (no commit/push/branch without explicit request)
-9. **Logging** — `14-diary-logging` (mandatory: every assistant turn ends with the diary touched)
+| # | Domain | Rule | Decides |
+|---|---|---|---|
+| 1 | **Correctness** | `04-science.mdc` | Math, numerics, seeds, evaluation protocol. A request for speed never justifies a wrong number. |
+| 2 | **Safety** | `07-silent-control-flow.mdc` | No swallowed exceptions, no unrequested `print`/`raise`. |
+| 3 | **Output style** | `02-scope-and-output.mdc` | What the reply says and how long it is. |
+| 4 | **Scope** | `02-scope-and-output.mdc` | What work gets done — exactly what was asked, nothing more. |
+| 5 | **Docs** | `10-docs.mdc` | Where a doc lives, how it is written, docstring↔code agreement. |
+| 6 | **Edit discipline** | `03-edit-discipline.mdc` | Read+grep before edit, red-team the docstring, contain the blast radius. Applies together with #4, not instead of it. |
+| 7 | **Investigation & cost** | `05-investigate.mdc` | Read before answering, ground claims in code, detect the spiral. |
+| 8 | **Reference & Git** | `09-docs-reference-git.mdc` | Reference folders read-only + excluded from tooling; git writes need an explicit request. |
+| 9 | **Diary** | `08-diary.mdc` | When a research-log entry is written. |
+| 10 | **Tooling** | `12-tooling-uv.mdc` | uv only; `uv.lock` is the source of truth. |
+
+**Domain rules always apply** (`01` language, `06` memory, `11` `main.py` style). They rarely collide with anything, so they sit outside the ranking.
+
+## The single gate for asking the user
+
+The agent asks **only** in these two situations (Rule 05 §5):
+
+1. **Grounding gate** — about to change the system's behaviour from a *single* past observation (Rule 03 §3).
+2. **Decision gate** — 2+ materially different, defensible ways to do the requested work, with no clear default.
+
+Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete options. A question the agent could answer itself is friction, not diligence.
 
 ## All rules
 
 | # | File | Scope | One-line |
 |---|---|---|---|
-| 01 | `01-language.mdc` | always | Tiếng Việt for prose, English in code; keep technical terms in English |
-| 02 | `02-research-behavior.mdc` | always | Investigate first, think before coding, default to action |
-| 03 | `03-code-quality.mdc` | always | Minimalism, no over-engineering, single-responsibility functions |
-| 04 | `04-scientific-ml.mdc` | always | Scientific operations & reproducibility (merged into 09; kept for back-compat) |
-| 05 | `05-refactoring.mdc` | always | Read first, surgical changes, snapshot before modify |
-| 06 | `06-performance.mdc` | always | Vectorize first, scale when justified |
-| 07 | `07-output-format.mdc` | always | Concise, grounded, structured only when it helps |
-| 08 | `08-tool-usage.mdc` | always | Explicit action, parallel calls when independent |
-| 09 | `09-research-paper.mdc` | always | Research-paper hygiene; absorbed scientific-ml content |
-| 10 | `10-tooling-uv.mdc` | always | uv replaces pip; always `uv run` |
+| 01 | `01-language.mdc` | always | Vietnamese prose outside code, English inside code and in docstrings |
+| 02 | `02-scope-and-output.mdc` | always | Do exactly what was asked; minimal abstraction; short dense replies |
+| 03 | `03-edit-discipline.mdc` | always | Read + grep before editing; red-team the docstring; contain the blast radius; ask before encoding a past observation |
+| 04 | `04-science.mdc` | always | Preserve math, shapes, numerics, seeds, protocol; never fabricate a method |
+| 05 | `05-investigate.mdc` | always | Read before answering, default to action, ground claims in code, detect the analysis spiral, tool matrix |
+| 06 | `06-memory.mdc` | always | MemoryGraph: store verified findings, decisions, confirmed bugs, lessons |
+| 07 | `07-silent-control-flow.mdc` | always | No `try/except`, `print`, `raise` without instruction |
+| 08 | `08-diary.mdc` | always | Diary written at session end and for entries scoring ≥6 |
+| 09 | `09-docs-reference-git.mdc` | always | Reference folders read-only + excluded from tooling; git writes need an explicit request |
+| 10 | `10-docs.mdc` | always | Docs taxonomy by decision state; Vietnamese prose; docstrings match code; links verified |
 | 11 | `11-main-py-style.mdc` | globs `main.py` | Research-code clarity, no parser abstraction |
-| 12 | `12-do-only-what-asked.mdc` | always | Default priority: do exactly what is asked |
-| 13 | `13-no-silent-control-flow.mdc` | always | No try/except/print/raise without instruction |
-| 14 | `14-diary-logging.mdc` | always | Every assistant turn writes an entry to one of the 3 files in `Diary/`; score 1-10 is a label, not a filter |
-| 15 | `15-no-yapping.mdc` | always | No yap; short, dense, complete replies |
-| 16 | `16-reference-code-readonly.mdc` | always (globs list the protected folders) | Reference code is read-only; never edit, never copy verbatim |
-| 17 | `17-no-unrequested-git.mdc` | always | Git writes (commit/push/branch/reset…) need an explicit user request; read-only git is fine |
-| 18 | `18-audit-before-edit.mdc` | always | Read + grep before every edit; red-team the script against its own docstring; never change other components' behaviour as a side effect; ask before using past data to change the system |
-| 19 | `19-no-history-heuristic-no-analysis-spiral.mdc` | always | History is a hypothesis about the past, never truth about the present; detect the analysis spiral (7 signals) and ask the user instead of burning time |
-| 20 | `20-docs-organization.mdc` | always (globs `Docs/**`, `README.md`, `**/*.py`) | Docs taxonomy by decision state (`platform`/`system`/`research/{methodology,results,concept}`); prose in Vietnamese; docstrings must match the code; links and §-cross-references verified |
+| 12 | `12-tooling-uv.mdc` | always | uv replaces pip; always `uv run`; `uv.lock` committed |
 
 ## Loading discipline
 
-- Read this INDEX first (cheap).
-- Load a specific rule only when the current task touches its scope (e.g. edit `main.py` → load 11; touch tensor math → load 04+09; write chat prose → load 15; edit any code → load 18).
-- Don't load all 20 into context upfront — each one costs tokens.
+- This INDEX is the cheap map. Load a specific rule only when the current task touches its scope.
+- Don't load all 12 upfront — each costs tokens.
 
-## For the manager (the user)
+## How the set fits together
 
-This rule set is written for two readers: the **agent** that executes, and the **manager** that owns the research. The manager can read the INDEX and the table above and know exactly what the agent is and is not allowed to do, without reading the individual rule files.
+The set has **one** decision procedure, not three. In order:
 
-The three rules that exist because the manager asked for them:
+1. Does this concern **scientific correctness**? → 04.
+2. Does it concern **silence, swallowed errors, unrequested control flow**? → 07.
+3. Is it about **what work gets done or how the reply reads**? → 02.
+4. Is it about **a document or a docstring**? → 10 (where it lives, whether it matches the code), then 03 (how to edit it).
+5. Is it about **the edit itself**? → 03.
+6. Is it about **grounding in the past**? → 05 §1 (is it still true?), then 03 §3 (does it change the system → ask).
+7. Is it about **reference code or git**? → 09.
+8. Is it about **the diary**? → 08.
+9. Is it about **the environment**? → 12.
 
-| Rule | What it protects | Where the manager sees it |
-|---|---|---|
-| **18** | The code. Nothing outside the requested change moves; nothing is encoded from a single observation without a green light. | The 3-line report at the end of every non-trivial edit: Changed / Untouched / Open. |
-| **19** | The manager's **time**. No spiral, no heuristic from stale history, and a question instead of a silent hour. | The agent stops and asks with a fork instead of continuing on its own. |
-| **17** | The repository's history. Nothing is committed, pushed, branched or reset without an explicit instruction. | The working tree is left dirty on purpose; the commit is the manager's call. |
-| **20** | The **documentation**. A doc lives where its certainty level belongs, and a docstring that contradicts the code is a defect. | The 5-point pre-finish checklist in Rule 20 §6; `Docs/README.md` stays the index. |
-
-**The one-line summary of the whole set:** the agent does the work that was asked, reads the code rather than the documentation of the code, changes only what was asked to change, says when it is going beyond, and never touches git or the research record without being told to.
-
-## How rules interact
-
-- **Conflict**: higher precedence wins for its domain. See precedence table above.
-- **Scope**: `alwaysApply: true` rules apply everywhere. Rule 11 is the only one with `alwaysApply: false` — it loads only when a file matching its glob is open. Rule 16 is `alwaysApply: true`; its `globs` list the **protected folders**, not the trigger.
-- **Override**: if the user explicitly contradicts a rule, the user wins — but the agent must surface the conflict in chat, not silently override.
+If the question is still open after that, the agent **names the conflict and asks the user** (Rule 05 §5, decision gate) — it does not pick a side silently.
 
 ## Known overlaps and their resolutions
 
-These pairs touch the same topic. Each resolution is stated once, here, so no agent has to re-derive it.
-
 | Pair | Overlap | Resolution |
 |---|---|---|
-| 12 ↔ 14 | Is diary writing opt-in or mandatory? | **Mandatory.** Rule 14 §Triggers is the single definition: every assistant turn ends with the diary touched. Rule 12's precedence list points at Rule 14 instead of restating a trigger. A turn that changes nothing gets a short breadcrumb (score 1–3), not a long entry. |
-| 02 ↔ 19 §2 | "Default to action" vs "stop and ask" | **Execute the request, don't extend it.** Rule 02 governs *doing* the task; Rule 19 §2 governs going *beyond* it. Test: *if the request would still be satisfied if the agent stopped now, stopping is correct.* Two exceptions to the ask are listed in Rule 19 §2. |
-| 11 ↔ 13 | `print` / `try-except`: required in `main.py` or forbidden? | **Form vs. presence.** Rule 11 fixes the *form* (plain `print`, plain `try/except`, no logging framework) in `main.py`; Rule 13 decides *whether* to use them. Rule 13's intent (no silence, no swallowed bugs) wins. `print` in `main.py` is the script's output channel, not a debugging statement. |
-| 13 ↔ 15 | Rule 13 forbids `print`; Rule 15 needs output | **No conflict.** Rule 13 forbids `print` as *debugging*; Rule 15 forbids *not answering*. The reply is the answer, not a print statement. |
-| 18 §3 ↔ 19 §1 | Both gate the use of past data | **Different gates.** Rule 19 §1 = *grounding* (verify a past claim against the current code before using it about the present). Rule 18 §3 = *permission* (changing the system code from a past observation needs the user's explicit go-ahead). |
-| 05 ↔ 18 | Both say "read before you edit" | **Rule 05 is the refactoring-specific summary; Rule 18 is the general rule** and adds the red-team pass and the containment check. Rule 18 wins where they differ. |
-| 04/09 ↔ 13 | Custom `raise` vs "no raise" | **04/09 win** (already stated in both): `raise ValueError` for shape/dtype mismatches is required, not forbidden. |
-| 06 ↔ 11 | Vectorize vs readable loops in `main.py` | **11 wins for `main.py` only** (already stated in Rule 11's yield table). |
-| 20 ↔ 12 | "Write the docs properly" vs "do only what was asked" | **20 defines the quality bar, 12 defines the scope.** Rule 20 applies to whatever the request touches; it never authorizes rewriting `Docs/` that nobody asked about. |
+| 03 ↔ 05 | Both say "read before you edit" | 03 is the edit-specific rule (audit, red-team, containment); 05 is the general investigative behaviour and the tool matrix. 03 wins where they differ. |
+| 02 ↔ 05 | "Default to action" vs "stop and ask" | 05 governs *doing* the task; 05 §5 governs going *beyond* it. Test: *if the request would still be satisfied if the agent stopped now, stopping is correct.* |
+| 07 ↔ 11 | `print` / `try-except`: required in `main.py` or forbidden? | **Form vs. presence.** 11 fixes the *form* (plain `print`, plain `try/except`, no logging framework) in `main.py`; 07 decides *whether* to use them. 07's intent wins; `print` in `main.py` is the script's output channel, not debugging. |
+| 07 ↔ 02 | 07 forbids `print`; 02 needs output | No conflict. 07 forbids `print` as *debugging*; 02 forbids *not answering*. The reply is the answer, not a print statement. |
+| 03 ↔ 05 §1 | Both gate the use of past data | **Different gates.** 05 §1 = *grounding* (verify a past claim against current code before using it about the present). 03 §3 = *permission* (changing the system code from a past observation needs the user's go-ahead). |
+| 02 ↔ 08 | Is diary writing opt-in or mandatory? | Diary is a **research record**, not scope expansion. 08 defines its own trigger: session end + entries scoring ≥6. |
+| 01 ↔ 10 | Vietnamese prose vs English docstrings | **Resolved in 01**: prose outside code is Vietnamese; code — identifiers, comments, docstrings — is English. 10 restates the boundary. |
+| 05 ↔ 09 | Which folders are excluded from analysis | **One list, in 09 §1**: `ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/`. 05 §1 treats those folders as the platform's API contract, not as this project's stale history. |
+| 04 ↔ 07 | Custom `raise` vs "no raise" | 04 wins: `raise ValueError` for shape/dtype mismatches is required, not forbidden. |
+| 06 ↔ 05 | Memories are context, not truth | 05 wins: verify a stored memory against the current implementation before relying on it. |
 
-## Precedence, restated as a decision procedure
+## Rules are hypotheses too
 
-When two rules seem to disagree, the agent asks in this order:
+A quantitative claim inside a rule file ("the script has three intentional prints") must be **verified against the code** before it is used as the basis of an action — the same standard Rule 05 §1 applies to the diary, docs and archives. When a rule and the code disagree, the code wins and the drift is reported.
 
-1. Does this concern **scientific correctness**? → 04/09 decide.
-2. Does it concern **silence, swallowed errors, or unrequested control flow**? → 13 decides.
-3. Is it about **how the reply reads**? → 15 decides.
-4. Is it about **what work gets done**? → 12 decides, then 19 §2 (does this go beyond the request?).
-5. Is it about **a document or a docstring**? → 20 decides (where it lives, whether it matches the code), then 18 decides how to edit it.
-6. Is it about **the edit itself**? → 18 decides.
-7. Is it about **grounding in the past**? → 19 §1 decides, then 18 §3 (does this change the system? ask).
-8. Is it about **git**? → 17 decides.
-9. Is it about **the diary**? → 14 decides.
+## For the manager (the user)
 
-If the question is still open after that, the agent **names the conflict and asks the user** — it does not pick a side silently.
+This rule set is written for two readers: the **agent** that executes, and the **manager** that owns the research. The manager can read this INDEX and know exactly what the agent is and is not allowed to do, without reading the individual rule files.
+
+The rules that exist because the manager asked for them:
+
+| Rule | What it protects | Where the manager sees it |
+|---|---|---|
+| **03** | The code. Nothing outside the requested change moves; nothing is encoded from a single observation without a green light. | The Changed / Untouched / Open report at the end of every non-trivial edit. |
+| **05** | The manager's **time**. No spiral, no heuristic from stale history, and a question instead of a silent hour. | The agent stops and asks with a fork instead of continuing on its own. |
+| **09 §2** | The repository's **history**. Nothing is committed, pushed, branched or reset without an explicit instruction. | The working tree is left dirty on purpose; the commit is the manager's call. |
+| **10** | The **documentation**. A doc lives where its certainty level belongs, and a docstring that contradicts the code is a defect. | The 5-point pre-finish checklist in Rule 10 §6; `Docs/README.md` stays the index. |
+| **08** | The **research record**. The diary captures what a later session needs, without polluting every turn. | Entries appear at session end and are flagged when they score ≥6. |
+
+**The one-line summary of the whole set:** the agent does the work that was asked, reads the code rather than the documentation of the code, changes only what was asked to change, says when it is going beyond, and never touches git or the research record without being told to.
