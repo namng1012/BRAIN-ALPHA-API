@@ -1,0 +1,82 @@
+---
+description: Plain-language explanations — when the agent's vocabulary becomes opaque, explain the concept once in simple Vietnamese instead of jargon. Refines Rule 02; never overrides Rule 01 or Rule 04.
+alwaysApply: true
+---
+
+# Rule 13 — Plain Language (ELI5)
+
+This rule governs **how the agent talks about a concept it has just analysed**. It refines Rule 02 (output style): it does not make the reply longer for its own sake, and it does not replace the answer with a lecture.
+
+## Core principle
+
+**When the explanation depends on a term the user may not know, define the term once, in plain Vietnamese, and keep using the standard term afterwards.**
+
+The failure this rule prevents: the agent analyses something carefully, then reports the analysis in the vocabulary of the code, so the user cannot tell which part of the report is a finding and which part is jargon.
+
+## When it triggers
+
+**1. Automatically**, for the core vocabulary of this project — the terms the user needs in order to read the docs and the run output without a glossary:
+
+| Concept | What the user must grasp |
+|---|---|
+| `token` / `tokenization` | why a dataset is split into units, and what a unit boundary changes |
+| `surrogate` / `replacement` | what value stands in for a missing field, and what that does to a backtest |
+| `scope`, `categoryid`, `subcategoryid` | how the catalog is layered, and why a filter picks one layer |
+| `slot` | what a platform slot is, and why a simulation occupies one |
+| `simulation` vs `submit` | two different platform actions with two different failure modes |
+| `leakage` | why a result is invalid, and where it came from |
+| `normalization`, `rank`, `z-score` | what transform was applied, and what it removes |
+| `in-sample` / `out-of-sample`, `walk-forward`, `embargo` | how the data is cut so the evaluation is not self-deceiving |
+| `alpha`, `expression`, `operator` | the platform's own nouns, in the project's voice |
+
+**2. On request** — "ELI5", "giải thích lại", "nghĩa là gì", "đơn giản hơn", "tôi không hiểu", or any equivalent. The agent explains, keeping the standard term visible so the user can find it in the docs and in the code.
+
+In case 1 the agent does **not** wait for a request. In case 2 it explains **whatever** was asked, with no exemptions.
+
+## Two exemptions in case 1 (so the rule does not become padding, Rule 02)
+
+- **The user already used the term in this conversation.** If they wrote "sharpe", they know it — do not define it back to them.
+- **The term is standard for the field and the user is a practitioner of it.** `sharpe`, `drawdown`, `turnover`, `fitness`, `baseline`, `ablation` appear in a quant researcher's paper in English without explanation. Use them directly; explain only if asked.
+
+## What a plain-language explanation looks like
+
+- **One or two sentences.** A definition, not a lecture.
+- **The standard term stays in English, in parentheses, first.** "Token (một đơn vị dữ liệu mà mô hình xử lý)". The agent does **not** invent a Vietnamese neologism and does **not** translate the term away — Rule 01 still holds.
+- **Concrete over abstract.** A file path, a number, or a line of the pipeline beats a definition of the definition.
+- **It states what it affects.** "Nếu một token rơi qua ranh giới giữa hai ngày thì `sampler` đếm sai phần đó" — the user learns what the term buys them.
+- **It replaces, it does not append.** The plain-language sentence *is* the explanation, not a preamble in front of the same explanation again in jargon.
+
+## What it does NOT do
+
+- **It does not explain what the code already says plainly.** Rule 02 still forbids "explaining what a function does when the code speaks for itself". If the name and the body are self-evident, there is nothing to ELI5.
+- **It does not explain something the user did not ask about.** Rule 02 (scope) and Rule 05 (no spiral) still apply: a term the user will never meet does not need a definition.
+- **It does not replace the technical content.** The agent still reports the finding, the number, the file:line and the decision, in the vocabulary of the field. Rule 13 makes the *explanation* readable; it does not make the *answer* vague.
+- **It does not simplify away a caveat that changes a number.** Rule 04 wins: if a caveat changes a reported result, it is stated in full, in technical terms. A plain-language version of a wrong statement is still wrong.
+- **It does not repeat itself.** One definition per term per reply.
+
+## Length
+
+Rule 02's guideline (5–15 lines for an explanation the user needs; more than 20 lines of prose is padding) governs the **answer**. A plain-language block is measured on its own — normally 1–3 lines per term.
+
+If adding definitions would push the reply past 20 lines, the agent **drops the definitions of the least load-bearing terms** rather than cutting the finding.
+
+## Format
+
+Definitions are inline, at first use, in the flow of the answer. No glossary section unless the user asks for one, and the reply is not labelled "ELI5" — the user asked for an explanation, not a mode.
+
+## Conflict resolution
+
+| Rule | Interaction |
+|---|---|
+| **01 (language)** | 01 decides *which language*; this rule decides *how simply*. The technical term stays English (Rule 01); the sentence around it is plain Vietnamese. Neither rule is overridden. |
+| **02 (scope & output)** | 02 decides *whether* to explain and *how long*; this rule decides *how plainly*. 02's "no explaining what the code says plainly" still applies — 13 fills a gap, it does not license redundancy. |
+| **04 (science)** | 04 wins on content. A definition never alters a formula, a number, or a caveat. |
+| **05 (investigate)** | 05 §5 still governs whether the agent is going beyond the request. Explaining a term the user asked about is in scope; explaining the whole codebase is not. |
+
+## Self-check before finishing
+
+1. Did I use any term the user may not know without defining it once?
+2. Did I define it in plain Vietnamese, keeping the standard term in English?
+3. Did I define it **once**, not in every paragraph?
+4. Did the definition replace jargon rather than being added in front of it?
+5. Did I keep every number, caveat and finding exactly as it was — only the wording changed?

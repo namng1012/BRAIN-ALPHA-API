@@ -10,12 +10,13 @@ The single precedence table for `.cursor/rules/`. Every rule file points back he
 | 2 | **Safety** | `07-silent-control-flow.mdc` | No swallowed exceptions, no unrequested `print`/`raise`. |
 | 3 | **Output style** | `02-scope-and-output.mdc` | What the reply says and how long it is. |
 | 4 | **Scope** | `02-scope-and-output.mdc` | What work gets done — exactly what was asked, nothing more. |
-| 5 | **Docs** | `10-docs.mdc` | Where a doc lives, how it is written, docstring↔code agreement. |
-| 6 | **Edit discipline** | `03-edit-discipline.mdc` | Read+grep before edit, red-team the docstring, contain the blast radius. Applies together with #4, not instead of it. |
-| 7 | **Investigation & cost** | `05-investigate.mdc` | Read before answering, ground claims in code, detect the spiral. |
-| 8 | **Reference & Git** | `09-docs-reference-git.mdc` | Reference folders read-only + excluded from tooling; git writes need an explicit request. |
-| 9 | **Diary** | `08-diary.mdc` | When a research-log entry is written. |
-| 10 | **Tooling** | `12-tooling-uv.mdc` | uv only; `uv.lock` is the source of truth. |
+| 5 | **Plain language** | `13-plain-language.mdc` | How a concept is explained when the vocabulary would be opaque. Refines #3, never lengthens the answer for its own sake. |
+| 6 | **Docs** | `10-docs.mdc` | Where a doc lives, how it is written, docstring↔code agreement. |
+| 7 | **Edit discipline** | `03-edit-discipline.mdc` | Read+grep before edit, red-team the docstring, contain the blast radius. Applies together with #4, not instead of it. |
+| 8 | **Investigation & cost** | `05-investigate.mdc` | Read before answering, ground claims in code, detect the spiral. |
+| 9 | **Reference & Git** | `09-docs-reference-git.mdc` | Reference folders read-only + excluded from tooling; git writes need an explicit request. |
+| 10 | **Diary** | `08-diary.mdc` | When a research-log entry is written. |
+| 11 | **Tooling** | `12-tooling-uv.mdc` | uv only; `uv.lock` is the source of truth. |
 
 **Domain rules always apply** (`01` language, `06` memory, `11` `main.py` style). They rarely collide with anything, so they sit outside the ranking.
 
@@ -44,6 +45,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 10 | `10-docs.mdc` | always | Docs taxonomy by decision state; Vietnamese prose; docstrings match code; links verified |
 | 11 | `11-main-py-style.mdc` | globs `main.py` | Research-code clarity, no parser abstraction |
 | 12 | `12-tooling-uv.mdc` | always | uv replaces pip; always `uv run`; `uv.lock` committed |
+| 13 | `13-plain-language.mdc` | always | Explain a concept once in plain Vietnamese when the vocabulary would be opaque; keep the standard term |
 
 ## Loading discipline
 
@@ -57,12 +59,13 @@ The set has **one** decision procedure, not three. In order:
 1. Does this concern **scientific correctness**? → 04.
 2. Does it concern **silence, swallowed errors, unrequested control flow**? → 07.
 3. Is it about **what work gets done or how the reply reads**? → 02.
-4. Is it about **a document or a docstring**? → 10 (where it lives, whether it matches the code), then 03 (how to edit it).
-5. Is it about **the edit itself**? → 03.
-6. Is it about **grounding in the past**? → 05 §1 (is it still true?), then 03 §3 (does it change the system → ask).
-7. Is it about **reference code or git**? → 09.
-8. Is it about **the diary**? → 08.
-9. Is it about **the environment**? → 12.
+4. Is the answer going to use **a term the user may not know**? → 13 (define it once, plainly).
+5. Is it about **a document or a docstring**? → 10 (where it lives, whether it matches the code), then 03 (how to edit it).
+6. Is it about **the edit itself**? → 03.
+7. Is it about **grounding in the past**? → 05 §1 (is it still true?), then 03 §3 (does it change the system → ask).
+8. Is it about **reference code or git**? → 09.
+9. Is it about **the diary**? → 08.
+10. Is it about **the environment**? → 12.
 
 If the question is still open after that, the agent **names the conflict and asks the user** (Rule 05 §5, decision gate) — it does not pick a side silently.
 
@@ -80,6 +83,10 @@ If the question is still open after that, the agent **names the conflict and ask
 | 05 ↔ 09 | Which folders are excluded from analysis | **One list, in 09 §1**: `ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/`. 05 §1 treats those folders as the platform's API contract, not as this project's stale history. |
 | 04 ↔ 07 | Custom `raise` vs "no raise" | 04 wins: `raise ValueError` for shape/dtype mismatches is required, not forbidden. |
 | 06 ↔ 05 | Memories are context, not truth | 05 wins: verify a stored memory against the current implementation before relying on it. |
+| 13 ↔ 01 | Plain Vietnamese vs technical terms kept in English | **No conflict.** 01 decides *which language* (prose Vietnamese, terms English); 13 decides *how simply*. A definition keeps the English term in parentheses and explains around it. Neither overrides the other. |
+| 13 ↔ 02 | 02 caps reply length; 13 adds definitions | 13 **refines** 02: 02 still decides *whether* to explain and caps the answer at 20 lines of prose; 13 fills the gap where the vocabulary would be opaque. A definition replaces jargon rather than being appended to it, and the least load-bearing definitions are dropped first if the reply would grow too long. 13 also carries two exemptions (the user already used the term; the term is standard for the field) so it never becomes padding. |
+| 13 ↔ 04 | Simplifying the wording vs preserving the number | 04 wins on content. A definition never alters a formula, a number, or a caveat that changes a reported result. |
+| 13 ↔ 05 | Explaining terms vs the spiral | 05 §5 still governs scope. Explaining a term the user asked about is in scope; explaining the whole codebase is a spiral. |
 
 ## Rules are hypotheses too
 
@@ -98,5 +105,6 @@ The rules that exist because the manager asked for them:
 | **09 §2** | The repository's **history**. Nothing is committed, pushed, branched or reset without an explicit instruction. | The working tree is left dirty on purpose; the commit is the manager's call. |
 | **10** | The **documentation**. A doc lives where its certainty level belongs, and a docstring that contradicts the code is a defect. | The 5-point pre-finish checklist in Rule 10 §6; `Docs/README.md` stays the index. |
 | **08** | The **research record**. The diary captures what a later session needs, without polluting every turn. | Entries appear at session end and are flagged when they score ≥6. |
+| **13** | The manager's **comprehension**. A correct finding the manager cannot read is a finding not delivered. | Definitions appear inline, once, next to the term they explain. |
 
 **The one-line summary of the whole set:** the agent does the work that was asked, reads the code rather than the documentation of the code, changes only what was asked to change, says when it is going beyond, and never touches git or the research record without being told to.

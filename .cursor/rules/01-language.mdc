@@ -27,6 +27,8 @@ Quantitative-finance, ML, and software-engineering terms are kept in English whe
 
 Rule: if a quant researcher or ML engineer would write the English term in a paper, keep it in English in the chat reply. Translate only the surrounding explanatory prose.
 
+**Plain language.** Rule 13 decides *how simply* a term is explained when the user may not know it: the term itself stays in English, the sentence around it is plain Vietnamese. Neither rule overrides the other — this rule fixes the vocabulary, Rule 13 fixes the clarity.
+
 ## Code
 
 - **Identifiers** (variables, functions, classes): English.

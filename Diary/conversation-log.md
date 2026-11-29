@@ -7576,3 +7576,34 @@ Functions/constants.py, Functions/submit/brain_api.py, Functions/submit/dispatch
 **Open questions:** (1) Trace ghi 14 POST nhưng CSV có 12 alpha — 2 POST không sinh dòng; cần tra xem là alpha trùng (`identical=True`) hay payload bị từ chối. (2) `SUBMIT_SLOTS=3` còn dưới trần 8 của platform: có nên nâng không chưa đo được lợi ích/rủi ro trên production.
 
 **Sentiment:** 8 — lần đầu xác nhận trực tiếp trên platform rằng cơ chế slot mới giữ đúng 3 và không rò slot nào.
+
+## 2026-11-29T02:56:00Z | chat-summary | score: 8
+
+**Request:** `@.cursor REDTEAM LẠI CÁC RULE ĐẢM BẢO CHÚNG KHÔNG ĐỐI NGỊCH NHAU VÀ PHẢI BỔ TRỢ NHAU` — kèm toàn quyền thoát khỏi rule để nói thẳng nỗi lòng.
+
+**Outcome:** Red-team 22 rule file + `RULES-INDEX.md` (đọc tất cả, đối chiếu với code thật). Tìm **6 mâu thuẫn thật** (3 bảng precedence lệch nhau; 4 cổng hỏi trùng; Rule 19 tự mâu thuẫn về reference code; Rule 01 vs Rule 20 về ngôn ngữ docstring; Rule 12 "deletion scope" vs Rule 14 "diary mỗi turn"), **3 cặp trùng nặng** (03↔12, 04↔09, 08↔18), **8 sự thật lỗi thời** (Rule 13 "3 prints" không tồn tại; requires-python `>=3.11,<3.13` thực tế `>=3.14`; Index "three" nhưng bảng có 4; Diary/README "mọi entry có Tags" nhưng 151/1070 mới có; Rule 20 đòi link checker không tồn tại; `Docs/README.md` thiếu `Tool-Install.md`; `main.py` 914 dòng vs "vài trăm dòng"). Sau đó **viết lại 22 → 12 file**, 1 bảng precedence duy nhất, 1 cổng hỏi duy nhất (grounding gate + decision gate). Chi phí always-apply: 86.729 → 55.248 byte (~24.8k → ~15.8k token, **-36%**). Test suite **715 passed, 1 skipped** — không regression.
+
+**Files touched:**
+`.cursor/rules/` (12 file mới + `RULES-INDEX.md` viết lại; 18 file cũ xoá)
+`Diary/README.md`, `Docs/README.md`, `Docs/platform/Brain-Instruction-Code.md`, `Docs/Tool-Install.md`
+
+**Open questions:** (1) Chưa có link-checker script cho `Docs/` — Rule 10 §6 vẫn yêu cầu kiểm link bằng script, hiện phải làm thủ công. (2) `.cursor/memory.db` có 0 node — Rule 06 chưa có gì để làm việc. (3) `memory.db` và `mcp.json` chưa được git-track.
+
+**Sentiment:** 8 — 22 rule file mang 40% chữ trùng lặp là chi phí thật cho mỗi turn; gộp còn 12 file giữ nguyên mọi bảo vệ.
+
+## 2026-11-29T06:28:32Z | chat-summary | score: 6
+
+**Request:** "tôi nghĩ cần thêm 1 rule nữa: đó là khi agent rà soát và phân tích ván đề chuyên sâu/code script trong dự án. Agent dùng các ngôn ngữ rất khó hiểu cho user về mặt context ngữ nghĩa khá tối. yêu cầu nếu gặp những tình huống như vậy thì nên ELI5. thêm rule này nào đảm bảo KHÔNG XUNG ĐỘT HÀNH VI VỚI CÁC RULE KHÁC"
+
+**Outcome:** Thêm Rule 13 mới (`13-plain-language.mdc`) — định nghĩa khái niệm **một lần** bằng tiếng Việt đơn giản, thuật ngữ chuẩn giữ nguyên English trong ngoặc. Chọn trigger = "cả hai": tự động cho 9 nhóm khái niệm cốt lõi của project (`token`, `surrogate`, `scope`/`categoryid`, `slot`, `simulation` vs `submit`, `leakage`, `normalization`/`rank`/`z-score`, IS/OS + `walk-forward` + `embargo`, `alpha`/`expression`/`operator`) + theo yêu cầu. Thêm **2 exemption** để không thành padding: user đã dùng từ đó trong cuộc trò chuyện, hoặc từ là chuẩn ngành và user là practitioner (`sharpe`, `drawdown`, `turnover`, `fitness`). Cập nhật `RULES-INDEX.md` (precedence #5, decision procedure, 4 hàng overlap) + trỏ ngược từ Rule 01 và Rule 02.
+
+**Files touched:**
+`.cursor/rules/13-plain-language.mdc` (mới, 6.312 byte)
+`.cursor/rules/RULES-INDEX.md`
+`.cursor/rules/01-language.mdc`
+`.cursor/rules/02-scope-and-output.mdc`
+`Diary/conversation-log.md`
+
+**Open questions:** (1) Chi phí always-apply tăng 55.248 → 62.064 byte (~15.8k → ~17.7k token) — chấp nhận để đổi lấy việc giải thích dễ hiểu.
+
+**Sentiment:** 6 — bổ sung bảo vệ thật (một finding đúng mà user không đọc được thì chưa được giao), nhưng phải cân đối với Rule 02 nên mới có 2 exemption.

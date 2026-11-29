@@ -1,5 +1,5 @@
 ---
-description: Scope and output style — do exactly what was asked, minimal abstraction, short dense replies. Governs what work gets done and how it is reported.
+description: Scope and output style — do exactly what was asked, minimal abstraction, short dense replies. Governs what work gets done and how it is reported. Plain-language explanations are in Rule 13.
 alwaysApply: true
 ---
 
@@ -75,7 +75,11 @@ Length guideline:
 
 Not forbidden: explaining a non-obvious decision the user cannot reverse-engineer from the diff; surfacing a trade-off the user must choose between (then use `AskQuestion`); quoting a code reference the user can click into; the final Changed / Untouched / Open checklist (3–5 bullets max).
 
-Before sending, ask: (1) did the user already see this in tool output? (2) can this sentence go without losing information? (3) am I explaining instead of doing? (4) is the length proportional to the question?
+Before sending, ask: (1) did the user already see this in tool output? (2) can this sentence go without losing information? (3) am I explaining instead of doing? (4) is the length proportional to the question? (5) is any term in the answer one the user may not know — if so, Rule 13 defines it once, in plain Vietnamese.
+
+## Plain language
+
+Rule 13 decides *how plainly* a concept is explained; this rule decides *whether* and *how long*. The two reinforce each other: a plain-language definition **replaces** the jargon it explains rather than being added in front of it, so it never turns into padding. See Rule 13.
 
 ## Reporting code changes
 
