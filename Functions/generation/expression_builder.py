@@ -317,45 +317,19 @@ class ExpressionBuilder:
     }
 
     # How often each neutralization is drawn, relative to the others.
-    #
-    # The weights follow the platform's two gates, which pull in opposite
-    # directions. `LOW_SHARPE` (limit 1.58) and `LOW_FITNESS` (limit 1.0)
-    # are both required, and the fitness formula is
-    # `sharpe * sqrt(|returns| / max(turnover, 0.125))`, so fitness is
-    # driven by the returns, not by the sharpe.
-    #
-    # The weights are proportional to the expected gate score of the mode
-    # under the settings policy below: the expected `gs2` of each mode,
-    # measured on the archive, is NONE 0.3075, MARKET 0.2921, CROWDING
-    # 0.2119, SECTOR 0.1802, SUBINDUSTRY 0.1470, INDUSTRY 0.1427,
-    # REVERSION_AND_MOMENTUM 0.1328, FAST 0.1336, SLOW_AND_FAST 0.1265,
-    # STATISTICAL 0.1087, SLOW 0.0951. The weights below are those means
-    # scaled by 6 and rounded, with a floor of 1 so every mode stays
-    # reachable (a weight of 0 would take the mode out of the project).
-    #
-    # The rule was checked out of sample: the weights selected on one half of
-    # the archive and applied to the other half raise the mean gate score by
-    # +0.0275 (sd 0.0064 over 30 splits, positive in 100 % of them) and the
-    # probability of landing within 20 % of the gate from 0.0158 to 0.0264.
-    #
-    # NONE and the MOD modes carry the joint gate: NONE is the only family
-    # whose median minimum regional sharpe is positive, and MOD is the only
-    # family with a measured conditional settings gain (see
-    # `DECAY_BY_FAMILY`). The AGGR modes keep a share because they are the
-    # only source of |sharpe| >= 1.58 in the archive (all seven passers),
-    # even though none of them reaches `LOW_FITNESS`.
+    # Equal weights: every mode is drawn with the same probability.
     NEUTRALIZATION_WEIGHTS = {
-        "NONE": 6,
-        "MARKET": 6,
-        "SECTOR": 4,
-        "INDUSTRY": 3,
-        "SUBINDUSTRY": 3,
-        "STATISTICAL": 2,
-        "REVERSION_AND_MOMENTUM": 3,
-        "CROWDING": 4,
-        "FAST": 3,
-        "SLOW": 2,
-        "SLOW_AND_FAST": 2,
+        "NONE": 1,
+        "MARKET": 1,
+        "SECTOR": 1,
+        "INDUSTRY": 1,
+        "SUBINDUSTRY": 1,
+        "STATISTICAL": 1,
+        "REVERSION_AND_MOMENTUM": 1,
+        "CROWDING": 1,
+        "FAST": 1,
+        "SLOW": 1,
+        "SLOW_AND_FAST": 1,
     }
 
     # The entropy streams of the three draws. They are separate from the
