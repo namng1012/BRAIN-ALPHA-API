@@ -5195,3 +5195,170 @@ Kết quả audit — 4 điểm bias:
 **Impact on reported results:** Khong doi con so nao da bao cao. BUG-05 chung minh bit-exact bang 1440 draw tren 10 khoang that: 0 khac biet. BUG-02/BUG-01 doi chi TEXT cua cot `reason` — `outcome` giong het (measurement_error / simulation_error) va nhanh CSV giong het. BUG-04 doi thoi gian ngu, khong doi ket qua tra ve.
 
 **Sentiment:** 8 — bien "pytest xanh" tu bang chung thanh chi bao do phu, va day la thu tach quan trong nhat cua ca dot sua nay.
+
+## 2026-11-29T09:50:00Z | methodology | score: 8
+
+**Decision:** Attribution cho cơ chế "evolve" dùng **hồi quy phân cấp có shrinkage** (field ⊂ dataset ⊂ category, cộng fixed effect cho scope và settings), tín hiệu chất lượng là **margin** (hoặc `gsf`) trừ baseline theo scope+settings, turnover là **cổng lọc** chứ không phải phần thưởng, và chống lỗi mòn bằng **Thompson sampling + discount + CUSUM reset theo category**. Không đảo dấu trọng số.
+
+**Alternatives considered:**
+- Chia đều điểm cho mọi field của alpha (cách `gp_tree/closed_loop.py:98-130` đang làm) ⇒ loại: đó là chia đều theo **tần suất xuất hiện**, không đo giá trị field; với ~1.4 lần chọn/dataset mỗi run thì đây là confound tần suất.
+- Shapley exact (2ⁿ−2 simulate thêm mỗi alpha) và leave-one-out ⇒ loại ở giai đoạn này: **bỏ một field khỏi cây biểu thức không phải một alpha hợp lệ** (phải thay bằng giá trị trung tính, kết quả phụ thuộc cách thay), và chi phí simulate thêm không cần thiết khi mô hình phân cấp xử lý được độ mỏng dữ liệu.
+- Đảo dấu trọng số (3,5,8 → −1,−5,−8) theo kiểu "mutation" của GA ⇒ loại: (a) `np.random.choice(p=)` không nhận xác suất âm, phép ánh xạ từ weight âm sang phân phối hợp lệ chưa được định nghĩa; (b) đảo là đảo chính sách, biến category tốt nhất thành category bị tránh nhất, tạo dao động thay vì hội tụ; (c) mutation trong GA là ngẫu nhiên và có chọn lọc, đảo có hệ thống là phá hoại xác định; (d) đảo dấu advantage là dạng reward hacking (arXiv:2604.02986).
+- Cộng `sharpe + fitness + turnover` làm điểm ⇒ loại: `returns = 500 × turnover × margin` (R²=1.000, n=493) ⇒ khi turnover ≥ 0.125, `fitness = sharpe × sqrt(500·|margin|)`, tức fitness không có thông tin ngoài sharpe và margin; turnover là dải ràng buộc (0.01–0.7) chứ không phải phần thưởng đơn điệu.
+
+**Rationale:** (1) Đo trên cache `USA_1_TOP3000/matrix.npz` (2026-11-29): 16 category / 36 subcategory / 156 dataset trong 34 119 field, và **156/156 dataset thuộc đúng 1 subcategory + 1 category; 36/36 subcategory thuộc đúng 1 category** ⇒ `categoryid` không phải tầng thông tin độc lập, nó là tổng hợp của dataset bên trong, nên phải dùng mô hình lồng chứ không cộng điểm hai tầng riêng. (2) Cấu hình run hiện tại (`FIELD_COUNTS=(2,3)`, `ALPHA_COUNT=45`) ⇒ 90 alpha/run, ~225 lần chọn field/run ⇒ ~14 lần/category/run nhưng chỉ ~1.4 lần/dataset/run ⇒ tầng dataset không học được nếu không có shrinkage. (3) Nút thắt thật theo số đo 493 alpha (2026-11-19) là **margin** (trung vị |margin| 1.9e-4) chứ không phải turnover. (4) Cơ chế chống drift lấy từ bandit không dừng: discounted TS (arXiv:2305.10718), sliding-window TS (JAIR 2020, doi:10.1613/jair.1.11407), CUSUM để reset posterior **cục bộ** khi phát hiện đổi điểm, và sàn ε.
+
+**Impact on reported results:** Chưa có con số nào đổi — cơ chế chưa có code. Nhưng nó đặt định nghĩa cho mọi so sánh sau này: (a) mọi phép so phải tách thời kỳ trước/sau commit `9e2b90a` (đổi neutralization sang phân phối đều), theo nguyên tắc đã chốt ở `Docs/research/results/neutralization-weights.md` §6; (b) ledger phải ghi **mọi** alpha đã đo (kể cả nhánh fail) và phải phân biệt `measurement_error`/`simulation_cancelled` với alpha tệ, nếu không sẽ học trên tập đã bị lọc; (c) lá lặp field (`FIELD_REUSE_PROBABILITY=0.3`, tối đa 1 lá) **không phải quan sát độc lập**, phải tính một lần theo `_unique_data_fields`; (d) field GROUP không tính vào attribution.
+
+**Sentiment:** 8 — ba quyết định ảnh hưởng trực tiếp mọi con số yield sau này, và giả định còn lại ("tương tác giữa các field nhỏ") chưa được kiểm chứng nên phải nói rõ.
+
+## 2026-11-29T10:20:00Z | methodology | score: 8
+
+**Decision:** Mô hình attribution của cơ chế "evolve" có **4 cấp** `region` → `delay` → `categoryid` → `datasetid`, nhưng hai cấp trên (`region`, `delay`) là **hiệu chỉnh confound**, hai cấp dưới là **đối tượng ghi công**. `universe` **không** có mặt trong mô hình.
+
+**Alternatives considered:**
+- Coi `region`/`delay`/`categoryid`/`datasetid` là bốn tầng ngang hàng, cộng điểm vào cả bốn ⇒ loại: đo cho thấy `datasetid → categoryid` là **hàm toàn cục** (297 dataset, 0 vi phạm, qua 123 archive) nên `categoryid` chỉ là prior gộp của dataset; còn `region`/`delay` thay đổi cả tập field lẫn `dataset_valueScore`, tức chúng **làm đổi chính đối tượng đo**, không phải tầng ghi công.
+- Thêm `universe` làm tầng thứ năm ⇒ loại: đo cho thấy khác `universe` trong cùng `(region, delay)` gần như không đổi tập dataset (EUR 5 universe giống hệt, GLB 4, HKG 2); lệch ở ASI và USA chỉ 1–4 dataset.
+- Bỏ `delay` khỏi mô hình vì nó chỉ là tham số của scope ⇒ loại: `delay-0` có dataset riêng ở 4 region (`analyst44`, `model242`, `chart_return_model`, `other476`) và tập field khác nhau ở đa số region, nên nó là confound thật.
+
+**Rationale:** Đo ngày 2026-11-29 trên toàn bộ 123 archive (41 scope × 3 field type):
+- `datasetid → categoryid`: **0/297** vi phạm ⇒ hàm một giá trị, ổn định toàn cục.
+- `dataset_valueScore` khác nhau giữa các scope ở **107/201** dataset, nhưng **0** khác nhau trong cùng một scope ⇒ nó là thuộc tính của **(dataset, scope)**, không phải của dataset.
+- `delay-0` ⊆ `delay-1` chỉ đúng ở **2/6** region có cả hai.
+- Cùng region khác delay: cùng dataset có tập field giống hệt ở 14/38 dataset (USA), 24/38 là tập con.
+⇒ Cấu trúc đúng: `region → delay → categoryid → datasetid`, với `region`/`delay` là fixed effect, `categoryid`/`datasetid` là random effect lồng có shrinkage.
+
+**Impact on reported results:** Chưa có con số nào đổi — cơ chế chưa có code. Hệ quả thiết kế: (a) ledger phải ghi thêm `dataset_valueScore` của từng field; (b) reward chuẩn hóa theo `(region, delay, settings)` chứ không phải theo "scope" chung chung; (c) thêm 2 cấp confound **cắt bớt mẫu** cho mỗi dataset — nên shrinkage là bắt buộc, không phải kỹ thuật cho đẹp: nếu không gom theo vùng, hiệu ứng region sẽ hút hết tín hiệu.
+
+**Sentiment:** 8 — đo trên toàn bộ catalog thay vì một scope, phát hiện ra `categoryid` là hàm của `datasetid` và `dataset_valueScore` là hàm của `(dataset, scope)`; hai điều này quyết định hình dạng mô hình.
+
+## 2026-11-29T14:09:20Z | methodology | score: 8
+
+**Decision:** Cơ chế "evolve" đi theo **lộ trình 4 giai đoạn** tùy mức dữ liệu, và draw field là **3 tầng**: `category` → `dataset` → `field` (đều trong dataset), không phải đều trên field của category.
+
+**Alternatives considered:**
+- Bật trọng số ngay từ run đầu ⇒ loại: trước khi có dữ liệu, mọi trọng số là ảo; hệ thống sẽ học nhiễu và khóa vào một hướng ngẫu nhiên.
+- Dùng điểm dataset ngay khi có ledger ⇒ loại: đo cho thấy tầng dataset chỉ đạt ngưỡng mẫu sau ~10–30 run ở một region; dùng sớm hơn là dùng ước lượng chưa đáng tin.
+- Giữ draw 2 tầng (đều trên field của category) ⇒ loại: đo §2.5 cho thấy 6 category (`news`, `macro`, `shortinterest`, `insiders`, `institutions`, `imbalance`) **không dataset nào** đạt 1 hit/run, và 26/44 dataset của `model` chưa từng được chọn. Bốc đều trên field **không phải** là khám phá đều — nó thưởng dataset lớn.
+- Xem "simulation đầu là thu thập dữ liệu" là khoản chi phí chấp nhận được ⇒ loại một phần: các run đầu **không lãng phí** — chúng vẫn sinh và đo alpha, chỉ là chưa dùng trọng số. Cái thật sự tốn kém là **không ghi ledger** ở run đầu, vì dữ liệu đó mất vĩnh viễn.
+
+**Rationale:** Đo ngày 2026-11-29, mô phỏng draw thật (`region → delay → universe → category → field`) trên cache:
+- Run mặc định dùng `REGION=['GLB']` (`main.py:790`) ⇒ pool là 4 scope GLB delay-1 với **62 dataset MATRIX**, không phải 156 như bản đo đầu (bản đo đó sai vì tính trên một scope).
+- GLB: median 58 hits/dataset sau 100 run; 26/62 dataset đạt ≥ 10 hits sau 10 run; 36/62 sau 30 run.
+- Toàn pool 11 region: sau 100 run vẫn còn **34/211 dataset MATRIX chưa từng được chọn**, trong đó có `option_chart_model` (2 634 field), `earningscall_sentiment` (1 080), `model227` (1 032). Ở toàn pool, khám phá bằng draw đều **không bao giờ hoàn tất** ⇒ sàn ε ở tầng dataset là cơ chế bắt buộc, không phải tuỳ chọn.
+- Phân phối category trong scope USA: `model` 40.3% field, `imbalance` 0.0% (2 field) — bốc đều 16 category rồi bốc đều field bên trong tạo ra phân phối rất lệch ở tầng dataset.
+
+**Impact on reported results:** Chưa có con số nào đổi — cơ chế chưa có code. Hệ quả bắt buộc: (a) draw 3 tầng **đổi phân phối field của mọi scope**, nên baseline lấy mẫu đều dùng để so sánh phải được đo lại trên cùng cơ chế draw, không dùng lại số của draw 2 tầng; (b) ledger phải sẵn sàng **trước run đầu tiên** — không có ledger thì không có gì để học; (c) 3 điều kiện dừng phải đo được: yield ngoài mẫu, HHI phân phối category, và tỷ lệ dataset chưa từng được chọn.
+
+**Sentiment:** 8 — bản đo đầu của chính tài liệu này sai (tính trên 1 scope thay vì pool thật), và việc sửa nó dẫn tới một quyết định thiết kế: draw phải 3 tầng, không phải 2.
+
+## 2026-11-29T14:24:05Z | methodology | score: 8
+
+**Decision:** Cơ chế evolve dùng cho **cả 3 mode**, với hai điều chỉnh bắt buộc: (1) ledger **chung một file** nhưng mô hình ước lượng **tách theo mode**; (2) reward chuẩn hóa theo `(mode, region, delay, settings)`, và **không bao giờ so yield giữa các mode**.
+
+**Alternatives considered:**
+- Để mỗi mode có ledger riêng ⇒ loại: tốn dữ liệu, và tổng số dataset trong pool `regular` (211) vốn đã lớn hơn pool 1 region, nên tách ledger làm mất đúng thứ đáng giá nhất — phạm vi khám phá.
+- Chuẩn hóa reward chỉ theo `(region, delay, settings)` ⇒ loại: ngưỡng gate khác nhau theo mode (`theme`: sharpe 1.0, budget 8 operator; `regular`/`theme-regular`: sharpe 1.58/2.69 + fitness + turnover theo platform), nên cùng một field có thể "tốt" ở `theme` và "tệ" ở `regular`.
+- Cho rằng pool rộng của `regular` làm cơ chế yếu hơn ⇒ loại: đo cho thấy ngược lại — ở 11 region, số dataset đạt ≥10 hits **nhiều hơn** (119/211 vs 104/157 ở USA), median chỉ giảm 38 → 22. Pool rộng làm cơ chế **chậm hơn và rộng hơn**, không làm hỏng.
+- Reset ledger mỗi run ⇒ loại: đo cho thấy median hits/dataset giảm một nửa sau 30 run (USA 38 → 16; 11 region 22 → 8).
+
+**Rationale:** Đo ngày 2026-11-29 trên cache (41 scope):
+- `apply_mode` (`Functions/trigger/knobs.py:213`) xóa `NARROWING_KNOBS` khi `MODE=regular` ⇒ pool 11 region / 211 dataset MATRIX; `theme`/`theme-regular` giữ knob ⇒ pool 1 region thường là GLB delay-1 (62 dataset).
+- Mô phỏng 100 run (9 000 alpha, 18 000 field-hits) theo `region → delay → universe → category → field`: USA pool 157 dataset median 38 hits, ≥10 hits 104/157, chưa từng chọn 19; 11-region pool 211 dataset median 22 hits, ≥10 hits 119/211, chưa từng chọn 32.
+- Đo mất dữ liệu khi reset ledger mỗi run (30 run): USA 126/157 chạm, median 16; 11 region 162/211 chạm, median 8.
+
+**Impact on reported results:** Chưa có con số nào đổi — cơ chế chưa có code. Hệ quả bắt buộc: (a) ledger phải ghi `mode` cho mỗi alpha; (b) mọi so sánh yield/HHI phải **trong cùng mode**; (c) `theme` (ngưỡng dễ, 1 region) là nơi học nhanh nhất, `regular` là nơi kiểm chứng **khả năng chuyển giao** của cái đã học — một thiết kế A/B tự nhiên giữa các mode.
+
+**Sentiment:** 8 — đo được rằng mode rộng không làm hỏng cơ chế (giả định ban đầu của tôi là sai), và phát hiện ra confound thứ ba (`mode`) mà mô hình phải có.
+
+## 2026-11-29T14:51:29Z | methodology | score: 9
+
+**Decision:** Bỏ thiết kế "4 giai đoạn tuần tự". Thay bằng **4 tầng luôn bật**, với độ tin cậy ở mỗi tầng là một hàm liên tục của số liệu (shrinkage phân cấp). Điểm tổng hợp lưu bằng `npz`, **không** dùng MySQL.
+
+**Alternatives considered:**
+- Giữ 4 giai đoạn tuần tự ⇒ loại: mô phỏng (thế giới giả theo catalog thật, 8 seed, 300 run) cho thấy một mô hình phân cấp **thống nhất** thắng chuyển tiếp tuần tự **+0.29** ở 100 run cuối và thắng ở mọi mốc thời gian.
+- Giả thuyết "gate cứng là điểm yếu" ⇒ **bị bác bỏ**: chênh lệch gate vs soft chỉ **+0.029 ± 0.064**, không nhất quán dấu giữa các seed. (Tôi đã sai khi red-team bản thân.)
+- Trộn 4 chính sách song song (mỗi tầng một phần ngân sách) ⇒ loại: tệ hơn tuần tự **-0.21** (r@300: +0.80 vs +1.00).
+- MySQL/SQLite cho điểm tổng hợp ⇒ loại: 684 dòng không cần server, thêm dependency và schema migration; đo cho thấy ghi lại `npz` mất **1.23 ms** ⇒ không có vấn đề tốc độ.
+- Cache lưu "điểm đã chuẩn hóa" ⇒ loại: khi thuật toán chuẩn hóa reward đổi thì cache thành rác. Phải lưu **số liệu thô** (`n`, `sum_reward`, `sum_reward2`).
+- Cache ghi theo `day` và theo tích luỹ cùng lúc ⇒ loại: hai bản sao của cùng thông tin ⇒ hai nguồn sự thật. `day` thuộc về ledger, không thuộc về trạng thái.
+
+**Rationale:** Đo ngày 2026-11-29:
+- Mô phỏng: 211 dataset MATRIX, 16 category, 684 cặp `(dataset, region)` tồn tại thật, pool 5 region, 90 alpha/run × 2–3 field, 300 run, 6–8 seed. Sự thật ẩn \(\mu_d \sim \mathcal{N}(\mu_c, 0.9^2)\), nhiễu \(\epsilon \sim \mathcal{N}(0,1)\).
+- Kết quả: GĐ0 đều tệ hơn GĐ1/GĐ2 **ngay từ run 30** (+0.277 vs +0.957). Sàn ε cứu coverage 40.9% → 45.1%.
+- Cảm nhạm \(\tau\) (số quan sát giả của prior category): biên độ chỉ 0.06 ở run 300, **không đơn điệu** ⇒ tham số không nhạy.
+- Vấn đề thật: **top-3 category chiếm 65–67%** lần chọn, HHI không giảm theo thời gian ⇒ nguy cơ đào hố, không giải quyết bằng "giai đoạn" nào mà bằng sàn ε + điều kiện dừng.
+- Cache: ghi lại npz 684 dòng = **1.23 ms**; append jsonl = **0.05 ms**/dòng; ledger 1 năm ≈ 118 MB, điểm tổng hợp ≈ 250 000 dòng/năm.
+
+**Impact on reported results:** Chưa có con số nào đổi — cơ chế chưa có code. Hệ quả bắt buộc: (a) bỏ 3 ngưỡng "đủ mẫu" ở §8.2, chỉ còn **một** tham số \(\tau\); (b) GĐ3 (CUSUM) không phải giai đoạn mà là **cơ chế cạnh tranh** với shrinkage — cùng nguyên lý "nhiều dữ liệu ⇒ đáng tin"; (c) cache phải là **hậu quả của ledger**, ghi ở process cha sau khi ledger flush, ghi atomically (`os.replace`) — vì `WORKERS=16` là 16 process và cache trong worker sẽ có 16 writer.
+
+**Giới hạn đã nêu:** mô phỏng **không phải thực nghiệm**; giả định chất lượng dataset bám theo category là giả định quan trọng nhất và **chưa kiểm chứng**. Kiểm chứng đầu tiên khi có ledger thật.
+
+**Sentiment:** 9 — bác bỏ được chính thiết kế của mình bằng số đo, phát hiện ra vấn đề thật (tập trung khai thác) nằm ở chỗ khác, và bác bỏ giả thuyết red-team sai của mình.
+
+## 2026-11-29T14:51:29Z | methodology | score: 8
+
+**Decision:** Cache điểm tổng hợp dùng **`npz`** ở `cache/evolve_points.npz`, khoá theo `(datasetid, region, delay, settings-hash)` — **không** khoá theo `day`, **không** lưu `categoryid` (là hàm toàn cục của `datasetid`).
+
+**Alternatives considered:**
+- MySQL ⇒ loại: 684 dòng không cần server; thêm dependency; không hợp với script `uv run main.py`.
+- parquet ⇒ loại: thêm dependency, không đáng với 684 dòng.
+- jsonl append cho điểm ⇒ loại: phải đọc lại toàn bộ để tổng hợp; jsonl là định dạng của **ledger**, không phải của điểm.
+- Cache lưu điểm đã chuẩn hóa ⇒ loại: thuật toán chuẩn hóa chắc chắn đổi ⇒ cache thành rác.
+
+**Rationale:** Đo ngày 2026-11-29 trên máy này: ghi lại npz 684 dòng = 1.23 ms (tức ~0.01% thời gian một run có 225 field-hit); append jsonl = 0.05 ms/dòng; npz 2.5 KB, jsonl 11 MB/năm. Đọc lại ledger 250 000 dòng ~0.3 s, chỉ một lần mỗi run ở đầu run — không đáng kể so với thời gian chờ simulate.
+
+**Impact on reported results:** Chưa có con số nào đổi — cơ chế chưa có code. Hệ quả bắt buộc: cache là **hậu quả của ledger** (ghi sau khi ledger flush), ghi ở **process cha** không phải worker, ghi **atomically** (`os.replace`).
+
+**Sentiment:** 8 — biến một câu hỏi "có cần cache không" thành "tính lại có đủ nhanh không", và trả lời bằng số đo.
+
+## 2026-11-29T14:53:02Z | methodology | score: 6
+
+**Decision:** Ghi rõ trong tài liệu rằng tác dụng của **CUSUM** và **discount \(\gamma\)** (§8B.7) là **lập luận thiết kế, chưa phải số đo**, và liệt kê phép thử còn làm trong §10.
+
+**Alternatives considered:**
+- Bỏ qua phép thử drift vì nó không cho kết quả ⇒ loại: bỏ qua im lặng là loại "sai lệch tài liệu" mà Rule 03 §1b cấm. §8B.7 đã khẳng định CUSUM là cơ chế đúng; phải nói rõ chỗ nào chưa có bằng chứng.
+- Đưa số đo của phép thử drift vào tài liệu ⇒ loại: script dựng drift nhưng **không thực sự đổi** nguồn sinh reward sau mốc drift, nên nó đo lại trạng thái tĩnh — con số đó vô nghĩa và đưa vào là bịa số liệu.
+
+**Rationale:** Thí nghiệm drift ngày 2026-11-29 (task chạy nền) cho ra `r@399` ≈ +1.38 (plain) và +1.24 (cusum), nhưng vì cơ chế không đổi sự thật ẩn giữa chừng nên **không đo được drift** — hai nhánh chỉ khác ở cách reset, không khác ở môi trường. Số đo đó **không** được đưa vào `Docs/research/concept/evolve-field-attribution.md`.
+
+**Impact on reported results:** Chưa có con số nào đổi. Hệ quả bắt buộc: phép thử drift phải **thực sự** đổi sự thật ẩn \(\mu_d\) giữa chừng, rồi so ba nhánh: `CUSUM` vs `discount γ` vs `không`. Đây là việc đầu tiên cần làm sau khi có ledger thật.
+
+**Sentiment:** 6 — giữ được ranh giới giữa "lập luận" và "số đo", tránh bịa số liệu từ một thí nghiệm hỏng.
+
+## 2026-11-29T15:25:46Z | methodology | score: 9
+
+**Decision:** Chống drift bằng **discount theo thời gian** (Discounted Thompson Sampling, mỗi run nhân toàn bộ posterior với `gamma`), kèm **CUSUM chỉ đánh dấu** (không reset cứng). Đồng thời: **baseline của reward phải tính trên mẫu đều, không dùng mẫu đã chọn lọc**.
+
+**Alternatives considered:**
+- CUSUM reset cứng posterior của category (thiết kế §6 quyết định #2 trước red-team) ⇒ **loại**, đo được là hại: Δregret +0.246 (h=5, t=+3.98), thua 13/16 seed so với discount thuần.
+- Soft reset + xác nhận 3 lần liên tiếp ⇒ **giữ như dự phòng**: không còn khác biệt có ý nghĩa (|t|=0.50), tức không tệ nhưng cũng không giúp.
+- CUSUM reset theo (group, category) thay vì category ⇒ loại, Δregret +0.054 (t=+2.20), vẫn hại.
+- Discount **theo số quan sát** thay vì theo thời gian ⇒ loại: dữ liệu cũ của dataset ít được chọn bị quên nhanh hơn, nên dataset được khai thác nhiều (đúng cái cần phát hiện drift nhất) gần như không bao giờ quên. Đo độ rộng phân bố bổ sung: per-time 0.519 vs per-obs 0.427.
+- Trần hiệu lực `N_eff` để giữ phần bổ sung ⇒ loại: không cải thiện ở cap=20/50/100; cap nhỏ thì hại rõ (Δregret +0.054, t=+5.29).
+- Không discount ⇒ loại nếu biết tần suất drift đủ cao: Δregret −0.074 (1 lần drift 1.5σ, t=−3.22) và −0.209 (5 lần drift, t=−6.84).
+
+**Rationale:** Phép thử có drift thật (đổi sự thật ẩn `mu_d` giữa chừng, run 150), 16 seed ghép cặp, 250 run, 3 group / 18 dataset / 6 category, `sigma=1.0`. Metric `regret` (khoảng cách tới oracle) và `share_drifted` (tỷ lệ lượt chọn rơi vào dataset bị drift — độc lập với baseline, dùng để kiểm chéo). Kết quả then chốt: **mắt xích yếu nhất không phải CUSUM mà là baseline**. Baseline tính trên mẫu đã chọn lọc lệch mẫu đều tới +1.04…+1.78 (8 seed) ⇒ baseline trôi theo drift của chính nó ⇒ biên độ reward của dataset bị drift bị co (1.88 khi 5/18 dataset tăng, còn 0.38 khi 12/18 tăng), reward của dataset không drift bị đẩy xuống âm ⇒ CUSUM báo động sai liên tục (279 FP cho 362 TP ở h=5, precision 0.565), và posterior **không hồi phục được** (đi ngang quanh +0.15 trong khi sự thật mới là +1.71). Đổi baseline sang mẫu đều: posterior hồi phục từ −0.11 lên **+1.74** (sai số 0.03), và discount + CUSUM **cộng dồn** (Δshare_drifted 0.147 → 0.222 → 0.288; null 0.011–0.019).
+
+**Impact on reported results:** Chưa có con số nào của hệ thống đổi — cơ chế chưa có code. Hệ quả bắt buộc cho thiết kế: (1) `reward_raw - baseline` phải dùng baseline trên **mẫu đều**; (2) discount theo **thời gian**; (3) `gamma=0.99` là ứng viên nhưng **chỉ giúp ở drift >= 1.5σ** (ở drift 1.0σ thì hại, Δregret +0.015, t=+1.72), và **tệ hơn không discount 0.027 khi không có drift** (t=+11.1, thua 16/16) — nên phải quyết định dựa trên tần suất drift thật của BRAIN, mà chưa biết; (4) ngưỡng CUSUM `h >= 10` (h=2 sinh 4953 lần báo động trong 16×250 lượt, h=80 gần như không bao giờ báo động — đường cong không có điểm tối ưu).
+
+**Sentiment:** 9 — đảo ngược một quyết định đã chốt ở §6, phát hiện ra mắt xích quyết định nằm ở tầng tín hiệu chứ không ở cơ chế phát hiện, và có số đo kiểm định ghép cặp 16 seed cho từng kết luận.
+
+**Tags:** drift, cusum, discount, thompson-sampling, baseline, reward-normalization, false-alarm
+
+## 2026-11-29T18:06:14Z | methodology | score: 9
+
+**Decision:** **Cấm dùng `GET /users/self/alphas` (corpus alpha của chính account) làm nguồn định chuẩn cho hệ thống evolve.** Mọi số đo trên corpus đó bị loại khỏi mọi đề xuất thiết kế. Nguồn hợp lệ duy nhất cho hệ thống mới là **ledger sinh ra bởi chính hệ thống mới** (kể cả arm đều), và mọi quyết định về tín hiệu phải được kiểm chứng bằng **phép thử trên dữ liệu tổng hợp có sự thật ẩn đã biết**, không bằng corpus của account.
+
+**Alternatives considered:**
+- Dùng corpus làm chuẩn, coi là "dữ liệu thật của account" ⇒ **loại, đây là lỗi vòng tròn**: 4412 alpha đó do chính policy draw cũ sinh ra (uniform trên field của category, theo `next-direction.md` §3.3), nên nó mang fingerprint của policy cũ — phân phối region, settings, và tập field đều là hệ quả của quy tắc bốc cũ. Dùng nó để chọn tín hiệu/ngưỡng cho hệ thống thay thế = đo hệ thống mới bằng hệ thống cũ.
+- Dùng corpus để "hiệu chuẩn" rồi dùng ledger mới để "tinh chỉnh" ⇒ **loại**: hiệu chuẩn đã đóng vòng tròn thì tinh chỉnh cũng thừa kế bias.
+- Chỉ dùng corpus cho **mô tả** (vd: ngưỡng platform `LOW_SHARPE.limit` = 1.58/2.07/2.69/3.49) ⇒ **giữ, có điều kiện**: đây là *sự thật về platform*, đọc được từ `Docs/platform/` và từ payload của bất kỳ alpha nào. Không dùng corpus để suy ra *quy luật của dữ liệu* (vd: "median |sharpe| của account là 0.42" ⇒ đó là mô tả sản phẩm của policy cũ, không phải quy luật).
+
+**Rationale:** Người vận hành nêu đúng: "tất cả những gì bạn đo trên corpus đều bias, tôi không khuyến khích bạn phân tích chúng cho hệ thống này". Nguyên tắc chung: **không thể định chuẩn cho hệ thống mới bằng dữ liệu do hệ thống cũ sinh ra** — vì hệ thống cũ đã quyết định cái gì được quan sát, cái gì bị bỏ qua, và cái gì được lặp lại. Đây là dạng riêng của *selection bias* đã ghi ở entry 2026-11-29T15:25:46Z ("baseline phải tính trên mẫu đều"), lên cấp độ **toàn bộ tập dữ liệu** thay vì một baseline trong mô hình. Điểm đặc biệt của lỗi này: nó **không biểu hiện bằng số xấu** — corpus cho ra các hệ số rất "đẹp" (corr 0.989, eta² 0.0007) nên trông rất thuyết phục, và chỉ lộ ra khi hỏi "dữ liệu này do ai tạo ra".
+
+**Impact on reported results:** (1) Đề xuất `gsf` làm tín hiệu chính — **rút lại** (đo trên corpus, không giữ được); (2) đề xuất `sr = |sharpe| / LOW_SHARPE.limit` — **rút lại**; (3) mọi con số "med|sharpe| theo region", "eta² của region", "tỷ lệ ngoài dải turnover" — **rút lại**; (4) các kết luận **còn sống** vì chúng dựa trên cache catalog trên đĩa (`cache/*.npz`), không phải alpha: cấu trúc 3 tầng category→dataset→field, `datasetid → categoryid` là hàm toàn cục (0/297 vi phạm), 0/297 dataset có mặt ở cả 41 scope, `dataset_valueScore` là thuộc tính của (dataset, scope), MATRIX/VECTOR rời nhau hoàn toàn, 15/749 cặp (dataset,type) có tập field phụ thuộc universe, 2 lá cùng dataset chiếm 2.67–3.53%; (5) quyết định **có arm đều (uniform probe)** — **giữ và nâng lên điều kiện tiên quyết**: arm đều là nguồn thống kê **duy nhất** không bị policy cũ hay policy mới chọn lọc.
+
+**Sentiment:** 9 — lỗi của tôi, không phải của dữ liệu; nguyên tắc này phải được viết vào spec để không lặp lại, vì corpus vẫn nằm trên đĩa và rất dễ dùng lại.
+
+**Tags:** selection-bias, feedback-loop, baseline, corpus-bias, uniform-probe

@@ -32,6 +32,21 @@ Current tags:
 | `diary-tagging` | Chính quy trình ghi diary |
 | `Expression-builder accelerate` | Tăng tốc bộ sinh |
 | `docs-expression-builder` | Tài liệu bộ sinh |
+| `drift` | Cơ chế chống drift (discount, CUSUM) |
+| `cusum` | CUSUM / Page-Hinkley change-point detection |
+| `discount` | Discounted Thompson Sampling, hệ số gamma |
+| `thompson-sampling` | Lấy mẫu Thompson trên hậu nghiệm |
+| `baseline` | Cách tính baseline/trung bình chuẩn hóa reward |
+| `reward-normalization` | Chuẩn hóa reward theo group/mode |
+| `false-alarm` | Báo động sai của cơ chế phát hiện |
+| `selection-bias` | Thiên lệch do mẫu đã chọn lọc |
+| `feedback-loop` | Vòng phản hồi tự khuếch đại |
+| `simulator` | Mô phỏng thế giới giả |
+| `null-control` | Phép thử null (không drift) dùng làm đối chứng |
+| `corpus-bias` | Cấm dùng alpha của account (sản phẩm policy cũ) làm chuẩn cho hệ thống mới |
+| `mcp` | Kiểm tra hoạt động của một MCP server (namespace, tool list, handshake) |
+| `memorygraph` | MemoryGraph MCP server và `.cursor/memory.db` |
+| `sqlite` | Backend SQLite của MemoryGraph |
 
 ## Tra cứu
 

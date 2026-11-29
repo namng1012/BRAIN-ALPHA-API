@@ -3865,3 +3865,41 @@ Ba điểm phải biết trước khi dùng:
 **Reusable in:** moi noi doc danh sach tu server roi ghep theo vi tri — luon hoi "server co gui dinh danh khong?" truoc khi ghep theo thu tu. Ke sung cho `_fetch_alpha`: `for/else` khong phan biet "platform tu choi" voi "platform chua san sang" — phai luu `last_status` de thong diep phan biet.
 
 **Sentiment:** 8 — reviewer se hoi "tai sao doi `(BODY.PEEK[])` thanh `(UID BODY.PEEK[])`?"; cau tra loi nam o payload imaplib, va khong co cach nao khac.
+
+## 2026-11-29T15:25:46Z | code-technique | score: 8
+
+**Where:** Mô phỏng red-team drift — `/tmp/evo/drift4.py` (simulator), `/tmp/evo/paired_test.py` (kiểm định ghép cặp), `/tmp/evo/clean_baseline.py` (baseline sạch vs nhiễm).
+
+**Pattern:** Khi một cơ chế phải học từ chính hành vi của nó, **baseline phải tính trên mẫu đều, không phải mẫu đã chọn lọc** — nếu không, vòng phản hồi đóng lại và tín hiệu tự triệt tiêu.
+
+**Why:** Baseline = rolling mean của reward raw trong group. Nếu tính trên các alpha mà hệ thống **đã chọn**, thì baseline là trung bình của một mẫu đã bị lọc theo chính giá trị reward ⇒ nó trôi theo drift của chính nó. Đo trên 8 seed: trung bình mẫu chọn lọc lệch mẫu đều tới +1.04…+1.78. Hệ quả: biên độ reward của dataset bị drift bị **co** (1.88 khi 5/18 dataset tăng → 0.38 khi 12/18 tăng), reward của dataset không drift bị đẩy xuống âm (−0.04 → −0.42) ⇒ CUSUM báo động sai liên tục, và posterior không hồi phục được. Đổi sang mẫu đều: posterior hồi phục từ −0.11 lên +1.74 (sự thật +1.71).
+
+**Reusable in:** mọi cơ chế khép kín có "chọn → đo → cập nhật chính nó": bandit, A/B test tu chọn, active learning, curriculum. Khi đó, thống kê chuẩn hóa phải lấy từ nguồn **độc lập với quyết định chọn**, hoặc phải dùng **leave-one-out** để baseline của một quan sát không chứa chính nó. Mẹo kiểm tra: dựng **null control** (không drift) và đo metric trước/sau — nếu metric đổi trong null, thì cơ chế đang tự nhiễm.
+
+**Sentiment:** 8 — đây là loại bug âm thầm không thấy được bằng mắt: mọi thứ "chạy", posterior "có số", nhưng số đó vô nghĩa vì cơ chế tự xóa dấu vết của sự thật.
+
+**Tags:** baseline, selection-bias, feedback-loop, simulator, null-control, drift
+
+## 2026-11-29T18:20:00Z | code-technique | score: 7
+
+**Where:** probe MCP server không nằm trong `GetDynamicTools` (kiểm tra `memorygraph`).
+
+**Pattern:** Handshake JSON-RPC trực tiếp qua stdin/stdout — `initialize` → `notifications/initialized` → `tools/list` → `tools/call`, pipe bằng `printf '%s\n'`.
+
+**Why:** Phân biệt "server hỏng" với "Cursor chưa nạp server". Ở đây server chạy tốt (12 tools, tool call thành công) nhưng namespace không xuất hiện trong `GetDynamicTools` ⇒ lỗi nằm ở phía client (Cursor), không phải server.
+
+**Reusable in:** mọi lần debug "MCP không hoạt động".
+
+**Gotchas (2 điều rút ra, đều đã tốn thời gian):**
+1. Phải **giữ stdin mở** (thêm `sleep 5` cuối pipe). Nếu stdin đóng ngay, tiến trình `memorygraph` **segfault (exit 139)** — nhìn giống lỗi tool nhưng thực ra là crash lúc shutdown.
+2. `tools/call` cần tool đúng signature; `create_relationship` yêu cầu `relationship_type` thuộc enum `RelationshipType` của package, không phải chuỗi tự do.
+
+**Tên namespace của project-scope MCP trong Cursor:** `<project>-<server>`, ví dụ `project-0-Brain-Alpha-API-memorygraph` — không phải tên server gốc (`memorygraph`). `GetDynamicTools({namespace: "memorygraph"})` sẽ báo không tìm thấy dù server đang chạy.
+
+**Khi nào Cursor tự spawn server (đã kiểm bằng log `mcpprocess.log`):**
+- **Tự động** mỗi khi bắt đầu một phiên agent / mở workspace: `connecting stdio for "memorygraph"` → `connect_success`, không kèm `reason=`. Lần này: 2026-11-30 01:16:06, khởi động ngay khi có turn đầu tiên.
+- **KHÔNG tự động** sau khi sửa `.cursor/mcp.json` lúc Cursor đang chạy: log chỉ có `stopped connection: project-0-Brain-Alpha-API-memorygraph` (2026-11-29 13:46:02, đúng lúc file bị sửa) mà **không** có `connecting stdio` kế tiếp ⇒ cần reload tay (`reason=user_requested`).
+
+**Sentiment:** 7 — mẹo phân định lỗi client/server, tái dùng được cho mọi MCP khác.
+
+**Tags:** mcp, memorygraph, sqlite

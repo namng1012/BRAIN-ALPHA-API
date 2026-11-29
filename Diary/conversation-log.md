@@ -7658,3 +7658,157 @@ Functions/constants.py, Functions/submit/brain_api.py, Functions/submit/dispatch
 **Open questions:** (1) Chi phí always-apply tăng 55.248 → 62.064 byte (~15.8k → ~17.7k token) — chấp nhận để đổi lấy việc giải thích dễ hiểu.
 
 **Sentiment:** 6 — bổ sung bảo vệ thật (một finding đúng mà user không đọc được thì chưa được giao), nhưng phải cân đối với Rule 02 nên mới có 2 exemption.
+
+## 2026-11-29T09:50:00Z | chat-summary | score: 7
+
+**Request:** Đề xuất concept "evolve" cho `Functions/generation`: đọc `matrix_head100.csv`, cộng điểm vào `categoryid`/`datasetid` theo sharpe + fitness + turnover dùng làm trọng số bốc field; hỏi (1) ghi công nhân quả khi alpha có 1–3 field, (2) cơ chế chống lỗi mòn và drift, với ý tưởng "đảo dấu trọng số" kiểu mutation của GA. Yêu cầu red-team mạnh, phân tích trước, không code, research repo tương tự.
+
+**Outcome:** Chưa code. (1) Đo cache `USA_1_TOP3000/matrix.npz`: 16 category / 36 subcategory / 156 dataset trong 34 119 field; **dataset ⊂ 1 subcategory ⊂ 1 category tuyệt đối** ⇒ `categoryid` là tổng hợp của dataset, không phải tầng thông tin độc lập. (2) Sức chứa thống kê: ~225 lần chọn field/run (90 alpha × 2.5) ⇒ ~14/category/run nhưng ~1.4/dataset/run ⇒ tầng dataset cần shrinkage. (3) Vấn đề 3 đại lượng: `returns = 500 × turnover × margin` (R²=1.000) ⇒ fitness độc lập turnover khi TO ≥ 12.5%; turnover là cổng chứ không phải phần thưởng; nút thắt thật là margin. (4) Vấn đề "đảo dấu": `np.random.choice(p=)` không nhận p âm, đảo là đảo chính sách gây dao động, và là reward hacking. Thay bằng Thompson sampling + discount + CUSUM reset cục bộ + sàn ε. (5) Ba quyết định đã chốt qua AskQuestion: hồi quy phân cấp có shrinkage / TS+CUSUM / viết tài liệu trước. (6) Viết `Docs/research/concept/evolve-field-attribution.md` và cập nhật `Docs/README.md`.
+
+**Files touched:**
+`Docs/research/concept/evolve-field-attribution.md` (mới)
+`Docs/README.md` (thêm mục trong `research/concept/`)
+`Diary/methodology.md` (entry 2026-11-29T09:50:00Z)
+`Diary/conversation-log.md` (entry này)
+
+**Open questions:** (1) Giả định "tương tác giữa các field là nhỏ" chưa kiểm chứng — cần ablation offline trên corpus. (2) Chưa chốt γ, ε, ngưỡng CUSUM, prior. (3) Chưa có cách đo tương quan thật (dự án không submit) ⇒ mọi thứ về đa dạng là proxy. (4) `results/` rỗng nên chưa có ledger để học. (5) Ledger phải mang field qua `enqueue_alpha` (`main.py:567`) — cần kiểm tra blast radius khi làm.
+
+**Sentiment:** 7 — phát hiện cấu trúc ba tầng lồng tuyệt đối là kết quả đo mới và đổi thiết kế; phần còn lại là khung chưa kiểm chứng.
+
+## 2026-11-29T10:20:00Z | chat-summary | score: 7
+
+**Request:** Bổ sung `region` và `delay` vào trước 2 cấp đã có (`categoryid`, `datasetid`), thành 4 cấp.
+
+**Outcome:** Đo trên toàn bộ 123 archive (41 scope × 3 field type) thay vì một scope. Phát hiện: `datasetid → categoryid` là **hàm toàn cục** (0/297 vi phạm) ⇒ `categoryid` chỉ là prior gộp; `dataset_valueScore` là thuộc tính của **(dataset, scope)** (khác ở 107/201 dataset giữa scope, 0 khác trong cùng scope); `delay-0` ⊄ `delay-1` ở 4/6 region; `universe` gần như trong suốt (EUR/GLB/HKG giống hệt giữa các universe). Kết luận: 4 cấp **không đồng nhất** — `region`/`delay` là hiệu chỉnh confound, `categoryid`/`datasetid` mới là đối tượng ghi công; `universe` không có mặt trong mô hình. Đã cập nhật `Docs/research/concept/evolve-field-attribution.md` §2.3 (thêm 2.3.1–2.3.5), §3.3, §3.4, §6, §7, §9 và thêm quyết định #4.
+
+**Files touched:**
+`Docs/research/concept/evolve-field-attribution.md`
+`Diary/methodology.md` (entry 2026-11-29T10:20:00Z)
+
+**Open questions:** (1) Chưa kiểm tra tương tác `region` × `delay` trong mô hình. (2) Chưa chốt có dùng `universe` trong ledger hay không (giữ để truy vết).
+
+**Sentiment:** 7 — phát hiện cấu trúc làm rõ mô hình, nhưng vẫn là khung chưa kiểm chứng.
+
+## 2026-11-29T14:09:20Z | chat-summary | score: 8
+
+**Request:** "Sau tất cả proposal của bạn là gì? Tài liệu hơi loãng. Thêm mermaid về kiến trúc đề xuất. Tôi có thể chấp nhận được các simulation đầu như thu thập dữ liệu — khi dữ liệu càng nhiều chúng ta sẽ biết 'nơi' nào tiềm năng. Hệ thống cần thông minh từ từ."
+
+**Outcome:** Bổ sung **3 diagram mermaid** (kiến trúc tổng, tầng lấy mẫu, lộ trình 4 giai đoạn) và **§8 mới** trả lời trực tiếp ý "thông minh dần": 4 giai đoạn GĐ0 (đều, thu thập) → GĐ1 (dùng điểm category) → GĐ2 (dùng điểm dataset) → GĐ3 (cộng CUSUM), mỗi giai đoạn có điều kiện chuyển đo được. **Sửa một lỗi trong chính tài liệu**: §2.3.5 cũ tính trên `USA_1_TOP3000` (156 dataset) trong khi run mặc định dùng `REGION=['GLB']` ⇒ pool thật là 62 dataset; con số "1.4 hits/dataset/run" sai. Đo lại bằng mô phỏng draw thật cho cả GLB lẫn toàn pool. **Phát hiện mới dẫn tới quyết định #5**: draw phải **3 tầng** (category → dataset → field), vì draw đều trên field ở tầng category khiến 6 category không dataset nào đạt 1 hit/run và 26/44 dataset của `model` chưa từng được chọn.
+
+**Files touched:**
+`Docs/research/concept/evolve-field-attribution.md` (§2.3.5 sửa, §2.5 + §2.6 mới, §6 → 5 quyết định, §7 + 2 mermaid, §8 mới, §9 → §10, §10 → §11)
+`Docs/README.md` (mô tả cập nhật)
+`Diary/methodology.md` (entry 2026-11-29T14:09:20Z)
+`Diary/conversation-log.md` (entry này)
+
+**Open questions:** (1) Baseline lấy mẫu đều phải đo lại trên draw 3 tầng — số cũ không dùng lại được. (2) Chưa chốt ngưỡng "đủ mẫu" N cho từng giai đoạn. (3) Chưa có cách đo tương quan thật (dự án không submit).
+
+**Sentiment:** 8 — tự phát hiện lỗi đo trong tài liệu đã viết và sửa; phát hiện draw 2 tầng không phải là khám phá đều là điểm thiết kế quan trọng nhất của phiên.
+
+## 2026-11-29T14:24:05Z | chat-summary | score: 7
+
+**Request:** Đánh giá tác động của việc 3 mode có pool scope khác nhau (`theme`/`theme-regular` fixed về region hoặc region+delay, `regular` thả hoàn toàn) lên cơ chế evolve và mô hình attribution.
+
+**Outcome:** Đo trên cache (41 scope) bằng mô phỏng draw thật:
+- Pool 11 region (`regular`, 211 dataset) vs 1 region (`theme` thường GLB delay-1, 62 dataset).
+- Kết luận: pool rộng **không làm cơ chế yếu** — số dataset đạt ≥10 hits nhiều hơn (119/211 vs 104/157), median chỉ giảm 38→22. `regular` cần **gấp đôi thời gian** để đạt cùng mức mẫu.
+- Ba ảnh hưởng thật: (1) ngưỡng gate khác theo mode ⇒ reward phải chuẩn hóa theo mode; (2) `theme` giới hạn 8 operator ⇒ hiệu ứng field khác nhau giữa mode; (3) không được so yield giữa các mode.
+- Thêm confound thứ ba: `mode` (ngoài `region`, `delay`).
+- Quyết định: ledger **chung** nhưng mô hình **tách theo mode**; ledger phải ghi `mode`; ledger tích luỹ qua các run.
+
+**Files touched:** `Docs/research/concept/evolve-field-attribution.md` (thêm §8A, cập nhật §6, §7, §9.3), `Diary/methodology.md`, `Diary/conversation-log.md`.
+
+**Open questions:** Chưa chốt số run cần thiết để `regular` đạt mức mẫu tương đương `theme` (đo sơ bộ: gấp đôi). Chưa quyết định có dùng chung một file ledger hay tách theo ngày.
+
+**Sentiment:** 7
+
+## 2026-11-29T14:51:29Z | chat-summary | score: 8
+
+**Request:** (1) Red-team thiết kế "4 giai đoạn thông minh dần" — phản biện rằng không thể nói "giai đoạn 0 xong rồi mới thiết kế giai đoạn 1", phải có **cả 4 giai đoạn sẵn trong hệ thống** và dữ liệu nạp đầy dần thì hệ thống thông minh dần lên. (2) Đề xuất thêm cache (npz, MySQL…) lưu điểm `categoryid`/`datasetid`/`region`/`day`, cập nhật mỗi lần.
+
+**Outcome:**
+- **§8B — red-team "4 giai đoạn"**: mô phỏng thế giới giả theo catalog thật (211 dataset, 16 category, 684 cặp dataset×region, 300 run, 8 seed). Kết quả: (a) một mô hình phân cấp **thống nhất** thắng chuyển tiếp tuần tự **+0.29**; (b) giả thuyết "gate cứng là điểm yếu" **bị bác bỏ** (+0.029 ± 0.064); (c) trộn 4 chính sách song song tệ hơn (-0.21); (d) vấn đề thật là **tập trung khai thác** (top-3 category 65–67%), không phải giai đoạn. ⇒ Thay bằng **4 tầng luôn bật**, độ tin cậy là hàm liên tục (shrinkage). Chỉ còn **một** tham số \(\tau\), và đo cho thấy không nhạy.
+- **§8C — cache**: đo cho thấy **không có vấn đề tốc độ** (ghi lại npz 684 dòng = 1.23 ms) ⇒ MySQL là quá nặng. Đề xuất: ledger jsonl (append-only, nguồn sự thật) + `cache/evolve_points.npz` (hậu quả của ledger, ghi atomically ở process cha). Cache lưu **số liệu thô** (`n`, `sum_reward`, `sum_reward2`), **không** lưu điểm đã chuẩn hóa; không khoá theo `day`, không cần `categoryid`.
+
+**Files touched:** `Docs/research/concept/evolve-field-attribution.md` (thêm §8B, §8C; cập nhật §6, §8, §10, §11), `Diary/methodology.md`, `Diary/conversation-log.md`.
+
+**Open questions:** Chưa kiểm chứng giả định quan trọng nhất: chất lượng dataset có bám theo category hay không (nếu không thì cả tầng category vô nghĩa). Chưa quyết định cụ thể khóa `settings` nào trong cache. Chưa đo đọc lại ledger 250k dòng trên máy thật (ước lượng ~0.3 s).
+
+**Sentiment:** 8
+
+## 2026-11-29T14:53:02Z | chat-summary | score: 6
+
+**Request:** Thông báo kết quả các task nền đã xong và làm follow-up nếu cần.
+
+**Outcome:** Các task nền (284722–284739) đều đã được dùng để viết §8B/§8C trong `Docs/research/concept/evolve-field-attribution.md` — không có kết quả mới. Một follow-up có chất lượng: **thí nghiệm drift (284739) không có giá trị** vì script không thực sự đổi nguồn sinh reward sau mốc drift, nên nó đo lại trạng thái tĩnh. Đã ghi rõ trong §8B.7 rằng CUSUM/discount là **lập luận thiết kế, chưa phải số đo**, và thêm mục vào §10 với yêu cầu phép thử phải đổi sự thật ẩn thật.
+
+**Files touched:** `Docs/research/concept/evolve-field-attribution.md` (§8B.7, §10), `Diary/methodology.md`, `Diary/conversation-log.md`.
+
+**Open questions:** Phép thử drift thật chưa chạy (cần đổi \(\mu_d\) giữa chừng). Chưa đo đọc lại ledger 250k dòng trên máy thật.
+
+**Sentiment:** 6
+
+## 2026-11-29T15:25:46Z | chat-summary | score: 9
+
+**Request:** `bây giờ redteam thành phần chống drift` — red-team cơ chế chống drift (discounted Thompson sampling, CUSUM/Page-Hinkley reset, sliding window, sàn epsilon) trong `Docs/research/concept/evolve-field-attribution.md`.
+
+**Outcome:**
+- **§8B.9 mới** (9 tiểu mục): red-team chống drift với **drift thật** (đổi sự thật ẩn `mu_d` giữa chừng), 16 seed ghép cặp, 250 run, thế giới giả 3 group / 18 dataset / 6 category, `sigma=1.0`. Hai metric: `regret` (khoảng cách tới oracle) và `share_drifted` (độc lập với baseline, dùng kiểm chéo).
+- **Phát hiện gốc rễ**: mắt xích yếu nhất **không phải CUSUM mà là baseline**. Baseline tính trên mẫu **đã chọn lọc** lệch mẫu đều tới +1.04…+1.78 ⇒ trôi theo drift của chính nó ⇒ biên độ reward bị co, reward dataset không drift bị đẩy xuống âm ⇒ CUSUM báo động sai liên tục (precision 0.455 ở h=5), và posterior **không hồi phục được** (đi ngang +0.15 vs sự thật +1.71).
+- **Đảo ngược quyết định §6 #2**: CUSUM reset cứng **hại** (Δregret +0.246, t=+3.98, thua 13/16 seed so với discount thuần). Chỉ giữ phần **đánh dấu** (soft reset conf=3: |t|=0.50, không tệ nhưng cũng không giúp).
+- **Discount theo thời gian**, không theo số quan sát (per-time giữ phân bố bổ sung rộng hơn: 0.519 vs 0.427). `gamma=0.99` chỉ giúp ở drift >= 1.5σ và **hại 0.027 khi không drift** ⇒ phải chọn theo tần suất drift thật.
+- **Baseline sạch ⇒ mọi thứ hội tụ**: posterior hồi phục từ −0.11 lên **+1.74** (sự thật +1.71), và discount + CUSUM **cộng dồn** (Δshare 0.147 → 0.222 → 0.288).
+- **Loại**: trần `N_eff` (không cải thiện, cap nhỏ thì hại); CUSUM reset theo (group, category); CUSUM trên raw reward.
+- Đã cập nhật: header tài liệu, §5.3, §5.4 (có ghi chú "đã sửa sau red-team"), §6 #2, §7 Tầng 2, §8B.7, §8B.10, §10, §11; `Docs/README.md`.
+
+**Files touched:** `Docs/research/concept/evolve-field-attribution.md` (994 → 1200 dòng), `Docs/README.md`, `Diary/methodology.md`, `Diary/conversation-log.md`.
+
+**Open questions:** Chưa có benchmark drift thật của BRAIN (mới chỉ drift một lần ở run 150). Chưa biết tần suất drift thật ⇒ chưa chốt được `gamma`. Chưa rõ "mẫu đều" nghĩa là đều trong pool field hay đều trong pool alpha đã có. Chưa đo độ nhạy ngưỡng với phân phối reward thật (đuôi nặng, nhiều giá trị gần 0).
+
+**Sentiment:** 9
+
+
+## 2026-11-29T18:20:00Z | chat-summary | score: 6
+
+**Request:** `ĐÃ LÀM RỒI KIỂM TRA LẠI` — kiểm tra lại MCP server `memorygraph` sau khi user reload.
+
+**Outcome:** **Đã hoạt động đầy đủ.** Namespace xuất hiện trong catalog tool là `project-0-Brain-Alpha-API-memorygraph` (đúng quy ước đặt tên `<project>-<server>` của Cursor cho project-scope MCP), `namespaceStatus: ready`, **12 tool**. Process `memorygraph --backend sqlite --profile extended` đang sống (`pid 1822387`). Tool call thật qua MCP: `get_memory_statistics` → `Total Memories: 1`, `Total Relationships: 0`; `recall_memories(query="rules decision")` → trả về memory về Rule 13; `store_memory` → OK (`d275cf59-a8fe-4d45-9016-9aa3af929826`, type=technology, tags `memorygraph, mcp, sqlite, tooling, brain-alpha-api`); `search_memories(query="memorygraph MCP")` → tìm lại đúng memory vừa lưu ⇒ đọc/ghi/search đều thông.
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/README.md` (bảng tag).
+
+**Open questions:** Chưa dùng `create_relationship` qua namespace này (enum `RelationshipType` không có `RELATES_TO`/`RELATED_TO` như description tool ghi). Chưa rõ vì sao Cursor không reconnect sau khi `.cursor/mcp.json` bị sửa mà phải reload tay.
+
+**Sentiment:** 6
+
+## 2026-11-29T18:19:32Z | chat-summary | score: 5
+
+**Request:** `VIỆC NÀY SẼ DIỄN RA TỰ ĐỘNG CHỨ ??` — hỏi liệu việc nạp MCP server (memorygraph) có tự động không.
+
+**Outcome:** Câu trả lời: **một nửa**. Đọc log `mcpprocess.log`:
+- **Tự động** khi bắt đầu phiên agent / mở workspace: 2026-11-30 01:16:06 `connecting stdio for "memorygraph"` → `connect_success` (không kèm `reason=`) ⇒ không cần thao tác gì.
+- **Không tự động** sau khi sửa `.cursor/mcp.json` giữa chừng: 2026-11-29 13:46:02 chỉ có `stopped connection: project-0-Brain-Alpha-API-memorygraph` mà không có `connecting stdio` kế tiếp ⇒ phải reload tay (`reason=user_requested`).
+- Vì `mcpService.knownServerIds` đã chứa `project-0-Brain-Alpha-API-memorygraph` và `cursor/disabledMcpServers` rỗng, nên lần mở workspace sau nó sẽ tự lên.
+
+**Files touched:** `Diary/conversation-log.md`, `Diary/code-technique.md`.
+
+**Open questions:** Chưa biết Cursor có tự phát hiện thay đổi file `.cursor/mcp.json` ở các version khác hay không — quan sát hiện tại chỉ trên log của phiên này.
+
+**Sentiment:** 5
+
+## 2026-11-29T18:54:40Z | chat-summary | score: 7
+
+**Request:** `commit mọi thứ trước khi thực hiện plan` — commit toàn bộ tài liệu/diary đã làm trước khi triển khai plan Evolve (Steps 1–3).
+
+**Outcome:** Đã chốt các quyết định thiết kế cuối cùng cho plan trước khi code:
+- **Ledger không nằm trong `Functions/`** → thư mục repo-root `Evolve/`, file `field_ledger_YYYY-MM.jsonl`; `EVOLVE_DIR = Path(os.environ.get("BRAIN_EVOLVE_DIR", REPO_ROOT / "Evolve"))` trong `Functions/constants.py`.
+- **Portability**: `ensure_ledger_dir()` tự `mkdir(parents=True, exist_ok=True)` ở lần ghi đầu tiên ⇒ clone/move sang server mới không cần thủ tục setup thủ công.
+- **`.gitignore`**: ignore `/Evolve/` nhưng giữ `!/Evolve/README.md`.
+- **Unit attribution key = `(datasetid, type)`**: catalog audit 123 archives / 41 scopes cho thấy MATRIX và VECTOR **chung 48 dataset id** nhưng **chung 0 field id trong bất kỳ scope nào** ⇒ cùng một `datasetid` mang hai tập field rời nhau theo `type`.
+- **Entropy stream**: `test_entropy_streams.py` bắt buộc mọi `Sampler.sample()` trong `ExpressionBuilder` phải gọi tên hằng stream ⇒ `ARM_STREAM = 88` cấp phát cho coin 10% uniform probe arm; `profile["arm"] = "uniform" | "default"`.
+- Plan đã viết tại `~/.cursor/plans/evolve_ledger_và_arm_đều_1291f644.plan.md` (Steps 1–5 + vị trí edit cụ thể + checklist verify).
+
+**Files touched:** `Diary/conversation-log.md`, `Docs/research/concept/evolve-field-attribution.md` (§11.7.1 sửa lại theo catalog audit), `Docs/README.md`.
+
+**Open questions:** Chưa chạy plan (Steps 1–3 chưa implement). Submodule `Reference-System/worldquant-miner/generation_one` đang dirty (237 file bị xoá + `__pycache__` untracked) — là thư mục read-only theo Rule 09 §1 nên **không** đưa vào commit.
+
+**Sentiment:** 7
