@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "uv run python .cursor/hooks/memory_hook.py sessionStart",
+        "timeout": 60
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "uv run python .cursor/hooks/memory_hook.py sessionEnd",
+        "timeout": 120
+      }
+    ]
+  }
+}

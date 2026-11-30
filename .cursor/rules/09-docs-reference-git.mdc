@@ -1,6 +1,6 @@
 ---
-description: Reference folders are read-only and excluded from analysis tooling; git writes need an explicit user request
-alwaysApply: true
+description: Reference folders are read-only and excluded from analysis tooling (ACE_API__Gold_/, Reference-System/, Reference-System-md/); git writes need an explicit user request. Applies when reading those folders or when git is involved.
+alwaysApply: false
 ---
 
 # Rule 09 — Reference Code and Git

@@ -1,6 +1,6 @@
 ---
-description: Scientific correctness and research-paper hygiene — preserve numerics, evaluation protocol, seeds; never fabricate a method; never silently change what affects a reported number
-alwaysApply: true
+description: Scientific correctness and research-paper hygiene — preserve numerics, evaluation protocol, seeds; never fabricate a method; never silently change what affects a reported number. Applies to any change touching formulas, thresholds, splits, normalisation or hyperparameters.
+alwaysApply: false
 ---
 
 # Rule 04 — Scientific Correctness and Research-Paper Hygiene

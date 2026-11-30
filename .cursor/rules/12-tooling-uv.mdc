@@ -1,6 +1,6 @@
 ---
-description: Tooling — uv is the only package manager, uv.lock is the source of truth
-alwaysApply: true
+description: Tooling — uv is the only package manager, uv.lock is the source of truth; every script, module and test runs through `uv run`. Applies whenever running Python, installing a dependency, or changing pyproject.toml / uv.lock.
+alwaysApply: false
 ---
 
 # Rule 12 — Tooling: uv

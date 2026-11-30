@@ -1,5 +1,5 @@
 ---
-description: Plain-language explanations — when the agent's vocabulary becomes opaque, explain the concept once in simple Vietnamese instead of jargon. Refines Rule 02; never overrides Rule 01 or Rule 04.
+description: Plain-language explanations — when the agent's vocabulary becomes opaque, explain the concept once in simple Vietnamese instead of jargon. Refines Rule 02; never overrides Rule 01 or Rule 04. Applies when the reply must introduce a term the user may not know.
 alwaysApply: true
 ---
 

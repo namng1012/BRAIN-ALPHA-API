@@ -470,28 +470,39 @@ Kiểm tra đường dẫn SQLite trong log đúng project hiện tại. Nhấn 
 nano .cursor/rules/06-memory.mdc
 ```
 
-Dán nội dung sau:
+Dán nội dung sau (bản dùng thực tế trong project này — xem `.cursor/rules/06-memory.mdc`):
 
 ```markdown
 ---
-description: Project-specific persistent knowledge graph memory
+description: Persistent project knowledge graph — retrieve once per chat, store findings that score 6 or higher
 alwaysApply: true
 ---
 
 # Automatic Project Memory
 
 Before each task:
-- Retrieve relevant memories from this project's MemoryGraph MCP.
-- Review relevant decisions, constraints, known bugs, experiments and lessons.
+- Retrieve memories ONCE per chat.
+- Pick the tool by query type: `recall_memories` for concepts, `search_memories` with
+  `tags` for acronyms, proper nouns and exact technical terms.
+- Skip the call entirely only when the request has no connection to prior work at all.
+- Do not re-query before every subtask.
 - Verify old memories against the current source and repository state.
 
 During and before completing each task:
-- Automatically store important verified findings and architectural decisions.
+- Store a memory when the finding scores >= 6 on the same 1-10 scale as the diary rule.
 - Record the rationale, evidence, affected modules and relevant version or date.
-- Record successful and failed experiments and their conditions.
-- Link related memories using graph relationships.
+- Put every acronym and proper noun in `tags` - tags are the reliable retrieval path.
+- Link related memories using graph relationships; pass a descriptive sentence as the
+  relationship `context` so the server can extract scope/conditions/evidence from it.
 - Update existing memories instead of creating unnecessary duplicates.
 - Mark superseded facts as outdated; distinguish hypotheses from confirmed facts.
+
+Call shape that works (verified against memorygraphmcp 0.12.4 through Cursor's MCP bridge):
+- `context.project_path` is mandatory, otherwise project-scoped tools filter the node out.
+- Never pass numeric arguments (importance, limit, offset, min_importance, days) - Cursor's
+  bridge serializes them as strings and the server's schema rejects them.
+- `type` must be one of: task, code_pattern, problem, solution, project, technology,
+  error, fix, command, file_context, workflow, general, conversation.
 
 Strict boundaries:
 - Only use the database belonging to this project.
@@ -506,6 +517,30 @@ Strict boundaries:
 ```
 
 Rule này được áp dụng trong project tương ứng. Đây là tự động hóa theo hướng dẫn cho Agent, không phải cơ chế cưỡng chế ghi lại mọi hội thoại. Cần kiểm tra tool calls thật.
+
+**Vì sao rule phải tồn tại.** Theo tài liệu chính thức của MemoryGraph: *"MemoryGraph is an MCP tool provider, not an autonomous agent — Claude needs to be prompted to use the memory tools; nothing is saved without explicit instruction."* Server không có daemon, không có watcher, không tự ghi. `.cursor/memory.db` chỉ thay đổi khi Agent gọi `store_memory` / `update_memory`. Một phiên không lưu gì thì database giữ nguyên byte-for-byte — đó là hành vi đúng, không phải lỗi.
+
+**Chọn tool truy vấn nào.** Theo mô tả tool chính thức:
+
+| Cần tìm | Dùng tool | Vì sao |
+|---|---|---|
+| Khái niệm: "auth hoạt động thế nào" | `recall_memories(query="...")` | Fuzzy matching, xử lý số nhiều/thì/hoa-thường |
+| Acronym: `MCP`, `SQLite`, `API` | `search_memories(tags=["mcp"])` | `recall_memories` "LESS EFFECTIVE FOR acronyms" |
+| Tên riêng / tên file | `search_memories(tags=["..."])` | Fuzzy matching không xử lý được proper noun |
+| Tag đã biết | `search_memories(tags=[...])` | Exact match, đáng tin cậy nhất |
+| Cần số liệu tổng quan | `get_recent_activity` | Thay thế cho session briefing |
+
+Lưu ý khi lưu: **luôn đưa acronym và tên riêng vào `tags`** — tài liệu khuyến nghị rõ *"Always include acronyms AS TAGS … tags provide exact match fallback for reliable retrieval"*.
+
+**Drift giữa tài liệu và code phiên bản 0.12.4 (đã kiểm tra trực tiếp package đã cài):**
+
+| Điều tài liệu quảng cáo | Thực tế trong 0.12.4 |
+|---|---|
+| "Session Briefings: Yes" (cả Core lẫn Extended) | **Không dùng được.** Code nằm ở `memorygraph/proactive/session_briefing.py`, nhưng `server.py` ghi rõ *"Removed: intelligence_tools, integration_tools, proactive_tools (moved to experimental/)"* và không tool nào expose nó. `MEMORY_SESSION_BRIEFING` vẫn mặc định `true` nhưng không có tác dụng. Dùng `get_recent_activity` thay thế. |
+| `memory_mode: immediate \| on-commit \| session-end` | **Không tồn tại trong code.** Grep toàn package trả về 0 kết quả — đây là hướng dẫn cho Claude Code, không phải setting của server. Đặt env var này không thay đổi gì. |
+| `MEMORYGRAPH_DATA_DIR` là biến cấu hình chính | Phiên bản cài đặt đọc `MEMORY_SQLITE_PATH` (đã dùng trong `.cursor/mcp.json`). |
+
+Profile Extended = 9 tool Core + 3 tool bổ sung (`get_memory_statistics`, `search_relationships_by_context`, `contextual_search`) = **12 tool**, khớp `config.py` (`TOOL_PROFILES`). Các tool `temporal_tools.py` (`query_as_of`, `get_relationship_history`, `what_changed`) và `migrate_database` có trong code nhưng **không** được bật ở cả hai profile.
 
 ### Bước 11.4. Kiểm tra kết nối và khả năng ghi nhớ giữa các chat
 
@@ -565,7 +600,40 @@ MemoryGraph giúp Agent nhớ lỗi đã phát hiện, quyết định thiết k
 
 Trong chế độ audit nghiêm ngặt ở Bước 10, chỉ đọc ký ức. Ghi kết quả vào Knowledge Graph sau audit là thao tác ghi database trong project, cần được cho phép riêng. Không để rule tự động ghi nhớ làm mất hiệu lực yêu cầu giữ nguyên mọi file gốc.
 
-Cursor Hooks có thể được nghiên cứu sau nếu cần tự động hóa mạnh hơn; hướng dẫn này chưa cài hooks và không cam kết tự động lưu mọi phiên chat.
+### Bước 11.7. Tự động hoá bằng Cursor Hooks (tuỳ chọn)
+
+Server MemoryGraph **không có daemon** — nó chỉ ghi khi Agent gọi `store_memory`. Muốn đồ thị tự cập nhật ở hai đầu phiên chat, dùng Cursor Hooks:
+
+| Hook | Tác dụng |
+|---|---|
+| `sessionStart` | Đọc đồ thị, inject `additional_context` làm briefing → Agent có context ký ức ngay từ prompt đầu tiên |
+| `sessionEnd` | Đọc transcript của phiên vừa kết thúc, lọc ra phần đáng giữ, ghi vào đồ thị |
+
+Tạo `.cursor/hooks.json`:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      { "command": "uv run python .cursor/hooks/memory_hook.py sessionStart", "timeout": 60 }
+    ],
+    "sessionEnd": [
+      { "command": "uv run python .cursor/hooks/memory_hook.py sessionEnd", "timeout": 120 }
+    ]
+  }
+}
+```
+
+Ba điểm phải biết trước khi viết hook:
+
+1. **Cursor không có biến môi trường tên hook.** Biến được document: `CURSOR_PROJECT_DIR`, `CURSOR_VERSION`, `CURSOR_USER_EMAIL`, `CURSOR_TRANSCRIPT_PATH`, `CURSOR_CODE_REMOTE`, `CURSOR_PLUGIN_ROOT`, `CLAUDE_PROJECT_DIR` — không có biến nào cho biết đang chạy hook nào. Vì vậy hook nhận danh tính qua `argv[1]`, và `hooks.json` truyền `sessionStart` / `sessionEnd` tường minh.
+2. **Transcript nằm ở** `~/.cursor/projects/<project-slug>/agent-transcripts/<session_id>/<session_id>.jsonl` — mỗi session một thư mục, file tên trùng session id. Glob `*/<session_id>.jsonl` dưới `~/.cursor/projects` **không** tìm thấy gì.
+3. **Hook phải tự khởi động server.** Nó nói chuyện MCP JSON-RPC qua stdio với `~/.local/bin/memorygraph`, đặt `MEMORY_SQLITE_PATH` trỏ đúng database của project — không giả định server do Cursor spawn là reachable.
+
+Bộ lọc của hook `sessionEnd` (chặn đồ thị đầy text thừa): giữ một phần khi **cả ba** đúng — có tiêu đề markdown (`## ` / `### `), tiêu đề chứa marker (`Verified`, `Root cause`, `Decision`, `Bug`, `drift`, `Rule`, `Gotcha`, `Lesson`, `Phát hiện`, `Rủi ro`…), và thân phần ≥ 200 ký tự. Tiêu đề dạng chat (`Đã xong`, `Trả lời`) bị loại; tiêu đề dạng đề xuất được ghi tiền tố `[HYPOTHESIS]`, còn lại là `[VERIFIED]`. Trùng tiêu đề bị bỏ qua nên `sessionEnd` chạy hai lần không nhân bản đồ thị. Tối đa **3 node mỗi phiên**.
+
+Agent gọi `store_memory` thủ công vẫn là đường tốt hơn cho bất kỳ fact nào cần chỉ mục chính xác: hook ghi cả một mục, Agent ghi một fact kèm con trỏ `file:line`.
 
 ## Bước 12. alphaXiv — Nghiên cứu paper AI và Computer Science
 

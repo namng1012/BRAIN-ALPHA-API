@@ -47,6 +47,8 @@ Current tags:
 | `mcp` | Kiểm tra hoạt động của một MCP server (namespace, tool list, handshake) |
 | `memorygraph` | MemoryGraph MCP server và `.cursor/memory.db` |
 | `sqlite` | Backend SQLite của MemoryGraph |
+| `rules` | Bộ rule `.cursor/rules/` và cơ chế nạp rule của Cursor |
+| `token-cost` | Đo chi phí token của context luôn thường trực |
 
 ## Tra cứu
 

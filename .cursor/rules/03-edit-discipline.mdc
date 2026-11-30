@@ -1,5 +1,5 @@
 ---
-description: Edit discipline — read and grep before editing, red-team the script against its own docstring, contain the blast radius, ask before encoding a past observation into the system
+description: Edit discipline — read and grep before editing, red-team the script against its own docstring, contain the blast radius, ask before encoding a past observation into the system. Applies to any change to source code, config or constants.
 alwaysApply: true
 ---
 

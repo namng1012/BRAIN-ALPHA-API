@@ -7812,3 +7812,79 @@ Functions/constants.py, Functions/submit/brain_api.py, Functions/submit/dispatch
 **Open questions:** Chưa chạy plan (Steps 1–3 chưa implement). Submodule `Reference-System/worldquant-miner/generation_one` đang dirty (237 file bị xoá + `__pycache__` untracked) — là thư mục read-only theo Rule 09 §1 nên **không** đưa vào commit.
 
 **Sentiment:** 7
+
+## 2026-11-29T19:06:32Z | chat-summary | score: 7
+
+**Request:** `có hiện tại tôi ko thấy db hoạt động gì cả` — báo hiện DB memory trông không hoạt động.
+
+**Outcome:** DB **có** hoạt động; cái bạn thấy "rỗng" là do filter. Nguyên nhân: `get_recent_activity` lọc theo `json_extract(properties, '$.context_project_path')` (`sqlite_database.py:1774`), còn cả 2 memory cũ được lưu **không kèm `context`** ⇒ không có field đó ⇒ SQL khớp 0 dòng ⇒ `Total Memories: 0`, trong khi `get_memory_statistics` vẫn thấy đủ 2 memory. Đã backfill `context_project_path = /home/namduy1012/Desktop/Brain-Alpha-API` vào properties của 2 node cũ (UPDATE JSON, không đụng field khác; backup ở `/tmp/memory.db.bak`) → `get_recent_activity` giờ trả **3 memories** (general 1, technology 1, workflow 1). Lưu memory mới kèm `context: {"project_path": ...}` → `search_memories(project_path=...)` tìm thấy ngay. Đã lưu 1 memory `workflow` ghi lại quy tắc này.
+
+**Đồng thời sửa lại kết luận sai trước đó về segfault:** nguyên nhân gốc là `TypeError` tại `tools/activity_tools.py:75` (`stats['avg_importance']['avg_importance']` = `None` khi `AVG()` trả NULL — chỉ xảy ra khi DB rỗng hoặc memory thiếu `importance`), đóng stdin chỉ làm crash không kịp trả lời.
+
+**Files touched:** `.cursor/memory.db` (backfill `context_project_path`, 3 nodes), `Diary/conversation-log.md`, `Diary/code-technique.md`.
+
+**Open questions:** Chưa rõ Cursor có tự phát hiện thay đổi `.cursor/mcp.json` ở version khác không (quan sát hiện tại chỉ trên log phiên này). Chưa thử `create_relationship` qua namespace (enum `RelationshipType` không có `RELATES_TO`).
+
+**Sentiment:** 7
+
+## 2026-11-29T19:29:24Z | chat-summary | score: 8
+
+**Request:** `hãy điều chỉnh rule 6 kích hoạt automatic khi agent thấy quan trọng và truy vết mỗi lần vào hội thoại để tiết kiệm token / redteam xem tôi nói đúng không`
+
+**Outcome:** Red-team kết luận: **ý 1 đúng, ý 2 ngược**. Rule 06 đã có câu "store important findings automatically" nhưng thiếu **ngưỡng** ⇒ vá bằng thang 1–10 giống Rule 08 (chỉ lưu ≥6). Còn "truy vết mỗi chat để tiết kiệm token" thì truy vết **tốn** token (~700 token/call), không phải tiết kiệm; nó chỉ tiết kiệm *gián tiếp* khi thay thế việc tự tìm lại. Con cá thật nằm ngoài Rule 06: **12 rule `alwaysApply: true` ≈ 65.800 byte ≈ 16.400 token bị nạp mỗi lượt**. Rule 06 viết lại: truy vết **một lần mỗi chat** bằng **một truy vấn hẹp 1–2 từ khoá**, lưu khi score ≥6, kèm "recipe" call shape đã kiểm chứng.
+
+**Hạ rule (đã điều chỉnh sau khi user hỏi):** ban đầu hạ 8 rule (`03,04,07,08,09,10,12,13`) xuống `alwaysApply: false` ⇒ tiết kiệm 10.700 token/lượt (65%). User hỏi "`alwaysApply: false` nghĩa là rule không bao giờ được dùng?" ⇒ giải thích 4 kiểu nạp rule của Cursor (`false` + `description` ⇒ "Apply Intelligently", vẫn có hiệu lực). User yêu cầu **03, 08, 13 phải luôn được nạp**, rồi thêm **07**. Kết quả cuối: hạ **4 rule** (`04`, `09`, `10`, `12`) ⇒ set thường trực **8 rule ≈ 49.000 byte ≈ 12.250 token**, tiết kiệm **~4.200 token/lượt (25%)**. Các rule được giữ thường trực là những rule mà việc thiếu nó sẽ **âm thầm** phá vỡ một guarantee: edit gate, investigation, exception policy, diary trigger, ngôn ngữ câu trả lời.
+
+**Phát hiện kỹ thuật mới (đã kiểm chứng qua cả bridge của Cursor lẫn stdio trực tiếp):**
+- Cursor MCP bridge stringify **mọi tham số số** ⇒ server từ chối: `importance`, `limit`, `offset`, `min_importance` (`is not of type 'number'`), `days` (`is not of type 'integer'`). Gọi qua stdio với số thật thì thành công ⇒ lỗi ở tầng bridge.
+- `type` chỉ nhận `task, code_pattern, problem, solution, project, technology, error, fix, command, file_context, workflow, general, conversation` — description của tool nhắc `pattern`/`decision` nhưng enum **không** có.
+- `create_relationship.relationship_type` phải là member của `RelationshipType`; `RELATED_TO` **có** thật (đã tạo relationship thành công), `RELATES_TO` không có.
+- Retrieval **fuzzy và càng dài càng hụt**: trên graph 5 node, `query="Rule 06"` → 1 hit, `query="Rule 06 memorygraph"` → **0 hit**.
+- Server **không** cập nhật `usage_count`/`last_accessed` sau nhiều lần recall (`0`/`null`) ⇒ không có tín hiệu "nóng" để xếp hạng, phải dựa vào truy vấn.
+
+**Files touched:** `.cursor/rules/06-memory.mdc` (viết lại), `.cursor/rules/RULES-INDEX.md` (bảng token + cột Scope + dòng 06 + domain rules), `.cursor/rules/{03,07,08,13}-*.mdc` (trả về `alwaysApply: true`), `.cursor/rules/{04,09,10,12}-*.mdc` (giữ `alwaysApply: false` + `description`), `Docs/Tool-Install.md` (Bước 11.3 dùng recipe mới), `Diary/code-technique.md`, `Diary/conversation-log.md`, `Diary/README.md`, `.cursor/memory.db` (+2 node).
+
+**Open questions:** Chưa đo được chi phí token thực tế của context sau khi hạ rule — con số 21% là suy ra từ kích thước byte, chưa phải từ `usage` của Cursor. Cần quan sát vài phiên sau rồi đo lại. Chưa xác minh runtime "Apply Intelligently" có thực sự kéo rule 04/09/10/12 vào đúng lúc (chỉ đọc docs).
+
+## 2026-11-29T19:45:30Z | chat-summary | score: 8
+
+**Request:** `research onlien cách sử dụng mcp này` — nghiên cứu online cách dùng đúng MemoryGraph MCP.
+
+**Outcome:** Đọc docs chính thức (memorygraph.dev/docs, PyPI memorygraphMCP v0.12.4) + đọc source package đã cài. Ba kết quả thay đổi hành vi:
+
+1. **Chọn tool theo loại truy vấn** (quan trọng nhất, và là nguyên nhân gốc của lỗi 0-hit đã gặp nhiều lượt): `recall_memories` là fuzzy matcher và "LESS EFFECTIVE FOR acronyms, proper nouns, exact technical terms"; `search_memories(tags=[...])` là đường exact-match và docs dặn dùng "FIRST (not recall)" cho các loại đó. Kiểm chứng sống: `search_memories(tags=["memorygraph"])` → **3 node**, `recall_memories(query="memorygraph")` → **1 node**. Đã đưa bảng chọn tool vào Rule 06 và `Docs/Tool-Install.md`.
+2. **Tags là đường truy xuất dự phòng đáng tin cậy** — docs: "Always include acronyms AS TAGS … tags provide exact match fallback". Đã thêm vào recipe: mọi acronym/tên riêng phải nằm trong `tags`.
+3. **Drift docs ↔ code 0.12.4, đã ghi rõ trong cả Rule 06 và Tool-Install.md**: (a) docs quảng cáo "Session Briefings: Yes" nhưng `server.py` ghi *"Removed: intelligence_tools, integration_tools, proactive_tools"* ⇒ briefing **không** được expose; `MEMORY_SESSION_BRIEFING` vẫn `true` nhưng vô tác dụng, dùng `get_recent_activity` thay thế. (b) `memory_mode` **không tồn tại** trong package (grep 0 kết quả). (c) docs nói `MEMORYGRAPH_DATA_DIR`, build cài đặt đọc `MEMORY_SQLITE_PATH`. (d) `temporal_tools.py` + `migrate_database` có trong code nhưng không thuộc profile nào.
+
+**Xác nhận lại (đã lưu memory):** MemoryGraph **không có daemon** — docs nói rõ *"not an autonomous agent… nothing is saved without explicit instruction"*. Server không watcher, không session hook. DB đổi chỉ khi Agent gọi `store_memory`/`update_memory`; phiên không lưu gì thì DB giữ nguyên byte-for-byte và đó là hành vi đúng.
+
+**Files touched:** `.cursor/rules/06-memory.mdc` (bảng chọn tool + constraint 7,8 + mục docs-drift), `Docs/Tool-Install.md` (Bước 11.3 + bảng drift), `Diary/code-technique.md`, `.cursor/memory.db` (+2 node, +3 relationship).
+
+**Open questions:** Chưa đo token thực tế sau khi hạ rule. Chưa xác minh runtime "Apply Intelligently". Chưa thử `search_relationships_by_context` với `context` text tự do để xem cấu trúc được trích ra có dùng được không.
+
+**Sentiment:** 8
+
+## 2026-11-29T19:52:00Z | chat-summary | score: 8
+
+**Request:** (1) Xác nhận DB có tự cập nhật sau khi edit không. (2) Chọn làm **hook `sessionStart` inject ký ức + `sessionEnd` ghi DB**. (3) "Cố gắng dùng `uv`".
+
+**Outcome — câu hỏi (1) trả lời trước:** **không**. Rule 06 là file hướng dẫn, không phải daemon. DB chỉ đổi khi Agent *chủ động* gọi `store_memory`. Bằng chứng: 6 node đầu phiên khớp 1:1 với 6 lệnh `store_memory` tôi chạy; không node nào tự xuất hiện. Trong lượt này đã đóng vòng tròn bằng cơ chế hook thật:
+
+| Thành phần | Nội dung |
+|---|---|
+| `.cursor/hooks.json` | `sessionStart` + `sessionEnd` → `uv run python .cursor/hooks/memory_hook.py <hookname>` |
+| `.cursor/hooks/memory_hook.py` | `sessionStart`: đọc đồ thị, inject `additional_context` (briefing ~2.000 token, cap 4.000 ký tự). `sessionEnd`: đọc transcript, lọc nghiêm, ghi tối đa 3 node |
+| Bộ lọc `sessionEnd` | giữ section khi **cả ba**: có tiêu đề markdown, tiêu đề có marker (`Verified`/`Root cause`/`Decision`/`Bug`/`drift`/`Rule`/`Gotcha`/`Lesson`/`Phát hiện`/`Rủi ro`), thân ≥ 200 ký tự. Loại tiêu đề dạng chat. Title ghi tiền tố `[VERIFIED]` / `[HYPOTHESIS]`. Bỏ qua title trùng |
+| Giao thức | MCP JSON-RPC qua stdio tới `~/.local/bin/memorygraph`, `MEMORY_SQLITE_PATH` trỏ DB của project; hook tự spawn server |
+
+**Kiểm chứng thực tế:** `sessionEnd` chạy 3 lần ⇒ **3 node** (chống trùng hoạt động); `sessionStart` sau đó **đọc lại được** node mới trong briefing. DB thật: 10 → 13 node.
+
+**Ba lỗi đã tìm và sửa trong quá trình làm:** (1) `CURSOR_HOOK_NAME` **không phải** biến Cursor thật sự set — hook rơi vào nhánh `else` và **im lặng không ghi gì**; sửa bằng cách nhận danh tính qua `argv[1]`. (2) `find_transcript` glob sai — transcript nằm ở `~/.cursor/projects/<slug>/agent-transcripts/<session_id>/<session_id>.jsonl`, tức mỗi session một thư mục; glob `*/<id>.jsonl` ra `None`. (3) `search_memories(query=..., tags=...)` không khớp khi truyền cả hai — chống trùng chỉ dùng `tags`.
+
+**Phát hiện giới hạn quan trọng:** transcript chỉ lưu block `text` và `tool_use`, **không có** `tool_result` ⇒ hook chỉ đọc được phần agent *đã nói*, không đọc được output của tool. Bộ lọc phải thiết kế quanh giới hạn này.
+
+**Files touched:** `.cursor/hooks.json` (mới), `.cursor/hooks/memory_hook.py` (mới), `.cursor/rules/06-memory.mdc` (mục hook + recipe + token table), `.cursor/rules/RULES-INDEX.md` (số liệu token), `Docs/Tool-Install.md` (Bước 11.7), `.gitignore` (`.cursor/hooks/state/`), `Diary/code-technique.md`, `Diary/conversation-log.md`, `.cursor/memory.db` (+2 node, +2 relationship).
+
+**Open questions:** Chưa xác minh hook có thật sự được Cursor gọi trong phiên thật (mới test bằng cách gọi tay qua `uv run`); cần mở chat mới và kiểm tra tab Hooks trong Customize. Chưa đo token thực tế của briefing trong context.
+
+**Sentiment:** 8

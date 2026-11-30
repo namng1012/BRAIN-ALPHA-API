@@ -18,7 +18,7 @@ The single precedence table for `.cursor/rules/`. Every rule file points back he
 | 10 | **Diary** | `08-diary.mdc` | When a research-log entry is written. |
 | 11 | **Tooling** | `12-tooling-uv.mdc` | uv only; `uv.lock` is the source of truth. |
 
-**Domain rules always apply** (`01` language, `06` memory, `11` `main.py` style). They rarely collide with anything, so they sit outside the ranking.
+**Domain rules always apply** (`01` language, `02` scope, `03` edit discipline, `05` investigation, `06` memory, `07` safety, `08` diary, `13` plain language). They rarely collide with anything, so they sit outside the ranking.
 
 ## The single gate for asking the user
 
@@ -36,21 +36,44 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 01 | `01-language.mdc` | always | Vietnamese prose outside code, English inside code and in docstrings |
 | 02 | `02-scope-and-output.mdc` | always | Do exactly what was asked; minimal abstraction; short dense replies |
 | 03 | `03-edit-discipline.mdc` | always | Read + grep before editing; red-team the docstring; contain the blast radius; ask before encoding a past observation |
-| 04 | `04-science.mdc` | always | Preserve math, shapes, numerics, seeds, protocol; never fabricate a method |
+| 04 | `04-science.mdc` | on numerics | Preserve math, shapes, numerics, seeds, protocol; never fabricate a method |
 | 05 | `05-investigate.mdc` | always | Read before answering, default to action, ground claims in code, detect the analysis spiral, tool matrix |
-| 06 | `06-memory.mdc` | always | MemoryGraph: store verified findings, decisions, confirmed bugs, lessons |
+| 06 | `06-memory.mdc` | always | MemoryGraph: retrieve once per chat, store findings scoring ≥6, exact call recipe |
 | 07 | `07-silent-control-flow.mdc` | always | No `try/except`, `print`, `raise` without instruction |
 | 08 | `08-diary.mdc` | always | Diary written at session end and for entries scoring ≥6 |
-| 09 | `09-docs-reference-git.mdc` | always | Reference folders read-only + excluded from tooling; git writes need an explicit request |
-| 10 | `10-docs.mdc` | always | Docs taxonomy by decision state; Vietnamese prose; docstrings match code; links verified |
+| 09 | `09-docs-reference-git.mdc` | on reference/git | Reference folders read-only + excluded from tooling; git writes need an explicit request |
+| 10 | `10-docs.mdc` | on docs | Docs taxonomy by decision state; Vietnamese prose; docstrings match code; links verified |
 | 11 | `11-main-py-style.mdc` | globs `main.py` | Research-code clarity, no parser abstraction |
-| 12 | `12-tooling-uv.mdc` | always | uv replaces pip; always `uv run`; `uv.lock` committed |
+| 12 | `12-tooling-uv.mdc` | on commands | uv replaces pip; always `uv run`; `uv.lock` committed |
 | 13 | `13-plain-language.mdc` | always | Explain a concept once in plain Vietnamese when the vocabulary would be opaque; keep the standard term |
+
+The `Scope` column is the **current frontmatter**. `always` = injected into every turn; the others are "Apply Intelligently" (`alwaysApply: false` + a `description`), so the agent pulls them in when the description matches the task. The token table below gives the measured cost of each.
 
 ## Loading discipline
 
 - This INDEX is the cheap map. Load a specific rule only when the current task touches its scope.
-- Don't load all 12 upfront — each costs tokens.
+- Don't load all 13 upfront — each costs tokens, and only eight are resident by default.
+
+## Token cost of the always-applied set
+
+Thirteen rule files exist; **eight carry `alwaysApply: true`** (`11-main-py-style` is glob-scoped to `main.py`, and `04`, `09`, `10`, `12` are "Apply Intelligently"). The always-resident text is **~55,300 bytes ≈ 13,820 tokens**. Per the official Cursor docs, `alwaysApply: true` is the most expensive of the four rule types — `alwaysApply: false` with a `description` becomes "Apply Intelligently", where the agent pulls the rule in only when the description matches the task.
+
+| Rule | Bytes | When it must be resident |
+|---|---:|---|
+| `01-language` | 2,108 | always — language of every reply |
+| `02-scope-and-output` | 6,315 | always — what work gets done |
+| `03-edit-discipline` | 9,270 | always — any edit passes through the audit gate |
+| `05-investigate` | 8,770 | always — read before answering |
+| `06-memory` | 12,874 | always — retrieve at chat start |
+| `07-silent-control-flow` | 3,597 | always — no swallowed exception, ever |
+| `08-diary` | 5,960 | always — session-end logging must never be forgotten |
+| `13-plain-language` | 6,380 | always — a finding the manager cannot read is a finding not delivered |
+| `04-science` | 5,004 | only when touching math, numerics or protocol |
+| `09-docs-reference-git` | 4,040 | only near the reference folders or a git write |
+| `10-docs` | 6,872 | only when writing or moving a doc |
+| `12-tooling-uv` | 2,557 | only when running commands |
+
+**Applied.** Four rules (`04`, `09`, `10`, `12`) were demoted to `alwaysApply: false` with a description that states what the rule decides. The always-resident set is now **8 rules ≈ 55,300 bytes ≈ 13,820 tokens**, down from ≈ 16,400 — a saving of **~2,600 tokens per turn (16%)**. The rules left resident are the ones whose absence would silently break a guarantee: the edit gate, the investigation behaviour, the exception policy, the diary trigger, and the language of the reply. The risk of demotion is that a rule the agent forgets to pull in is a rule that does not apply; the mitigation is the description, because the description is what the agent matches against.
 
 ## How the set fits together
 

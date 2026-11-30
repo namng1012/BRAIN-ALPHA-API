@@ -32,6 +32,8 @@ htmlcov/
 # Database của MemoryGraph (MCP) — chứa ký ức nội bộ của project.
 # `.cursor/mcp.json` được commit vì không chứa đường dẫn tuyệt đối.
 .cursor/memory.db*
+# Runtime state của hook MemoryGraph (sessionStart/sessionEnd) — sinh lại mỗi lần chạy.
+.cursor/hooks/state/
 # Secrets
 .env
 .brain/

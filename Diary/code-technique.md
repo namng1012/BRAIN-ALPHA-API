@@ -3890,11 +3890,14 @@ Ba điểm phải biết trước khi dùng:
 
 **Reusable in:** mọi lần debug "MCP không hoạt động".
 
-**Gotchas (2 điều rút ra, đều đã tốn thời gian):**
-1. Phải **giữ stdin mở** (thêm `sleep 5` cuối pipe). Nếu stdin đóng ngay, tiến trình `memorygraph` **segfault (exit 139)** — nhìn giống lỗi tool nhưng thực ra là crash lúc shutdown.
+**Gotchas (3 điều rút ra, đều đã tốn thời gian):**
+1. Phải **giữ stdin mở** (thêm `sleep 5` cuối pipe). Nếu stdin đóng ngay, tiến trình `memorygraph` **segfault (exit 139)** trước khi kịp trả lời — nhưng đây là *hậu quả*, không phải nguyên nhân: nguyên nhân là `TypeError: unsupported format string passed to NoneType.__format__` trong `tools/activity_tools.py:75` (`stats['avg_importance']['avg_importance']` là `None` khi `AVG()` trả NULL) — đóng stdin chỉ khiến crash không còn cơ hội trả lỗi. Giữ stdin mở thì tool vẫn trả lỗi `Failed to get memory statistics: ...` ⇒ **phải phân biệt segfault với lỗi tool**.
 2. `tools/call` cần tool đúng signature; `create_relationship` yêu cầu `relationship_type` thuộc enum `RelationshipType` của package, không phải chuỗi tự do.
+3. Tool MCP của Cursor ép kiểu tham số theo JSON schema: `importance: 0.5` (float) và `days: 30` (int) bị từ chối với lỗi kiểu "is not of type 'number'/'integer'" — phải truyền **số nguyên JSON** cho cả hai, và `get_recent_activity` không nhận `days` kiểu chuỗi.
 
 **Tên namespace của project-scope MCP trong Cursor:** `<project>-<server>`, ví dụ `project-0-Brain-Alpha-API-memorygraph` — không phải tên server gốc (`memorygraph`). `GetDynamicTools({namespace: "memorygraph"})` sẽ báo không tìm thấy dù server đang chạy.
+
+**Gốc rễ của "DB không hoạt động":** `get_recent_activity` (và `recall_memories`/`search_memories` khi truyền `project_path`) lọc theo `json_extract(properties, '$.context_project_path')`. Memory lưu **không kèm `context`** sẽ **không có** field này ⇒ tool trả về 0 dòng ⇒ nhìn như DB rỗng trong khi `get_memory_statistics` vẫn thấy đủ. `store_memory` chỉ ghi `context_project_path` khi truyền `context: {"project_path": "/<abs/path>"}` (`memory_tools.py:50-52`). Sửa: backfill field này vào `properties` của các node cũ (UPDATE JSON, không đụng field khác).
 
 **Khi nào Cursor tự spawn server (đã kiểm bằng log `mcpprocess.log`):**
 - **Tự động** mỗi khi bắt đầu một phiên agent / mở workspace: `connecting stdio for "memorygraph"` → `connect_success`, không kèm `reason=`. Lần này: 2026-11-30 01:16:06, khởi động ngay khi có turn đầu tiên.
@@ -3903,3 +3906,68 @@ Ba điểm phải biết trước khi dùng:
 **Sentiment:** 7 — mẹo phân định lỗi client/server, tái dùng được cho mọi MCP khác.
 
 **Tags:** mcp, memorygraph, sqlite
+
+## 2026-11-29T19:29:24Z | code-technique | score: 8
+
+**Where:** `.cursor/rules/06-memory.mdc` (recipe section) + `.cursor/rules/RULES-INDEX.md` (token-cost table).
+
+**Pattern:** "Đo chi phí context của rule set, rồi hạ những rule có điều kiện xuống `alwaysApply: false`."
+
+**Why:** 12/13 rule file có `alwaysApply: true` ⇒ toàn bộ text (~65.800 byte ≈ 16.400 token) bị nạp vào context **mỗi lượt**. Đo theo `wc -c` trên `.cursor/rules/*.mdc` rồi phân loại theo `alwaysApply` cho ra con số cụ thể. Sau khi hạ 8 rule có điều kiện xuống `alwaysApply: false` + `description` giàu thông tin: set thường trực còn **4 rule ≈ 23.800 byte ≈ 5.950 token** ⇒ tiết kiệm **~10.700 token/lượt (65%)**. Cơ chế: theo docs Cursor, `alwaysApply: false` + `description` ⇒ "Apply Intelligently" (agent tự kéo rule vào khi mô tả khớp task), còn `alwaysApply: true` luôn nạp. **Lưu ý sau khi user phản hồi:** hạ cả 8 rule là quá tay — rule mà việc thiếu nó sẽ âm thầm phá vỡ một guarantee (edit gate, exception policy, diary trigger) thì phải giữ `alwaysApply: true`. Số cuối cùng: hạ 4 rule (`04`, `09`, `10`, `12`) ⇒ **8 rule ≈ 49.000 byte ≈ 12.250 token**, tiết kiệm **~4.200 token/lượt (25%)**.
+
+**Reusable in:** bất kỳ project nào có nhiều `.cursor/rules/*.mdc`.
+
+**Gotchas:**
+1. `description` phải nói **rule đó quyết định gì**, không chỉ nêu tiêu đề — đây là thứ agent match để kéo rule vào. Mô tả quá ngắn ⇒ rule không bao giờ được kéo vào ⇒ rule đó không còn hiệu lực.
+2. Rule luôn cần (language, scope, investigate, memory, **edit discipline, silent-control-flow, diary, plain-language**) thì **giữ** `alwaysApply: true`; rule chỉ cần khi đụng số / viết docs / chạy lệnh / đụng reference folder ⇒ hạ. Tiêu chí: *thiếu rule này, agent sẽ làm sai một điều mà không có tín hiệu báo lỗi* ⇒ giữ.
+3. Đo trước, đo sau. Không có số thì "tiết kiệm token" là claim không kiểm chứng được.
+4. `alwaysApply: false` **không** có nghĩa là rule bị vô hiệu — Cursor có 4 kiểu nạp: `true` (luôn), `false`+`description` (Apply Intelligently), `false`+`globs` (theo file), `false` trần (chỉ khi @-mention). Chỉ hàng cuối mới là "chỉ dùng khi được gọi tên".
+
+**Sentiment:** 8 — con số 65% là thứ reviewer hỏi khi thấy rule set phình to, và cách đo lại dùng được cho mọi repo.
+
+**Tags:** mcp, memorygraph, sqlite, rules, token-cost
+
+## 2026-11-29T19:45:30Z | code-technique | score: 8
+
+**Where:** `.cursor/rules/06-memory.mdc` (Before starting a task + Recipe) và `Docs/Tool-Install.md` (Bước 11.3).
+
+**Pattern:** "Chọn tool truy vấn theo *loại* truy vấn, không theo tên tool."
+
+**Why:** Đọc mô tả tool chính thức của MemoryGraph 0.12.4 (PyPI + memorygraph.dev) cho thấy `recall_memories` là **fuzzy conceptual matcher** và "LESS EFFECTIVE FOR: acronyms, proper nouns, exact technical terms" — còn `search_memories` được dặn dùng "FIRST (not recall)" cho đúng các loại đó. Đây chính là nguyên nhân gốc của hiện tượng `recall_memories(query="Rule 06 memorygraph")` → 0 hit. Kiểm chứng sống: `search_memories(tags=["memorygraph"])` trả **3 node**, trong khi `recall_memories(query="memorygraph")` chỉ trả **1**.
+
+**Reusable in:** mọi MCP server có cặp tool "fuzzy search" + "exact search" (memorygraph, và các server tương tự).
+
+**Gotchas:**
+1. **Acronym phải nằm trong `tags`, không chỉ trong `content`.** Docs: "tags provide exact match fallback for reliable retrieval." `tags` cũng tự normalize lowercase.
+2. **Fuzzy match càng dài càng hụt** — truy vấn dài không trả về nhiều hơn, mà trả về **ít hơn**.
+3. **`create_relationship` nhận `context` text tự do** và tự parse thành `scope`/`components`/`conditions`/`evidence`/`temporal`/`exceptions` (`utils/context_extractor.py`) ⇒ đó là cấu trúc mà `search_relationships_by_context` truy vấn. Truyền **một câu mô tả**, không truyền từ khoá.
+4. **Drift docs ↔ code 0.12.4**: (a) docs quảng cáo "Session Briefings: Yes" nhưng `server.py` ghi *"Removed: intelligence_tools, integration_tools, proactive_tools (moved to experimental/)"* ⇒ briefing **không** được expose; `MEMORY_SESSION_BRIEFING` vẫn mặc định `true` nhưng vô tác dụng → dùng `get_recent_activity` thay thế. (b) `memory_mode` **không tồn tại** trong package (grep 0 kết quả) — hướng dẫn cho Claude Code, không phải setting server. (c) docs nói `MEMORYGRAPH_DATA_DIR`, build cài đặt đọc `MEMORY_SQLITE_PATH`. (d) `temporal_tools.py` (`query_as_of`, `get_relationship_history`, `what_changed`) + `migrate_database` có trong code nhưng **không** thuộc profile nào.
+5. **Không có daemon.** Docs nói rõ: *"MemoryGraph is an MCP tool provider, not an autonomous agent… nothing is saved without explicit instruction."* Server không watcher, không session hook. DB đổi **chỉ** khi Agent gọi tool ⇒ một phiên không lưu gì thì DB giữ nguyên, và đó là hành vi đúng.
+
+**Sentiment:** 8 — nguyên nhân gốc của một lỗi retrieval đã lặp lại nhiều lượt, và cách dùng đúng theo tài liệu chính thức.
+
+**Tags:** mcp, memorygraph, sqlite, retrieval
+
+## 2026-11-29T19:52:00Z | code-technique | score: 8
+
+**Where:** `.cursor/hooks.json` + `.cursor/hooks/memory_hook.py` (mới), `.cursor/rules/06-memory.mdc`, `Docs/Tool-Install.md` (Bước 11.7 mới).
+
+**Pattern:** "Bắt đồ thị tự cập nhật ở hai đầu phiên bằng Cursor hook, thay vì cấm agent ghi."
+
+**Why:** MemoryGraph không có daemon (docs: *"nothing is saved without explicit instruction"*) ⇒ chỉ Rule 06 thì DB chỉ đổi khi Agent *chủ động* gọi `store_memory`. Cursor có sẵn hai hook đúng chỗ: `sessionStart` (inject `additional_context` = briefing ký ức vào context đầu chat) và `sessionEnd` (đọc transcript vừa kết thúc ⇒ ghi DB). Hook nói chuyện MCP JSON-RPC qua stdio với `memorygraph` (không dùng đường dẫn MCP của Cursor — hook không nằm trong agent loop).
+
+**Reusable in:** mọi project dùng MCP server có storage riêng (memorygraph, và bất kỳ server stateful nào).
+
+**Gotchas:**
+1. **Cursor KHÔNG có biến môi trường tên hook.** Documented vars chỉ gồm `CURSOR_PROJECT_DIR`, `CURSOR_VERSION`, `CURSOR_USER_EMAIL`, `CURSOR_TRANSCRIPT_PATH`, `CURSOR_CODE_REMOTE`, `CURSOR_PLUGIN_ROOT`, `CLAUDE_PROJECT_DIR`. ⇒ Hook nhận danh tính qua `argv[1]`, `hooks.json` truyền tường minh `sessionStart` / `sessionEnd`. Thử `CURSOR_HOOK_NAME` là **chạy được nhưng rơi vào nhánh else ⇒ hook im lặng, không ghi gì** — đây là lý do lần test đầu ra 0 node.
+2. **Transcript nằm ở** `~/.cursor/projects/<project-slug>/agent-transcripts/<session_id>/<session_id>.jsonl` — mỗi session một thư mục, tên file trùng session id. Glob `*/<id>.jsonl` dưới `~/.cursor/projects` **không** tìm thấy gì (đã thử, ra `None`).
+3. **Transcript format**: mỗi dòng là JSON `{role, message:{content:[{type:"text"|"tool_use", ...}]}}`; `role` chỉ có `user`/`assistant`; **không có** block `tool_result` trong file — chỉ có `tool_use` và `text`. Nên hook chỉ đọc được phần agent **đã nói**, không đọc được output của tool ⇒ phải chấp nhận giới hạn này khi thiết kế bộ lọc.
+4. **`search_memories` với `query` + `tags` cùng lúc thì không khớp** (query phải xuất hiện trong title/content). Chống trùng ⇒ chỉ dùng `tags`, không kèm `query`.
+5. **Bộ lọc phải theo *tiêu đề markdown*, không theo *đoạn text***: cắt theo `## `/`### ` rồi yêu cầu (a) tiêu đề có marker, (b) thân ≥ 200 ký tự, (c) loại tiêu đề dạng chat. Cắt theo đoạn text ⇒ 10 node/phiên toàn text rác.
+6. **Tiêu đề dạng đề xuất phải ghi tiền tố `[HYPOTHESIS]`** — Rule 06 đòi phân biệt fact với hypothesis *ngay trong title* để lần sau không nhầm.
+7. **Hook phải tự spawn server** (`MEMORY_SQLITE_PATH` trỏ đúng DB) — không giả định server do Cursor spawn reachable được.
+8. `uv run python ...` chạy được từ hook (Python 3.14.3 trong env của project) — nhất quán với Rule 12.
+
+**Sentiment:** 8 — biến một giới hạn kiến trúc (không có daemon) thành cơ chế tự động thật sự, có bằng chứng chạy được.
+
+**Tags:** mcp, memorygraph, hooks, tooling

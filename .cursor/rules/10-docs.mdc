@@ -1,6 +1,6 @@
 ---
-description: Docs taxonomy by decision state, Vietnamese prose, docstrings must match current code, cross-references verified
-alwaysApply: true
+description: Docs taxonomy by decision state, Vietnamese prose, docstrings must match current code, cross-references verified. Applies when creating, moving, splitting or editing any document under Docs/ or a README, and when a docstring is written or changed.
+alwaysApply: false
 ---
 
 # Rule 10 — Docs: Cách viết và cách sắp xếp

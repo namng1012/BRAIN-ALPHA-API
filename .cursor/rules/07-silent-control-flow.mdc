@@ -1,5 +1,5 @@
 ---
-description: No silent control flow — do not add try/except, print, or raise without instruction; let failures surface
+description: No silent control flow — do not add try/except, print, or raise without instruction; let failures surface. Applies whenever writing or editing Python that runs, including new helpers and error paths.
 alwaysApply: true
 ---
 
