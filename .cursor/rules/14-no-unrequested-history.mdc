@@ -40,7 +40,7 @@ All of the following are past data and need an explicit request:
 
 **Exceptions — no request needed:**
 
-- **Current code** and the platform's API documentation in `ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/` (Rule 09 §1, Rule 05 §1). That is the platform's contract, not this project's history.
+- **Current code** and the platform's API documentation in `ACE_API__Gold_/` (Rule 09 §1, Rule 05 §1). That is the platform's contract, not this project's history.
 - **The operator asks about the history** ("what did the last run produce", "what did I decide about this scope"). Then the history is the **subject** of the question, not the source of the idea.
 - **Reading history to explain *why* a decision exists** (Rule 05 §1). That answers "why", not "what to do next".
 

@@ -32,8 +32,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# Only the tests of THIS project. The reference folders (`Reference-System/`,
-# `ACE_API__Gold_/`) hold other people's code with their own test suites and
-# their own dependencies (scipy, ...); collecting them pulls foreign modules
-# into the run of this project.
+# Only the tests of THIS project. The reference folder (`ACE_API__Gold_/`)
+# holds other people's code with its own test suite and its own
+# dependencies (scipy, ...); collecting it pulls foreign modules into the
+# run of this project.
 testpaths = ["tests"]

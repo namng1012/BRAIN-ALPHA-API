@@ -1,5 +1,5 @@
 ---
-description: Reference folders are read-only and excluded from analysis tooling (ACE_API__Gold_/, Reference-System/, Reference-System-md/); git writes need an explicit user request
+description: Reference folders are read-only and excluded from analysis tooling (ACE_API__Gold_/); git writes need an explicit user request
 alwaysApply: false
 ---
 
@@ -12,8 +12,6 @@ Two unrelated hard boundaries that share one file because each is short. The doc
 These folders belong to other projects. They are **never** part of this project's source, never modified, never analysed as source:
 
 - `ACE_API__Gold_/` — WorldQuant BRAIN Alpha Creation Engine reference implementation
-- `Reference-System/` — other people's miner / pipeline / synthesis systems
-- `Reference-System-md/` — other people's documentation
 
 ### Read-only
 
