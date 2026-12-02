@@ -1,5 +1,5 @@
 ---
-description: Style for top-level main.py — research-code clarity, no parser abstraction
+description: Style for top-level main.py — research-code clarity, no parser abstraction, plain print and try/except allowed
 alwaysApply: false
 globs:
   - "main.py"
@@ -7,16 +7,16 @@ globs:
 
 # Rule 11 — `main.py` Style: Research Code, No Parsers
 
-This rule applies **only to the top-level `main.py`**. Every other file follows the default rules.
+Applies **only to the top-level `main.py`**. Every other file follows the default rules.
 
 ## Scope
 
-The whole point of `main.py` is to be **the file the author re-reads top-to-bottom every time they come back to this project**. It is *not* a CLI library; it is a research narrative written in Python.
+The whole point of `main.py` is to be **the file the author re-reads top-to-bottom every time they come back to this project**. It is a research narrative written in Python, not a CLI library.
 
 ## Principles
 
-1. **Readable like a notebook.** A reader with no project context should skim `main.py` top to bottom and understand the experiment. Think "Jupyter cell", not "production script".
-2. **No parser / no CLI library.** No `argparse`, no `click`, no `typer`. No `sys.argv` parsing. Config lives at the top of the file as module-level constants — change them, run it, done.
+1. **Readable like a notebook.** A reader with no project context should skim it top to bottom and understand the experiment. Think "Jupyter cell", not "production script".
+2. **No parser / no CLI library.** No `argparse`, no `click`, no `typer`, no `sys.argv` parsing. Config lives at the top of the file as module-level constants — change them, run it, done.
 3. **No private helpers hidden away.** Functions named `_foo` are fine, but they sit *inline* in `main.py`, not in a separate module.
 4. **No premature abstraction.** One task → one block of code. If the same 5 lines repeat, *write the 5 lines twice with a comment*, not a helper. Refactor only when there are 3+ occurrences or when extraction reveals a clearer name.
 5. **Config is data, not code.** Symbol, interval, date range, output directory are constants. No dict-driven config loader, no YAML, no `.env`.
@@ -33,7 +33,7 @@ The whole point of `main.py` is to be **the file the author re-reads top-to-bott
 7.  if __name__ == "__main__": main()
 ```
 
-Numbers 1, 3, and 6 are mandatory. Numbers 2, 4, 5, 7 are conventional but flexible.
+1, 3 and 6 are mandatory. 2, 4, 5 and 7 are conventional but flexible.
 
 ## DO
 
@@ -42,7 +42,7 @@ Numbers 1, 3, and 6 are mandatory. Numbers 2, 4, 5, 7 are conventional but flexi
 - Inline comments that explain *why*, not *what*.
 - `print()` for progress. No `logging` setup.
 - Plain `try / except` with a short message. No custom exception classes.
-- Pagination loops, retries, etc. inline in `main.py` with comments, not hidden in a utility.
+- Pagination loops, retries etc. inline in `main.py` with comments, not hidden in a utility.
 
 ## DON'T
 
@@ -75,7 +75,7 @@ Rule 07 forbids adding `print`, `try/except` and `raise` **unless the user asked
 - `print` in `main.py` is the **output channel of the script**, not a debugging statement. Allowed where it *reports the run* (progress, the summary, a decision the reader must see). Not allowed as a scratch pad ("loaded N rows", "done") that restates what the code implies.
 - `try/except` in `main.py` is allowed where it **wraps a system boundary** (network, file, platform API) and re-raises or reports with context. Not allowed as a catch-all that turns a bug into a `None`.
 
-**Precedence note.** Rule 07 sits at Safety precedence (2); this rule is a *scope* rule for one file. Where they overlap, Rule 07's **intent** wins and this rule's **style** applies: plain `print` and plain `try/except` are the *form*, Rule 07 decides the *whether*.
+**Precedence note.** Rule 07 sits at Safety precedence; this rule is a *scope* rule for one file. Where they overlap, Rule 07's **intent** wins and this rule's **style** applies: plain `print` and plain `try/except` are the *form*, Rule 07 decides the *whether*.
 
 ## Checklist before committing `main.py`
 

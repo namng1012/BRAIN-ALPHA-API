@@ -1,11 +1,11 @@
 ---
-description: Tooling — uv is the only package manager, uv.lock is the source of truth; every script, module and test runs through `uv run`. Applies whenever running Python, installing a dependency, or changing pyproject.toml / uv.lock.
+description: Tooling — uv is the only package manager, uv.lock is the source of truth; every script, module and test runs through `uv run`
 alwaysApply: false
 ---
 
 # Rule 12 — Tooling: uv
 
-This project uses **[uv](https://docs.astral.sh/uv/)** as its package manager. `pip`, `python -m pip`, `poetry`, `pipenv`, and `pdm` are not used. All scripts and entry points must be launched through `uv` so the lockfile, the resolved index, and the pinned Python interpreter are honored.
+This project uses **[uv](https://docs.astral.sh/uv/)** as its package manager. `pip`, `python -m pip`, `poetry`, `pipenv` and `pdm` are not used. All scripts and entry points are launched through `uv` so the lockfile, the resolved index and the pinned interpreter are honoured.
 
 ## Always
 
@@ -21,7 +21,7 @@ This project uses **[uv](https://docs.astral.sh/uv/)** as its package manager. `
 
 - `pip install ...` directly — bypasses the lockfile and breaks reproducibility.
 - `python script.py` or `python -m module` without `uv run` — uses the system interpreter, not the locked one.
-- Mixing `poetry`, `pipenv`, or `pdm` — only one package manager per project.
+- Mixing `poetry`, `pipenv` or `pdm` — one package manager per project.
 - Editing `uv.lock` by hand — regenerate with `uv lock`.
 - Creating a `requirements.txt` — there is intentionally none.
 
@@ -30,7 +30,7 @@ This project uses **[uv](https://docs.astral.sh/uv/)** as its package manager. `
 - **`uv.lock` is committed.** It is the source of truth for reproducible environments.
 - **`requires-python`** is pinned in `pyproject.toml` (currently `>=3.14`).
 - **First clone** → run `uv sync` before doing anything else. Do not assume the env exists.
-- **CI** → use `uv sync --frozen --no-cache` so the lockfile is honored exactly.
+- **CI** → use `uv sync --frozen --no-cache` so the lockfile is honoured exactly.
 - **Pre-commit / hooks** → install with `uv run pre-commit install`, not `pip install pre-commit`.
 
 ## Index and CUDA builds

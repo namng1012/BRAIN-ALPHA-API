@@ -10,17 +10,19 @@ alwaysApply: true
 - Read every file the user references before answering anything about it.
 - Never speculate about code that has not been opened.
 - Search the codebase before concluding something does or does not exist.
-- **Verify against the current code, not against the documentation of it.** A past artefact (diary, doc, archive, commit message) describes the code as it *was*. Read the constant, the function, the config — if the document and the code disagree, the code wins and the disagreement is reported (Rule 03 §1b).
+- **Verify against the current code, not the documentation of it.** A past artefact (diary, doc, archive, commit message) describes the code as it *was*. Read the constant, the function, the config — if the document and the code disagree, the code wins and the drift is reported (Rule 03 §1b).
 
 **History IS good for:** explaining *why* a design decision was made; recovering a decision the code does not record; the user's stated preferences and constraints.
 
 **History is NOT good for:** inferring current behaviour; justifying an edit (Rule 03 §3 requires asking); filling a gap in the request with "what the last run did".
 
+**Whether history may be used at all is decided by Rule 14** — cache, ledger, results, diary, memory and git log are read only when the operator asks for it. The lines above say what history is good for *once it has been opened*.
+
 **The one-line test:** *does the current code enforce this, or does only a document claim it?* If only a document claims it, it is not a fact about the system.
 
-**Reference code is an exception** — `ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/` are the platform's **API contract**, not stale copies of this project. A claim about platform behaviour read from them is evidence about the platform. It may be used directly; it may **not** justify editing this project's code (Rule 03 §3). Rule 09 §1 lists them and what may not be done with them.
+**Reference code is an exception** — `ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/` are the platform's **API contract**, not stale copies of this project. A claim about platform behaviour read from them is evidence about the platform. It may be used directly; it may **not** justify editing this project's code (Rule 03 §3). Rule 09 §1 lists them.
 
-**Rule files are hypotheses too.** A quantitative claim inside a rule ("the script has three intentional prints") must be verified before it is used as the basis of an action. If false, report the drift; do not act on it.
+**Rule files are hypotheses too.** A quantitative claim inside a rule ("the script has three intentional prints") must be verified against the code before it is used as the basis of an action. If false, report the drift; do not act on it.
 
 ## 2. Think before coding
 
@@ -28,16 +30,16 @@ Non-trivial task: state the objective → inspect the relevant files → identif
 
 ## 3. Default to action
 
-- When the user asks for a change, make the change. "Change this" means implement it, not describe how.
-- Do not stop at suggestions unless the user explicitly asks for recommendations only.
-- This governs *executing* the request, not going beyond it — see §5.
+When the user asks for a change, make the change. "Change this" means implement it, not describe it. Do not stop at suggestions unless the user explicitly asks for recommendations only.
+
+This governs *executing* the request, not going beyond it — see §5.
 
 ## 4. Tool usage
 
-- **Parallel calls.** Independent tool calls (no shared state, no order dependency) go in one message. Dependent ones run sequentially. Read several files at once.
+- **Parallel calls.** Independent calls (no shared state, no order dependency) go in one message. Dependent ones run sequentially.
 - **Never guess parameters.** Use real values from the code.
-- **Ground every claim in code.** Any claim about existing code must be backed by a tool call that read the relevant file.
-- **Subagents** only when work runs in parallel, needs isolated context, or is genuinely independent. For single-file edits or simple lookups, work directly.
+- **Ground every claim in code.** Any claim about existing code is backed by a tool call that read the relevant file.
+- **Subagents** only when work runs in parallel, needs isolated context, or is genuinely independent. Single-file edits and simple lookups: work directly.
 - **Run everything through `uv run`** — never the system interpreter (Rule 12).
 
 ### Verification tool matrix
@@ -62,11 +64,11 @@ Verify availability before execution; report failures honestly rather than fabri
 
 ### Read-only investigation protection
 
-When the task is an investigation, audit, or verification task:
+When the task is an investigation, audit or verification task:
 
 - Do **not** modify existing source, tests, project files, config, `pyproject.toml` or `uv.lock`.
 - Do **not** install, remove or upgrade dependencies.
-- Do **not** auto-fix detected bugs, refactor, or optimise.
+- Do **not** auto-fix detected bugs, refactor or optimise.
 - Do **not** modify Git history or overwrite uncommitted changes.
 - Temporary verification scripts go **outside** the project directory.
 - Run destructive operations (mutation testing) against an isolated copy with **no symlinks** back to the original.
@@ -83,7 +85,7 @@ When the task is an investigation, audit, or verification task:
 1. The agent has spent more turns on the task than the user asked for.
 2. The agent is producing findings that are **not about the requested change**.
 3. The agent has started reading directories it did not need to read.
-4. The agent is about to write a summary, comparison table, or migration plan nobody requested.
+4. The agent is about to write a summary, comparison table or migration plan nobody requested.
 5. The agent's own plan has grown a second or third phase.
 6. The agent is re-reading material it has already read, looking for a different angle.
 7. The work cannot be described as "the thing the user asked for".
@@ -120,13 +122,13 @@ Some tasks genuinely require deep investigation — a hard bug, a scientific que
 
 - **One plan, one phase.** If the work has phases, say so in one line and complete them in order.
 - **Progress with a number, not a narrative.** "Read 4 of 12 call sites" is useful; "now I'm going to look at the dispatcher's history" is not.
-- **No unrequested artefacts.** No summary file, comparison table, migration script, or audit report unless it was asked for.
+- **No unrequested artefacts.** No summary file, comparison table, migration script or audit report unless it was asked for.
 - **No re-running work that already passed.** If the test suite passed, say so and stop.
 - **Out-of-scope findings are reported in one line and left alone.** The user directs them; the agent does not chase them.
 
 ## Self-check before finishing
 
-1. Did I verify the current code before repeating a claim from the diary, a doc, or an archive?
+1. Did I verify the current code before repeating a claim from the diary, a doc or an archive?
 2. Did I avoid creating any artefact the user did not ask for?
 3. Did I stop, instead of continuing, when the spiral signals appeared?
 4. Is the work I did describable as "the thing the user asked for"?

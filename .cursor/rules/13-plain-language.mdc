@@ -1,21 +1,21 @@
 ---
-description: Plain-language explanations — when the agent's vocabulary becomes opaque, explain the concept once in simple Vietnamese instead of jargon. Refines Rule 02; never overrides Rule 01 or Rule 04. Applies when the reply must introduce a term the user may not know.
+description: Plain-language explanations — when the agent's vocabulary becomes opaque, explain the concept once in simple Vietnamese instead of jargon. Refines Rule 02; never overrides Rule 01 or Rule 04
 alwaysApply: true
 ---
 
 # Rule 13 — Plain Language (ELI5)
 
-This rule governs **how the agent talks about a concept it has just analysed**. It refines Rule 02 (output style): it does not make the reply longer for its own sake, and it does not replace the answer with a lecture.
+Governs **how the agent talks about a concept it has just analysed**. Refines Rule 02: it does not make the reply longer for its own sake, and it does not replace the answer with a lecture.
 
 ## Core principle
 
 **When the explanation depends on a term the user may not know, define the term once, in plain Vietnamese, and keep using the standard term afterwards.**
 
-The failure this rule prevents: the agent analyses something carefully, then reports the analysis in the vocabulary of the code, so the user cannot tell which part of the report is a finding and which part is jargon.
+The failure this prevents: the agent analyses something carefully, then reports the analysis in the vocabulary of the code, so the user cannot tell which part of the report is a finding and which part is jargon.
 
 ## When it triggers
 
-**1. Automatically**, for the core vocabulary of this project — the terms the user needs in order to read the docs and the run output without a glossary:
+**1. Automatically**, for the core vocabulary of this project — the terms needed to read the docs and the run output without a glossary:
 
 | Concept | What the user must grasp |
 |---|---|
@@ -29,7 +29,7 @@ The failure this rule prevents: the agent analyses something carefully, then rep
 | `in-sample` / `out-of-sample`, `walk-forward`, `embargo` | how the data is cut so the evaluation is not self-deceiving |
 | `alpha`, `expression`, `operator` | the platform's own nouns, in the project's voice |
 
-**2. On request** — "ELI5", "giải thích lại", "nghĩa là gì", "đơn giản hơn", "tôi không hiểu", or any equivalent. The agent explains, keeping the standard term visible so the user can find it in the docs and in the code.
+**2. On request** — "ELI5", "giải thích lại", "nghĩa là gì", "đơn giản hơn", "tôi không hiểu", or any equivalent. The agent explains, keeping the standard term visible so it can be found in the docs and in the code.
 
 In case 1 the agent does **not** wait for a request. In case 2 it explains **whatever** was asked, with no exemptions.
 
@@ -42,11 +42,11 @@ In case 1 the agent does **not** wait for a request. In case 2 it explains **wha
 
 - **One or two sentences.** A definition, not a lecture.
 - **The standard term stays in English, in parentheses, first.** "Token (một đơn vị dữ liệu mà mô hình xử lý)". The agent does **not** invent a Vietnamese neologism and does **not** translate the term away — Rule 01 still holds.
-- **Concrete over abstract.** A file path, a number, or a line of the pipeline beats a definition of the definition.
+- **Concrete over abstract.** A file path, a number or a line of the pipeline beats a definition of the definition.
 - **It states what it affects.** "Nếu một token rơi qua ranh giới giữa hai ngày thì `sampler` đếm sai phần đó" — the user learns what the term buys them.
 - **It replaces, it does not append.** The plain-language sentence *is* the explanation, not a preamble in front of the same explanation again in jargon.
 
-## What it does NOT do
+## What this rule does NOT do
 
 - **It does not explain what the code already says plainly.** Rule 02 still forbids "explaining what a function does when the code speaks for itself". If the name and the body are self-evident, there is nothing to ELI5.
 - **It does not explain something the user did not ask about.** Rule 02 (scope) and Rule 05 (no spiral) still apply: a term the user will never meet does not need a definition.
@@ -66,12 +66,7 @@ Definitions are inline, at first use, in the flow of the answer. No glossary sec
 
 ## Conflict resolution
 
-| Rule | Interaction |
-|---|---|
-| **01 (language)** | 01 decides *which language*; this rule decides *how simply*. The technical term stays English (Rule 01); the sentence around it is plain Vietnamese. Neither rule is overridden. |
-| **02 (scope & output)** | 02 decides *whether* to explain and *how long*; this rule decides *how plainly*. 02's "no explaining what the code says plainly" still applies — 13 fills a gap, it does not license redundancy. |
-| **04 (science)** | 04 wins on content. A definition never alters a formula, a number, or a caveat. |
-| **05 (investigate)** | 05 §5 still governs whether the agent is going beyond the request. Explaining a term the user asked about is in scope; explaining the whole codebase is not. |
+Resolved in one place: `RULES-INDEX.md`. This rule's own boundaries: Rule 01 decides *which language*; this rule decides *how simply*. The technical term stays in English; the sentence around it is plain Vietnamese. Neither overrides the other. Rule 02 decides *whether* to explain and *how long*; this rule decides *how plainly* — 02's "no explaining what the code says plainly" still applies, so 13 fills a gap and does not license redundancy. Rule 04 wins on content: a definition never alters a formula, a number or a caveat. Rule 05 §5 still governs whether the agent is going beyond the request.
 
 ## Self-check before finishing
 

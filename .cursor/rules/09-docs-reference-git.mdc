@@ -1,11 +1,11 @@
 ---
-description: Reference folders are read-only and excluded from analysis tooling (ACE_API__Gold_/, Reference-System/, Reference-System-md/); git writes need an explicit user request. Applies when reading those folders or when git is involved.
+description: Reference folders are read-only and excluded from analysis tooling (ACE_API__Gold_/, Reference-System/, Reference-System-md/); git writes need an explicit user request
 alwaysApply: false
 ---
 
 # Rule 09 — Reference Code and Git
 
-Two unrelated hard boundaries that share one file because each is short. The **single exclusion list** in §1 replaces three conflicting lists that used to live in separate rules. The documentation taxonomy lives in Rule 10.
+Two unrelated hard boundaries that share one file because each is short. The documentation taxonomy lives in Rule 10.
 
 ## 1. Reference folders — read-only, and excluded from analysis
 
@@ -22,7 +22,7 @@ These folders belong to other projects. They are **never** part of this project'
 **Forbidden, without exception:**
 
 - StrReplace / Edit / Write anywhere under those folders.
-- Creating, deleting, renaming, or moving files there.
+- Creating, deleting, renaming or moving files there.
 - `git add` / `mv`ing files out so they can be edited.
 - Copying a code block verbatim from reference into `main.py`, `Functions/`, `tests/`.
 
@@ -35,7 +35,7 @@ Apply these exclusions to **all** MCP servers, CLI tools, agents and subagents:
 - Do not read or analyse their source code as if it were this project.
 - Do not scan or index their contents.
 - Do not execute their programs or tests.
-- Do not include them in coverage calculations, dependency analysis, or mutation testing.
+- Do not include them in coverage calculations, dependency analysis or mutation testing.
 - Do not copy them into temporary testing environments.
 - Do not report findings originating from them.
 
@@ -64,3 +64,7 @@ The agent may READ the repository freely. It may not WRITE to it — the git his
 **Exception.** The user's own tooling (IDE, pre-commit hook, CI script) performs the commit — not the agent's action.
 
 **Note.** The agent DOES edit files and DOES report that files are modified. It stops there. Leaving the working tree dirty is the correct default state.
+
+## 3. Git history as design input
+
+Reading `git log` is allowed; **using it as the basis of a design or an edit** needs the operator's request (Rule 14 §4). Reading history to explain *why* a decision exists is allowed without a request (Rule 14 §3).

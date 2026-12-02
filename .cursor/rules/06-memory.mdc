@@ -1,5 +1,5 @@
 ---
-description: Persistent project knowledge graph — retrieve once per chat, store findings that score 6 or higher
+description: Persistent project knowledge graph — retrieve once per chat, store findings that score 6 or higher; the graph is context, never a substitute for the operator's request
 alwaysApply: true
 ---
 
@@ -16,20 +16,21 @@ The project keeps a knowledge graph in `.cursor/memory.db`, reachable through th
 | `sessionStart` | Reads the graph and injects a briefing as `additional_context`, so prior findings are in the conversation before the first prompt. |
 | `sessionEnd` | Reads the transcript of the session that just ended, extracts the durable findings, and writes them to the graph. |
 
-So the graph changes at the **edges** of a conversation, not only when the agent calls `store_memory`. The agent's own explicit calls still work and are still the right tool for a fact discovered mid-task — the hook only sees the transcript at session end.
+The graph therefore changes at the **edges** of a conversation, not only when the agent calls `store_memory`. The agent's explicit calls still work and are still the right tool for a fact discovered mid-task — the hook only sees the transcript at session end.
 
-Recall a **once per chat**, at the start:
+Recall **once per chat**, at the start:
 
-- **Pick the tool by what the query is.** `recall_memories` is the fuzzy, conceptual matcher — use it for "how does X work", "what do we know about Y". `search_memories` is the exact matcher — use it for acronyms (`MCP`, `SQLite`, `API`), proper nouns (tool names, project names, file names), and terms you know are tagged. The official tool descriptions say so explicitly: `recall_memories` is *"LESS EFFECTIVE FOR: acronyms, proper nouns, exact technical terms"*, and `search_memories` should be used *"FIRST (not recall)"* for those cases.
-- Keep a `recall_memories` query to **one or two keywords**. Verified 2026-11-30: `recall_memories(query="Rule 06")` returned the node, but `recall_memories(query="Rule 06 memorygraph")` returned **none** — extra words narrow the fuzzy match until it misses. If a query returns nothing, retry with a shorter one before concluding the graph is empty.
-- **Make the call.** "I already know this" is not a reason to skip it — the agent does not know what is in the graph without asking, and a missed recall means a finding that gets re-derived from scratch.
+- **Pick the tool by what the query is.** `recall_memories` is the fuzzy, conceptual matcher — "how does X work", "what do we know about Y". `search_memories` is the exact matcher — acronyms (`MCP`, `SQLite`, `API`), proper nouns (tool names, project names, file names), and terms you know are tagged. The official tool descriptions say so explicitly: `recall_memories` is *"LESS EFFECTIVE FOR: acronyms, proper nouns, exact technical terms"*, and `search_memories` should be used *"FIRST (not recall)"* for those cases.
+- Keep a `recall_memories` query to **one or two keywords**. Verified 2026-11-30: `recall_memories(query="Rule 06")` returned the node, `recall_memories(query="Rule 06 memorygraph")` returned **none** — extra words narrow the fuzzy match until it misses. On a miss, retry with a shorter query before concluding the graph is empty.
+- **Make the call.** "I already know this" is not a reason to skip it — the agent does not know what is in the graph without asking, and a missed recall means a finding re-derived from scratch.
 - The only reason to skip is a request with **no connection to prior work at all** (a one-line factual question, a pure lookup). A request that *names* a file, a subsystem or a rule is connected, even when it looks like a meta-question.
 - Do **not** re-query before every subtask. Re-query only when (a) a topic appears that the first query did not cover, or (b) a retrieved memory turns out to be wrong for the current code.
 - Treat retrieved memories as **supporting context, not unquestionable facts** — verify against the current implementation before relying on them (Rule 05 §1).
+- **A memory is context, not a specification.** It never substitutes for the operator's current request, and it never unlocks a past-data source on its own: if a memory points at the ledger, `results/` or a cache file, Rule 14 still applies to that file — the operator must have asked for it (Rule 14 §3).
 
 ## During the task
 
-Store a memory when the finding scores **≥ 6** on the same 1–10 scale as Rule 08. Store it **when it is settled**, not at the end of the session — the `sessionEnd` hook only sees what the transcript contains, and a fact you noticed mid-task and never wrote down is gone with the conversation.
+Store a memory when the finding scores **≥ 6** on the same 1–10 scale as Rule 08. Store it **when it is settled**, not at the end of the session — the `sessionEnd` hook only sees what the transcript contains, and a fact noticed mid-task and never written down is gone with the conversation.
 
 | Score | Meaning | Action |
 |---|---|---|
@@ -40,7 +41,7 @@ Store a memory when the finding scores **≥ 6** on the same 1–10 scale as Rul
 
 What qualifies: architectural decisions and their rationale; confirmed bugs and their root cause; successful and unsuccessful experiments; important mathematical or algorithmic assumptions.
 
-Do **not** store what the diary already records for the same event. The diary is the narrative record; the graph is the retrievable index. Store the **fact and its pointer**, not the session story.
+Do **not** store what the diary already records for the same event. The diary is the narrative record; the graph is the retrievable index. Store the *fact and its pointer*, not the session story.
 
 ## Before completing the task
 
@@ -69,7 +70,7 @@ Eight constraints, each verified against the running server:
 2. **Never pass numeric arguments.** Cursor's MCP bridge serializes numbers as strings and the server's schema rejects them: `importance`, `limit`, `offset`, `min_importance`, `days` all fail with `'<value>' is not of type 'number'/'integer'`. Omit them and take the server default.
 3. **`type` must be one of** `task`, `code_pattern`, `problem`, `solution`, `project`, `technology`, `error`, `fix`, `command`, `file_context`, `workflow`, `general`, `conversation`. The tool description mentions `pattern` and `decision`; the enum does not contain them.
 4. **`create_relationship.relationship_type` must be an enum member** (`RELATED_TO`, `SOLVES`, `CAUSES`, …), not a free-form string.
-5. **Retrieval is fuzzy and narrow.** `recall_memories` matches on title, content and tags with fuzzy tolerance; a longer query does not retrieve more, it retrieves **less**. Verified 2026-11-30 on a 5-node graph: `"Rule 06"` → 1 hit, `"Rule 06 memorygraph"` → 0 hits, `"numeric"` → 2 hits. Query one or two keywords, and shorten on a miss.
+5. **Retrieval is fuzzy and narrow.** `recall_memories` matches on title, content and tags with fuzzy tolerance; a longer query does not retrieve more, it retrieves **less**. Verified 2026-11-30 on a 5-node graph: `"Rule 06"` → 1 hit, `"Rule 06 memorygraph"` → 0 hits, `"numeric"` → 2 hits. Query one or two keywords, shorten on a miss.
 6. **The server does not track access.** `usage_count` stayed `0` and `last_accessed` stayed `null` across repeated recalls — the graph carries no "hot" signal, so relevance must come from the query, not from a ranking the server maintains.
 7. **`create_relationship` accepts a free-text `context`** and auto-extracts it into `scope` / `components` / `conditions` / `evidence` / `temporal` / `exceptions` (`utils/context_extractor.py`). That structure is what `search_relationships_by_context` queries — pass a descriptive sentence, not a keyword.
 8. **`memory_mode` does not exist.** The PyPI page documents `memory_mode: immediate | on-commit | session-end`, but a grep of the whole installed package returns zero hits — it is guidance for Claude Code, not a server setting. Setting it changes nothing.
@@ -95,25 +96,25 @@ Two facts about Cursor's hook surface, verified from the docs:
 - **There is no hook-name environment variable.** The documented variables are `CURSOR_PROJECT_DIR`, `CURSOR_VERSION`, `CURSOR_USER_EMAIL`, `CURSOR_TRANSCRIPT_PATH`, `CURSOR_CODE_REMOTE`, `CURSOR_PLUGIN_ROOT`, `CLAUDE_PROJECT_DIR` — none of them names the hook. The hook therefore takes its identity from `argv[1]`, and `hooks.json` passes `sessionStart` / `sessionEnd` explicitly.
 - **The transcript lives at** `~/.cursor/projects/<project-slug>/agent-transcripts/<session_id>/<session_id>.jsonl` — one directory per session, with the file named after it. A glob for `*/<session_id>.jsonl` under `~/.cursor/projects` finds nothing.
 
-
 The PyPI page and `memorygraph.dev` advertise **"Session Briefings: Yes"** for both profiles. In the installed 0.12.4 the briefing machinery lives in `memorygraph/proactive/session_briefing.py` and is **not wired into the server** — `server.py` carries the comment *"Removed: intelligence_tools, integration_tools, proactive_tools (moved to experimental/)"*, and no tool exposes it. `MEMORY_SESSION_BRIEFING` still defaults to `true` in `config.py`, but toggling it has no effect. Do not build a workflow on it; use `get_recent_activity` instead, which is the working substitute.
 
 ## Strict constraints
 
 - Never store information from unrelated projects.
 - **Never store** the contents of the read-only reference folders: `ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/`. Facts *about the platform* learned from them are fine; the code itself is not.
-- Never store credentials, API keys, passwords, or secrets.
+- **Never store** the contents of a past run's data as a memory unless the operator asked for it: raw ledger rows, `measured_alphas.jsonl` records, cached catalogs. Store the *fact* ("the six-level cache is keyed by the full path") with a pointer to the file, not the data (Rule 14 §3).
+- Never store credentials, API keys, passwords or secrets.
 - Do not modify source code merely to update memory.
 - Do not wait for explicit instructions to remember important project information.
 - If the memory tools are unavailable, say so in the reply. Never fabricate a memory, and never claim a store that did not happen.
-- **The hook is a supplement, not a licence.** It writes only what the transcript already contains. It never reads the reference folders, never stores secrets (a transcript redacted by the platform is what it sees), and never touches source code.
+- **The hook is a supplement, not a licence.** It writes only what the transcript already contains. It never reads the reference folders, never stores secrets, and never touches source code.
 
 ## Token cost — read this before growing the graph
 
 | Item | Cost |
 |---|---|
-| This rule | ~12,900 bytes (~3,220 tokens), always applied |
-| The 7 other `alwaysApply: true` rules | ~42,400 bytes (~10,600 tokens), **every turn** |
+| This rule | ~13,400 bytes (~3,350 tokens), always applied |
+| The 8 other `alwaysApply: true` rules | ~49,300 bytes (~12,320 tokens), **every turn** |
 | One `recall_memories` call | ~700 tokens (results + framing + boilerplate) |
 | One stored node | ~1,400 bytes, returned on **every** matching recall |
 | `sessionStart` briefing | ~2,000 tokens, injected once per conversation |
@@ -133,7 +134,7 @@ Expect the graph to stay much smaller than the diary (tens of nodes versus hundr
 The `sessionEnd` hook is a filter, not a transcriber. It keeps a section only when **all** of these hold:
 
 - the message has a markdown heading (`## ` or `### `), so it is a structured answer and not a chat line;
-- the heading carries a marker — `Verified`, `Root cause`, `Decision`, `Bug`, `drift`, `Rule`, `Gotcha`, `Lesson`, `Phát hiện`, `Rủi ro`, …
+- the heading carries a marker — `Verified`, `Root cause`, `Decision`, `Bug`, `drift`, `Rule`, `Gotcha`, `Lesson`, `Phát hiện`, `Rủi ro`, …;
 - the body is substantial (≥ 200 characters);
 - the body is not a diary draft (`**Tags:**`, `Sentiment`, `Files touched:` …).
 

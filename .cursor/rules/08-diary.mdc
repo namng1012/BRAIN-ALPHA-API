@@ -1,5 +1,5 @@
 ---
-description: Research diary — three append-only files in Diary/, written at session end and for entries scoring 6 or above; score 1-10 is a label, not a filter. Applies when a session ends or when an item scores 6+.
+description: Research diary — three append-only files in Diary/, written at session end and for entries scoring 6 or above; the score is a label, not a filter
 alwaysApply: true
 ---
 
@@ -25,7 +25,7 @@ Each file is **append-only**, sorted by timestamp (oldest at top, newest at bott
 | `code-technique.md` | reusable coding patterns, non-trivial fixes, helper functions, layouts | chat narrative, paper decisions |
 | `methodology.md` | data split policy, leakage, normalization, walk-forward layout, sample-size derivation, validation strategy, evaluation protocol | code style, chat chatter |
 
-One item may produce **two or three** entries (one per file) if it has content in multiple categories — same timestamp, different kinds.
+One item may produce **two or three entries** (one per file) if it has content in multiple categories — same timestamp, different kinds.
 
 ## When to write
 
@@ -40,7 +40,7 @@ Entries scoring below 6 are **not** written on their own. They fold into the ses
 
 ## Sentiment score 1–10
 
-Rated before deciding to write. The score combines novelty, defensibility, and paper-impact.
+Rated before deciding to write. The score combines novelty, defensibility and paper-impact.
 
 | Score | Meaning | Action |
 |---|---|---|
@@ -53,7 +53,7 @@ Rated before deciding to write. The score combines novelty, defensibility, and p
 **How to score.** Ask in order:
 
 1. **Would a reviewer ask about this in peer review?** +3 if yes.
-2. **Is this non-obvious from the diff alone?** +2 if yes.
+2. **Is it non-obvious from the diff alone?** +2 if yes.
 3. **Would I want to cite this entry in a paper footnote?** +2 if yes.
 4. **Is this reusable in another module / another paper?** +2 if yes.
 5. **Did this prevent a silent bug or silent leak?** +1 if yes.
@@ -103,8 +103,7 @@ rg -o "\*\*Tags:\*\* (.+)" -r '$1' Diary/*.md | sort | uniq -c | sort -rn
 
 ## Conflict resolution
 
-- Rule 02 (scope): diary writing is a **research record**, exempt from scope minimalism. Only an explicit "không ghi diary" from the user stops it.
-- Rule 02 (output style): diary entries may be longer than chat prose because they are research logs; chat prose stays short.
+Resolved in one place: `RULES-INDEX.md`. This rule's own boundaries: Rule 02 (scope) — diary writing is a **research record**, exempt from scope minimalism; only an explicit "don't write the diary" from the user stops it. Rule 02 (output style) — diary entries may be longer than chat prose because they are research logs. Rule 14 — reading an *older* diary entry to shape an answer is history use and needs the operator's request; writing *this* session's entry is not.
 
 ## What NEVER gets logged
 

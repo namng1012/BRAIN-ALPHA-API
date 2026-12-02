@@ -1,11 +1,11 @@
 ---
-description: No silent control flow — do not add try/except, print, or raise without instruction; let failures surface. Applies whenever writing or editing Python that runs, including new helpers and error paths.
+description: No silent control flow — do not add try/except, print or raise without instruction; let failures surface. main.py keeps plain print and plain try/except as its output channel
 alwaysApply: true
 ---
 
 # Rule 07 — No Silent Control-Flow Exceptions
 
-**Precedence:** Safety. A request for a quick change never justifies a swallowed exception. This rule applies to **new code the agent writes or edits**. It does not retroactively forbid patterns already in the codebase.
+**Precedence:** Safety. A request for a quick change never justifies a swallowed exception. Applies to **new code the agent writes or edits**; it does not retroactively forbid patterns already in the codebase.
 
 ## 1. `try / except` blocks
 
@@ -30,7 +30,7 @@ Acceptable:
 
 ## 2. `print(...)` statements
 
-Do not add `print()` for debugging, progress, or "user feedback" unless the user asked.
+Do not add `print()` for debugging, progress or "user feedback" unless the user asked.
 
 ```python
 # FORBIDDEN — added to "see what's happening"
@@ -38,7 +38,7 @@ print(f"loaded {len(df)} rows")
 print("done")
 ```
 
-If the user wants output they will say so. If the agent needs to inspect a value mid-task, use the debugger or a one-off shell command, not a permanent `print`.
+If the user wants output they will say so. To inspect a value mid-task, use the debugger or a one-off shell command, not a permanent `print`.
 
 **Exception: `main.py`.** The run summary and the progress lines in `main.py` are the script's own console output channel and exist by the user's design — they stay. They are still not a scratch pad for values the code already implies. See Rule 11.
 
@@ -57,11 +57,11 @@ Only `raise` when:
 - The user asked for that validation.
 - The existing code already raises there (preserve current behaviour).
 - A library contract requires it (e.g. `__enter__` raising on bad context).
-- **Shape or dtype mismatch in numeric code** — required by Rule 04: a wrong tensor shape must raise an informative error, never silently `squeeze`, `reshape(-1)`, or fill zeros.
+- **Shape or dtype mismatch in numeric code** — required by Rule 04: a wrong tensor shape must raise an informative error, never silently `squeeze`, `reshape(-1)` or fill zeros.
 
 ## Decision tree before adding any of the three
 
-1. Did the user ask me to add error handling, logging, or validation? → Add it, scoped exactly to what they asked.
+1. Did the user ask me to add error handling, logging or validation? → Add it, scoped exactly to what they asked.
 2. Is the construct already in the file I'm editing? → Keep it (out of scope for this rule).
 3. Otherwise → **don't add it**.
 

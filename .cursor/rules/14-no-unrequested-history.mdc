@@ -1,0 +1,94 @@
+---
+description: Use cache / log / ledger / run history ONLY when the operator explicitly asks for it — the idea may be brand new with no data, or the data may be stale
+alwaysApply: true
+---
+
+# Rule 14 — Cache, Log and History Only on Request
+
+## 1. The problem
+
+An operator's idea may **never have had data**: never run, never measured, never present in the ledger. A different idea has data, but that data is **stale** — measured last month, on a catalog that has changed, for a scope the platform has dropped.
+
+Both mistakes have one consequence: **looking into past data before the work was requested is a way of defining the operator's intent for them.** The result is an answer anchored to something the operator never asked about, or built on something that has already broken.
+
+So: **the source of an answer and of a design is the operator's current request, not the machine's memory.**
+
+## 2. Default: start clean
+
+When the operator makes a request or proposes an idea:
+
+- Solve it **from that request and from the current code**, as if the project had never run.
+- **Do not** open cache, log, ledger, run history, transcripts or stored memory to "see what was done before" — unless the operator asked.
+- **Do not** offer "I can base this on the last run's results" as a default option.
+
+This does not block Rule 05 §1: reading **current code** to answer is still mandatory. What is forbidden is reading **the results of previous runs**.
+
+## 3. What counts as "cache / log / history"
+
+All of the following are past data and need an explicit request:
+
+| Source | Where in this project |
+|---|---|
+| Catalog cache | `cache/` (`.npz` per scope), `cache/operators.csv` — constant `CACHE_DIR` |
+| Alpha measurements | `results/<YYYY-MM-DD>/measured_alphas.jsonl`, `measured_trace.log`, `results/<day>/alphas/` |
+| Evolve ledger | `field_ledger_*.jsonl` and `weights.csv` in the ledger folder — constant `EVOLVE_DIR` (default `Evolve/`, may point outside via `BRAIN_EVOLVE_DIR`) |
+| Platform runtime state | `.brain/` (`login_log.txt`, `session.json`, `mail_*.json`) |
+| Research log | `Diary/*.md`, `Docs/research/results/` |
+| Stored memory | MemoryGraph node (`recall_memories`), the briefing the `sessionStart` hook injects |
+| Git history | `git log`, `git show`, `git blame` |
+| Chat history | transcript in `agent-transcripts/` |
+
+**Exceptions — no request needed:**
+
+- **Current code** and the platform's API documentation in `ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/` (Rule 09 §1, Rule 05 §1). That is the platform's contract, not this project's history.
+- **The operator asks about the history** ("what did the last run produce", "what did I decide about this scope"). Then the history is the **subject** of the question, not the source of the idea.
+- **Reading history to explain *why* a decision exists** (Rule 05 §1). That answers "why", not "what to do next".
+
+## 4. What counts as "asked"
+
+The request is explicit when the operator says any of:
+
+- "use the last run's results", "based on the ledger", "compare with yesterday's run", "see what the cache already has";
+- "re-check with real data", "run it again and compare", "use the old results as a baseline";
+- "based on what is already known about this dataset" (i.e. permission to ask what the mechanism has learned);
+- any sentence that names one source from the §3 table as an input.
+
+A request **for one source** does not open the others. "Look at the ledger" does not authorise reading `results/` and `Diary/`.
+
+## 5. The one gate: offering past data
+
+When the operator proposes an idea and the agent knows related data exists, the agent **may say one sentence** to open the door — but **may not build the answer on that data** until the operator agrees:
+
+> "There is `Evolve/field_ledger_2026-12.jsonl` (145 alphas, measured 2026-12-01) — say the word if you want me to use it as a baseline."
+
+That sentence must carry the **measurement date and the sample size** (Rule 10 §4), and must say the data may be stale. If the operator does not agree, the answer continues **without** that data.
+
+The same gate covers the reverse case: the operator asks to use past data for an idea the data **does not** cover (never run). The agent **says so** and proceeds clean — it does not stretch the data to fit.
+
+## 6. Two tests
+
+**The anchoring test.** Does the answer contain "based on", "as we saw last time", "the ledger shows", "as measured on 2026-12-01"? If yes → the agent is shaping the answer from history, and it needs the operator's request.
+
+**The counterfactual test.** Would the same answer still be correct if `cache/`, `results/`, `Evolve/` and `Diary/` **did not exist**? If **yes** → the answer depends on history and must not be emitted without a request. If **no** → history is decoration; drop it.
+
+## 7. What this rule does NOT change
+
+- **The runtime behaviour of the code.** `main.py` reading the ledger, reading the cache and writing `measured_alphas.jsonl` is **the design of the mechanism** (`Functions/pipeline/pipeline.py:254-270`, `Functions/evolve/scoring.py:170-179`). This rule does not forbid the mechanism from using its own past data. A mechanism that learns from its ledger is the point of a ledger.
+- **The operator running the pipeline.** Running the script is the operator's action, not the agent volunteering data.
+- **The agent's read access to git** (Rule 09 §2) — still allowed; using it as **design input** needs the operator's request.
+- **The operator's memory of settled preferences and decisions** ("use uv", "always report in Vietnamese"). Those are *constraints*, not experimental data — they apply normally, without asking.
+
+## 8. Conflicts
+
+Resolved in one place: `RULES-INDEX.md`. This rule's own boundaries: Rule 05 §1 says history is good for explaining *why* — 14 narrows it: history answers a question **about the past**; it does not answer a question **about what to do next** without being asked. Rule 03 §3 lets the agent ask before encoding a past observation into the code — 14 is stricter: the default is **not to use** the past data at all; 03 §3's gate is a question, 14's gate is permission already granted (if 03's question was asked and answered yes, 14 is satisfied). Rule 02 (scope) says "do exactly what was asked" — 02 says *how much* work, 14 says *where the data comes from*. Rule 06 injects a briefing at session start — the briefing is **context, not a specification**. Rule 10 §6 requires every relative link in `Docs/` to be alive — checking a link is a check of *document structure*, not a use of past content, so it stays allowed.
+
+## 9. Check before finishing
+
+1. Does this answer or design draw on `cache/`, `results/`, `Evolve/`, `.brain/`, `Diary/`, memory, git log or transcripts **without an explicit request**?
+2. If so — is the **measurement date and sample size** stated (Rule 10 §4)?
+3. If the operator proposed a new idea, did the agent **silently pull in old data**?
+4. Does the runtime mechanism still read the ledger/cache as before (it must not be disabled)?
+
+## 10. What the operator sees
+
+Every answer must be able to answer three questions without asking the agent again: **where does this data come from, how much of it is there and when was it measured, and who asked for it.** An answer that cannot answer the third has broken this rule.

@@ -1,42 +1,29 @@
 ---
-description: Language policy — Vietnamese prose outside code, English inside code, English docstrings
+description: Language policy — Vietnamese prose in chat and Docs, English inside code and docstrings, technical terms stay in English
 alwaysApply: true
 ---
 
-# Language Policy
+# Rule 01 — Language
 
-## Communication outside code
+## Chat replies and documents
 
-- Always respond in **Vietnamese (Tiếng Việt)** for explanations and guidance.
-- Never use Chinese in any form.
-- If the user writes in another language, still answer in Vietnamese unless the user explicitly requests another language.
+- Write **Vietnamese (Tiếng Việt)** for explanations, guidance and any `Docs/` page.
+- Never use Chinese in any form. If Chinese appears in a draft, rewrite it in Vietnamese before sending.
+- If the user writes in another language, still answer in Vietnamese unless they explicitly ask for another.
 
 ## Technical vocabulary
 
-Quantitative-finance, ML, and software-engineering terms are kept in English when they are the standard term in the field. Do **not** translate them. Examples:
+Keep the standard English term; translate only the surrounding prose. A quant researcher would write these in a paper, so the agent writes them the same way: `walk-forward`, `IS / OS`, `leakage`, `embargo`, `fold`, `sharpe`, `drawdown`, `turnover`, `fitness`, `baseline`, `ablation`, `tensor`, `dataloader`, `dropout`, `endpoint`, `scope`, `slot`.
 
-| English (keep) | Bản dịch không dùng |
-|---|---|
-| walk-forward | ~~tiến về phía trước~~ |
-| IS / OS | ~~trong mẫu / ngoài mẫu~~ |
-| leakage | ~~rò rỉ~~ |
-| embargo / gap | ~~khoảng cách cấm~~ |
-| fold, train, test | ~~gấp, huấn luyện, kiểm tra~~ |
-| tensor, dataloader, dropout | (giữ nguyên) |
-| ablation, baseline, benchmark | (giữ nguyên) |
-
-Rule: if a quant researcher or ML engineer would write the English term in a paper, keep it in English in the chat reply. Translate only the surrounding explanatory prose.
-
-**Plain language.** Rule 13 decides *how simply* a term is explained when the user may not know it: the term itself stays in English, the sentence around it is plain Vietnamese. Neither rule overrides the other — this rule fixes the vocabulary, Rule 13 fixes the clarity.
+Never invent a Vietnamese neologism and never translate a standard term away.
 
 ## Code
 
 - **Identifiers** (variables, functions, classes): English.
-- **Comments and docstrings**: English. This is the one place where the prose policy does not apply — a docstring lives inside the source file, not inside `Docs/`.
-- Vietnamese **string literals** are allowed when they are user-facing text on the platform (email body, terminal summary in the project's established voice). This is data, not prose.
-- Scientific terms can remain English when commonly used in the field.
+- **Comments and docstrings**: English. Docstrings live in source files, not in `Docs/`.
+- **String literals** may be Vietnamese when they are user-facing platform text (email body, terminal summary in the project's voice). That is data, not prose.
+- `Docs/` prose stays Vietnamese; code comments and docstrings stay English. That boundary is fixed.
 
-## Rule priority
+## Precedence
 
-- This is the **highest-priority** rule for any output text.
-- If any Chinese text appears in the response, rewrite it fully in Vietnamese before sending.
+Highest priority for any output text. Rule 13 decides *how simply* a term is explained; it does not change *which* language is used.

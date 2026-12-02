@@ -1,92 +1,122 @@
 ---
-description: Edit discipline — read and grep before editing, red-team the script against its own docstring, contain the blast radius, ask before encoding a past observation into the system. Applies to any change to source code, config or constants.
+description: Edit discipline — read and grep before editing, red-team the script against its own docstring, update the docstring in the same edit, contain the blast radius, ask before encoding a past observation
 alwaysApply: true
 ---
 
 # Rule 03 — Audit Before Edit, Contain the Blast Radius
 
-This rule governs **every edit the agent makes to the codebase**. It sits below Rule 04 (science) and Rule 07 (safety) in precedence, and it **refines** Rule 02 (scope): Rule 02 says "do only what was asked"; this rule says "and do it without breaking anything you were not asked to touch". Both apply at once — the edit must stay inside the scope *and* inside the blast radius.
+Governs every edit to the codebase. Refines Rule 02: do only what was asked **and** do it without breaking anything you were not asked to touch. Rule 04 wins on scientific content; Rule 07 wins on safety.
 
-## 1. Audit the code before editing it
+## 1. Audit before editing
 
-**Never edit a file the agent has not read in full** (or at least in every section the edit touches, plus every caller of what it changes).
+**Never edit a file you have not read in full** (or at least every section the edit touches, plus every caller of what it changes).
 
 Before the first `StrReplace` / `Write` on a script:
 
 1. `Read` the whole file, or the whole function plus every function it calls and every function that calls it.
-2. `Grep` for every symbol the edit changes — the constant, the function name, the config key, the file path. Find **all** call sites, not the obvious one.
-3. Read the neighbouring files that share the contract: the constants module, the fixtures, the tests that pin the behaviour.
-4. State, in the chat, in one or two lines: **what the code does today** and **what the edit changes about it**. If that sentence cannot be written, the file has not been read well enough yet.
+2. `Grep` for every symbol the edit changes — constant, function name, config key, file path. Find **all** call sites, not the obvious one.
+3. Read the neighbours that share the contract: the constants module, the fixtures, the tests that pin the behaviour.
+4. State in chat, in one or two lines: **what the code does today** and **what the edit changes about it**. If that sentence cannot be written, the file has not been read well enough.
 
-**The 30-second trap.** A one-line constant rename looks atomic and is not: it reaches into `conftest.py`, the display module, the docs and the archived file names. The diff is one line; the blast radius is four files. The audit is what finds the other three.
+**The 30-second trap.** A one-line constant rename looks atomic and is not: it reaches into `conftest.py`, the display module, the docs and the archived file names. The diff is one line; the blast radius is four files. The audit finds the other three.
 
-**Cost.** The pass is one read of the file, but it is not free — a single function in this repo can pull in 8–9 files through its callers, fixtures and constants. Count that as real work; if the blast radius is wider than the change, say so before starting.
+**Cost.** One read of the file, but not free — a single function can pull 8–9 files through its callers, fixtures and constants. If the blast radius is wider than the change, say so before starting.
 
 ## 1b. Red-team the script BEFORE the first edit
 
-**The script is the ground truth. The docstring is a claim about it.** A docstring can be stale, aspirational, copied from a plan, or plain wrong — and the agent is the one most likely to be misled, because it reads the docstring first and it sounds authoritative.
+**The script is the ground truth. The docstring is a claim about it.** A docstring can be stale, aspirational, copied from a plan, or plain wrong — and the agent is most likely to be misled by it, because it reads the docstring first and it sounds authoritative.
 
-So: **before editing any script, run one red-team pass over it.** Not a proof of correctness — a hunt for the places where the code and its own documentation disagree, and the places where the code does something the documentation does not mention.
+So before editing any script, run one red-team pass over it. Not a proof of correctness — a hunt for where the code and its own documentation disagree, and where the code does something the documentation never mentions.
 
-**What the red-team pass looks at:**
+What the pass looks at:
 
-1. **Docstring vs. body.** Check every sentence of the docstring against the body. Which claims are *enforced* by the code, and which are only *stated*? A docstring that says "returns the first match" while the body returns the last match is a finding.
-2. **Comments vs. code.** Especially numeric comments ("the trần is 90 minutes"), protocol comments ("the platform returns 200"), and comments naming a specific endpoint, constant or column.
-3. **Names vs. behaviour.** A function named `_poll_until_active` that returns on the first 200, or a constant named `SUBMIT_DAILY_QUOTA` that counts something else, is a finding. Names are the cheapest place for a lie to hide.
-4. **The unreachable and the dead.** A branch that can never be taken, a parameter never read, an import never used, a function defined but never called.
-5. **The contract the caller relies on.** Return value, side effect, exception, order. Does the docstring promise the same thing?
+1. **Docstring vs. body.** Every sentence of the docstring against the body. Which claims are *enforced* by the code and which are only *stated*? A docstring that says "returns the first match" while the body returns the last is a finding.
+2. **Comments vs. code.** Especially numeric comments ("the ceiling is 90 minutes"), protocol comments ("the platform returns 200"), and comments naming a specific endpoint, constant or column.
+3. **Names vs. behaviour.** A function named `_poll_until_active` that returns on the first 200, or a constant named `SUBMIT_DAILY_QUOTA` that counts something else. Names are the cheapest place for a lie to hide.
+4. **The unreachable and the dead.** A branch that can never be taken, a parameter never read, an import never used, a function never called.
+5. **The contract the caller relies on.** Return value, side effect, exception, order — does the docstring promise the same thing?
 
-**Output of the red-team pass (in the chat, before the edit):** each finding on one line (`file:line — claim in the docstring vs. what the code does`), with one of three verdicts:
+**Output** (in chat, before the edit): each finding on one line (`file:line — claim vs. what the code does`), with one of three verdicts:
 
 - **Bug** — the code is wrong. Report it; do not fix it silently (Rule 04). If it is inside the scope of the requested edit, fix it **and say so**.
 - **Stale doc** — the code is right, the documentation lies. Fix it only if the user asked; otherwise report it.
 - **Naming drift** — neither is wrong, but the name misleads. Report it; renaming is behaviour-visible for every caller, so it needs the user's nod.
 
-**The rule that follows:** the agent must not justify an edit by pointing at a docstring. A docstring is a hypothesis; the body is the evidence. When they disagree, the body wins, and the disagreement is reported.
+**The rule that follows:** never justify an edit by pointing at a docstring. The docstring is a hypothesis; the body is the evidence. When they disagree, the body wins and the disagreement is reported.
 
-**Scope of the pass.** The script being edited and the scripts it directly depends on. Not a full audit of the repository.
+**Scope.** The script being edited and the scripts it directly depends on. Not a full audit of the repository.
 
-## 2. Contain the blast radius — do not change behaviour of other components
+## 1c. Edit the docstring in the same edit
+
+**When the edit changes behaviour, the docstring changes in the same edit — in the same tool call, before the report.**
+
+A stale docstring is not a documentation nit: it is the claim the next reader (or the next agent) will trust. The failure it causes is exactly the one Rule 03 §1b hunts for, and it is self-inflicted by the edit that made it.
+
+Trigger — update the docstring in the same edit when the change touches any of:
+
+- what the function returns, or the type of the returned value;
+- the parameters it accepts, their defaults, or their units;
+- the side effects it has (files written, cache keys, rows appended, HTTP calls);
+- the order of the operations, or the order of the output;
+- the exceptions it raises, or the conditions under which it fails;
+- a numeric threshold, a magic constant, a cutoff;
+- the name or meaning of a file, an endpoint, a column, a branch, a constant.
+
+Rules of the update:
+
+- **The docstring must describe the code as it is after the edit** — not as it was, and not as it is planned to be.
+- **Delete what became false.** A removed parameter, a renamed output, an abandoned branch: remove its mention. A docstring that lists a parameter the function no longer takes is worse than no docstring.
+- **Do not restate the code.** Keep only: the contract (what it does, what it returns, what it raises), mathematical assumptions, numerical-stability reasons, non-obvious research decisions, and citations. The body explains itself.
+- **Fix only the docstring you made stale.** A pre-existing drift elsewhere in the file is a red-team finding to report (§1b), not a licence to rewrite the file's prose.
+- **English** (Rule 01), and the same style as the docstrings already in that file.
+
+**The check before finishing:** for every symbol the edit changed, ask "is the docstring still true?". If no — the edit is not finished.
+
+**Report it:** the final report says which docstrings were updated, in one line. A docstring silently left stale is a defect the user has to find himself.
+
+## 2. Contain the blast radius
 
 An edit may change the behaviour of **the component the user named**. It may NOT change the behaviour of anything else as a side effect.
 
-**Forbidden as a side effect of an unrelated edit:**
+Forbidden as a side effect of an unrelated edit:
 
 - Renaming a public constant, function, config key or file path that other modules read.
-- Changing a default value, a threshold, a timeout, a retry count, a numeric hyperparameter.
+- Changing a default value, threshold, timeout, retry count or numeric hyperparameter.
 - Changing the order of writes, the order of reads, the format of a log line, a CSV column, a JSON key.
-- Changing a function's return type, its exception behaviour, or its side effects.
-- Removing a field, a column, a log line, a trace line that another module parses.
-- Renaming a file that an existing archive, a test fixture, or a doc path references.
+- Changing a function's return type, exception behaviour or side effects.
+- Removing a field, column, log line or trace line another module parses.
+- Renaming a file an existing archive, test fixture or doc path references.
 - "Tidying" an adjacent function because it was read on the way past.
 
-**The test:** after the edit, does any module that was NOT part of the request still behave exactly as before? If not, the edit escaped its scope — narrow it, or stop and say so in the chat.
+**The test:** after the edit, does any module that was NOT part of the request behave exactly as before? If not, the edit escaped its scope — narrow it, or stop and say so.
 
 **When a rename or removal is genuinely required**, it is not a side effect — it is the request. Then grep the whole repo for the old name, update **every** reference (code, tests, fixtures, docs, config), and say in the report which names changed.
 
 ## 3. Ask before encoding a past observation into the system
 
-**The trigger.** The agent wants to use a measurement, a log, a previous run, an archive, a diary entry, or Git history to justify or shape an edit to the system code. Example: "run 2026-11-19 shows X, so the code should do Y".
+**The trigger.** The agent wants to use a measurement, log, previous run, archive, diary entry or Git history to justify or shape an edit to the system code. Example: "run 2026-11-19 shows X, so the code should do Y".
 
-**The obligation.** STOP and ask, before making the edit. Present:
+**The obligation.** STOP and ask before making the edit. Present:
 
-- **The observation** — the concrete data, with its source (file path, run id, date, sample size).
+- **The observation** — the concrete data, with source (file path, run id, date, sample size).
 - **The inference** — what the agent believes it implies about the code.
-- **The proposed edit** — the exact change, and which files it touches.
+- **The proposed edit** — the exact change and which files it touches.
 - **The alternative** — what could be done *without* changing the system code (report it, log it, document it, add a metric, change a doc).
 
 Then **wait**. Do not bundle the edit into a turn that also does other work. Silence is not consent.
 
-**Why this is separate from scope minimalism.** A past-data-driven edit often *looks* requested — it is a genuine improvement, the evidence is real, and the change is small. That is exactly what makes it dangerous: it rewrites the system from evidence collected under different conditions, and the reader of the code later cannot tell the rule was chosen from one run rather than derived.
+**Why this is separate from scope minimalism.** A past-data-driven edit often *looks* requested — a genuine improvement, real evidence, a small change. That is exactly what makes it dangerous: it rewrites the system from evidence collected under different conditions, and a later reader cannot tell the rule was chosen from one run rather than derived.
 
-**What is NOT covered.** Using past data for:
+**Not covered.** Using past data for:
 
 - Explaining, narrating or summarising what the code does today.
 - Writing the diary (Rule 08) — the diary is the record of exactly these observations.
 - Writing or updating documentation of observed behaviour.
 - Diagnosing a bug the user already asked about, where the observation is a **direct** reading of the failing code path (not a statistical claim about behaviour).
 
-In those cases the agent proceeds and states the reasoning out loud. **The gate is on changing the system's behaviour, not on talking about the system's past.**
+**Rule 14 is stricter and comes first.** The gate above is about *changing the system's behaviour*. Rule 14 §2 is about *reading the past data at all* — cache, ledger, `results/`, diary, memory, git log — which needs the operator's explicit request. If Rule 14 does not open the source, Rule 03 §3 never gets consulted.
+
+**If the user explicitly orders a past-data-driven edit in the current conversation**, the gate is satisfied — but the agent still audits (§1) and still contains the blast radius (§2).
 
 ## 4. State the blast radius in the final report
 
@@ -100,17 +130,15 @@ If the agent changed something outside the request, it says so in the **first li
 
 ## Conflict resolution
 
-- Rule 02 (scope) and Rule 04 (science) apply as usual; this rule adds the audit, red-team and containment steps on top.
-- Rule 04 wins when the audit finds a latent scientific bug: report it and ask — do not fix it silently, and do not use the bug's presence to justify an unrelated edit.
-- Rule 09 (reference read-only) still wins: auditing reference code is allowed and encouraged; editing it is not.
-- If the user explicitly orders a past-data-driven edit in the current conversation, the gate is satisfied — but the agent still audits (§1) and still contains the blast radius (§2).
+Resolved in one place: `RULES-INDEX.md`. This rule's own boundaries: Rule 04 wins when the audit finds a latent scientific bug — report it and ask, do not fix it silently, and do not use the bug's presence to justify an unrelated edit. Rule 09 still wins: auditing reference code is allowed and encouraged, editing it is not. Rule 14 decides whether past data may be read at all; this rule decides what may be built from it once read.
 
 ## Self-check before finishing
 
 1. Did I read the whole file (and its callers) before editing it?
-2. Did I run the red-team pass (§1b) and report its findings?
-3. Did I grep for every name I changed, in every directory including tests and docs?
-4. Does any module outside the request behave differently now? If yes, did the user ask for that?
-5. If I used past data to justify the edit — did I ask first?
-6. Did I justify the edit by the code, not by a docstring?
-7. Can I write one sentence saying what changed, for the report?
+2. Did I run the red-team pass (§1b) and report the findings?
+3. Did I update the docstring of every changed symbol **in the same edit** (§1c)?
+4. Did I grep for every name I changed, in every directory including tests and docs?
+5. Does any module outside the request behave differently now? If yes, did the user ask for that?
+6. If I used past data to justify the edit — did I ask first?
+7. Did I justify the edit by the code, not by a docstring?
+8. Can I write one sentence saying what changed, for the report?

@@ -1,86 +1,85 @@
 ---
-description: Docs taxonomy by decision state, Vietnamese prose, docstrings must match current code, cross-references verified. Applies when creating, moving, splitting or editing any document under Docs/ or a README, and when a docstring is written or changed.
+description: Docs taxonomy by decision state, Vietnamese prose, docstrings must match current code, cross-references verified. Applies when creating, moving, splitting or editing any document under Docs/ or a README, and when a docstring is written or changed
 alwaysApply: false
 ---
 
-# Rule 10 — Docs: Cách viết và cách sắp xếp
+# Rule 10 — Docs: How to Write and Where to Put Them
 
-Tài liệu trong repo này là **tài sản khoa học**: nó được đọc lại khi người khác (hoặc reviewer) cố tái tạo một con số. Vì vậy tài liệu phải trả lời đúng câu hỏi, ở đúng mức chắc chắn, và không được mô tả một thứ không tồn tại.
+Docs in this repo are **scientific assets**: someone else (or a reviewer) re-reads them to reproduce a number. So a document must answer the right question, at the right confidence level, and must not describe something that does not exist.
 
-## 1. Cấu trúc `Docs/`
+## 1. The `Docs/` tree
 
 ```
 Docs/
-├── README.md # index: mỗi file nằm ở đâu, nội dung gì
-├── platform/ # sự thật về BRAIN (ngoài dự án)
-├── system/ # cách hệ thống này đang chạy
+├── README.md          # index: what file lives where, what it contains
+├── platform/          # facts about BRAIN (outside this project)
+├── system/            # how THIS system runs
 └── research/
-    ├── methodology/ # cách làm đã chốt, lặp lại được
-    ├── results/ # số đo thật, có con số + ngày đo
-    └── concept/ # chưa chốt: ý tưởng, đề xuất, câu hỏi mở
+    ├── methodology/   # settled method, reproducible
+    ├── results/       # real measurements, with a number and a measurement date
+    └── concept/       # not settled: ideas, proposals, open questions
 ```
 
-Không tạo thư mục mới ngoài cây này mà không hỏi. Khi một loại tài liệu mới thật sự cần, đề xuất nơi đặt và lý do — **đừng tự mở nhánh mới**.
+Do not create a directory outside this tree without asking. When a genuinely new kind of document is needed, propose where it goes and why — **do not open a new branch yourself**.
 
-## 2. Vào thư mục nào? Quyết định bằng **mức chắc chắn**, không bằng chủ đề
+## 2. Which folder? Decide by **certainty level**, not by topic
 
-Đây là quy tắc quan trọng nhất của rule này. Cùng một chủ đề có thể rơi vào ba thư mục khác nhau:
+The most important rule in this file. The same topic can belong to three different folders:
 
-| Nội dung | Điểm phân biệt | Thư mục |
+| Content | Distinguishing feature | Folder |
 |---|---|---|
-| Đã đo, có con số và ngày đo | quan sát được, lặp lại được | `research/results/` |
-| Cách làm đã chốt | ai đọc cũng chạy lại ra cùng kết quả | `research/methodology/` |
-| Còn đang suy nghĩ | chưa có đo | `research/concept/` |
-| Mô tả BRAIN (API, operator, catalog) | không mô tả dự án | `platform/` |
-| Mô tả dự án lúc này | mô tả code đang chạy | `system/` |
+| Measured, with a number and a measurement date | observable, repeatable | `research/results/` |
+| Method already settled | anyone re-running it gets the same result | `research/methodology/` |
+| Still being thought through | not measured yet | `research/concept/` |
+| Describes BRAIN (API, operator, catalog) | does not describe this project | `platform/` |
+| Describes this project as it is now | describes the running code | `system/` |
 
-**Ví dụ phân loại:** "tỉ lệ lỗi HTTP 429 khi simulate" thuộc `platform/` nếu nói về hành vi của API; "khoảng trống giữa HTTP 200 và kết quả thật trong notify" thuộc `research/results/`; "đề xuất thêm retry theo jitter" thuộc `research/concept/`.
+**Example:** "HTTP 429 error rate when simulating" → `platform/` if it describes API behaviour; "the gap between HTTP 200 and a real result in notify" → `research/results/`; "proposal: retry with jitter" → `research/concept/`.
 
-## 3. Không trộn. Tách.
+## 3. Do not mix. Split.
 
-Một tài liệu vừa có phần đã chốt vừa có phần chưa chốt thì **tách thành hai file**, mỗi file một mức chắc chắn. Không dùng tiền tố "DRAFT/TODO" để đánh dấu trong cùng file — người đọc vẫn phải đoán phần nào được phép cite.
+A document holding both settled and unsettled material is **split into two files**, one certainty level each. Do not mark sections with "DRAFT/TODO" prefixes inside one file — the reader still has to guess which part may be cited.
 
-Khi tách: giữ mục lục ở đầu mỗi file với đường dẫn tới các file anh em; dùng đường dẫn tương đối; kiểm tra lại toàn bộ link sau khi di chuyển.
+When splitting: keep a table of contents at the top of each file with relative paths to its siblings; re-check every link after the move.
 
-## 4. Cách viết một tài liệu
+## 4. How to write a document
 
-- **Prose tiếng Việt.** Giữ thuật ngữ kỹ thuật bằng English khi đó là từ chuẩn của ngành (`walk-forward`, `leakage`, `sharpe`, `fold`, `endpoint`, `scope`). Xem Rule 01.
-- **Identifier trong code giữ English**, kể cả khi việc diễn giải là tiếng Việt: `` `SUBMIT_SLOTS` ``, `` `potential_branch()` ``.
-- **Docstring trong code giữ English** (Rule 01). Đây là ranh giới rõ ràng giữa tài liệu (`Docs/`, tiếng Việt) và mã nguồn (English).
-- **Nêu nguồn của mọi con số**: ngày đo, số mẫu, điều kiện chạy. Một con số không có ngày đo là một ý kiến.
-- **Mọi magic number cần một câu giải thích** — trích nguồn (paper, docs của platform) hoặc ghi rõ là lựa chọn của dự án.
-- **Ví dụ phải chạy được.** Ví dụ sai còn tệ hơn không có ví dụ.
-- **Không lặp lại nội dung của file khác.** Dùng link tới file gốc; trích một câu để dẫn nhẹ là được.
-- **Tiêu đề file**: `kebab-case.md` cho file mới. File đang có tên khác (`Login.md`, `Brain-Instruction-Code.md`) giữ nguyên — đổi tên là thay đổi đường dẫn mà file khác trỏ tới (Rule 03 §2).
-- File mới → **cập nhật `Docs/README.md`** trong cùng lần đó. Index không có mục mới là tài liệu đã bị quên.
+- **Vietnamese prose.** Keep technical terms in English where they are the field's standard term (`walk-forward`, `leakage`, `sharpe`, `fold`, `endpoint`, `scope`). See Rule 01.
+- **Code identifiers stay English**, even where the prose is Vietnamese: `` `SUBMIT_SLOTS` ``, `` `potential_branch()` ``.
+- **Docstrings in code stay English** (Rule 01). That is the clear boundary between documents (`Docs/`, Vietnamese) and source (English).
+- **Cite the source of every number**: measurement date, sample size, run conditions. A number without a measurement date is an opinion.
+- **Every magic number needs one sentence of explanation** — a source (paper, platform docs) or an explicit statement that it is a project choice.
+- **Examples must run.** A wrong example is worse than no example.
+- **Do not repeat another file's content.** Link to the source file; quoting one sentence to lead is enough.
+- **File names**: `kebab-case.md` for new files. Existing files with other names (`Login.md`, `Brain-Instruction-Code.md`) keep them — renaming is a path change other files point at (Rule 03 §2).
+- New file → **update `Docs/README.md`** in the same pass. An index with no entry is a forgotten document.
 
-## 5. Docstring là tài liệu
+## 5. A docstring is a document
 
-Docstring nằm trong repo nên chịu cùng luật với `Docs/`, với một quy tắc bổ sung: **docstring phải khớp với code đang chạy**.
+Docstrings live in the repo, so they obey the same rules as `Docs/`, with one extra rule: **the docstring must match the code that is running**.
 
-- Docstring là **giả thuyết** về code, không phải bằng chứng. Khi chúng lệch nhau, code thắng và sự lệch đó phải được báo (Rule 03 §1b).
-- **Sau mỗi lần đổi API contract** (đổi endpoint, đổi tên file output, đổi tên hằng số, đổi tên nhánh): quét lại docstring của các file liên quan và xoá mọi tham chiếu tới thứ đã bị xoá.
-- Docstring không kể lại code. Chỉ giữ: giả định toán học, lý do ổn định số, quyết định research không hiển nhiên, và trích dẫn nguồn.
+- A docstring is a **hypothesis** about the code, not evidence. When they disagree, the code wins and the drift is reported (Rule 03 §1b).
+- **After every API-contract change** (endpoint, output file name, constant name, branch): re-scan the docstrings of the affected files and delete every reference to what was removed.
+- A docstring does not retell the code. Keep only: mathematical assumptions, numerical-stability reasons, non-obvious research decisions, and citations.
+- **When an edit changes behaviour, update the docstring in the same edit** (Rule 03 §1c) — same tool call, before the report.
 
-## 6. Kiểm tra trước khi kết thúc
+## 6. Check before finishing
 
-Sau khi viết, di chuyển, tách, hoặc sửa tài liệu:
+After writing, moving, splitting or editing a document:
 
-1. **Mọi relative link còn sống.** Duyệt link trong `Docs/` và `README.md`; 0 broken.
-2. **Mọi cross-reference theo section (`§`, "mục 3.2") còn trỏ đúng.** Tách/renumber làm số mục dịch — phải sửa các trích dẫn bị dịch.
-3. **Mọi tên endpoint / file / hằng số / nhánh nhắc trong tài liệu còn tồn tại trong code.** Grep từng cái.
-4. **`Docs/README.md` khớp với cây file thật.**
-5. Nếu tài liệu nằm trong `research/methodology/` hoặc `research/results/`: nó phải **cite được** — mọi câu khẳng định phải truy được về một đo đạc hoặc một quyết định đã ghi.
+1. **Every relative link is alive.** Sweep the links in `Docs/` and `README.md`; 0 broken.
+2. **Every cross-reference by section (`§`, "mục 3.2") still points correctly.** A split or renumber shifts section numbers — fix the shifted citations.
+3. **Every endpoint / file / constant / branch named in the document still exists in the code.** Grep each one.
+4. **`Docs/README.md` matches the real file tree.**
+5. If the document sits in `research/methodology/` or `research/results/`: it must be **citable** — every claim traceable to a measurement or a recorded decision.
 
-## 7. Điều tài liệu này không cho phép
+## 7. What this rule does NOT allow
 
-- Tài liệu mô tả tính năng **chưa tồn tại** mà không nói rõ là đề xuất. Đề xuất thuộc `research/concept/`.
-- Con số từ một run cũ được trình bày như con số hiện tại — phải kèm ngày đo, và phải kiểm lại bằng code trước khi tin (Rule 05 §1).
-- "Đã sửa xong" trong tài liệu mà code chưa sửa.
-- Tài liệu lặp lại thứ đã có trong docstring, và docstring lặp lại thứ đã có trong tài liệu — **một nguồn duy nhất**.
+- A document describing a feature that **does not exist** without saying it is a proposal. Proposals belong in `research/concept/`.
+- A number from an old run presented as the current one — it needs a measurement date, and it must be re-verified against the code first (Rule 05 §1).
+- "Fixed" in the document while the code is not fixed.
+- The document repeating what a docstring already says, and the docstring repeating what the document says — **one source**.
 
 ## 8. Conflict
 
-- Rule 04 quyết định **mức chất lượng khoa học**; rule này quyết định **hình dạng và vị trí**. Rule 04 thắng về nội dung.
-- Rule 02 (chỉ làm cái được yêu cầu) thắng về phạm vi: viết lại `Docs/` khi không được yêu cầu là vi phạm Rule 02.
-- Rule 03 (audit before edit) thắng về **cách** sửa: đọc hết file trước khi di chuyển, grep mọi đường dẫn bị ảnh hưởng.
+Conflicts are resolved in one place: `RULES-INDEX.md`. This rule's own boundaries: Rule 04 decides the **scientific quality**; this rule decides **shape and location**, and Rule 04 wins on content. Rule 02 wins on scope. Rule 03 wins on **how** the edit is done.

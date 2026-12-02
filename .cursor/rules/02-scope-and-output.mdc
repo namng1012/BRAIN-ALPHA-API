@@ -1,99 +1,85 @@
 ---
-description: Scope and output style — do exactly what was asked, minimal abstraction, short dense replies. Governs what work gets done and how it is reported. Plain-language explanations are in Rule 13.
+description: Scope and output style — do exactly what was asked, no over-engineering, short dense replies, plain `print`/`try` allowed only in main.py
 alwaysApply: true
 ---
 
 # Rule 02 — Scope and Output Style
 
-This rule decides **what work gets done** and **how the reply reads**. It merges the old rules `03-code-quality`, `07-output-format`, `12-do-only-what-asked` and `15-no-yapping`.
-
-**Precedence:** for chat-response prose this rule outranks every other scope rule. For code edits, "do only what was asked" and Rule 03 (edit discipline) apply together — the edit stays inside the scope *and* inside the blast radius. For scientific content, Rule 04 wins.
+**Precedence:** decides what work gets done and how the reply reads. Rule 04 wins on scientific content; Rule 03 governs *how* the edit is done.
 
 ## Core principle
 
 **Do exactly what the user asked. Nothing more.**
 
-If the user says "load BTC", return BTC. Do not also: validate the file, compute statistics, send a webhook, update a database, log to a file, print a summary table, or write tests. Those would be expansions of scope.
+If the user says "load BTC", return BTC. Do not also validate the file, compute statistics, send a webhook, update a database, log it, print a summary table, or write tests.
 
 If unsure whether to add something, **don't**.
 
-## What over-engineering looks like
+## Over-engineering — stop and reconsider
 
-Stop and reconsider if you catch yourself doing any of these:
+- **Helper for code used once.** Inline it.
+- **One logical task split across several functions.** One function per task is fine; one per step is fragmentation.
+- **New file when the code fits an existing one.**
+- **Configuration knobs nobody asked for.** Hard-code the value; the user can edit a constant.
+- **Error handling for cases that cannot happen.** Validate only at system boundaries: user input, file I/O, network, external APIs.
+- **Type hints, docstrings or comments restating the obvious.** The code is the documentation.
+- **Custom wrapper around a library call** that one line would do.
+- **"Future-proof" abstractions** (base classes, factories, DI) for code with one user.
+- **CLI parser, config file or env loader** when the user can edit a constant.
+- **Re-organising files the user did not name.**
+- **`print("done")` at the end of a script.**
 
-- **Adding helpers for code used once.** Inline it.
-- **Splitting one logical task across multiple functions.** One function per task is fine; one function per step inside a task is fragmentation.
-- **Creating a new file when the code fits in an existing one.**
-- **Adding configuration knobs nobody asked for.** Hard-code the values; the user can change them later if needed.
-- **Adding error handling for cases that cannot occur.** Trust internal code and framework guarantees. Only validate at system boundaries: user input, file I/O, network, external APIs.
-- **Adding type hints, docstrings, or comments that restate the obvious.** The code is the documentation.
-- **Wrapping a library call in a custom abstraction** when one line of that library would do.
-- **Writing "future-proof" abstractions** (abstract base classes, factories, dependency injection) for code that has one user.
-- **Adding a CLI parser, config file, or environment-variable loader** when the user can edit a constant.
-- **Re-organising files the user didn't ask to touch.**
-- **Adding a `print("done")` at the end of a script.** Routine, no paper impact.
+## Readable and easy to edit
 
-## What "readable and easy to edit" looks like
+The user must open the file, find the part they care about in seconds, and change it without tracing three layers of indirection.
 
-The user must be able to open a file, find the part they care about in seconds, and change it without tracing through three layers of indirection.
-
-- **Flat beats nested.** Two-level deep is usually fine. Three-level deep is usually a smell.
-- **Top-to-bottom reads top-to-bottom.**
-- **Names describe the value, not the type.** `rows` not `rows_list`; `price` not `price_float`.
-- **Constants live where they are used.** Move them up only if referenced in 3+ places.
-- **Comments say why, never what.**
-- **No "while we're here" edits.** Touch only the file(s) the user named.
+- Flat beats nested; three levels deep is a smell.
+- Top-to-bottom reads top-to-bottom.
+- Names describe the value, not the type: `rows`, not `rows_list`.
+- Constants live where they are used; move up only if used in 3+ places.
+- Comments say *why*, never *what*.
+- No "while we're here" edits. Touch only the files the user named.
 
 ## Quality bar for code you write
 
-- One function = one clear responsibility. Prefer `def` for procedural steps; `class` only for stateful components.
-- Use meaningful names that map to the paper's mathematical notation.
-- Inputs and outputs should be predictable from the signature.
-- Do not add docstrings, comments, or type annotations to code you did not change. Keep comments only for mathematical assumptions, numerical-stability reasons, non-obvious research decisions.
-- Verify the solution against the actual research requirements, not just the tests. Confirm changes preserve numerical behaviour when working near existing experiments.
+- One function = one clear responsibility. `def` for procedural steps, `class` only for stateful components.
+- Names map to the paper's notation.
+- Inputs and outputs predictable from the signature.
+- Do not add docstrings, comments or type annotations to code you did not change. Keep comments only for mathematical assumptions, numerical-stability reasons and non-obvious research decisions.
+- Verify against the actual research requirement, not only the tests. Confirm numerical behaviour is preserved when working near existing experiments.
 
 ## Writing the reply
 
 **Short. Dense. Complete.** One sentence per fact.
 
-Forbidden:
-
-- Padding — restating the question, reassurance filler, closing pleasantries, self-narration ("Let me start by reading…"), echoing the user back.
-- Yapping — explaining what you are about to do before doing it; listing 5 alternatives when 1 will do; repeating one idea three ways; explaining what a function does when the code speaks for itself.
-- Verbose status reporting — "Step 1/3 done"; repeating a summary table the user can already read; reporting intermediate tool results with no decision value.
-
-Length guideline:
+Forbidden: padding (restating the question, reassurance, self-narration, echoing the user back); yapping (announcing what you are about to do, listing five alternatives when one does, repeating one idea three ways, explaining what the code already says plainly); verbose status reporting ("Step 1/3 done", repeating a table the user can read, reporting tool output with no decision value).
 
 | Task | Length |
 |---|---|
 | Simple question | ≤ 1 sentence |
 | Single-file edit | 3–5 lines |
-| Explanation the user genuinely needs | 5–15 lines |
+| Explanation genuinely needed | 5–15 lines |
 | Non-trivial multi-file edit | plan + progress + final report |
 
-**More than 20 lines of prose means you are padding.** Cut.
+**More than 20 lines of prose is padding. Cut.**
 
-Not forbidden: explaining a non-obvious decision the user cannot reverse-engineer from the diff; surfacing a trade-off the user must choose between (then use `AskQuestion`); quoting a code reference the user can click into; the final Changed / Untouched / Open checklist (3–5 bullets max).
+Allowed: a non-obvious decision the user cannot reverse-engineer from the diff; a trade-off the user must choose (then `AskQuestion`); a clickable code reference; the final Changed / Untouched / Open checklist (3–5 bullets).
 
-Before sending, ask: (1) did the user already see this in tool output? (2) can this sentence go without losing information? (3) am I explaining instead of doing? (4) is the length proportional to the question? (5) is any term in the answer one the user may not know — if so, Rule 13 defines it once, in plain Vietnamese.
-
-## Plain language
-
-Rule 13 decides *how plainly* a concept is explained; this rule decides *whether* and *how long*. The two reinforce each other: a plain-language definition **replaces** the jargon it explains rather than being added in front of it, so it never turns into padding. See Rule 13.
+Before sending: did the user already see this in tool output? can the sentence go without losing information? am I explaining instead of doing? is the length proportional? is any term one the user may not know (Rule 13 defines it once).
 
 ## Reporting code changes
 
-After a non-trivial edit, the reply ends with: what changed and where; what was removed (only if something was removed); confirmation that scientific behaviour is preserved; potential scientific issues (only if they exist).
+End a non-trivial edit with: what changed and where; what was removed (only if something was removed); confirmation that scientific behaviour is preserved; potential scientific issues (only if they exist).
 
 ## Self-check before finishing
 
 1. Did I write code the user did not ask for?
-2. Could I delete any function, class, file, or comment I added without the user noticing?
+2. Could I delete any function, class, file or comment I added without the user noticing?
 3. Is there a layer of indirection that exists only because I wanted to be "clean"?
 4. Did I touch files outside the scope of the request?
 
-If any answer is *yes*, remove that work before reporting back.
+Any *yes* → remove that work before reporting back.
 
 ## Exception: pipeline changes go in main()
 
-When the user asks to add, remove, or modify anything in `main.py`, wire it into `main()` directly. `main()` is the single entry point of the pipeline — do not introduce a separate runner, dispatcher, CLI wrapper, or orchestration layer to host the change.
+When the user asks to add, remove or modify anything in `main.py`, wire it into `main()` directly. `main()` is the single entry point — do not introduce a runner, dispatcher, CLI wrapper or orchestration layer to host the change.
