@@ -1,5 +1,5 @@
 ---
-description: Reference folders are read-only and excluded from analysis tooling (ACE_API__Gold_/); git writes need an explicit user request
+description: Reference folders are read-only and excluded from analysis tooling (ACE_API__Gold_/); the agent commits its own edit, other git writes need an explicit user request
 alwaysApply: false
 ---
 
@@ -47,21 +47,23 @@ Do **not** fix them. Report them in chat or in `Diary/methodology.md` with the t
 
 Auditing reference code is permitted and encouraged: it is how the platform's API contract is learned. Only *editing* is forbidden. A claim about how the platform behaves, read from the reference implementation, is evidence about the platform — it may be used directly (Rule 05 §1).
 
-## 2. Git — no writes without an explicit request
+## 2. Git — the agent's own edit may be committed; everything else needs an explicit request
 
-The agent may READ the repository freely. It may not WRITE to it — the git history and the working tree belong to the user.
+The agent may READ the repository freely.
 
-**Read-only, always allowed:** `git status`, `git diff`, `git log`, `git show`, `git blame`, `git ls-files`.
+**Always allowed:** `git status`, `git diff`, `git log`, `git show`, `git blame`, `git ls-files`.
 
-**Requires an explicit request naming the operation:** `git commit`, `add`, `rm`, `mv`, `restore`, `checkout -- <path>`, `reset`, `revert`, `push`, `pull`, `fetch`, `clone`, `branch`, `merge`, `rebase`, `cherry-pick`, `stash`, `tag`, `gc`, `clean`, `config`, `init`, `remote add/set-url`.
+**Authorised by Rule 15 §2 — no separate instruction needed:** `git add` of the files the agent edited, and `git commit` of those files. This is the standing authorisation that replaces the old "no writes without an explicit request" for the agent's own work.
 
-**Why.** A commit is a claim about what a run produced; making that claim is the user's call. Silent commits destroy the user's ability to review a diff before it is sealed.
+**Still requires an explicit request naming the operation:** `push`, `pull`, `fetch`, `clone`, `remote add/set-url`, `branch`, `merge`, `rebase`, `cherry-pick`, `stash`, `tag`, `gc`, `clean`, `config`, `init`, `reset`, `revert`, `checkout -- <path>`, `git rm` / `git mv` of a file the operator did not touch, and rewriting history (`commit --amend`, `reset --hard` on a pushed commit).
+
+**Why.** A commit of the agent's own edit is part of finishing the work — the operator does not have to ask for it twice. But `push`, `reset` and `merge` change the repository beyond the edit: they publish, rewrite or graft history, and that stays the operator's call.
 
 **When the user asks for a commit,** report the message used and the hash. Do exactly that operation, nothing more (no extra `--amend`, no extra `push`).
 
 **Exception.** The user's own tooling (IDE, pre-commit hook, CI script) performs the commit — not the agent's action.
 
-**Note.** The agent DOES edit files and DOES report that files are modified. It stops there. Leaving the working tree dirty is the correct default state.
+**Note.** The agent DOES edit files, DOES report that files are modified, and DOES commit its own edit (Rule 15 §2). It stops there. Pushing, merging and rewriting history are the operator's call.
 
 ## 3. Git history as design input
 

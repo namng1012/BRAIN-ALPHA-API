@@ -28,6 +28,8 @@ alwaysApply: true
 
 Non-trivial task: state the objective → inspect the relevant files → identify dependencies and side effects → brief plan → then modify code. Simple task: act directly.
 
+**The plan is for the agent, not for the chat.** The operator asked for the work, not for a document about the work: the plan is written down as one line of intent, executed, and not narrated. A request that names the file, the value or the command does not get a plan in the reply (Rule 15 §1).
+
 ## 3. Default to action
 
 When the user asks for a change, make the change. "Change this" means implement it, not describe it. Do not stop at suggestions unless the user explicitly asks for recommendations only.

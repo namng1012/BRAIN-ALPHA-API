@@ -15,11 +15,12 @@ The single precedence table for `.cursor/rules/`. Every rule file points back he
 | 7 | **Docs** | `10-docs.mdc` | Where a doc lives, how it is written, docstring↔code agreement. |
 | 8 | **Edit discipline** | `03-edit-discipline.mdc` | Read+grep before edit, red-team the docstring, update it in the same edit, contain the blast radius. |
 | 9 | **Investigation & cost** | `05-investigate.mdc` | Read before answering, ground claims in code, detect the spiral. |
-| 10 | **Reference & Git** | `09-docs-reference-git.mdc` | Reference folders read-only; git writes need an explicit request. |
+| 10 | **Reference & Git** | `09-docs-reference-git.mdc` | Reference folders read-only; git writes need an explicit request — except the agent's own commit (Rule 15). |
 | 11 | **Diary** | `08-diary.mdc` | When a research-log entry is written. |
 | 12 | **Tooling** | `12-tooling-uv.mdc` | uv only; `uv.lock` is the source of truth. |
+| 13 | **Direct execution** | `15-direct-execution.mdc` | Obey the command; analyse only when asked; commit the edit when done. |
 
-Domain rules always apply: `01` language, `02` scope, `03` edit discipline, `05` investigation, `06` memory, `07` safety, `08` diary, `13` plain language, `14` data provenance. They rarely collide, so they sit outside the ranking.
+Domain rules always apply: `01` language, `02` scope, `03` edit discipline, `05` investigation, `06` memory, `07` safety, `08` diary, `13` plain language, `14` data provenance, `15` direct execution. They rarely collide, so they sit outside the ranking.
 
 ## The single gate for asking the user
 
@@ -27,6 +28,8 @@ The agent asks **only** in these two situations (Rule 05 §5):
 
 1. **Grounding gate** — about to change the system's behaviour from a *single* past observation (Rule 03 §3).
 2. **Decision gate** — 2+ materially different, defensible ways to do the requested work, with no clear default.
+
+**Exception.** Rule 15 §1 removes the third source of questions: a request that already contains its answer is not a decision gate. If the operator named the file, the value, the knob or the command, there is nothing left to ask.
 
 Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete options. A question the agent could answer itself is friction; the user's time is the scarce resource.
 
@@ -48,6 +51,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 12 | `12-tooling-uv.mdc` | on commands | uv replaces pip; always `uv run`; `uv.lock` committed |
 | 13 | `13-plain-language.mdc` | always | Explain a concept once in plain Vietnamese when the vocabulary would be opaque |
 | 14 | `14-no-unrequested-history.mdc` | always | Cache / log / ledger / history only on explicit request; every answer says where its data came from |
+| 15 | `15-direct-execution.mdc` | always | Obey the command; no unsolicited analysis; commit the agent's own edit right after it is done |
 
 `Scope` is the **current frontmatter**. `always` = injected every turn; the others are "Apply Intelligently" (`alwaysApply: false` + a `description`), pulled in when the description matches the task.
 
@@ -58,7 +62,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 
 ## Token cost of the always-applied set
 
-Fourteen rule files exist; **nine carry `alwaysApply: true`** (`11-main-py-style` is glob-scoped to `main.py`; `04`, `09`, `10`, `12` are "Apply Intelligently"). The always-resident text is **~62,700 bytes ≈ 15,680 tokens**.
+Fourteen rule files exist; **ten carry `alwaysApply: true`** (`11-main-py-style` is glob-scoped to `main.py`; `04`, `09`, `10`, `12` are "Apply Intelligently"). The always-resident text is **~67,700 bytes ≈ 16,930 tokens**.
 
 | Rule | Bytes | When it must be resident |
 |---|---:|---|
@@ -71,13 +75,14 @@ Fourteen rule files exist; **nine carry `alwaysApply: true`** (`11-main-py-style
 | `08-diary` | 6,102 | always — session-end logging must never be forgotten |
 | `13-plain-language` | 6,120 | always — a finding the manager cannot read is a finding not delivered |
 | `14-no-unrequested-history` | 7,378 | always — provenance of the data behind every answer |
+| `15-direct-execution` | 5,000 | always — obey the command; commit the edit |
 | `04-science` | 4,702 | only when touching math, numerics or protocol |
 | `09-docs-reference-git` | 4,124 | only near the reference folders or a git write |
 | `10-docs` | 6,026 | only when writing or moving a doc |
 | `11-main-py-style` | 5,257 | only when editing `main.py` |
 | `12-tooling-uv` | 2,443 | only when running commands |
 
-**Why nine.** The resident set is the rules whose absence would silently break a guarantee: the edit gate, the investigation behaviour, the exception policy, the diary trigger, the language of the reply, and the provenance of the data behind an answer. The risk of demotion is that a rule the agent forgets to pull in is a rule that does not apply; the mitigation is the description, because the description is what the agent matches against.
+**Why ten.** The resident set is the rules whose absence would silently break a guarantee: the edit gate, the investigation behaviour, the exception policy, the diary trigger, the language of the reply, the provenance of the data behind an answer, and the operator's speed. The risk of demotion is that a rule the agent forgets to pull in is a rule that does not apply; the mitigation is the description, because the description is what the agent matches against.
 
 ## How the set fits together
 
@@ -123,6 +128,9 @@ If the question is still open after that, the agent **names the conflict and ask
 | 13 ↔ 02 | 02 caps reply length; 13 adds definitions | 13 **refines** 02: 02 decides *whether* to explain and caps the answer at 20 lines of prose. A definition replaces jargon rather than being appended to it; the least load-bearing definitions are dropped first if the reply would grow too long. Two exemptions keep it from becoming padding. |
 | 13 ↔ 04 | Simplifying the wording vs preserving the number | 04 wins on content. A definition never alters a formula, a number or a caveat that changes a reported result. |
 | 13 ↔ 05 | Explaining terms vs the spiral | 05 §5 still governs scope. Explaining a term the user asked about is in scope; explaining the whole codebase is a spiral. |
+| 15 ↔ 03 | "Read before you edit" vs "act, do not analyse" | **The read is not analysis.** 03 §1's minimal read (the touched function + its caller) is part of the edit. 03 §1b's full red-team pass is opt-in — it applies when the task is an investigation, not to a mechanical change. |
+| 15 ↔ 09 §2 | Git writes need an explicit request | 09 §2 was narrowed: the agent's own `add` + `commit` is authorised by 15 §2; `push` / `reset` / `merge` / history rewriting still need an instruction. |
+| 15 ↔ 05 §5 | The decision gate vs a request that answers itself | 15 §1 removes the gate when the operator named the file, the value or the command. The gate stays for a genuinely forked choice (2+ defensible ways, no default). |
 
 ## Rules are hypotheses too
 
@@ -141,5 +149,6 @@ This rule set is written for two readers: the **agent** that executes, and the *
 | **08** | The **research record**. The diary captures what a later session needs, without polluting every turn. | Entries appear at session end and are flagged when they score ≥6. |
 | **13** | The manager's **comprehension**. A correct finding the manager cannot read is a finding not delivered. | Definitions appear inline, once, next to the term they explain. |
 | **14** | The manager's **intent**. The answer comes from the request in front of it, not from what the machine happened to remember. | Every answer can say where its data came from, when it was measured, and who asked for it. |
+| **15** | The manager's **time**. The command is executed, not debated; the edit is committed, not left hanging. | Every reply ends with the commit hash; no plan slides unless analysis was requested. |
 
-**The one-line summary of the whole set:** the agent does the work that was asked, reads the code rather than the documentation of the code, keeps the docstring in step with the code it documents, changes only what was asked to change, says when it is going beyond, never touches git or the research record without being told to, and never lets old data answer a question the manager did not ask.
+**The one-line summary of the whole set:** the agent does the work that was asked, obeys the command instead of debating it, reads the code rather than the documentation of the code, keeps the docstring in step with the code it documents, changes only what was asked to change, commits its own edit when it is done, says when it is going beyond, never pushes or rewrites history without being told to, and never lets old data answer a question the manager did not ask.

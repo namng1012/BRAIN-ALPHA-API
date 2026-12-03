@@ -24,6 +24,8 @@ Before the first `StrReplace` / `Write` on a script:
 
 ## 1b. Red-team the script BEFORE the first edit
 
+**Opt-in.** This pass runs when the task *is* an investigation — the operator asked for an audit, a review, a red-team or a "rà soát". For a mechanical edit (a constant, a rename, a knob, a bug fix with a known shape) the agent reads what it touches, edits it, verifies it and reports: no audit trail is produced for a change that needed none (Rule 15 §1).
+
 **The script is the ground truth. The docstring is a claim about it.** A docstring can be stale, aspirational, copied from a plan, or plain wrong — and the agent is most likely to be misled by it, because it reads the docstring first and it sounds authoritative.
 
 So before editing any script, run one red-team pass over it. Not a proof of correctness — a hunt for where the code and its own documentation disagree, and where the code does something the documentation never mentions.
@@ -37,7 +39,6 @@ What the pass looks at:
 5. **The contract the caller relies on.** Return value, side effect, exception, order — does the docstring promise the same thing?
 
 **Output** (in chat, before the edit): each finding on one line (`file:line — claim vs. what the code does`), with one of three verdicts:
-
 - **Bug** — the code is wrong. Report it; do not fix it silently (Rule 04). If it is inside the scope of the requested edit, fix it **and say so**.
 - **Stale doc** — the code is right, the documentation lies. Fix it only if the user asked; otherwise report it.
 - **Naming drift** — neither is wrong, but the name misleads. Report it; renaming is behaviour-visible for every caller, so it needs the user's nod.
