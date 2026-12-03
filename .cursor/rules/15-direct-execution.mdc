@@ -40,6 +40,8 @@ Every edit the agent makes is committed before the reply that reports it.
 - `git add` of the files the agent changed, plus the files that belong to the same change (new files it created, tests it wrote for it).
 - `git commit` with a message that says what changed and why, in one imperative line — the same language the diff speaks.
 
+**Exception — the rule set is committed on its own.** When the edit *is* a rule file (`.cursor/rules/`), the commit contains the rule files and nothing else. The operator reads and curates the rules before they travel with the code; folding a run's source changes into the same commit as a rule change makes the two impossible to review apart.
+
 **What still needs an explicit instruction** (unchanged from Rule 09 §2):
 
 - `push`, `pull`, `fetch`, `remote`, `branch`, `merge`, `rebase`, `cherry-pick`, `reset`, `revert`, `stash`, `tag`, `clean`, `config`, `init`, `gc`;
@@ -49,6 +51,8 @@ Every edit the agent makes is committed before the reply that reports it.
 These are not "git writes the agent makes while finishing the task" — they change the repository beyond the edit. The commit is authorised; the rest is not.
 
 **The message must not claim more than the diff shows.** No "verified online", no "all tests pass" unless they were run in this session, no run id that was not produced by this session.
+
+**There is no automatic commit.** Nothing in this repository commits by itself — no hook, no watcher, no background process. `git status` before and after a session is the operator's own check. The commit in this rule is an action the agent performs with its own hands, on the files it edited, and it is reported in the reply with its hash.
 
 **Report:** the commit hash and the message, in one line.
 

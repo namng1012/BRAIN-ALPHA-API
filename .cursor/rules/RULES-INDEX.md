@@ -51,7 +51,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 12 | `12-tooling-uv.mdc` | on commands | uv replaces pip; always `uv run`; `uv.lock` committed |
 | 13 | `13-plain-language.mdc` | always | Explain a concept once in plain Vietnamese when the vocabulary would be opaque |
 | 14 | `14-no-unrequested-history.mdc` | always | Cache / log / ledger / history only on explicit request; every answer says where its data came from |
-| 15 | `15-direct-execution.mdc` | always | Obey the command; no unsolicited analysis; commit the agent's own edit right after it is done |
+| 15 | `15-direct-execution.mdc` | always | Obey the command; no unsolicited analysis; commit the agent's own edit right after it is done; a rule change is committed alone |
 
 `Scope` is the **current frontmatter**. `always` = injected every turn; the others are "Apply Intelligently" (`alwaysApply: false` + a `description`), pulled in when the description matches the task.
 
@@ -149,6 +149,6 @@ This rule set is written for two readers: the **agent** that executes, and the *
 | **08** | The **research record**. The diary captures what a later session needs, without polluting every turn. | Entries appear at session end and are flagged when they score ≥6. |
 | **13** | The manager's **comprehension**. A correct finding the manager cannot read is a finding not delivered. | Definitions appear inline, once, next to the term they explain. |
 | **14** | The manager's **intent**. The answer comes from the request in front of it, not from what the machine happened to remember. | Every answer can say where its data came from, when it was measured, and who asked for it. |
-| **15** | The manager's **time**. The command is executed, not debated; the edit is committed, not left hanging. | Every reply ends with the commit hash; no plan slides unless analysis was requested. |
+| **15** | The manager's **time**. The command is executed, not debated; the edit is committed, not left hanging. | Every reply ends with the commit hash; no plan slides unless analysis was requested; a rule change is committed on its own. |
 
 **The one-line summary of the whole set:** the agent does the work that was asked, obeys the command instead of debating it, reads the code rather than the documentation of the code, keeps the docstring in step with the code it documents, changes only what was asked to change, commits its own edit when it is done, says when it is going beyond, never pushes or rewrites history without being told to, and never lets old data answer a question the manager did not ask.

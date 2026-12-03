@@ -53,7 +53,7 @@ The agent may READ the repository freely.
 
 **Always allowed:** `git status`, `git diff`, `git log`, `git show`, `git blame`, `git ls-files`.
 
-**Authorised by Rule 15 §2 — no separate instruction needed:** `git add` of the files the agent edited, and `git commit` of those files. This is the standing authorisation that replaces the old "no writes without an explicit request" for the agent's own work.
+**Authorised by Rule 15 §2 — no separate instruction needed:** `git add` of the files the agent edited, and `git commit` of those files. This is the standing authorisation that replaces the old "no writes without an explicit request" for the agent's own work. A commit of a rule change carries the rule files and nothing else.
 
 **Still requires an explicit request naming the operation:** `push`, `pull`, `fetch`, `clone`, `remote add/set-url`, `branch`, `merge`, `rebase`, `cherry-pick`, `stash`, `tag`, `gc`, `clean`, `config`, `init`, `reset`, `revert`, `checkout -- <path>`, `git rm` / `git mv` of a file the operator did not touch, and rewriting history (`commit --amend`, `reset --hard` on a pushed commit).
 
