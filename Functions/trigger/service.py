@@ -25,6 +25,12 @@ Restart=always
 RestartSec=10
 Environment=BRAIN_NOTIFY=1
 Environment={token_env}={token}
+# The PATH of systemd has no ~/.local/bin, so a child process that is
+# spawned BY NAME (`uv`) dies with "No such file or directory". The run
+# itself is started by the absolute path of ExecStart, but it spawns
+# workers of its own, and every one of them inherits this PATH. The
+# directory of uv is put back, so a lookup by name works.
+Environment=PATH={uv_dir}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # The repo is read-only to the service: the two folders the run writes to
 # are the only writable ones. Without this the run would crash on its
 # first CSV.
@@ -47,13 +53,20 @@ class SystemdService:
 
         The paths are absolute: systemd does not run the unit from the
         repository, so a relative path would be resolved against `/`.
+
+        `uv_path` is the absolute path of `uv`, and its DIRECTORY is put
+        into the PATH of the unit: the PATH of systemd has no
+        `~/.local/bin`, so a child process spawned BY NAME would die with
+        "No such file or directory".
         """
         repo_root = Path(repo_root) if repo_root is not None else const.REPO_ROOT
         token = token if token is not None else os.environ.get(TRIGGER_TOKEN_ENV, "")
         uv_path = uv_path if uv_path is not None else shutil.which("uv") or "uv"
+        uv_dir = str(Path(uv_path).parent)
         return SYSTEMD_UNIT.format(
             repo=repo_root,
             uv=uv_path,
+            uv_dir=uv_dir,
             mail=" --mail" if mail else "",
             token_env=TRIGGER_TOKEN_ENV,
             token=token,

@@ -13,6 +13,7 @@ restart of the server).
 
 import json
 import os
+import shutil
 import subprocess
 import threading
 from datetime import datetime
@@ -46,6 +47,35 @@ from Functions.trigger.knobs import RUN_OVERRIDES_ENV
 # real one.
 def default_lock_path():
     return const.STATE_DIR / "run.lock"
+
+
+# The `uv` that starts the run.
+#
+# The name `uv` alone is not enough: the server runs under systemd, whose
+# PATH is the system's (`/usr/local/sbin:/usr/local/bin:...`) and does NOT
+# contain `~/.local/bin`, where uv is installed. A run started by a mail
+# therefore died at the spawn with `No such file or directory: 'uv'` — the
+# mail was consumed, the run never started, and nothing said so.
+#
+# The path is resolved ONCE, when this module is imported: the server is
+# already running under the same PATH it will give to its children, so a
+# lookup at import time sees the same environment the spawn will.
+def _find_uv():
+    """The absolute path of `uv`, or the bare name when it cannot be found."""
+    found = shutil.which("uv")
+    if found:
+        return found
+    # The usual install location of uv, used when the PATH does not carry
+    # it (systemd). It is checked as a file, not as a command: a bare
+    # `uv` in the PATH would have been found by `which` above.
+    for candidate in (Path.home() / ".local/bin/uv",
+                      Path.home() / ".cargo/bin/uv"):
+        if candidate.is_file():
+            return str(candidate)
+    return "uv"
+
+
+UV_EXECUTABLE = _find_uv()
 
 # How many lines of the log of the run are returned by `/health`.
 LOG_TAIL_LINES = 20
@@ -187,6 +217,13 @@ class RunTrigger:
         `overrides` are the knobs the trigger set. They travel to the run
         in the environment, as JSON: the run reads them once, at its
         start, and they keep the shape they were written with.
+
+        A run that cannot be SPAWNED raises: the spawn is the one step
+        that can fail for a reason that is not "a run is already going"
+        (the binary is missing, the PATH is wrong, the disk is full). It
+        is raised instead of returned, because the caller has to tell the
+        operator about it — a trigger that fails silently is a trigger
+        the operator waits for hours.
         """
         with self._lock:
             if self._process is not None and self._process.poll() is None:
@@ -208,12 +245,22 @@ class RunTrigger:
             thread = read_mail_thread()
             if thread:
                 env[MAIL_THREAD_ENV] = json.dumps(thread, ensure_ascii=False)
-            self._process = subprocess.Popen(
-                ["uv", "run", "main.py"],
-                cwd=const.REPO_ROOT, env=env,
-                stdout=log, stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
+            try:
+                self._process = subprocess.Popen(
+                    [UV_EXECUTABLE, "run", "main.py"],
+                    cwd=const.REPO_ROOT, env=env,
+                    stdout=log, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+            except OSError as error:
+                # The run could not be started at all: the binary is
+                # missing, the PATH is wrong, the disk is full. The
+                # message goes into the log of the run — it is the only
+                # place the operator can look — and the error is raised
+                # to the caller, which tells the operator by mail.
+                log.write(f"\n[run] could not start: {error}\n".encode("utf-8"))
+                log.flush()
+                raise
             # The group of the child is the group of the run: `uv run`
             # spawns the real python inside it, so the whole run is one
             # group and one lock.

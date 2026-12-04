@@ -56,6 +56,18 @@ class FakeImap:
         uids = [str(n + 1).encode() for n in range(len(self.subjects))
                 if wanted in self.subjects[n].upper()]
         return ("OK", [b" ".join(uids)])
+    def uid(self, command, *args):
+        """`imaplib.IMAP4.uid`: lệnh theo UID, không theo sequence number.
+
+        Watcher hỏi SEARCH và FETCH bằng UID, vì đó là hệ số đánh số
+        mà FETCH trả về trong header của mail.
+        """
+        if command.upper() == "SEARCH":
+            return self.search(*args)
+        if command.upper() == "FETCH":
+            return self.fetch(*args)
+        return ("BAD", [b""])
+
     def fetch(self, message_set, parts):
         wanted = [int(uid) for uid in message_set.split(b",")]
         payload = []
@@ -77,15 +89,19 @@ class FakeImap:
 
 
 class FakeTrigger:
-    def __init__(self, result=True):
+    def __init__(self, result=True, spawn_error=None):
         self.calls = 0
         self.result = result
         self.overrides = []
         self.stops = 0
+        # The error the spawn raises, when the run cannot be started.
+        self.spawn_error = spawn_error
 
     def start(self, overrides=None):
         self.calls += 1
         self.overrides.append(overrides)
+        if self.spawn_error is not None:
+            raise self.spawn_error
         return self.result
 
     def stop(self):
@@ -318,6 +334,49 @@ def test_the_answer_carries_the_thread_of_the_mail_it_answers(monkeypatch):
 
     assert mailers[0].kwargs["in_reply_to"] == "<m1@test>"
     assert mailers[0].kwargs["thread_subject"] == "BRAIN RUN"
+
+
+def test_a_run_that_cannot_be_started_is_answered_and_retried(monkeypatch):
+    """A trigger that cannot start a run is NOT lost.
+
+    The spawn can fail for a reason that is not "a run is going": the
+    binary is missing, the PATH is wrong. Measured on 2026-12-04: the
+    server ran under systemd, whose PATH has no ~/.local/bin, so
+    `Popen(["uv", ...])` died with "No such file or directory: 'uv'" —
+    the mail was consumed, no run started, and the operator was told
+    nothing.
+
+    So the mark of the mail is taken back (the next poll tries again),
+    and the operator is told what happened.
+    """
+    mailers = []
+
+    def factory(**kwargs):
+        mailer = FakeAnswerMailer(**kwargs)
+        mailers.append(mailer)
+        return mailer
+
+    trigger = FakeTrigger(spawn_error=OSError("No such file or directory: 'uv'"))
+    watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], trigger=trigger,
+                              mailer_factory=factory)
+
+    assert watcher.poll_once() is False
+    # The mail is NOT remembered as handled: the next poll tries again.
+    assert read_handled_mails() == []
+    assert "Không khởi động được run" in " ".join(mailers[0].answers[0])
+
+
+def test_a_run_that_cannot_be_started_is_retried_on_the_next_poll(monkeypatch):
+    """The trigger is not lost: the second poll starts the run."""
+    trigger = FakeTrigger(spawn_error=OSError("No such file or directory: 'uv'"))
+    watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], trigger=trigger)
+
+    watcher.poll_once()
+    trigger.spawn_error = None
+    watcher.poll_once()
+
+    assert trigger.calls == 2
+    assert read_handled_mails() == ["<m1@test>"]
 
 
 def test_the_newest_trigger_mail_wins(monkeypatch):

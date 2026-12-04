@@ -237,7 +237,7 @@ Cờ tường minh (không phải mặc định) vì `uv run main.py` là lệnh
 
 ```python
 self._process = subprocess.Popen(
-    ["uv", "run", "main.py"],
+    [UV_EXECUTABLE, "run", "main.py"],
     cwd=const.REPO_ROOT, env=env,
     stdout=log, stderr=subprocess.STDOUT,
     start_new_session=True,
@@ -252,6 +252,7 @@ self._process = subprocess.Popen(
 | log → `results/<YYYY-MM-DD>/triggered_run.log` | `results/` đã gitignore; stdout của run bị block-buffer khi redirect. Folder theo ngày được tính lúc trigger, không lúc server khởi động — server có thể sống qua nửa đêm |
 | `cwd=const.REPO_ROOT` | `uv run main.py` phải chạy ở gốc repo (đường dẫn tương đối) |
 | `uv run main.py` (không phải `python`) | giữ đúng lệnh đã ghi trong `Diary/methodology.md` ⇒ đường tái lập số liệu không đổi |
+| `UV_EXECUTABLE` (đường dẫn tuyệt đối), **không** phải `"uv"` | Server chạy dưới systemd, `PATH` của systemd **không có** `~/.local/bin` ⇒ `Popen(["uv", ...])` chết với `No such file or directory: 'uv'`: mail bị ăn, run không chạy, không có dấu vết cho người đọc. `UV_EXECUTABLE` được resolve một lần lúc import (`shutil.which`, rồi `~/.local/bin/uv`, `~/.cargo/bin/uv`) |
 
 **Progress bar trong log:** `tqdm` vẽ bar bằng carriage return (`\r`) để ghi đè trên terminal. File log không có terminal để ghi đè ⇒ mỗi lần redraw đều bị **append**, và một run 90 alpha làm log phình to (đo thực tế: 66% log là bar rác + padding). `Functions/display/display.py::ProgressBar` vẽ theo đích: stderr là tty ⇒ dùng bar tqdm thật; stderr là file ⇒ **không vẽ bar**, progress thành một dòng phẳng mỗi alpha (`Generating [...]: 12/90`) và `flush()` ngay (stdout bị block-buffer khi redirect, không flush thì status report đọc count cũ). `status_report.generation_progress` đọc được cả hai dạng.
 

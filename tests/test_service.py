@@ -76,6 +76,19 @@ def test_the_unit_watches_the_mailbox_when_it_is_asked_to(tmp_path):
     assert "main.py --serve --mail" in text
 
 
+def test_the_unit_puts_the_directory_of_uv_into_the_path(tmp_path):
+    """The PATH of systemd has no ~/.local/bin, so `uv` is not found.
+
+    The server itself starts by the absolute path of ExecStart, but the
+    run it spawns has children of its own, and every one of them inherits
+    the PATH of the unit. A child spawned BY NAME would die with "No such
+    file or directory".
+    """
+    text = main.systemd_unit_text(repo_root=tmp_path, uv_path="/home/u/.local/bin/uv")
+
+    assert "Environment=PATH=/home/u/.local/bin:" in text
+
+
 def test_the_unit_does_not_watch_the_mailbox_by_default(tmp_path):
     text = main.systemd_unit_text(repo_root=tmp_path)
 

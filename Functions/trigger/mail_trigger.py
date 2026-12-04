@@ -23,6 +23,7 @@ from Functions.notify.state import (
     read_mail_thread,
     restore_mail_thread,
     thread_of,
+    unmark_mail_handled,
     write_mail_thread,
 )
 from Functions.trigger.knobs import TriggerKnobs, carries_knob
@@ -361,10 +362,23 @@ class MailTrigger:
         a STOP the operator writes as a mail of its own ("Stop the run")
         has a subject of its own, and without the search for it the
         mailbox would never show it.
+
+        The search asks for UIDs, not sequence numbers. The two are
+        different numbering systems of the same mailbox: the SEARCH of
+        `imaplib` returns the SEQUENCE of a mail (its position in the
+        INBOX), while the answer of the FETCH carries the UID of the
+        mail. The two agree only while the mailbox is young — measured
+        on the mailbox of the operator (2026-12-02, 23 262 mails), the
+        last mail of the INBOX had the sequence 23262 and the UID 45769.
+        Pairing the two systems therefore matched NOTHING, every mail of
+        the window was dropped as unpaired, and the watcher never acted
+        on a mail again — a mailbox that grows silently kills the
+        trigger. `uid("SEARCH", ...)` is the search that answers in
+        UIDs, so it is the one that pairs with the FETCH.
         """
         uids = []
         for subject in STOP_SEARCH_SUBJECTS:
-            status, data = client.search(None, "SUBJECT", f'"{subject}"')
+            status, data = client.uid("SEARCH", None, "SUBJECT", f'"{subject}"')
             if status != "OK":
                 continue
             for uid in data[0].split():
@@ -404,8 +418,14 @@ class MailTrigger:
         if not uids:
             return None
         wanted = uids[-MAIL_SCAN_LIMIT:]
-        status, payload = client.fetch(
-            b",".join(wanted), "(UID BODY.PEEK[])")
+        # The fetch asks for UIDs, because that is what the search
+        # answered in (see `_candidate_uids`). A fetch by sequence would
+        # ask for DIFFERENT mails: the sequence of a mail and its uid are
+        # two numbering systems, and they drift apart as the mailbox
+        # grows (measured: the last mail of the INBOX had the sequence
+        # 23262 and the uid 45769).
+        status, payload = client.uid("FETCH", b",".join(wanted),
+                                     "(UID BODY.PEEK[])")
         if status != "OK":
             return None
         fetched = self._messages_from_payload(payload)
@@ -569,7 +589,22 @@ class MailTrigger:
             # over a dozen stray mails.
             previous = read_mail_thread()
             write_mail_thread(message)
-            started = self.trigger.start(overrides=knobs)
+            try:
+                started = self.trigger.start(overrides=knobs)
+            except OSError as error:
+                # The run could not be SPAWNED. The mail is NOT marked as
+                # handled: it is taken back, so the next poll tries again
+                # and the trigger is not lost. The operator is told why,
+                # in the thread of his own mail.
+                unmark_mail_handled(message.get("Message-ID"))
+                restore_mail_thread(previous)
+                print(f"[mail] could not start the run: {error}")
+                self._answer(message, [
+                    f"Không khởi động được run: {error}.",
+                    "Lệnh của bạn chưa bị bỏ qua — thử lại sau vài phút, "
+                    "hoặc kiểm tra server (systemctl --user status brain-trigger).",
+                ])
+                return False
             if not started:
                 # A run was already going, so this mail starts nothing. The
                 # thread of the conversation must go back to the one of the

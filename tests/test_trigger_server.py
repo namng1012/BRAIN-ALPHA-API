@@ -21,6 +21,7 @@ import pytest
 
 import main
 from Functions import constants as const
+from Functions.trigger import process
 
 
 # -- the state of the run ----------------------------------------------------
@@ -193,6 +194,58 @@ def test_a_lock_file_of_a_dead_run_does_not_block_a_new_one(tmp_path, monkeypatc
     monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
 
     assert trigger.start() is True
+
+
+def test_the_run_is_started_with_the_absolute_path_of_uv(tmp_path, monkeypatch):
+    """The server runs under systemd, whose PATH has no ~/.local/bin.
+
+    A run spawned by the bare name `uv` died with "No such file or
+    directory: 'uv'" — the mail was consumed, no run started, and
+    nothing said so (measured 2026-12-04).
+    """
+    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+                              lock_path=tmp_path / "run.lock")
+    captured = {}
+
+    class FakePopen:
+        pid = 4242
+
+        def __init__(self, args, **kwargs):
+            captured["args"] = args
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
+
+    trigger.start()
+
+    assert captured["args"][0] == process.UV_EXECUTABLE
+    assert Path(captured["args"][0]).is_absolute()
+
+
+def test_a_run_that_cannot_be_spawned_raises(tmp_path, monkeypatch):
+    """The spawn is the one step that can fail for a reason of its own.
+
+    The error is raised to the caller, which tells the operator by mail:
+    a trigger that fails silently is a trigger the operator waits for
+    hours.
+    """
+    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+                              lock_path=tmp_path / "run.lock")
+
+    def failing_popen(*args, **kwargs):
+        raise OSError("No such file or directory: 'uv'")
+
+    monkeypatch.setattr(main.subprocess, "Popen", failing_popen)
+
+    with pytest.raises(OSError):
+        trigger.start()
+
+    # The reason is in the log of the run — the only place the operator
+    # can look.
+    assert "could not start" in (tmp_path / "run.log").read_text()
 
 
 def test_a_lock_file_that_cannot_be_read_is_treated_as_absent(tmp_path):

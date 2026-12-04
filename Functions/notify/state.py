@@ -366,3 +366,23 @@ def mark_mail_handled(message_id, path=None):
     handled = handled[-HANDLED_MAILS_LIMIT:]
     target.write_text(json.dumps(handled, ensure_ascii=False), encoding="utf-8")
     return handled
+
+
+def unmark_mail_handled(message_id, path=None):
+    """Forget that this mail was acted on.
+
+    The watcher marks a mail BEFORE it acts on it, so that a mail is
+    acted on once. When the action FAILS — the run could not be spawned —
+    the mark has to be taken back: otherwise the trigger is consumed and
+    never retried, and the operator waits for a run that was never
+    started.
+    """
+    if not message_id:
+        return []
+    target = _handled_path(path)
+    handled = read_handled_mails(target)
+    if message_id not in handled:
+        return handled
+    handled = [m for m in handled if m != message_id]
+    target.write_text(json.dumps(handled, ensure_ascii=False), encoding="utf-8")
+    return handled
