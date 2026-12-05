@@ -167,3 +167,43 @@ def test_the_mode_that_arrives_in_the_environment_is_resolved(monkeypatch, spell
     overrides = TriggerKnobs.from_env()
 
     assert overrides["MODE"] == MODE_THEME_REGULAR
+
+
+# -- the sign of the comparison --------------------------------------------
+
+
+def test_a_losing_alpha_of_a_region_that_can_be_traded_both_ways_clears():
+    """Outside CHN the comparison is on the MAGNITUDE of the number.
+
+    A sharpe of -2.5 is as strong a signal as a sharpe of +2.5 in a market
+    that can be traded both ways, so both clear the limit.
+    """
+    assert const.clears_threshold(-2.5, 1.58, "USA")
+    assert const.clears_threshold(2.5, 1.58, "USA")
+
+
+def test_a_losing_alpha_of_chn_does_not_clear():
+    """In CHN the comparison is on the SIGNED number.
+
+    Short selling there is restricted and asymmetric, so a wrong-signed
+    alpha cannot be negated and traded the other way: it loses money and
+    it is not a candidate.
+    """
+    assert not const.clears_threshold(-2.48, 2.07, "CHN")
+    assert const.clears_threshold(2.48, 2.07, "CHN")
+
+
+def test_the_number_that_reaches_the_limit_clears_the_sharpe_but_not_the_fitness():
+    """The two callers do not agree on the boundary.
+
+    The sharpe clears the limit when it reaches it; the fitness clears it
+    when it passes it. The `strict` flag is what tells the two apart.
+    """
+    assert const.clears_threshold(1.58, 1.58, "USA")
+    assert not const.clears_threshold(1.58, 1.58, "USA", strict=True)
+
+
+def test_a_number_the_platform_did_not_measure_clears_nothing():
+    """None is an absence of information, not a pass."""
+    assert not const.clears_threshold(None, 1.58, "USA")
+    assert not const.clears_threshold(None, 1.58, "CHN")

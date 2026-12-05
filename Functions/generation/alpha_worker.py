@@ -77,6 +77,10 @@ class AlphaWorker:
         a worker process.
         """
         worker = cls.state
+        # The arm is drawn FIRST, before any field is drawn, so the whole
+        # alpha belongs to one arm: an alpha that mixed the two would
+        # describe neither, and the flag in the ledger would say nothing.
+        worker.expressions.draw_arm()
         field_types, field_ids, scope, drawn = worker.expressions.draw_fields(n)
         if not field_ids:
             return n, None, worker.expressions.skip_reason(scope)

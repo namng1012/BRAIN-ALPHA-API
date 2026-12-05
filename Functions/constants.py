@@ -91,6 +91,175 @@ STATE_DIR = Path(os.environ.get("BRAIN_STATE_DIR", REPO_ROOT / ".brain"))
 RESULTS_ROOT = Path(os.environ.get("BRAIN_RESULTS_DIR", REPO_ROOT / "results"))
 
 
+# ---------------------------------------------------------------------------
+# The evolve ledger
+# ---------------------------------------------------------------------------
+#
+# The ledger is the record every alpha leaves behind: one JSON line per
+# alpha, with the fields it read and the measurement the platform gave it.
+# The mechanism reads the ledger to learn which datasets are worth drawing,
+# so it is the only place the run's own experience is kept.
+#
+# It lives in its own folder at the root of the repository, and that folder
+# is gitignored: the ledger is the product of a run, not source code, and it
+# is written every day. The README of the folder is the one file of it that
+# IS committed — it says what the folder is for.
+#
+# BRAIN_EVOLVE_DIR moves the whole tree somewhere else (a backup disk, a
+# folder outside the repository). The default is inside the repository, so a
+# project that was moved to another machine starts with an empty ledger
+# instead of failing: the folder is created on the first write.
+EVOLVE_DIR = Path(os.environ.get("BRAIN_EVOLVE_DIR", REPO_ROOT / "Evolve"))
+
+# The prefix of the ledger files. The month is appended to it, so a run that
+# crosses midnight does not write into yesterday's file.
+EVOLVE_LEDGER_PREFIX = "field_ledger"
+
+# The cache the draw reads: six levels of probabilities, one row each. It is
+# the DERIVED form of the ledger — small, flat, and rewritten after every
+# alpha — so the draw never has to read the ledger itself.
+#
+# It is NOT gitignored, unlike the ledger next to it: the ledger is the
+# record of every alpha and grows for ever, while the cache is a snapshot of
+# the current state of the mechanism. It belongs in the repository so the
+# progress of the mechanism is reviewable.
+#
+# BRAIN_WEIGHTS_PATH moves it somewhere else, for a machine that keeps its
+# runtime state outside the repository.
+WEIGHTS_CACHE_PATH = Path(
+    os.environ.get("BRAIN_WEIGHTS_PATH",
+                   Path(os.environ.get("BRAIN_EVOLVE_DIR", REPO_ROOT / "Evolve"))
+                   / "weights.csv")
+)
+
+# The share of alphas whose fields are drawn WITHOUT the weights the ledger
+# taught the mechanism. Those alphas are the only source of an unbiased
+# estimate of the average of a context cell, and they are the only ones
+# the cache of the draw learns from — not the alphas the mechanism itself
+# selected, which would teach it its own drift.
+#
+# At 1.0 EVERY alpha of the run is a uniform one: the run collects the
+# sample and teaches nothing about which data is good, which is the shape
+# of a run that gathers data and studies the distribution. The mechanism
+# only starts to draw with weights when the share is below 1.0.
+UNIFORM_ARM_PROBABILITY = 1.0
+
+# The modes that EXPLOIT the weights: every field of every alpha of the run
+# is drawn with the cache, and the run never writes to the cache.
+#
+# `theme` is the mining mode of a Power Pool theme: the operator wants the
+# alphas the table already points at, and a run that taught the table from
+# its own alphas would answer its own question — the table would drift
+# towards whatever the last run happened to draw.
+#
+# The modes of the route Regular (`regular`, `theme-regular`) are the
+# modes that COLLECT: they draw the uniform share the constant above says,
+# and they are the modes that feed the table.
+EXPLOIT_MODES = ("theme",)
+
+
+def uniform_arm_probability(mode=None):
+    """The share of the uniform arm of a run of this mode.
+
+    The modes of `EXPLOIT_MODES` draw everything with the weights, so their
+    share is zero whatever the constant says. Every other mode keeps the
+    constant.
+    """
+    if mode in EXPLOIT_MODES:
+        return 0.0
+    return UNIFORM_ARM_PROBABILITY
+
+
+# |sharpe| above this value has NO reward at all: the alpha is left out of
+# the sample, so it teaches nothing and it is not punished. The limit is a
+# FIXED threshold and not a z-score, so it does not depend on the sample it
+# is computed on.
+#
+# The cap is applied BEFORE the distance to the threshold of the mode is
+# taken: the reward of an alpha is `min(|sharpe|, CAP) - r` (or
+# `min(sharpe, CAP) - r` in CHN), plus the bonus of its fitness and of its
+# turnover.
+#
+# The cap and the exclusion rule carry the same number, because they are
+# the same rule: an alpha above the cap is cut out of the sample, and
+# `min(...)` is what the reward would have been inside the sample.
+REWARD_SHARPE_CAP = 10.0
+
+# The weight of the FITNESS in the reward, relative to the weight of the
+# distance to the threshold of the mode (which is 1.0).
+#
+# The fitness enters the reward as `fitness / L_F`, where `L_F` is the
+# `LOW_FITNESS` limit of the platform (1.5 on delay 0, 1.0 on delay 1). It
+# is NOT capped at 1: an alpha with a high turnover has a high fitness, and
+# the platform counts that as a strong alpha. The ratio can therefore pass
+# 1, and it is the turnover term below that pulls the opposite way.
+REWARD_FITNESS_WEIGHT = 1.2
+
+# The weight of the TURNOVER in the reward.
+#
+# The turnover enters the reward through a Gaussian peak at the middle of
+# the turnover band of the platform: the best turnover is neither the
+# smallest nor the largest one, but the one in the middle of the band the
+# platform accepts. The shape of the term is `g(TO)` in
+# `Functions/evolve/scoring.py`.
+REWARD_TURNOVER_WEIGHT = 1.5
+
+# The regions whose reward KEEPS THE SIGN of the sharpe.
+#
+# The reward of an alpha is `(min(|sharpe|, CAP) - r)` plus the two bonus
+# terms everywhere else, because in a market that can be traded both ways a
+# wrong-signed alpha is worth as much as a right-signed one: the same
+# signal, negated, is the same signal. `r` is the threshold of the mode of
+# the run (`sharpe_threshold`).
+#
+# CHN (the A-share market) is the exception. Short selling there is
+# restricted and asymmetric (T+1 settlement, price limits, borrowing costs),
+# so a signal that is wrong-signed there cannot simply be negated and traded
+# the other way — the reverse of a losing alpha stays losing. The platform
+# itself says so: `LOW_SHARPE` in the payload of an alpha of CHN compares
+# the SIGNED sharpe with the limit, and an alpha with a negative sharpe is
+# a FAIL there. There the reward is `min(sharpe, CAP) - r`: a losing alpha
+# of CHN is punished twice, once for the sign and once for the distance.
+#
+# `abs(sharpe)` in CHN therefore hands a large POSITIVE reward to alphas
+# that lose money, and the mean reward of the cell — the mean over the
+# uniform arm — is built out of the same wrong-signed alphas, so the credit
+# never cancels out. Measured on the ledger of 2026-12-02 (169 alphas,
+# 16 of them of CHN): with `|sharpe|`, the CHN region held the HIGHEST
+# draw probability (0.110 against 0.076 for USA) although 14 of its 16
+# alphas lost money; with the signed sharpe it holds the LOWEST (0.071).
+#
+# Only CHN is listed. The other regions keep the magnitude, so the change
+# does not touch the numbers the mechanism reported before.
+SIGNED_REWARD_REGIONS = ("CHN",)
+
+
+def clears_threshold(value, threshold, region, strict=False):
+    """Whether a measured number clears the limit of the region.
+
+    In the regions of `SIGNED_REWARD_REGIONS` the comparison is on the
+    SIGNED value: an alpha of CHN that loses money does not clear the
+    limit of the platform, because there a wrong-signed alpha cannot be
+    negated and traded the other way.
+
+    In every other region the comparison is on the MAGNITUDE: a sharpe of
+    -2.5 is as strong a signal as a sharpe of +2.5 in a market that can be
+    traded both ways, so both clear the limit.
+
+    `value` of None clears nothing: a number the platform did not measure
+    is an absence of information, not a pass.
+
+    `strict` asks for a value that has to be GREATER than the limit. The
+    two callers do not agree on the boundary: the sharpe clears the limit
+    when it reaches it, the fitness when it passes it.
+    """
+    if value is None:
+        return False
+    if region in SIGNED_REWARD_REGIONS:
+        return value > threshold if strict else value >= threshold
+    return abs(value) > threshold if strict else abs(value) >= threshold
+
+
 def daily_results_dir(now=None, root=None):
     """The folder of the day `now` belongs to, inside the results tree.
 
@@ -187,8 +356,10 @@ FAIL_BRANCH = "fail_alphas"
 # `LOW_FITNESS` follows the delay alone (1.5 on delay 0, 1.0 on delay 1)
 # and is the same in every region, CHN included.
 #
-# The comparison is on `abs(sharpe)`: the sign of the sharpe says which
-# way the alpha bets, not how strong it is. The sign is kept in the CSV.
+# The comparison is on `abs(sharpe)` in the regions that can be traded both
+# ways: the sign of the sharpe says which way the alpha bets, not how
+# strong it is. The sign is kept in the CSV. CHN compares the SIGNED
+# sharpe — see `SIGNED_REWARD_REGIONS` and `clears_threshold`.
 MODE_SHARPE_THRESHOLDS = {
     "theme": {0: 1.0, 1: 1.0},
     "regular": {0: 2.69, 1: 1.58},
@@ -298,7 +469,9 @@ FREE_CHECKS = (
 def sharpe_threshold(mode, delay, region=None):
     """The |sharpe| an alpha has to reach to be a candidate of this mode.
 
-    An alpha is a candidate when `abs(sharpe) >= threshold`.
+    An alpha is a candidate when it clears the threshold — on its SIGNED
+    value in the regions of `SIGNED_REWARD_REGIONS` (CHN), on its magnitude
+    in every other region. See `clears_threshold`.
 
     `delay` may be an int or the string a CSV row holds; it is normalised
     to an int, because the keys of the table are ints and a string key
@@ -810,13 +983,13 @@ METRICS_CSV_COLUMNS = [
 # The default human-readable reason of every outcome. The `reason` column of
 # the CSV comes from here.
 OUTCOME_REASON = {
-    "potential": "|Sharpe| vượt ngưỡng của mode — alpha có tiềm năng về độ lớn của |Sharpe|. Dấu của Sharpe vẫn được giữ nguyên trong cột `sharpe`: alpha đang thua vẫn là một ứng viên, nhưng người đọc phải tự nhìn dấu trước khi dùng.",
+    "potential": "Sharpe vượt ngưỡng của mode — alpha có tiềm năng về độ lớn của Sharpe. Dấu của Sharpe vẫn được giữ nguyên trong cột `sharpe`. Ở các region ngoài CHN, alpha đang thua vẫn là một ứng viên, nhưng người đọc phải tự nhìn dấu trước khi dùng. Ở CHN thì không: alpha đang thua không vượt ngưỡng, nên nó đã bị loại.",
     "sharpe_below_threshold": "|Sharpe| không vượt ngưỡng của mode nên không đủ điều kiện làm ứng viên.",
     "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
     "simulation_cancelled": "Simulation đã bị huỷ trên platform (DELETE /simulations) trước khi sinh ra alpha — không có alpha_id, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này.",
     "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại, chưa có kết luận nào về alpha.",
     "fitness_unmeasured": "Platform đã tạo alpha nhưng không đo được fitness (`LOW_FITNESS` = ERROR, toàn bộ metric bằng 0) — chưa có kết luận nào về alpha, không phải alpha bị loại.",
-    "fitness_below_threshold": "|Fitness| không vượt ngưỡng của platform (`LOW_FITNESS`) nên không đủ điều kiện làm ứng viên.",
+    "fitness_below_threshold": "Fitness không vượt ngưỡng của platform (`LOW_FITNESS`) nên không đủ điều kiện làm ứng viên.",
     "turnover_out_of_band": "Turnover nằm ngoài dải của platform (`LOW_TURNOVER` < turnover < `HIGH_TURNOVER`) nên không đủ điều kiện làm ứng viên.",
     "pp_shape_violation": "|Sharpe| đạt ngưỡng của mode nhưng hình dạng expression không đủ điều kiện Power Pool (operator hiệu lực vượt ngân sách của mode, hoặc nhiều hơn 3 unique MATRIX/VECTOR data field) — không phải ứng viên của mode theme.",
 }

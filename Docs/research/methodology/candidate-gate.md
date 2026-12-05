@@ -8,13 +8,15 @@ Ba phép của route Regular, theo BRAIN Consultant mục 1:
 
 | # | Phép | Ngưỡng | Nguồn ngưỡng |
 |---|---|---|---|
-| 1 | `abs(sharpe)` | `LOW_SHARPE.limit` — 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | `is.checks[]` của payload |
-| 2 | `abs(fitness)` | `LOW_FITNESS.limit` — 1.5 (D0) / 1.0 (D1) | `is.checks[]` của payload |
+| 1 | `abs(sharpe)` — **CHN: `sharpe` có dấu** | `LOW_SHARPE.limit` — 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | `is.checks[]` của payload |
+| 2 | `abs(fitness)` — **CHN: `fitness` có dấu** | `LOW_FITNESS.limit` — 1.5 (D0) / 1.0 (D1) | `is.checks[]` của payload |
 | 3 | `turnover` | `LOW_TURNOVER.limit` < turnover < `HIGH_TURNOVER.limit` — 0.01 < t < 0.7 (IND: 0.4) | `is.checks[]` của payload |
+
+**Ngoại lệ CHN.** Ở mọi region khác, phép so là trên **độ lớn**: một sharpe −2.5 là tín hiệu mạnh y như +2.5 ở thị trường mà cược được cả hai chiều. **CHN thì không**: short selling ở A-share bị hạn chế và bất đối xứng (T+1, giới hạn giá, chi phí vay), nên đảo ngược một alpha thua vẫn là thua — platform cũng so **sharpe có dấu** trong `LOW_SHARPE` của alpha CHN. Vì vậy ở CHN, alpha đang thua **không** là ứng viên. Quy tắc nằm ở `const.clears_threshold` (`SIGNED_REWARD_REGIONS`), và luật reward của cơ chế evolve dùng **cùng quy tắc** (`evolve/scoring.py:reward_of`).
 
 Ngưỡng **đọc từ payload của chính alpha đó**, không hard-code: `limit` phụ thuộc region và delay, và riêng cap turnover của IND (0.4) khác cap chuẩn. Bảng trong `Functions/constants.py` (`FITNESS_LIMITS_BY_DELAY`, `LOW_TURNOVER_LIMIT`, `HIGH_TURNOVER_LIMIT`, `HIGH_TURNOVER_LIMIT_BY_REGION`) chỉ là **fallback** cho payload không mang check nào.
 
-**Biên của phép 1 là inclusive** (`abs(sharpe) >= ngưỡng`). Biên của phép 3 là **strict** (`low < turnover < high`), vì đó là cách platform viết: `LOW_TURNOVER` fail khi turnover ≤ limit, `HIGH_TURNOVER` fail khi turnover ≥ limit.
+**Biên của phép 1 là inclusive** (`abs(sharpe) >= ngưỡng`; ở CHN: `sharpe >= ngưỡng`). Biên của phép 2 là **strict** (`abs(fitness) > limit`; ở CHN: `fitness > limit`). Biên của phép 3 là **strict** (`low < turnover < high`), vì đó là cách platform viết: `LOW_TURNOVER` fail khi turnover ≤ limit, `HIGH_TURNOVER` fail khi turnover ≥ limit.
 
 **Phép 2 và 3 chỉ áp cho mode `regular` và `theme-regular`.** Mode `theme` là **theme power pool**, không phải danh sách submit: nó miễn fitness và miễn dải turnover (consultant mục 3.3 — "Fitness; IS Ladder … được miễn"). Mode `theme` chỉ hỏi sharpe ≥ 1.0 **và** hình dạng Power Pool.
 
@@ -29,6 +31,8 @@ mode platform + turnover ngoài dải     → turnover_out_of_band   (nhánh fai
 mode theme + thiếu hình dạng PP        → pp_shape_violation     (nhánh fail)
 còn lại                                → potential              (nhánh ứng viên)
 ```
+
+(Ở CHN, ba phép đầu so giá trị **có dấu** — xem §1.)
 
 **Guard `fitness is None` đứng TRƯỚC phép sharpe, cố ý.** Alpha mà platform tạo ra nhưng không đo được có toàn bộ metric bằng 0 (`pnl=0`, `bookSize=0`, `longCount=0`) và `LOW_FITNESS.result = ERROR`. Nếu guard đứng sau, alpha đó rơi vào `sharpe_below_threshold` — tức bị gọi là "alpha tệ", trong khi sự thật là **chưa ai đo nó**. Đây là lỗ hổng đo của hệ thống, không phải phán quyết về alpha. (`abs(None)` cũng ném `TypeError` trong Python 3, nên nếu không có guard thì code crash chứ không phải cho kết quả sai.)
 

@@ -61,6 +61,18 @@ class FakeImap:
             return ("OK", [b""])
         return ("OK", [b"1"])
 
+    def uid(self, command, *args):
+        """`imaplib.IMAP4.uid`: lệnh theo UID, không theo sequence number.
+
+        Watcher hỏi SEARCH và FETCH bằng UID, vì đó là hệ số đánh số
+        mà FETCH trả về trong header của mail.
+        """
+        if command.upper() == "SEARCH":
+            return self.search(*args)
+        if command.upper() == "FETCH":
+            return self.fetch(*args)
+        return ("BAD", [b""])
+
     def fetch(self, message_set, parts):
         import email.message
 
@@ -103,6 +115,12 @@ def _child_env(platform, smtp, results_dir):
     env["BRAIN_API_URL"] = platform.base_url
     env["BRAIN_RESULTS_DIR"] = str(results_dir)
     env["BRAIN_STATE_DIR"] = str(results_dir / ".brain")
+    # The ledger of the evolve mechanism is research data of the machine, so
+    # a run started by a test must not write into the real one. The child
+    # process does not inherit the fixtures of the test (it is a new
+    # process, not a thread), so the folder has to be named in its
+    # environment.
+    env["BRAIN_EVOLVE_DIR"] = str(results_dir / "Evolve")
     env["BRAIN_NOTIFY"] = "1"
     env["SMTP_HOST"] = "127.0.0.1"
     env["SMTP_PORT"] = str(smtp.port)

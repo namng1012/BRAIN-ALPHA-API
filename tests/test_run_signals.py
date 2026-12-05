@@ -66,6 +66,12 @@ def _child_env(platform, smtp, results_dir):
     # the day is shared by every run of the machine, and a test that used
     # the folder of the project would spend the budget of the operator.
     env["BRAIN_STATE_DIR"] = str(results_dir / ".brain")
+    # The ledger of the evolve mechanism is research data of the machine, so
+    # a run started by a test must not write into the real one. The child
+    # process does not inherit the fixtures of the test (it is a new
+    # process, not a thread), so the folder has to be named in its
+    # environment.
+    env["BRAIN_EVOLVE_DIR"] = str(results_dir / "Evolve")
     env["BRAIN_NOTIFY"] = "1"
     env["SMTP_HOST"] = "127.0.0.1"
     env["SMTP_PORT"] = str(smtp.port)

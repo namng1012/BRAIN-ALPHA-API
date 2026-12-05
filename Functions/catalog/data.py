@@ -553,6 +553,73 @@ class CatalogBuilder:
         names, counts = np.unique(categories[positions], return_counts=True)
         return {str(name): int(count) for name, count in zip(names, counts)}
 
+    def datasets_of(self, scope: dict, field_type: str,
+                    category: str | None = None,
+                    sub_category: tuple[str, ...] | list[str] = (),
+                    dataset: tuple[str, ...] | list[str] = (),
+                    exclude: set[str] | frozenset[str] = frozenset()) -> dict[str, int]:
+        """The datasets one scope's archive holds, and how many fields each holds.
+
+        `category` narrows the answer to the datasets of one category; None
+        keeps every dataset of the scope. The count is the number of rows a
+        draw may pick, so a dataset whose rows are all cut away by the
+        value-score filters does not count as held.
+
+        `exclude` holds the field ids that may not be drawn again. A dataset
+        whose EVERY drawable field is excluded does not count as held: it
+        has nothing left to offer a draw. That is what keeps the leaves of
+        one expression apart when a dataset holds a single field.
+
+        The dataset id is the key and the type is not part of it: the type
+        is the archive the row was read from, and the caller knows which
+        one it asked for.
+        """
+        cache = self.cache.open(scope, field_type)
+        positions = self.drawable_positions(cache, (), sub_category, dataset)
+        datasets = cache.column("datasetid")
+        categories = cache.column("categoryid")
+        if exclude:
+            ids = cache.column("fieldid")
+            positions = positions[~np.isin(ids[positions], list(exclude))]
+        cache.close()
+        if positions.size == 0:
+            return {}
+        if category is not None:
+            positions = positions[categories[positions] == category]
+            if positions.size == 0:
+                return {}
+        names, counts = np.unique(datasets[positions], return_counts=True)
+        return {str(name): int(count) for name, count in zip(names, counts)}
+
+    def subcategories_of(self, scope: dict, field_type: str,
+                         category: str | None = None,
+                         sub_category: tuple[str, ...] | list[str] = (),
+                         dataset: tuple[str, ...] | list[str] = (),
+                         exclude: set[str] | frozenset[str] = frozenset()) -> dict[str, int]:
+        """The subcategories one scope's archive holds, and how many fields each holds.
+
+        It is the level between the category and the dataset. The count is the
+        number of rows a draw may pick, and `exclude` drops the field ids the
+        leaves before this one took — a subcategory whose every field is
+        excluded has nothing left to offer.
+        """
+        cache = self.cache.open(scope, field_type)
+        positions = self.drawable_positions(cache, (), sub_category, dataset)
+        subcategories = cache.column("subcategoryid")
+        categories = cache.column("categoryid")
+        if exclude:
+            ids = cache.column("fieldid")
+            positions = positions[~np.isin(ids[positions], list(exclude))]
+        cache.close()
+        if positions.size == 0:
+            return {}
+        if category is not None:
+            positions = positions[categories[positions] == category]
+            if positions.size == 0:
+                return {}
+        names, counts = np.unique(subcategories[positions], return_counts=True)
+        return {str(name): int(count) for name, count in zip(names, counts)}
+
     def sample_field_ids(
         self,
         region: str,

@@ -3971,3 +3971,209 @@ Ba điểm phải biết trước khi dùng:
 **Sentiment:** 8 — biến một giới hạn kiến trúc (không có daemon) thành cơ chế tự động thật sự, có bằng chứng chạy được.
 
 **Tags:** mcp, memorygraph, hooks, tooling
+
+## 2026-11-29T20:08:04Z | code-technique | score: 7
+
+**Where:** `tests/conftest.py` (`isolated_evolve`), `Functions/evolve/ledger.py`, `Functions/constants.py`.
+
+**Pattern:** **Mọi side-effect ghi ra đĩa của test suite phải được dẫn vào `tmp_path` bằng một autouse fixture**, và **không** được dựa vào việc "test kết thúc thì thread cũng kết thúc".
+
+**Why:** Test suite đã ghi 125 dòng vào `Evolve/field_ledger_2026-11.jsonl` thật — mỗi dòng là một alpha **giả** (`alpha_id` lặp `alpha0001`, `sharpe: 1.8`, `turnover: 0.21` — giá trị hard-code của `MockBrain`). Nguyên nhân **không** phải fixture thiếu: fixture `isolated_evolve` **đã** monkeypatch `const.EVOLVE_DIR`, và `ledger.py` đọc `const.EVOLVE_DIR` **lúc ghi** (runtime), nên monkeypatch có hiệu lực trong phạm vi test.
+
+Nguyên nhân thật là **tiến trình con**, và nó phải được tìm bằng phép thử loại trừ (chạy từng file test một, xem file ledger có bị ghi không): 4 file integration (`test_two_runs_integration`, `test_run_signals`, `test_stop_without_notify`, `test_mail_stop_integration`) — chúng gọi `subprocess.Popen([sys.executable, "main.py"])`, tức **một tiến trình mới**, không phải thread. Tiến trình mới **không thừa hưởng** monkeypatch của test, nên nó đọc `const.EVOLVE_DIR` từ đường dẫn gốc và ghi vào đó.
+
+⇒ Hai lớp sửa, và **cả hai** đều cần:
+
+1. **Fixture `isolated_evolve` phải `scope="session"`**, dùng `tmp_path_factory` (một thư mục cho cả session). Lý do: `monkeypatch` là function-scoped và bị undo ngay khi test kết thúc, còn thread của dispatcher có thể còn sống và ghi **sau** đó ⇒ nó ghi vào đường dẫn gốc, vì đường dẫn gốc là giá trị mà hằng số mang lại. `tmp_path` function-scoped bị xoá khi test kết thúc nên không dùng được; `tmp_path_factory` giữ thư mục sống suốt session.
+2. **Tiến trình con phải được nói đường dẫn bằng biến môi trường**, không bằng fixture: `env["BRAIN_EVOLVE_DIR"] = str(results_dir / "Evolve")`. Đây là lý do `Functions/constants.py` đọc `EVOLVE_DIR` từ `os.environ` — **biến môi trường là hợp đồng duy nhất với một tiến trình mới**, monkeypatch không vượt qua được ranh giới đó.
+
+Bài học rút ra: **khi một side-effect ra đĩa phải được cô lập, hãy cô lập ở TẦNG ĐÍCH (đường dẫn file), không chỉ ở tầng cấu hình**. Tầng cấu hình (`monkeypatch` một module attribute) chỉ giữ được trong phạm vi đồng bộ của test; nó không vượt qua được ranh giới tiến trình, và cũng không vượt qua được thời điểm teardown của test.
+
+**Reusable in:** mọi feature mới ghi ra đĩa (`results/`, `cache/`, `Evolve/`), mọi test có thread nền.
+
+**Sentiment:** 7 — lỗi này gần như không thể phát hiện bằng cách nhìn code (mọi thứ đều "đúng"), và hậu quả là **dữ liệu nghiên cứu bị nhiễm** — loại lỗi mà reviewer không thấy nhưng lại làm mọi con số sau này sai.
+
+**Tags:** evolve-ledger, feedback-loop, diary-tagging
+
+## 2026-11-29T20:08:04Z | code-technique | score: 6
+
+**Where:** `Functions/generation/expression_builder.py` (`_draw_theme_field`, `_draw_dataset`), `Functions/evolve/weights.py`.
+
+**Pattern:** **Draw 3 tầng: category → dataset → field.** Tầng category và dataset bốc theo **posterior** (Thompson sampling) khi có trọng số; tầng field bốc **đều trong dataset** đã chọn.
+
+**Why:** Bốc field đều trên **toàn bộ category** sẽ khiến dataset lớn được bốc nhiều hơn dataset nhỏ — đo được: category `model` chứa 40% field của một scope. Bốc theo tầng làm phân phối field phản ánh **chất lượng của dataset**, không phải **kích thước của dataset**. Đây cũng là lý do attribution dùng khoá `(datasetid, type)`: cùng một `datasetid` ở MATRIX và ở VECTOR là **hai tập field rời nhau** (0 fieldid chung trong 41 scope).
+
+**Reusable in:** mọi cơ chế chọn phân tầng; nguyên lý chung — **tầng trên định khung, tầng dưới lấy đều trong khung đã chọn**.
+
+**Sentiment:** 6 — reviewer sẽ hỏi "tại sao không bốc đều field trong category", và câu trả lời nằm ở số đo.
+
+**Tags:** field-metadata, scope-as-filter, feedback-loop
+
+## 2026-11-30T10:24:41Z | code-technique | score: 7
+
+**Where:** `Functions/evolve/weights.py` (docstring module + `WeightTable.pick`), `Functions/generation/expression_builder.py` (`_draw_theme_field`).
+
+**Pattern:** **Docstring phải mô tả đúng thuật toán đang chạy — và "Thompson sampling" có hai biến thể khác nhau về hành vi.**
+
+**Why:** Docstring cũ của `weights.py` nói draw "takes the one it drew highest" (argmax), trong khi code làm **softmax phân phối theo giá trị đã rút**. Khác biệt không phải hình thức — đo trên 3 candidate với hậu nghiệm `(3, 0.5)` / `(0, 0.5)` / `(-3, 0.5)`: argmax chọn cái đầu **100%** (không bao giờ thăm dò candidate còn lại), còn softmax chọn 87% và vẫn để 4% cho cái tệ nhất. Code đúng hơn docstring — nhưng người đọc docstring sẽ hiểu sai cơ chế, và §5.3/§6 của đặc tả cũng lặp lại claim sai.
+
+Một hệ quả thứ hai phát sinh từ cách softmax xử lý candidate **chưa từng biết**: candidate không có hậu nghiệm nhận giá trị `0.0` **cố định**, còn candidate đã biết ở cùng trung bình rút \(\theta \sim \mathcal N(0,1)\) ⇒ \(\mathbb E[e^\theta] = e^{1/2} \approx 1.65\). Tức candidate **đã biết** nặng hơn ~65% candidate **chưa biết**. Tổng thể vẫn đúng hướng (đo trên scope thật: 5 dataset biết / 39 chưa biết ⇒ 84.4% draw về nhóm chưa biết, thay vì 88.6% đều) — nhưng đó là **bias có hệ thống**, không phải tính ngẫu nhiên trung tính, và phải được ghi ra thay vì coi là "đều".
+
+**Reusable in:** mọi cơ chế lấy mẫu từ phân phối hậu nghiệm (bandit, Thompson sampling, softmax sampling); và mọi lần docstring mô tả thuật toán xác suất — phải **đo** phân phối ra, không suy từ tên hàm.
+
+**Sentiment:** 7 — sửa được một claim sai đang lặp ở 3 nơi (docstring, `expression_builder.py`, đặc tả §11.8), và phát hiện ra một bias có hệ thống mà tên hàm che giấu.
+
+**Tags:** evolve-ledger, thompson-sampling, feedback-loop
+
+## 2026-11-30T16:37:58Z | code-technique | score: 7
+
+**Where:** `Functions/evolve/scoring.py` (`context_key`, `DatasetScores._build`), `Functions/evolve/ledger.py`, `Functions/submit/dispatcher.py` (`_write_ledger`).
+
+**Pattern:** **O bối cảnh phai la hang so voi so mau, va mau phai tach theo cap.**
+
+**Why:** Hai cap cua mot mau cho hai ket luan **trai nhau**, va phai tach ra moi dung:
+
+- **Mau cap alpha** (reward cua tung alpha): mot mau **da chon loc** co gia tri trung binh CAO hon mot mau deu. Do la hieu ung chon loc. §8B.9.1 do duoc: lech +1.04…+1.78.
+- **Mau cap dataset** (trung binh reward cua tung dataset): mot dataset bi chon loc nhieu hon cung co nhieu quan sat hon, nhung **diem cua no** khong lech nhieu, no chi lech khi mau cua no nho.
+
+⇒ Mot phong thuc do baseline phai noi ro **no do cap nao**. Do cap alpha thi baseline rat quan trong (arm deu bat buoc); do cap dataset thi it quan trong hon nhieu.
+
+**Ky thuat do:** `context_key` dung `(mode, region, delay, neutralization, decay)` va **khong** dung `truncation` — `truncation` la float lien tuc (`FloatSampler.DECIMALS = 4`) ⇒ 94.3% o settings co n = 1 ⇒ baseline lap ve 0. Do tren ledger that 2026-11-30: **23 o cho 24 dong**, 22 o co dung 1 alpha. ⇒ **O cell rat nho** ⇒ can do tren mot run `regular` that truoc khi chot khoa baseline.
+
+**Reusable in:** moi noi can uoc luong "gia tri trung binh cua mot nhom"; va moi khi doc mot claim do cua tai lieu, **kiem tra no do cap nao** truoc khi dung.
+
+**Sentiment:** 7 — tach duoc hai cap mau la mat xo giup tranh chap giua mot claim cua tai lieu va ket luan cua rieng toi.
+
+**Tags:** baseline, selection-bias, evolve-ledger, scope-as-filter
+
+## 2026-12-01T02:47:19Z | code-technique | score: 7
+
+**Where:** `Functions/catalog/data.py:556` (`CatalogBuilder.datasets_of`) và `Functions/generation/expression_builder.py:673` (`_draw_dataset`)
+
+**Pattern:** Loại dataset đã cạn khỏi ứng viên của draw 3 tầng bằng cách truyền `exclude` (tập field id lá trước đã lấy) xuống tầng catalog.
+
+**Why:** Draw 3 tầng (category → dataset → field) rút ra một dataset rồi mới rút field trong dataset đó. Một dataset chỉ còn MỘT field (`other351` ở USA delay 0 TOPSP500) thì lá 2 không còn field nào để lấy → alpha chỉ có 1 field thay vì 2. Test `test_a_drawn_field_is_inside_the_named_category` fail với tỉ lệ ~0.3%/draw (1/300) — pass khi chạy riêng, fail khi chạy cả suite, nên nó là flaky chứ không phải pollution. Sửa: `datasets_of` nhận `exclude` và loại các dataset mà **mọi** field drawable của nó đã bị lấy. Sau sửa: 0/600 fail.
+
+**Reusable in:** Mọi draw phân tầng mà tầng dưới là tập con của tầng trên — draw theo nhóm, draw theo ngành, hay bất kỳ hierarchy nào mà một node có thể cạn.
+
+**Sentiment:** 7 — reviewer sẽ hỏi "sao không chỉ cần loại dataset đã dùng?"; câu trả lời nằm ở việc field bị loại (không phải dataset) mới là thứ cạn, và test double trong `tests/test_main_logic.py` phải theo đúng chữ ký của contract.
+
+**Tags:** expression-builder, catalog, flaky-test, field-metadata
+
+
+## 2026-12-01T03:19:11Z | code-technique | score: 8
+
+**Where:** `Functions/evolve/cache.py:307` (`WeightCache.observe_alpha`), `Functions/generation/expression_builder.py:713` (`_draw_scope`), `Functions/generation/expression_builder.py:723` (`_draw_theme_field`)
+
+**Pattern:** Chuẩn hoá **mọi** phần tử của khoá cache thành `str` ở cả hai đầu (ghi và đọc), và trả khoá đã chọn từ `cache.pick` theo đường dẫn chứ không phải tên rời.
+
+**Why:** Ba lỗi cùng một nguyên nhân — khoá của cache là chuỗi, còn dữ liệu sống là hỗn hợp (`delay` là `int` ở scope pool, `categoryid`/`subcategoryid` là chuỗi từ catalog). Hệ quả: (1) `observe_alpha` đọc `row["scope"]` trong khi ledger row phẳng lưu `region`/`delay`/`universe` ở top-level → cache **không bao giờ nhận quan sát nào**; (2) `cache.pick` trả về cả khoá `(region, delay)` nên `pairs_by_region[('GLB',)]` → `KeyError` làm run chết; (3) khoá đọc từ file (string) lệch khoá ghi (int) nên ô đã đo lại bị coi như chưa đo. Sửa: `str()` mọi bước khi tạo khoá, và dùng `next(name for name in names if str(name) == picked[i])` để **map ngược** về giá trị gốc của catalog — vì tên dataset/category trong catalog không phải luôn là chuỗi đã biết.
+
+**Reusable in:** Mọi cache phân tầng mà khoá ghép từ nhiều nguồn dữ liệu khác nhau (catalog, scope pool, ledger).
+
+**Sentiment:** 8 — ba bug im lặng, trong đó một bug làm toàn bộ cơ chế học không học gì mà không có lỗi nào được báo; reviewer sẽ hỏi "tại sao key là string".
+
+**Tags:** weight-cache, evolve-ledger, catalog, expression-builder
+
+
+## 2026-12-01T18:35:32Z | code-technique | score: 8
+
+**Where:** `Functions/evolve/cache.py:observe_alpha`, `Functions/evolve/scoring.py:BaselinePool`, `Functions/submit/dispatcher.py:_update_cache`, `Functions/pipeline/pipeline.py:cache = WeightCache()`.
+
+**Pattern:** **Một alpha là một phiếu ở mỗi tầng của cache** — dedupe theo *đường dẫn* (`category`, `subcategory`, `dataset`) trong `observe_alpha`, không theo *field*. Và: **pool của mẫu đều phải có cả cha** — `BaselinePool.add` ghi một mẫu vào **mọi** ô trong chuỗi `baseline_cells`, nên mẫu dồn lên ở ô rộng và ô cha trả lời được khi ô con thiếu.
+
+**Why:** Hai lỗi cùng một dạng — *một phép đo, nhiều lần đếm*. (1) `observe_alpha` lặp `row["fields"]` và gọi `observe("category", ...)` mỗi vòng: alpha đọc 3 dataset cùng category cho category đó **3** phiếu, nên một category bị đọc nhiều lần trong một alpha nặng gấp số lần đọc. (2) `BaselinePool` chỉ lưu ô đúng ⇒ ô cha **không bao giờ** có mẫu ⇒ fallback ô cha là chữ rỗng. Sửa: dedupe theo đường dẫn, và `add` ghi vào cả chuỗi ô.
+
+**Kẹt chặt quan trọng:** `BaselinePool.baseline` trả về `(baseline, n, cell)` — `cell` đi kèm là để biết **baseline rộng bao nhiêu**. Ô con với 1 mẫu không tự trả lời (mẫu đó chính là alpha đang đo ⇒ phần dư bằng 0), nhưng khi **không** ô nào trong chuỗi đạt `MIN_BASELINE_SAMPLES` thì ô có **nhiều mẫu nhất** trả lời — một ô rộng có 3 mẫu vẫn nói giá trị thị trường tốt hơn là không có gì.
+
+**Reusable in:** Mọi cơ chế attribution phân tầng: mỗi đơn vị đo (alpha, experiment) là một phiếu ở mỗi tầng; mọi bảng chuẩn hoá theo nhóm cần fallback nhóm cha.
+
+**Sentiment:** 8 — hai bug im lặng trong chính cơ chế học; bug (2) làm toàn bộ cơ chế **chưa bao giờ** ghi được một byte, và không có lỗi nào được báo.
+
+**Tags:** weight-cache, evolve-ledger, baseline
+
+## 2026-12-02T04:18:28Z | code-technique | score: 9
+
+**Where:** `Functions/trigger/mail_trigger.py:_candidate_uids` (SEARCH), `_find_action_mail` (FETCH), `_pair_uids`.
+
+**Pattern:** **IMAP có hai hệ số đánh số mail, và chúng trôi xa nhau theo thời gian.** `client.search()` trả về **sequence number** (vị trí của mail trong INBOX); `client.fetch()` trả về **UID** trong header (`UID 45769`). Chỉ khi mailbox còn non trẻ thì hai hệ số trùng nhau. Sửa: dùng `client.uid("SEARCH", ...)` và `client.uid("FETCH", ...)` — cả hai theo UID, khớp 1-1 với UID trong header.
+
+**Why:** Watcher ghép cặp mail bằng `uid in by_uid` (an toàn: mail không xác định được uid thì **drop**, không đoán). Nhưng SEARCH trả sequence ⇒ **không key nào trùng** ⇒ mọi mail của window bị drop ⇒ `_find_action_mail` trả `None` ⇒ watcher im lặng, **không một dòng log nào**. Đo trên mailbox thật (2026-12-02, 23 262 mail): mail cuối có sequence `23262` nhưng UID `45769`; `giao(seq, uid) = 0`. Run trước đó vẫn chạy được vì lúc đó mailbox còn nhỏ và hai hệ số còn trùng.
+
+**Bài học:** một cơ chế *âm thầm* chết dần theo kích thước dữ liệu là kiểu lỗi tệ nhất — nó chạy đúng khi viết và hỏng khi dùng thật. Test với fake IMAP **phải có `uid()`**, nếu không test sẽ xanh trong khi code chết.
+
+**Reusable in:** Mọi client IMAP; và tổng quát: **mọi chỗ ghép kết quả của hai lệnh khác nhau phải dùng cùng một hệ số định danh.**
+
+**Sentiment:** 9 — chặn toàn bộ trigger từ xa; không có lỗi nào được log, chỉ có "run không chạy".
+
+**Tags:** imap, trigger, mail, uid, sequence-number, silent-failure
+
+## 2026-12-02T13:58:11Z | code-technique | score: 7
+
+**Where:** `Functions/constants.py:clears_threshold` (helper mới), `Functions/submit/dispatcher.py:_process_completed` (bước 2) và `_platform_gate` (bước 3), `main.py:run_summary`.
+
+**Pattern:** **Quy tắc so sánh có dấu phải nằm ở MỘT chỗ, không rải `if region == "CHN"` ở từng nơi.** Helper `clears_threshold(value, threshold, region, strict=False)` gộp luật: CHN so giá trị có dấu, region khác so độ lớn; `strict` phân biệt hai ngữ nghĩa biên mà hai chỗ gọi **không đồng ý** — sharpe đạt ngưỡng khi **bằng** (`>=`), fitness phải **vượt** (`>`).
+
+**Why:** Trước đó `abs()` nằm rải ở 3 nơi khác nhau (dispatcher bước 2, `_platform_gate`, `main.py` tổng kết) và luật reward của `evolve/scoring.py` nằm ở nơi thứ 4 với công thức riêng. Bốn cách nói về cùng một câu hỏi ("alpha này có đạt không?") là cách chắc chắn chúng sẽ trôi khỏi nhau. Helper một chỗ + một hằng số `SIGNED_REWARD_REGIONS` làm cho "CHN là ngoại lệ duy nhất" trở thành **một điều kiện duy nhất** thay vì ba.
+
+**Reusable in:** Mọi nơi có ngoại lệ theo vùng địa lý (region, market, sàn giao dịch). Pattern tổng quát: **tách "so sánh" khỏi "ngữ nghĩa biên"**, và khi hai chỗ gọi cần hai ngữ nghĩa biên khác nhau thì để tham số tường minh thay vì sửa logic ở từng chỗ.
+
+**Bài học:** Khi sửa một quy tắc phán đoán, phải **grep toàn repo** theo biểu thức (`abs(`, tên biến) chứ không chỉ sửa chỗ đang có triệu chứng. Ở đây `main.py` tổng kết cũng dùng `abs()` — sửa thiếu nó thì tổng kết của run sẽ **đếm khác** với số ứng viên mà dispatcher ghi ra.
+
+**Sentiment:** 7 — 4 chỗ gộp còn 1, không đổi hành vi ngoài CHN.
+
+**Tags:** helper, threshold, chn, signed-reward, single-source-of-truth
+
+## 2026-12-02T18:08:10Z | code-technique | score: 6
+
+**Where:** `Docs/research/concept/evolve-field-attribution.md` (17 trich dan so dong), `Functions/evolve/scoring.py`, `Functions/evolve/cache.py`, `Functions/submit/dispatcher.py`.
+
+**Pattern:** **So sanh hieu luc docstring voi body, va so sanh con so dong cua trich dan voi code that.** Mot tai lieu co the dung ve *khai niem* nhung sai ve *vi tri*: `constants.py:801` tro toi mot dong comment trang tri, khong phai `METRICS_CSV_COLUMNS` (thuoc dong 947).
+
+**Why:** Hai loai drift tach biet va deu khong loi ra bang test: (1) tai lieu mo ta hanh vi da doi - chi doc code moi bat; (2) trich dan so dong lech - chi doc lai file moi bat, va chi xay ra khi file bi sua o cho khac. Ca hai cung gay "doc sai ma test van xanh".
+
+**Reusable in:** Moi tai lieu co trich dan `file.py:NNN`. Kiem tra bang script doc so dong thay vi tin vao con so.
+
+**Sentiment:** 6 - quy trinh kiem tra dung, nhung kiem tra bang tay.
+
+**Tags:** docs-drift, docstring
+
+## 2026-12-02T18:21:28Z | code-technique | score: 7
+
+**Where:** `Functions/evolve/cache.py` (`probabilities`, `pick`), `Functions/evolve/weights.py` (xoá), `Functions/pipeline/pipeline.py` (`_weights_from_ledger`, xoá), `Functions/generation/expression_builder.py` (`__init__`).
+
+**Pattern:** **Khi cache giữ hai moment (mean va mean_reward2) nhung doc chi dung mean, thi cot thu hai la cot chet — va phai sua o noi doc chu khong phai o noi ghi.**
+
+**Why:** `probabilities()` lay `mean, _ = self.posterior(...)` roi dua `mean` thang vao softmax. Variance bi bo, nen `mean_reward2` khong anh huong gi den draw. Sua bang cach rut `theta` tu hau nghiem (`rng.normal(mean, sqrt(var))`) roi softmax gia tri rut — day la Thompson sampling that, va no dung nguyen tac cua `WeightTable.pick()` da bi xoa. Cach nay **khong doi hanh vi draw** o `UNIFORM_ARM_PROBABILITY = 1.0`: moi tang draw kiem tra `self.arm != "weighted"` truoc khi goi `cache.pick()`, nen khi 100% alpha la arm deu thi `pick()` khong bao gio duoc goi.
+
+**Reusable in:** moi noi doc mot hau nghiem ma bo mot phan cua no. Phan bi bo khong phai "du phong" — no la thu **dang quyet dinh** giua tham do va khai thac, va bo no la lam hai candidate khac nhau tro thanh mot.
+
+**Sentiment:** 7 - reviewer se hoi "tai sao `mean_reward2` duoc ghi ma khong dung", va cau tra loi phai la "vi no dang dung".
+
+**Tags:** thompson-sampling, weight-cache, evolve-ledger
+
+## 2026-12-02T18:21:28Z | code-technique | score: 7
+
+**Where:** `Functions/evolve/weights.py` (xoá), `Functions/pipeline/pipeline.py` (`_weights_from_ledger`, xoá), `Functions/generation/expression_builder.py` (`__init__` — tham so `weights=` xoá), `Functions/evolve/scoring.py` (`context_key` — giu).
+
+**Pattern:** **Mot lop trung gian bi khoi tao nhung khong ai doc la mot mau hinh "hai noi noi hai dieu" — va phai xoa, khong giu lam du phong.**
+
+**Why:** `WeightTable` duoc truyen vao `ExpressionBuilder` qua `weights=` va **khong co cho nao doc `self.weights`**. `_weights_from_ledger()` goi `DatasetScores()` de dung ledger, roi ket qua bi bo qua. Ca hai deu la **ban rut gon cu** (2 tang, category + dataset) cua co che 6 tang. Giu chung la nghia la co hai noi cau truc "cach draw khac nhau", va mot trong hai se chet lai ma nguoi doc khong biet. `context_key` thi khac: no khong ai goi trong code runtime nhung **quyet dinh thiet ke** cua no (khong dua `truncation` vao khoa o) duoc ghi trong test — xoa no la xoa mot quyet dinh da chot, nen giu lai va sua docstring cho dung (no la khoa cho **phan tich** theo o, khong phai cho draw).
+
+**Reusable in:** moi lop trung gian giua nguon su lieu va noi dung. Neu khong co `self.<ten>` nao doc no, xoa. Neu no mang mot **quyet dinh** (khong phai mot tinh nang), giu va goi ro no la gi.
+
+**Sentiment:** 7 - xoa code chet la de, nhung phan biet "code chet" voi "quyet dinh da chot" thi can tinh.
+
+**Tags:** weight-cache, evolve-ledger, docs-drift
+
+## 2026-12-03T09:22:04Z | code-technique | score: 7
+
+**Where:** `Functions/constants.py` (`EXPLOIT_MODES`, `uniform_arm_probability()`), `Functions/generation/expression_builder.py` (`draw_arm()`), `Functions/submit/dispatcher.py` (`_update_cache()`), `Functions/pipeline/pipeline.py` (bước 6)
+
+**Pattern:** **Một hằng số hằng (hằng số + hàm tra cứu) ở `constants.py`, và các nơi tiêu thụ đọc hàm chứ không đọc hằng số.** `UNIFORM_ARM_PROBABILITY` giữ nguyên là "tỷ lệ của mode thu thập"; `uniform_arm_probability(mode)` là hàm duy nhất trả lời "tỷ lệ của mode này" — mode khai thác trả 0.0. Nơi tiêu thụ: `draw_arm()` (đọc `self.mode` của builder) và `_update_cache()` (đọc `self.mode` của dispatcher). `mode` được gán **sau** khi builder được dựng (`expressions.mode = mode`), không phải qua kwarg của `__init__` — vì `RunPipeline` nhận `expression_class` từ tham số, và test thay nó bằng một fake không có kwarg đó.
+
+**Why:** Nếu `mode` là kwarg của `__init__`, mọi fake builder trong test phải nhận kwarg mới ⇒ mọi test phải sửa. Gán thuộc tính sau khi khởi tạo giữ **seam** của pipeline: `expression_class` chỉ cần có `pools_of()` và `draw_arm()`. Đồng thời: quy tắc "mode khai thác không ghi cache" phải nằm ở **hai** nơi — nơi vẽ arm (để mọi alpha là arm có trọng số) và nơi ghi cache (để không dạy lại bảng) — và cả hai đọc cùng một danh sách `EXPLOIT_MODES`, nên chỉ có một nơi nói "mode nào khai thác".
+
+**Reusable in:** mọi cặp "hằng số + ngoại lệ theo mode"; mọi khi một tham số phải trở thành hàm của mode mà vẫn giữ hằng số cũ nguyên vẹn cho mode còn lại.
+
+**Sentiment:** 7 - reviewer sẽ hỏi "vì sao không set `UNIFORM_ARM_PROBABILITY = 0.0` cho mode theme?" và câu trả lời là hằng số đó phục vụ **hai** mode thu thập cùng lúc; đổi nó sẽ phá cả hai.

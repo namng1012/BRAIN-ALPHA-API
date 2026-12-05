@@ -18,6 +18,13 @@ from collections import deque
 from datetime import datetime
 
 from Functions import constants as const
+from Functions.evolve.cache import WeightCache
+from Functions.evolve.ledger import append_ledger_row
+from Functions.evolve.scoring import (
+    NO_REWARD,
+    reward_of,
+    threshold_of,
+)
 from Functions.submit.brain_api import (
     BrainAPI,
     MeasurementError,
@@ -81,6 +88,18 @@ class SubmitDispatcher:
         self._trace_lock = threading.Lock()  # protects the trace file only
         self._active = 0               # slots currently working on something
         self._recovered = False        # the in-flight recovery ran already
+        # The cache of the draw: six levels of probabilities, one row each.
+        # It is updated after every alpha and rewritten in full, so the
+        # workers of the next batch read the state the last batch produced.
+        #
+        # What goes into the cache is the RAW reward of the alpha — the
+        # distance between its sharpe and the threshold `r` of its mode,
+        # delay and region, plus the bonus of its fitness and of its
+        # turnover. No baseline is subtracted, so an alpha teaches the
+        # cache as soon as it is measured: a baseline would need more
+        # than one sample of a cell, and the first alpha of a cell would
+        # then teach nothing.
+        self.cache = WeightCache().load()
         # The number of slots of the PLATFORM that this run is holding.
         # It counts two things, because both of them take a slot of the
         # platform: a simulation that is POSTed and not finished, and a
@@ -854,186 +873,342 @@ class SubmitDispatcher:
         insert two more branches between the sharpe and the candidate: the
         fitness and the turnover of the platform. The mode `theme` does not
         — it is a threshold pool, not a submission list.
+
+        Every alpha that has an `alpha_id` leaves a line in the evolve
+        ledger, whatever the branch was. The `finally` block writes it, so
+        the line is written exactly once on every path out of this method.
         """
+        outcome = "unknown"
+        metrics = None
         try:
-            metrics = self.api.fetch_alpha(alpha_id)
-        except MeasurementError as exc:
-            # The measurement never came back. The alpha exists but is
-            # unmeasured, so there is nothing to decide about it — it goes
-            # to the fail branch with its own outcome, which says "not
-            # measured yet" and not "measured and blocked".
-            # It is KEPT, so it carries its description: it is read again
-            # on another day, and whoever opens it has to see what it is.
-            self._attach_description(alpha_id, item)
-            self._log({"alpha_id": alpha_id, "source": item["source"],
-                       "error": str(exc)})
-            with self._lock:
-                self.store.save_failure(
-                    item, simulated_at,
-                    f"Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {exc}",
-                    outcome="measurement_error", alpha_id=alpha_id)
-            return
-        sharpe = metrics["sharpe"]
-        turnover = metrics["turnover"]
-        # The measurement is put on the item so that a failure AFTER this
-        # point still writes the numbers it obtained: an alpha written down
-        # with empty numbers reads as an alpha the platform never measured,
-        # which is a different thing from an alpha whose processing failed
-        # after it was measured.
-        item["metrics"] = metrics
-
-        # -- 0. A broken measurement. A NaN sharpe compares False with every
-        # threshold, so it would slip through the sharpe test and be written
-        # down as a good alpha. A missing turnover means the platform answered
-        # with an incomplete measurement. Neither is a verdict on the alpha, so
-        # the alpha is KEPT: it goes to the fail branch with its own
-        # outcome, to be measured again.
-        broken_metrics = is_broken_metrics(sharpe, turnover)
-        if broken_metrics:
-            self._attach_description(alpha_id, item)
-            reason = ("Metric của platform bị lỗi (sharpe không phải số hữu hạn "
-                      "hoặc turnover=null) — chưa kết luận được alpha có hợp lệ hay "
-                      "không. Alpha vẫn tốt, đo lại được.")
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], "measurement_error",
-                                              simulated_at=simulated_at, reason=reason,
-                                              operator_count=item.get("operator_count"),
-                                              operator_count_effective=item.get("operator_count_effective"))
-            self._log(row)
-            return
-
-        # -- 1. The mode `theme` is the threshold pool of the Power Pool: it
-        # asks nothing but the sharpe. The two modes that follow the platform
-        # ask three things, and the FIRST of them is not a threshold at all:
-        # the platform has to have measured the fitness. A fitness the
-        # platform did not measure is a GAP OF THE MEASUREMENT, not a
-        # verdict on the alpha — `abs(None)` raises, and an alpha that was
-        # never measured is neither a candidate nor a failure.
-        #
-        # The guard stands BEFORE the sharpe on purpose: an alpha whose
-        # sharpe is 0.0 because the platform could not measure anything
-        # (the shape of the alphas the platform creates when it cannot
-        # backtest the expression) is not an alpha below the threshold — it
-        # is an alpha nobody measured. Measured on the archive: 5 alphas of
-        # the routes that follow the platform are in this shape, and without
-        # the guard they would be counted as "below the threshold".
-        if self.mode in const.PLATFORM_THRESHOLD_MODES:
-            if metrics.get("fitness") is None:
+            try:
+                metrics = self.api.fetch_alpha(alpha_id)
+            except MeasurementError as exc:
+                # The measurement never came back. The alpha exists but is
+                # unmeasured, so there is nothing to decide about it — it goes
+                # to the fail branch with its own outcome, which says "not
+                # measured yet" and not "measured and blocked".
+                # It is KEPT, so it carries its description: it is read again
+                # on another day, and whoever opens it has to see what it is.
                 self._attach_description(alpha_id, item)
+                self._log({"alpha_id": alpha_id, "source": item["source"],
+                           "error": str(exc)})
                 with self._lock:
-                    row = self.store.save_results(
-                        metrics, item["source"], item["scope"], item["expression"],
-                        "fitness_unmeasured", simulated_at=simulated_at,
-                        reason=("Platform không đo được fitness của alpha này "
-                                "(`LOW_FITNESS` = ERROR) — chưa có kết luận nào về "
-                                "alpha, không phải alpha bị loại."),
-                        operator_count=item.get("operator_count"),
-                        operator_count_effective=item.get("operator_count_effective"))
-                self._log(row)
-                return
+                    self.store.save_failure(
+                        item, simulated_at,
+                        f"Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {exc}",
+                        outcome="measurement_error", alpha_id=alpha_id)
+                outcome = "measurement_error"
+                return outcome
+            sharpe = metrics["sharpe"]
+            turnover = metrics["turnover"]
+            # The measurement is put on the item so that a failure AFTER this
+            # point still writes the numbers it obtained: an alpha written down
+            # with empty numbers reads as an alpha the platform never measured,
+            # which is a different thing from an alpha whose processing failed
+            # after it was measured.
+            item["metrics"] = metrics
 
-        # -- 2. Below the threshold ⇒ it is not a candidate.
-        # The comparison is on `abs(sharpe)`: the sign of the sharpe says which
-        # way the alpha bets, not how strong it is. A sharpe of -2.5 is as
-        # strong a signal as a sharpe of +2.5, so both are candidates.
-        # A sharpe the platform did not give (None) is not a candidate either.
-        # The threshold is the one of the mode of the run, and the region
-        # matters for the modes that follow the platform: see
-        # `const.MODE_SHARPE_THRESHOLDS` and
-        # `const.MODE_SHARPE_THRESHOLDS_BY_REGION`.
-        delay = item["scope"]["delay"]
-        threshold = const.sharpe_threshold(self.mode, delay,
-                                           region=item["scope"]["region"])
-        if sharpe is None or abs(sharpe) < threshold:
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], "sharpe_below_threshold",
-                                              simulated_at=simulated_at,
-                                              operator_count=item.get("operator_count"),
-                                              operator_count_effective=item.get("operator_count_effective"))
-            self._log(row)
-            return
-
-        # -- 3. The two modes that follow the platform are judged by the
-        # platform's own numbers, not by the sharpe alone: the fitness and
-        # the turnover have to clear their limits too. The limits are read
-        # from the payload of the alpha (`is.checks[]`), so they are the
-        # thresholds the platform applies to THIS alpha — the region and
-        # the delay decide them (the turnover cap of IND is 0.4, not 0.7).
-        #
-        # The mode `theme` does not come here: it is the threshold pool of
-        # the Power Pool, and the Power Pool is exempt from fitness and
-        # from the turnover band.
-        if self.mode in const.PLATFORM_THRESHOLD_MODES:
-            verdict = self._platform_gate(metrics, item)
-            if verdict is not None:
-                outcome, reason = verdict
+            # -- 0. A broken measurement. A NaN sharpe compares False with every
+            # threshold, so it would slip through the sharpe test and be written
+            # down as a good alpha. A missing turnover means the platform answered
+            # with an incomplete measurement. Neither is a verdict on the alpha, so
+            # the alpha is KEPT: it goes to the fail branch with its own
+            # outcome, to be measured again.
+            broken_metrics = is_broken_metrics(sharpe, turnover)
+            if broken_metrics:
+                self._attach_description(alpha_id, item)
+                reason = ("Metric của platform bị lỗi (sharpe không phải số hữu hạn "
+                          "hoặc turnover=null) — chưa kết luận được alpha có hợp lệ hay "
+                          "không. Alpha vẫn tốt, đo lại được.")
                 with self._lock:
                     row = self.store.save_results(metrics, item["source"], item["scope"],
-                                                  item["expression"], outcome,
+                                                  item["expression"], "measurement_error",
                                                   simulated_at=simulated_at, reason=reason,
                                                   operator_count=item.get("operator_count"),
                                                   operator_count_effective=item.get("operator_count_effective"))
                 self._log(row)
-                return
+                outcome = "measurement_error"
+                return outcome
 
-        # -- 4. The SHAPE of the alpha. The mode `theme` is the mode of the
-        # Power Pool Alpha, and a Power Pool candidate has to have the shape
-        # of a Power Pool Alpha: at most 8 operators (the backfill operators
-        # are free — see `ExpressionBuilder.effective_operator_count`) and at
-        # most 3 unique data fields (the builtin grouping fields do not
-        # count). The alpha may have a good sharpe and still not be a Power
-        # Pool candidate, so the check stands between the sharpe and the
-        # candidate branch.
-        #
-        # The two other modes have no shape of their own: they follow the
-        # route Regular, which counts no operator and no field.
-        #
-        # A count the item does not carry is NOT a violation: the alpha may
-        # come from the recovery sweep, which reads the alphas of an earlier
-        # run and has no profile to count from.
-        shape = self._pp_shape_violation(item)
-        if shape is not None:
+            # -- 1. The mode `theme` is the threshold pool of the Power Pool: it
+            # asks nothing but the sharpe. The two modes that follow the platform
+            # ask three things, and the FIRST of them is not a threshold at all:
+            # the platform has to have measured the fitness. A fitness the
+            # platform did not measure is a GAP OF THE MEASUREMENT, not a
+            # verdict on the alpha — `abs(None)` raises, and an alpha that was
+            # never measured is neither a candidate nor a failure.
+            #
+            # The guard stands BEFORE the sharpe on purpose: an alpha whose
+            # sharpe is 0.0 because the platform could not measure anything
+            # (the shape of the alphas the platform creates when it cannot
+            # backtest the expression) is not an alpha below the threshold — it
+            # is an alpha nobody measured. Measured on the archive: 5 alphas of
+            # the routes that follow the platform are in this shape, and without
+            # the guard they would be counted as "below the threshold".
+            if self.mode in const.PLATFORM_THRESHOLD_MODES:
+                if metrics.get("fitness") is None:
+                    self._attach_description(alpha_id, item)
+                    with self._lock:
+                        row = self.store.save_results(
+                            metrics, item["source"], item["scope"], item["expression"],
+                            "fitness_unmeasured", simulated_at=simulated_at,
+                            reason=("Platform không đo được fitness của alpha này "
+                                    "(`LOW_FITNESS` = ERROR) — chưa có kết luận nào về "
+                                    "alpha, không phải alpha bị loại."),
+                            operator_count=item.get("operator_count"),
+                            operator_count_effective=item.get("operator_count_effective"))
+                    self._log(row)
+                    outcome = "fitness_unmeasured"
+                    return outcome
+
+            # -- 2. Below the threshold ⇒ it is not a candidate.
+            # The comparison is on `abs(sharpe)` in the regions that can be
+            # traded both ways: the sign of the sharpe says which way the
+            # alpha bets, not how strong it is. A sharpe of -2.5 is as
+            # strong a signal as a sharpe of +2.5, so both are candidates.
+            # CHN is the exception (see `const.SIGNED_REWARD_REGIONS`): there
+            # a wrong-signed alpha cannot be negated and traded the other
+            # way, so it is compared with its SIGNED sharpe and a losing
+            # alpha of CHN is not a candidate.
+            # A sharpe the platform did not give (None) is not a candidate either.
+            # The threshold is the one of the mode of the run, and the region
+            # matters for the modes that follow the platform: see
+            # `const.MODE_SHARPE_THRESHOLDS` and
+            # `const.MODE_SHARPE_THRESHOLDS_BY_REGION`.
+            delay = item["scope"]["delay"]
+            region = item["scope"]["region"]
+            threshold = const.sharpe_threshold(self.mode, delay, region=region)
+            if not const.clears_threshold(sharpe, threshold, region):
+                with self._lock:
+                    row = self.store.save_results(metrics, item["source"], item["scope"],
+                                                  item["expression"], "sharpe_below_threshold",
+                                                  simulated_at=simulated_at,
+                                                  operator_count=item.get("operator_count"),
+                                                  operator_count_effective=item.get("operator_count_effective"))
+                self._log(row)
+                outcome = "sharpe_below_threshold"
+                return outcome
+
+            # -- 3. The two modes that follow the platform are judged by the
+            # platform's own numbers, not by the sharpe alone: the fitness and
+            # the turnover have to clear their limits too. The limits are read
+            # from the payload of the alpha (`is.checks[]`), so they are the
+            # thresholds the platform applies to THIS alpha — the region and
+            # the delay decide them (the turnover cap of IND is 0.4, not 0.7).
+            #
+            # The mode `theme` does not come here: it is the threshold pool of
+            # the Power Pool, and the Power Pool is exempt from fitness and
+            # from the turnover band.
+            if self.mode in const.PLATFORM_THRESHOLD_MODES:
+                verdict = self._platform_gate(metrics, item)
+                if verdict is not None:
+                    outcome, reason = verdict
+                    with self._lock:
+                        row = self.store.save_results(metrics, item["source"], item["scope"],
+                                                      item["expression"], outcome,
+                                                      simulated_at=simulated_at, reason=reason,
+                                                      operator_count=item.get("operator_count"),
+                                                      operator_count_effective=item.get("operator_count_effective"))
+                    self._log(row)
+                    return outcome
+
+            # -- 4. The SHAPE of the alpha. The mode `theme` is the mode of the
+            # Power Pool Alpha, and a Power Pool candidate has to have the shape
+            # of a Power Pool Alpha: at most 8 operators (the backfill operators
+            # are free — see `ExpressionBuilder.effective_operator_count`) and at
+            # most 3 unique data fields (the builtin grouping fields do not
+            # count). The alpha may have a good sharpe and still not be a Power
+            # Pool candidate, so the check stands between the sharpe and the
+            # candidate branch.
+            #
+            # The two other modes have no shape of their own: they follow the
+            # route Regular, which counts no operator and no field.
+            #
+            # A count the item does not carry is NOT a violation: the alpha may
+            # come from the recovery sweep, which reads the alphas of an earlier
+            # run and has no profile to count from.
+            shape = self._pp_shape_violation(item)
+            if shape is not None:
+                with self._lock:
+                    row = self.store.save_results(metrics, item["source"], item["scope"],
+                                                  item["expression"], "pp_shape_violation",
+                                                  simulated_at=simulated_at, reason=shape,
+                                                  operator_count=item.get("operator_count"),
+                                                  operator_count_effective=item.get("operator_count_effective"))
+                self._log(row)
+                outcome = "pp_shape_violation"
+                return outcome
+
+            # -- 5. |sharpe| clears the threshold. The alpha is written down in
+            # the file the operator opens to pick what to submit by hand. The
+            # project does NOT submit: the operator does that on the web.
+            #
+            # The reason of the candidate carries the results of the checks of
+            # the platform that the project does NOT gate on (the weight test,
+            # the sub-universe test, the IS ladder): they are in the payload
+            # already, and the operator reads them on the web when it tunes
+            # the alpha by hand. A candidate whose platform checks are mostly
+            # FAIL has to be visible as such from the CSV alone.
+            self._attach_description(alpha_id, item)
+            reason = const.OUTCOME_REASON["potential"]
+            free = const.free_check_results(metrics.get("checks"))
+            if free:
+                reason = f"{reason} Check của platform: {free}."
+            # The platform compares the SIGNED fitness, the project compares its
+            # magnitude. An alpha with a negative fitness is a candidate here and
+            # a FAIL there, so the row has to say it: the operator opens the
+            # alpha on the web and sees a red check.
+            if const.check_result(metrics.get("checks"), "LOW_FITNESS") == "FAIL":
+                reason = (f"{reason} Lưu ý: check `LOW_FITNESS` của platform FAIL "
+                          f"(platform so sánh fitness có dấu, dự án so sánh "
+                          f"|fitness|) — cần xem lại trên web.")
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
-                                              item["expression"], "pp_shape_violation",
-                                              simulated_at=simulated_at, reason=shape,
+                                              item["expression"], "potential",
+                                              simulated_at=simulated_at, reason=reason,
                                               operator_count=item.get("operator_count"),
                                               operator_count_effective=item.get("operator_count_effective"))
             self._log(row)
-            return
+            outcome = "potential"
+            return outcome
+        finally:
+            self._write_ledger(item, metrics, outcome, alpha_id, simulated_at)
 
-        # -- 5. |sharpe| clears the threshold. The alpha is written down in
-        # the file the operator opens to pick what to submit by hand. The
-        # project does NOT submit: the operator does that on the web.
-        #
-        # The reason of the candidate carries the results of the checks of
-        # the platform that the project does NOT gate on (the weight test,
-        # the sub-universe test, the IS ladder): they are in the payload
-        # already, and the operator reads them on the web when it tunes
-        # the alpha by hand. A candidate whose platform checks are mostly
-        # FAIL has to be visible as such from the CSV alone.
-        self._attach_description(alpha_id, item)
-        reason = const.OUTCOME_REASON["potential"]
-        free = const.free_check_results(metrics.get("checks"))
-        if free:
-            reason = f"{reason} Check của platform: {free}."
-        # The platform compares the SIGNED fitness, the project compares its
-        # magnitude. An alpha with a negative fitness is a candidate here and
-        # a FAIL there, so the row has to say it: the operator opens the
-        # alpha on the web and sees a red check.
-        if const.check_result(metrics.get("checks"), "LOW_FITNESS") == "FAIL":
-            reason = (f"{reason} Lưu ý: check `LOW_FITNESS` của platform FAIL "
-                      f"(platform so sánh fitness có dấu, dự án so sánh "
-                      f"|fitness|) — cần xem lại trên web.")
-        with self._lock:
-            row = self.store.save_results(metrics, item["source"], item["scope"],
-                                          item["expression"], "potential",
-                                          simulated_at=simulated_at, reason=reason,
-                                          operator_count=item.get("operator_count"),
-                                          operator_count_effective=item.get("operator_count_effective"))
-        self._log(row)
+    def _write_ledger(self, item, metrics, outcome, alpha_id, simulated_at=None):
+            """Write the line of one alpha into the evolve ledger.
+
+            The ledger is the only thing that carries what an alpha taught back
+            to the next draw, so a line is written for EVERY alpha that has an
+            `alpha_id` — including the alphas that failed, with the outcome
+            that says what happened. Their absence would be information too:
+            a dataset that keeps producing broken alphas is a fact worth seeing.
+
+            The line holds the RAW metrics, not a score: the score is computed
+            when the ledger is read, so the normalisation can change without
+            invalidating the file.
+
+            The write happens under the lock of the dispatcher, so two slots
+            never interleave a line.
+
+            `metrics` is None for an alpha that was never measured; the line
+            then says so, and the fields it read are still recorded — they are
+            a fact about the draw, not about the measurement.
+            """
+            if not alpha_id:
+                return
+            fields = item.get("data_fields") or []
+            # The fields are deduplicated by dataset: an alpha that reads two
+            # fields of one dataset gives that dataset ONE vote, not two. The
+            # key is (datasetid, type), because the same dataset id carries
+            # two disjoint sets of fields in MATRIX and in VECTOR.
+            seen = set()
+            unique = []
+            repeats = []
+            for field in fields:
+                dataset = field.get("datasetid")
+                if dataset is None:
+                    continue
+                key = (str(dataset), str(field.get("type")))
+                if key in seen:
+                    repeats.append(str(field.get("fieldid")))
+                    continue
+                seen.add(key)
+                unique.append({
+                    "fieldid": field.get("fieldid"),
+                    "datasetid": str(dataset),
+                    "categoryid": field.get("categoryid"),
+                    "subcategoryid": field.get("subcategoryid"),
+                    "type": field.get("type"),
+                    "dataset_valueScore": field.get("dataset_valueScore"),
+                })
+            scope = item.get("scope") or {}
+            settings = item.get("settings") or {}
+            metrics = metrics or {}
+            row = {
+                "alpha_id": alpha_id,
+                "simulated_at": simulated_at or datetime.now(const.TZ).isoformat(
+                    timespec="seconds"),
+                "mode": self.mode,
+                "outcome": outcome,
+                "region": scope.get("region"),
+                "delay": scope.get("delay"),
+                "universe": scope.get("universe"),
+                "decay": settings.get("decay"),
+                "neutralization": settings.get("neutralization"),
+                "truncation": settings.get("truncation"),
+                "settings": {
+                    "decay": settings.get("decay"),
+                    "neutralization": settings.get("neutralization"),
+                    "truncation": settings.get("truncation"),
+                },
+                "fields": unique,
+                "repeat_fields": repeats,
+                "sharpe": metrics.get("sharpe"),
+                "fitness": metrics.get("fitness"),
+                "turnover": metrics.get("turnover"),
+                "returns": metrics.get("returns"),
+                "drawdown": metrics.get("drawdown"),
+                "margin": metrics.get("margin"),
+                "checks": metrics.get("checks") or [],
+                "arm": item.get("arm") or "weighted",
+            }
+            with self._lock:
+                append_ledger_row(row)
+                self._update_cache(row)
+
+    def _update_cache(self, row):
+        """Teach the cache of the draw what this alpha was worth.
+
+        The ledger is the RECORD; the cache is the STATE the draw reads. The
+        cache is updated HERE, next to the ledger write, because this is the
+        one place that knows what the platform measured.
+
+        A mode that EXPLOITS the weights never teaches anything: the table
+        it reads is the table another run left behind, and a run that wrote
+        its own alphas into it would answer its own question — the table
+        would drift towards whatever the last run happened to draw.
+
+        Only an alpha that was MEASURED teaches anything. An alpha nobody
+        measured says nothing about its datasets. The alphas the platform
+        could not measure properly — a sharpe above the cap, a turnover
+        above the band of the platform — have no reward at all, and so they
+        are left out here as well: they are facts about the configuration,
+        not about the data.
+
+        Only an alpha of the UNIFORM arm teaches anything: the uniform arm
+        is the only part of the ledger the mechanism did not select itself,
+        so it is the only part that can say what the data of a cell was
+        worth without answering its own question.
+
+        The reward that goes into the cache is the RAW reward of the alpha
+        — the distance between its sharpe and the threshold `r` of its
+        mode, delay and region, plus the bonus of its fitness and of its
+        turnover. No baseline is subtracted, so an alpha teaches the cache
+        as soon as it is measured: a baseline would need more than one
+        sample of a cell, so the first alpha of a cell would teach nothing
+        and the cache would stay empty for a long time. The raw reward
+        says on its own how far the alpha went past the line the mode
+        drew.
+
+        Because the reward is raw, it does not depend on WHEN the alpha
+        was measured: two alphas of the same cell are measured against
+        the same threshold whichever of them came first.
+
+        The threshold `r` is stored with every row, so a row of the file
+        says on its own which scale its rewards live on.
+        """
+        if self.cache is None:
+            return
+        if self.mode in const.EXPLOIT_MODES:
+            return
+        if row.get("arm") != "uniform":
+            return
+        reward = reward_of(row)
+        if reward is NO_REWARD:
+            return
+        self.cache.observe_alpha(row, reward, threshold_of(row))
+        self.cache.write()
 
     def _platform_gate(self, metrics, item):
         """Why the alpha is not a candidate of the platform's route, or None.
@@ -1048,11 +1223,15 @@ class SubmitDispatcher:
         - the turnover sits between the `LOW_TURNOVER` limit (1 %) and the
           `HIGH_TURNOVER` limit (70 %, and 40 % in IND).
 
-        The comparison is on `abs(fitness)`, the same convention as the
-        sharpe: the sign says which way the alpha bets, not how strong it
-        is. The platform itself compares the signed value, so a negative
-        fitness is a FAIL there — the row of the candidate says so in its
-        reason, so the reader sees it before opening the alpha.
+        The comparison is on `abs(fitness)` in the regions that can be
+        traded both ways, and on the SIGNED fitness in the regions of
+        `const.SIGNED_REWARD_REGIONS` (CHN), the same convention as the
+        sharpe. The sign says which way the alpha bets, not how strong it
+        is — except in CHN, where a wrong-signed alpha cannot be negated
+        and traded the other way, so a losing alpha of CHN is not a
+        candidate. The platform itself compares the signed value, so a
+        negative fitness is a FAIL there — the row of the candidate says
+        so in its reason, so the reader sees it before opening the alpha.
 
         A fitness the platform did not measure (`None`, with `LOW_FITNESS`
         = ERROR) is NOT a verdict on the alpha: the platform created it and
@@ -1067,9 +1246,10 @@ class SubmitDispatcher:
         region = item["scope"]["region"]
         fitness = metrics.get("fitness")
         fitness_limit = const.fitness_threshold(checks, delay)
-        if not abs(fitness) > fitness_limit:
+        if not const.clears_threshold(fitness, fitness_limit, region, strict=True):
+            shown = fitness if region in const.SIGNED_REWARD_REGIONS else abs(fitness)
             return ("fitness_below_threshold",
-                    f"|Fitness| = {abs(fitness):.4f} không vượt ngưỡng của "
+                    f"Fitness = {shown:.4f} không vượt ngưỡng của "
                     f"platform (`LOW_FITNESS` = {fitness_limit}) nên không đủ "
                     f"điều kiện làm ứng viên.")
         turnover = metrics.get("turnover")

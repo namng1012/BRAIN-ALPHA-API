@@ -75,7 +75,7 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 |---|---|
 | [expression-search-experimental.md](research/concept/expression-search-experimental.md) | hướng tìm expression tốt (chưa triển khai) |
 | [next-direction.md](research/concept/next-direction.md) | hướng tiếp theo của dự án |
-| [evolve-field-attribution.md](research/concept/evolve-field-attribution.md) | **evolve**: ghi công field theo kết quả đo, hồi quy phân cấp, draw 3 tầng, chống lỗi mòn bằng Thompson sampling + discount. **§11 = đặc tả vận hành**: thứ tự chấm điểm, ledger, arm đều, cache điểm, bộ đếm |
+| [evolve-field-attribution.md](research/concept/evolve-field-attribution.md) | **evolve**: ghi công field theo kết quả đo, hồi quy phân cấp, draw 3 tầng, chống lỗi mòn bằng Thompson sampling + discount. **§11 = đặc tả vận hành**: thứ tự chấm điểm, ledger, arm đều, cache điểm, bộ đếm. **Đã hiện thực bước 1–3** (ledger, arm đều, draw có trọng số — cơ chế **đã bật** nhưng còn yếu vì ledger mới có 24 alpha; tỷ lệ arm đều **phụ thuộc mode**: `theme` = 0.0 và **không ghi** `weights.csv`, hai mode thu thập = `UNIFORM_ARM_PROBABILITY` = 1.0) |
 | [data-field-sampling-open-questions.md](research/concept/data-field-sampling-open-questions.md) | bias field chưa ai dùng, phân phối mẫu, quyết định còn mở |
 | [notify-open-questions.md](research/concept/notify-open-questions.md) | các đề xuất của notify chưa làm |
 | [problem-pa-silent-run.md](research/concept/problem-pa-silent-run.md) | **P.A** — run chết im lặng khi knob hẹp: ba mức im lặng, số đo, và cách xử lý đã áp dụng |

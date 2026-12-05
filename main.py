@@ -334,7 +334,8 @@ class RunDisplay:
                                         const.sharpe_threshold(
                                             row.get("mode") or mode,
                                             row.get("delay"),
-                                            region=row.get("region"))))
+                                            region=row.get("region")),
+                                        row.get("region")))
                     except (TypeError, ValueError):
                         pass
 
@@ -351,10 +352,16 @@ class RunDisplay:
             # still be written into the fail branch. The count of the
             # candidates is the count of the outcome `potential` above, and
             # the label of these two lines does not name it.
-            above = sum(1 for s, t in sharpes if abs(s) >= t)
-            below = sum(1 for s, t in sharpes if abs(s) < t)
-            print(f"  |sharpe| >= ngưỡng của mode : {above}")
-            print(f"  |sharpe| <  ngưỡng của mode : {below}")
+            #
+            # The comparison is the one of the region: CHN compares the
+            # SIGNED sharpe, every other region compares its magnitude (see
+            # `const.clears_threshold`). The label says so, because the
+            # count of CHN is not a count of magnitudes.
+            above = sum(1 for s, t, reg in sharpes
+                        if const.clears_threshold(s, t, reg))
+            below = len(sharpes) - above
+            print(f"  sharpe >= ngưỡng của mode : {above}")
+            print(f"  sharpe <  ngưỡng của mode : {below}")
         print(f"  session re-logins: {guard.refresh_count} "
               f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
         print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")
@@ -592,6 +599,14 @@ class RunLogic:
             "operator_count": profile.get("operator_count"),
             "operator_count_effective": profile.get("operator_count_effective"),
             "unique_data_fields": profile.get("unique_data_fields"),
+            # The metadata of the fields the alpha reads, the settings it
+            # is measured with, and the arm it belongs to. The dispatcher
+            # writes them into the evolve ledger, and the ledger is the only
+            # thing that carries what an alpha taught back to the next
+            # draw — so they have to travel with the alpha.
+            "data_fields": profile.get("data", {}).get("fields", []),
+            "settings": profile.get("settings", {}),
+            "arm": profile.get("arm"),
         })
 
     @staticmethod
@@ -765,7 +780,7 @@ def main(overrides=None):
         # The number of wrappers applied on top of the joined tree, drawn from
         # 0..POST_WRAPPERS. A wrapper here transforms the combined signal,
         # which is a position no leaf-level wrapper can reach.
-        "POST_WRAPPERS": 1,
+        "POST_WRAPPERS": 2,
         # categoryid values the field draws are restricted to (see
         # Docs/platform/categoryid.md). Empty lets every leaf draw its own category
         # out of the archive of its scope.
@@ -818,7 +833,7 @@ def main(overrides=None):
         # Worker processes. Measured on 1000 alphas (n=2, limit=14, 20 CPUs):
         # sequential 22 alpha/s, 4 processes 89, 8 processes 145, 16 processes
         # 181; threads were slower than one.
-        "WORKERS": 16,
+        "WORKERS": 4,
         # -- the knobs of the notify feature ------------------------------------
         # The platform allows 25 logins a day and 5 per minute, and it counts
         # the day in UTC. The run spends at most 15 of them: a session that

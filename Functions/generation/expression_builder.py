@@ -23,6 +23,7 @@ expression and the tree it was built from, and `ExpressionBuilder.replicate`
 rebuilds the expression from that profile without drawing anything again.
 """
 
+import os
 import re
 from collections import Counter
 
@@ -392,6 +393,21 @@ class ExpressionBuilder:
     # one leaf, out of the categories the scope's archive holds.
     THEME_FIELD_STREAM = 87
 
+    # The stream of the coin that decides whether one alpha belongs to the
+    # uniform arm. The uniform arm is the share of the alphas whose fields
+    # are drawn with NO weights: it is the only unbiased sample of the
+    # average of a context cell, and it is the only sample the cache of
+    # the draw learns from (see `Functions/evolve/scoring.py`).
+    ARM_STREAM = 88
+
+    # The stream of the draw that picks the dataset of one leaf, out of the
+    # datasets the scope holds.
+    DATASET_STREAM = 89
+
+    # The stream of the draw that picks the subcategory of one leaf, out of
+    # the subcategories of its category.
+    SUBCATEGORY_STREAM = 90
+
     # Max trade caps the size of a single trade. It is not one value for the
     # project: it follows the region. China is a market where a single trade
     # can be large enough to move the position, so the cap stays off there; in
@@ -408,7 +424,8 @@ class ExpressionBuilder:
     MAX_TRADE_DEFAULT = "OFF"
 
     def __init__(self, catalog, scope_pool, theme_field, operator_limit, join_cost,
-                 post_wrappers, sub_category=(), dataset=(), neutralization=()):
+                 post_wrappers, sub_category=(), dataset=(), neutralization=(),
+                 cache=None):
         if operator_limit > self.PLATFORM_OPERATOR_LIMIT:
             raise ValueError(
                 f"OPERATOR_LIMIT = {operator_limit} is over the platform limit "
@@ -437,6 +454,23 @@ class ExpressionBuilder:
         self.operator_limit = operator_limit
         self.join_cost = join_cost
         self.post_wrappers = post_wrappers
+        # The cache of the draw: six levels of probabilities, one row each.
+        # It is None when there is no cache yet, and then every draw is
+        # uniform — the mechanism starts from the neutral draw and
+        # separates from it as the cache fills.
+        self.cache = cache
+        # The mode of the run. It decides the share of the uniform arm (see
+        # `draw_arm`): the modes that exploit the weights draw everything
+        # with them, and the modes that collect keep the share of the
+        # constant.
+        #
+        # None means the run names no mode — the builder is then not told
+        # what the run is, and the share is the constant alone.
+        self.mode = None
+        # The arm of the alpha being built. It is drawn ONCE per alpha, so
+        # an alpha is either entirely weighted or entirely uniform: an
+        # alpha that mixed the two would describe neither.
+        self.arm = "weighted"
         # The GROUP field is drawn per expression (see `build`), not once for
         # the builder: one builder serves every alpha of a worker, so a field
         # drawn here would be shared by all of them. The two attributes hold
@@ -520,12 +554,18 @@ class ExpressionBuilder:
     def _pick(pool):
         return pool[IntegerSampler.sample((0, len(pool) - 1), None, ExpressionBuilder.PICK_STREAM)]
 
-    def _sample(self, field_type, count, scope, theme_field=(), exclude=frozenset()):
-        """Draw `count` fields of one type from one scope's archive."""
+    def _sample(self, field_type, count, scope, theme_field=(), exclude=frozenset(),
+                dataset=None):
+        """Draw `count` fields of one type from one scope's archive.
+
+        `dataset` narrows the draw to one dataset of the scope; None keeps
+        every dataset the configuration allows.
+        """
+        narrowed = self.dataset if dataset is None else [dataset]
         return self.catalog.sample_field_ids(
             scope["region"], scope["delay"], scope["universe"],
             field_type, count, theme_field=theme_field,
-            sub_category=self.sub_category, dataset=self.dataset,
+            sub_category=self.sub_category, dataset=narrowed,
             exclude=exclude,
         )
 
@@ -544,19 +584,61 @@ class ExpressionBuilder:
         The universe of a region is the same at every delay it supports
         (verified for all 11 regions), so a universe drawn out of the pair is
         legal for the delay that was drawn.
+
+        When the run has a cache, the three steps are drawn out of it: the
+        cache holds the probability of every region, of every (region, delay)
+        and of every (region, delay, universe). A level the operator FIXED
+        has one candidate and is not drawn at all — there is nothing to
+        choose, and nothing to learn.
         """
-        region = self.scope_pool["regions"][IntegerSampler.sample(
-            (0, len(self.scope_pool["regions"]) - 1), None,
-            ExpressionBuilder.REGION_STREAM,
-        )]
+        regions = self.scope_pool["regions"]
+        if self.cache is None or self.arm != "weighted":
+            region = regions[IntegerSampler.sample(
+                (0, len(regions) - 1), None,
+                ExpressionBuilder.REGION_STREAM,
+            )]
+        else:
+            rng = np.random.default_rng([
+                int.from_bytes(os.urandom(8), "big"),
+                ExpressionBuilder.REGION_STREAM,
+            ])
+            region = self.cache.pick(
+                "region", [(str(name),) for name in regions], rng)[0]
         pairs = self.scope_pool["pairs_by_region"][region]
-        pair = pairs[IntegerSampler.sample(
-            (0, len(pairs) - 1), None, ExpressionBuilder.DELAY_STREAM
-        )]
+        if self.cache is None or self.arm != "weighted":
+            pair = pairs[IntegerSampler.sample(
+                (0, len(pairs) - 1), None, ExpressionBuilder.DELAY_STREAM
+            )]
+        else:
+            rng = np.random.default_rng([
+                int.from_bytes(os.urandom(8), "big"),
+                ExpressionBuilder.DELAY_STREAM,
+            ])
+            picked = self.cache.pick(
+                "delay",
+                [(str(region), str(pair["delay"])) for pair in pairs],
+                rng,
+            )
+            pair = next(p for p in pairs if str(p["delay"]) == picked[1])
         universes = self.scope_pool["universes_by_pair"][(region, pair["delay"])]
-        universe = universes[IntegerSampler.sample(
+        if self.cache is None or self.arm != "weighted":
+            universe = universes[IntegerSampler.sample(
             (0, len(universes) - 1), None, ExpressionBuilder.UNIVERSE_STREAM
         )]
+        else:
+            rng = np.random.default_rng([
+                int.from_bytes(os.urandom(8), "big"),
+                ExpressionBuilder.UNIVERSE_STREAM,
+            ])
+            picked = self.cache.pick(
+                "universe",
+                [(str(region), str(pair["delay"]), str(name))
+                 for name in universes],
+                rng,
+            )
+            universe = next(
+                name for name in universes if str(name) == picked[2]
+            )
         return {"region": region, "delay": pair["delay"], "universe": universe}
 
     def _categories_of(self, scope, field_type):
@@ -611,7 +693,7 @@ class ExpressionBuilder:
             pools[field_type] = self._pool_size(scope, field_type)
         return pools
 
-    def _draw_theme_field(self, categories):
+    def _draw_theme_field(self, scope, categories):
         """Draw the theme field (the `categoryid`) of one leaf.
 
         The configured `THEME_FIELD` narrows the list before the draw (see
@@ -619,11 +701,103 @@ class ExpressionBuilder:
         all is an error the operator has to see: the configuration names a
         theme the market does not have, and silently drawing another one
         would hide it (see `_check_theme_field`).
+
+        When the run has a cache, the category is not drawn uniformly: the
+        cache holds the probability of every category of every scope, and
+        the name is drawn out of it. A category the cache has never seen is
+        still reachable, because the floor of the draw gives it a share.
         """
         names = sorted(categories)
-        return names[IntegerSampler.sample(
-            (0, len(names) - 1), None, ExpressionBuilder.THEME_FIELD_STREAM
-        )]
+        if not names:
+            return None
+        if self.cache is None or self.arm != "weighted":
+            return names[IntegerSampler.sample(
+                (0, len(names) - 1), None, ExpressionBuilder.THEME_FIELD_STREAM
+            )]
+        rng = np.random.default_rng([
+            int.from_bytes(os.urandom(8), "big"),
+            ExpressionBuilder.THEME_FIELD_STREAM,
+        ])
+        path = (str(scope["region"]), str(scope["delay"]), str(scope["universe"]))
+        keys = [path + (str(name),) for name in names]
+        picked = self.cache.pick("category", keys, rng)
+        return next(name for name in names if str(name) == picked[len(path)])
+
+    def _draw_subcategory(self, scope, field_type, category, excluded=()):
+        """Draw the subcategory of one leaf, out of the subcategories of its category.
+
+        The subcategory is the level between the category and the dataset.
+        Without it the draw would skip a level of the hierarchy that the
+        catalog really has: 965 subcategories sit under 444 categories, and
+        a category whose subcategories differ in quality would be drawn as
+        if they were one thing.
+
+        It is drawn the way the category is drawn: by the cache of the draw
+        when there is one, and uniformly when there is not.
+        """
+        subcategories = self.catalog.subcategories_of(
+            scope, field_type, category, self.sub_category, self.dataset,
+            exclude=excluded,
+        )
+        names = sorted(subcategories)
+        if not names:
+            return None
+        if self.cache is None or self.arm != "weighted":
+            return names[IntegerSampler.sample(
+                (0, len(names) - 1), None, ExpressionBuilder.SUBCATEGORY_STREAM
+            )]
+        rng = np.random.default_rng([
+            int.from_bytes(os.urandom(8), "big"),
+            ExpressionBuilder.SUBCATEGORY_STREAM,
+        ])
+        path = (str(scope["region"]), str(scope["delay"]),
+                str(scope["universe"]), str(category))
+        keys = [path + (str(name),) for name in names]
+        picked = self.cache.pick("subcategory", keys, rng)
+        return next(name for name in names if str(name) == picked[len(path)])
+
+    def _draw_dataset(self, scope, field_type, category, subcategory, excluded=()):
+        """Draw the dataset of one leaf, out of the datasets of its subcategory.
+
+        The tiers of the draw are category -> subcategory -> dataset -> field,
+        and the field is drawn uniformly inside the dataset. That is the change
+        of behaviour the mechanism asks for: drawing the field uniformly
+        over the whole category would draw the big datasets far more often
+        than the small ones (measured: the `model` category holds 40% of
+        the fields of a scope).
+
+        The dataset is drawn the way the category is drawn: by the
+        posterior of the ledger when there is one, and uniformly when there
+        is not. The attribution key is (datasetid, type), because the same
+        dataset id carries two disjoint sets of fields in MATRIX and in
+        VECTOR.
+
+        `excluded` holds the field ids the leaves before this one took. A
+        dataset whose every field is excluded is not a candidate any more:
+        it has nothing left to offer. Without this, an expression of two
+        leaves could come out with ONE field (measured: USA delay 0
+        TOPSP500, the `other351` dataset holds a single field).
+        """
+        datasets = self.catalog.datasets_of(
+            scope, field_type, category, self.sub_category, self.dataset,
+            exclude=excluded,
+        )
+        names = sorted(datasets)
+        if not names:
+            return None
+        if self.cache is None or self.arm != "weighted":
+            return names[IntegerSampler.sample(
+                (0, len(names) - 1), None, ExpressionBuilder.DATASET_STREAM
+            )]
+        rng = np.random.default_rng([
+            int.from_bytes(os.urandom(8), "big"),
+            ExpressionBuilder.DATASET_STREAM,
+        ])
+        path = (str(scope["region"]), str(scope["delay"]),
+                str(scope["universe"]), str(category), str(subcategory))
+        keys = [path + (str(name), str(field_type)) for name in names]
+        picked = self.cache.pick("dataset", keys, rng)
+        return next(name for name in names if str(name) == picked[len(path)])
 
     def _check_theme_field(self, scope):
         """The configured catalog filters the scope does not hold at all.
@@ -842,10 +1016,10 @@ class ExpressionBuilder:
                 categories = self._narrowed(self._categories_of(scope, field_type))
                 if not categories:
                     return None, None, None
-            category = self._draw_theme_field(categories)
+            category = self._draw_theme_field(scope, categories)
         else:
             category = self._draw_theme_field(
-                self._narrowed(self._scope_categories(scope))
+                scope, self._narrowed(self._scope_categories(scope))
             )
             readable = [
                 field_type
@@ -858,7 +1032,22 @@ class ExpressionBuilder:
                 (0, len(readable) - 1), None, ExpressionBuilder.FIELD_TYPE_STREAM
             )]
 
-        frame = self._sample(field_type, 1, scope, [category], excluded)
+        # The tiers of the draw: category, then subcategory inside it, then
+        # dataset inside the subcategory, then the field inside the dataset.
+        # The field is drawn uniformly INSIDE the dataset, which is the
+        # change of behaviour the mechanism asks for — drawing it uniformly
+        # over the whole category would draw the big datasets far more often
+        # than the small ones (measured: the `model` category holds 40% of the
+        # fields of a scope).
+        subcategory = self._draw_subcategory(scope, field_type, category, excluded)
+        if subcategory is None:
+            return None, None, None
+        dataset = self._draw_dataset(scope, field_type, category, subcategory,
+                                     excluded)
+        if dataset is None:
+            return None, None, None
+        frame = self._sample(field_type, 1, scope, [category], excluded,
+                             dataset=dataset)
         if frame.empty:
             return None, None, None
         return field_type, category, frame.iloc[0]
@@ -950,6 +1139,32 @@ class ExpressionBuilder:
         if usable:
             return f"pool_below_min_size ({key}; min {self.MIN_POOL_SIZE})"
         return f"no_fields_in_scope ({key})"
+
+    def draw_arm(self):
+        """Draw the arm of the next alpha: weighted or uniform.
+
+        The arm is drawn ONCE per alpha, before any leaf is drawn, so an
+        alpha is either entirely weighted or entirely uniform. An alpha that
+        mixed the two would describe neither, and the flag in the ledger
+        would say nothing.
+
+        The uniform arm is the share of the alphas whose fields are drawn
+        with no weights at all. It is the only unbiased sample of the
+        average of a context cell, and it is the only sample the cache of
+        the draw learns from — so the share is a fixed number and not
+        something the mechanism can talk itself out of.
+
+        The share depends on the MODE of the run: a mode that exploits the
+        weights (`const.EXPLOIT_MODES`) has a share of zero, so every
+        alpha of the run is drawn with the cache. A mode that collects
+        keeps the share of `const.UNIFORM_ARM_PROBABILITY`.
+        """
+        coin = IntegerSampler.sample(
+            (0, 99), None, ExpressionBuilder.ARM_STREAM
+        )
+        threshold = int(const.uniform_arm_probability(self.mode) * 100)
+        self.arm = "uniform" if coin < threshold else "weighted"
+        return self.arm
 
     def draw_fields(self, n):
         """Draw the fields of one alpha, their types, and the scope they belong to.
@@ -1049,8 +1264,8 @@ class ExpressionBuilder:
             modes = [
                 name
                 for name in allowed
-                for _ in range(self.NEUTRALIZATION_WEIGHTS[name])
-            ]
+            for _ in range(self.NEUTRALIZATION_WEIGHTS[name])
+        ]
         return modes[
             IntegerSampler.sample(
                 (0, len(modes) - 1), None,
@@ -1272,6 +1487,7 @@ class ExpressionBuilder:
                 "universe": scope["universe"],
             },
             "settings": settings,
+            "arm": self.arm,
             "data": {
                 "fields": self._field_metadata(fields, field_meta),
                 "group": self._group_metadata(),

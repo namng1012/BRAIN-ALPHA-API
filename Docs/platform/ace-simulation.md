@@ -373,7 +373,7 @@ Từ 2026-11-24 pipeline chỉ **simulate**: `POST /simulations` → poll → `G
 
 Gate gồm nhiều hơn một phép so sharpe: hai mode theo platform còn hỏi fitness và turnover. Xem [`../research/methodology/candidate-gate.md`](../research/methodology/candidate-gate.md).
 
-Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/session_theme_potential.csv` (mode `theme`), `session_regular_potential_D0.csv` / `session_regular_potential_D1.csv` (mode `regular`), hoặc `session_theme_regular_potential_D0.csv` / `session_theme_regular_potential_D1.csv` (mode `theme-regular`) — đó là những file chứa alpha có `abs(sharpe)` vượt ngưỡng của mode.
+Việc submit là của **operator**, làm tay trên web, từ file `results/<ngày>/session_theme_potential.csv` (mode `theme`), `session_regular_potential_D0.csv` / `session_regular_potential_D1.csv` (mode `regular`), hoặc `session_theme_regular_potential_D0.csv` / `session_theme_regular_potential_D1.csv` (mode `theme-regular`) — đó là những file chứa alpha có sharpe vượt ngưỡng của mode (so **độ lớn**, trừ CHN — xem bên dưới).
 
 **Ngưỡng theo mode** (`const.MODE_SHARPE_THRESHOLDS`):
 
@@ -410,6 +410,8 @@ Con số này **không phải do dự án đặt ra**: chúng đọc thẳng t�
 CHN bị siết vì là emerging market của platform, **không** phải vì classification: một alpha CHN không được gắn nhãn `Single Data Set Alpha` vẫn nhận 2.07, còn alpha DEU/USA/KOR **có** nhãn đó vẫn giữ 2.69/1.58. `LOW_FITNESS` thì theo delay một mình (1.5 ở delay 0, 1.0 ở delay 1) và **không** đổi theo region, kể cả CHN.
 
 Biên là **inclusive**: `abs(sharpe) >= ngưỡng` thì là ứng viên. Dấu của sharpe giữ nguyên trong CSV — file ứng viên chứa cả alpha âm.
+
+**Ngoại lệ CHN: so sharpe CÓ DẤU.** Ở CHN, short selling bị hạn chế và bất đối xứng, nên đảo ngược một alpha thua vẫn là thua — platform cũng so sharpe có dấu trong `LOW_SHARPE` của alpha CHN. Vì vậy alpha CHN đang thua **không** nằm trong file ứng viên, dù `abs(sharpe)` của nó vượt ngưỡng. Mọi region khác giữ so độ lớn. Quy tắc ở `const.clears_threshold` (`SIGNED_REWARD_REGIONS`).
 
 **Hai mode theo platform còn hai phép nữa** (fitness và dải turnover), và thứ tự các nhánh cũng là một phần của quyết định. Toàn bộ gate, cùng kỳ vọng và cách kiểm chứng, nằm ở [`../research/methodology/candidate-gate.md`](../research/methodology/candidate-gate.md).
 
@@ -459,7 +461,7 @@ results/
 
 **Ngày được resolve lúc ghi dòng, không lúc import.** Một run qua nửa đêm sẽ ghi các dòng phía sau nửa đêm vào file của ngày mới (`daily_results_dir(now)`), nên `session_` của ngày cũ giữ đúng phần đầu của run và `session_` của ngày mới giữ phần cuối.
 
-**Nhánh theo mode và delay.** Ứng viên của một run đi vào nhánh `theme_potential` (mode `theme`), `regular_potential_D0` / `regular_potential_D1` (mode `regular`, theo delay của scope), hoặc `theme_regular_potential_D0` / `theme_regular_potential_D1` (mode `theme-regular`, theo delay của scope). Mọi thứ còn lại — lỗi hệ thống (`measurement_error`, `simulation_error`, `simulation_cancelled`), alpha có `abs(sharpe)` dưới ngưỡng của mode, và alpha thiếu hình dạng Power Pool (`pp_shape_violation`, chỉ mode `theme`) — đi vào `fail_alphas`; cột `outcome` phân biệt chúng.
+**Nhánh theo mode và delay.** Ứng viên của một run đi vào nhánh `theme_potential` (mode `theme`), `regular_potential_D0` / `regular_potential_D1` (mode `regular`, theo delay của scope), hoặc `theme_regular_potential_D0` / `theme_regular_potential_D1` (mode `theme-regular`, theo delay của scope). Mọi thứ còn lại — lỗi hệ thống (`measurement_error`, `simulation_error`, `simulation_cancelled`), alpha có sharpe dưới ngưỡng của mode, và alpha thiếu hình dạng Power Pool (`pp_shape_violation`, chỉ mode `theme`) — đi vào `fail_alphas`; cột `outcome` phân biệt chúng.
 
 **Cột `operator_count` và `operator_count_effective`.** Mỗi dòng mang **hai** con số operator: `operator_count` là con số platform tính, `operator_count_effective` là con số dự án tính (trừ mọi lần dùng `ts_backfill` / `group_backfill`, vì luật Power Pool miễn hai operator đó). Người đọc file ứng viên kiểm tra hình dạng Power Pool bằng cột thứ hai. Lý do và cách đếm ở `../research/methodology/expression-builder.md` §4.0.
 

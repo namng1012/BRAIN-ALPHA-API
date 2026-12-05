@@ -49,6 +49,18 @@ Current tags:
 | `sqlite` | Backend SQLite của MemoryGraph |
 | `rules` | Bộ rule `.cursor/rules/` và cơ chế nạp rule của Cursor |
 | `token-cost` | Đo chi phí token của context luôn thường trực |
+| `evolve-ledger` | Ledger của cơ chế evolve (`Evolve/field_ledger_YYYY-MM.jsonl`) |
+| `uniform-probe` | Arm đều (uniform arm) — mẫu không bị chọn lọc |
+| `weight-cache` | CSV cache của `WeightCache` (`Evolve/weights.csv`) — 6 tầng, cập nhật sau mỗi alpha |
+| `catalog` | Catalog của platform (`Functions/catalog/`) — archive, drawable positions, cache theo scope |
+| `flaky-test` | Test chỉ fail khi chạy cả suite, pass khi chạy riêng — thường do draw ngẫu nhiên |
+| `baseline-cell` | Ô bối cảnh và chuỗi ô cha của baseline |
+| `data-provenance` | Quy tắc 14 — dùng cache/log/ledger/history chỉ khi operator yêu cầu |
+| `docstring` | Docstring phải sửa cùng lúc với code (Rule 03 §1c) |
+| `docs-drift` | Tài liệu mô tả khác với code hiện hành — rà soát docstring + Docs |
+| `exploit-mode` | Mode khai thác bảng trọng số: chỉ đọc, không cập nhật |
+| `direct-execution` | Rule 15 — nghe lệnh, không phân tích khi không được yêu cầu, commit ngay |
+| `auto-commit` | Commit tự động sau mỗi edit của agent |
 
 ## Tra cứu
 

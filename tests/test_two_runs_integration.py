@@ -47,6 +47,12 @@ def _child_env(platform, results):
     env["BRAIN_API_URL"] = platform.base_url
     env["BRAIN_RESULTS_DIR"] = str(results)
     env["BRAIN_STATE_DIR"] = str(results / ".brain")
+    # The ledger of the evolve mechanism is research data of the machine, so
+    # a run started by a test must not write into the real one. The child
+    # process does not inherit the fixtures of the test (it is a new
+    # process, not a thread), so the folder has to be named in its
+    # environment.
+    env["BRAIN_EVOLVE_DIR"] = str(results / "Evolve")
     env["BRAIN_NOTIFY"] = "1"
     env["SMTP_HOST"] = "127.0.0.1"
     env["SMTP_PORT"] = "1"  # no mail server: the run must not need one

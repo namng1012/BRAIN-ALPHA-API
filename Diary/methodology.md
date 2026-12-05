@@ -5362,3 +5362,496 @@ Kết quả audit — 4 điểm bias:
 **Sentiment:** 9 — lỗi của tôi, không phải của dữ liệu; nguyên tắc này phải được viết vào spec để không lặp lại, vì corpus vẫn nằm trên đĩa và rất dễ dùng lại.
 
 **Tags:** selection-bias, feedback-loop, baseline, corpus-bias, uniform-probe
+
+## 2026-11-29T20:08:04Z | methodology | score: 8
+
+**Decision:** **Đại lượng phần thưởng của cơ chế evolve là `sharpe_norm`**: \(r = \min(|sharpe|, 10)\), và phần dư của một alpha là \(r - \text{baseline}_{\text{ô}}\), trong đó baseline là **trung bình của arm đều trong cùng ô bối cảnh** `(mode, region, delay, neutralization, decay)` (và cùng mode).
+
+**Không chia cho 10.** Con số 10 là **ngưỡng winsorize**, không phải thang chuẩn hoá: phần dư là **hiệu** của hai reward cùng ô, nên thang không ảnh hưởng (chia cả hai phía ⇒ hiệu chia 10). Giữ thang `|sharpe|` cho reward **đọc được trực tiếp** trong ledger — reward của một alpha là con số sharpe đã cắt, không phải một tỷ lệ không ai đoán ý nghĩa. *(Sửa 2026-11-30 03:55: bản entry này ban đầu ghi `/10` — công thức trong code không có phép chia, và doc §11.5.3 cũng lệch theo.)*
+
+**Alternatives considered:**
+- `fitness` tương đối (\(|fitness|/limit\)) ⇒ **loại**: `fitness = sharpe × √(500·|margin|)` khi TO ≥ 12.5%, tức nó **trộn** hiệu ứng của dữ liệu với hiệu ứng của cấu hình — mà §11.3 cấm dùng đại lượng trộn.
+- `margin` chuẩn hoá ⇒ **loại**: margin là đơn vị tiền, khác nhau giữa các region, không so sánh được.
+- Tổng của `fitness` + `sharpe` + `turnover` ⇒ **loại**: `fitness` không mang thông tin ngoài `sharpe` và `margin`; `turnover` là **cổng**, không phải phần thưởng.
+
+**Rationale:** `sharpe` là đại lượng thuần của chất lượng tín hiệu trên cùng một cấu hình, và `|sharpe|` là quy ước đã dùng xuyên suốt dự án (ngưỡng gate của platform cũng so trên `abs`). Ngưỡng winsorize 10 là **ngưỡng định danh** (tất định, không mang bias của mẫu) — chọn vì 8/4412 alpha của account có \(|sharpe|>5\) và một alpha có \(|sharpe|=350\), loại đó sẽ chi phối điểm của cả dataset. Baseline **phải** tính trên arm đều: đo được (entry 2026-11-29T15:25:46Z) baseline tính trên mẫu đã chọn lọc lệch mẫu đều tới +1.04…+1.78, hệ quả là posterior **không hồi phục được**.
+
+**Impact on reported results:** Chưa có con số nào đổi (cơ chế chưa bật). Nhưng hai quyết định này **đã vào code** (`Functions/evolve/scoring.py`: `reward_of`, `context_key`, `is_censored`, `DatasetScores`; hằng số `REWARD_SHARPE_CAP = 10.0`), nên chúng là **cam kết** chứ không còn là đề xuất. Hai điều kiện còn mở: (1) phép kiểm định H₀ "mọi dataset cùng chất lượng" trên arm đều **chưa chạy** — nó chọn giữa ba ứng viên và phải chạy trên ledger sạch; (2) ngưỡng winsorize 10 **chưa** được kiểm bằng phân phối thật của ledger.
+
+**Sentiment:** 8 — chốt được đại lượng phần thưởng sau ba phiên còn bỏ ngỏ, và đồng thời ghi rõ hai điều kiện còn mở để không ai đọc "đã chốt" thành "đã kiểm chứng".
+
+**Tags:** reward-normalization, baseline, selection-bias, uniform-probe, feedback-loop
+
+## 2026-11-29T20:08:04Z | methodology | score: 7
+
+**Decision:** **Ledger của cơ chế evolve nằm ở `Evolve/` ở gốc repo, gitignored, ghi theo tháng (`field_ledger_YYYY-MM.jsonl`)** — và **không** được commit.
+
+**Alternatives considered:**
+- Commit ledger vào git ⇒ **loại**: nó là **sản phẩm của run**, cùng tiền lệ với `cache/` và `results/`; file dữ liệu sinh ra mỗi ngày không có lý do nằm trong mã nguồn.
+- Đặt ledger trong `Functions/evolve/` (đặc tả §11.9.1a cũ) ⇒ **loại**: trộn dữ liệu thô vào cây mã, và mọi lần sửa code cũng phải đụng file dữ liệu.
+- Đặt trong `results/` ⇒ **loại**: `results/` bị gitignore và bị dọn ⇒ ledger mất trắng, mất đúng thứ mà ledger giữ: **chuỗi thời gian**.
+- Ghi một file duy nhất không luân chuyển ⇒ **loại**: file JSONL append-only không bao giờ xoá thì phình vô hạn.
+
+**Rationale:** Nhu cầu "ledger phải tích luỹ" và nhu cầu "dữ liệu sinh ra không nên vào git" xung đột, và được giải quyết **bằng cơ chế chứ không bằng ý thức**: `.gitignore` giữ `/Evolve/*` + `!/Evolve/README.md`, và biến môi trường `BRAIN_EVOLVE_DIR` trỏ cả cây ra ngoài repo. Hệ quả bắt buộc phải nói với người vận hành: `git clean -fdx` xoá mọi thư mục gitignored kể cả `Evolve/` ⇒ ledger mất; **sao lưu ra ngoài repo bằng `BRAIN_EVOLVE_DIR` là cách duy nhất sạch**, và `Evolve/README.md` (file duy nhất được commit) ghi lại đúng điều đó.
+
+**Impact on reported results:** Không có con số nào đổi. Nhưng nó quyết định **vòng đời dữ liệu của toàn bộ cơ chế học**, nên nó phải được chốt trước khi có ledger thật — chốt muộn thì ledger đầu tiên đã nằm sai chỗ.
+
+**Sentiment:** 7 — quyết định về vòng đời dữ liệu, có hệ quả vận hành (mất dữ liệu khi `git clean`) mà reviewer sẽ hỏi.
+
+**Tags:** feedback-loop, diary-tagging
+
+## 2026-11-29T21:05:00Z | methodology | score: 7
+
+**Decision:** **Ledger 100 000 dòng KHÔNG phải vấn đề về thời gian — nó là vấn đề về bộ nhớ.** Đo thật trên ledger 24 dòng thật nhân bản lên 100 000 dòng (238 MB, 2.4 KB/dòng):
+
+| Cách tính điểm | Thời gian | RAM | Kết luận |
+|---|---:|---:|---|
+| `read_ledger_rows()` + `DatasetScores()` (code hiện tại) | 2.1 s | **1 486 MB** | ❌ vấn đề |
+| 2 lượt streaming (đọc file 2 lần, không giữ row) | 2.0 s | **37 MB** | ✅ khả thi |
+
+⇒ **Chi phí tuyến tính theo số dòng, không phải theo thời gian.** 2.1 s cho 100k dòng là **không đáng kể** so với thời gian chờ simulate của platform (một batch 10 alpha mất ~70–650 s). Cái giết người là **1.5 GB RAM** — và nó tệ hơn vì `ProcessPoolExecutor` **fork** 16 worker **sau** khi ledger đã nạp: fork copy-on-write nên RAM không nhân 16 lần, nhưng 1.5 GB × 16 tiến trình vẫn là áp lực lớn lên máy 32 GB.
+
+**Alternatives considered:**
+- **Giảm kích thước dòng (projection)** — bỏ `checks` (1 391 B, 61% dòng) và `categoryid`: 2 264 B → 314 B/dòng, 238 MB → 36 MB, RAM 1 486 → 368 MB. ❌ **không chọn**: `checks` là nguồn **sự thật của platform** về ngưỡng turnover (`HIGH_TURNOVER` = 0.4 ở IND, 0.7 ở region khác) — bỏ nó thì ledger mất khả năng tái tính ngưỡng nếu platform đổi. Và projection **không giải quyết gốc**: vẫn phải giữ 100k row trong RAM để tính.
+- **Tính điểm incremental (1 lượt, cập nhật sum/n)** — ❌ vì baseline của ô **phụ thuộc vào arm đều**, tức là phải biết baseline trước khi biết residual. 2 lượt là bắt buộc, trừ khi giữ mọi reward trong RAM (vẫn 1.5 GB).
+- **Cache điểm `npz`** (đã có trong §11.10) — ✅ hợp lý nhưng **chưa cần**: đọc lại ledger 100k dòng chỉ 2 s, và §8C.2 đã đo ghi `npz` 684 dòng = 1.23 ms. Cache chỉ đáng khi ledger vượt ~1 triệu dòng.
+- **Tách ledger theo mode** — ❌ ledger chung một file là quyết định đã chốt (§11.9.1a); tách theo mode làm phức tạp rotation mà không giải quyết gốc.
+
+**Rationale:** Vấn đề không nằm ở "100k dòng nhiều" — nó nằm ở **code giữ toàn bộ 100k row dưới dạng dict Python trong RAM**. Một dict row JSON đọc được tốn ~15 KB RAM (đo: 1 486 MB / 100k dòng), tức **~6.7×** kích thước file trên đĩa (238 MB). Chấm điểm chỉ cần **vài số thô theo ô và theo dataset**, không cần giữ row. Đọc 2 lượt và giữ:
+- pass 1: reward của **chỉ arm đều** → trung bình mỗi ô bối cảnh (vài trăm ô);
+- pass 2: residual mỗi alpha → `n`, `sum`, `sum2` theo `(datasetid, type)` và theo category (vài trăm mục).
+
+RAM rơi từ 1 486 MB → 37 MB (40×) với **cùng thời gian** (2.0 s). Đã kiểm chứng **tương đương đúng** với `DatasetScores` hiện tại trên 100k dòng: baseline, `dataset_mean`, `category_mean` khớp trong 1e-12.
+
+**Impact on reported results:** Chưa có con số nào đổi (cơ chế chưa bật). Nhưng nó **giải quyết một ràng buộc vận hành**: ledger có thể lớn tuỳ ý mà không phải đổi kiến trúc. **Chưa code** — quyết định này được chốt để khi nào user yêu cầu.
+
+**Sentiment:** 7 — đo đạc cho thấy giả định "100k dòng là quá nhiều" **sai chỗ**: vấn đề là bộ nhớ, không phải thời gian; và cách sửa không đổi kết quả khoa học (đã kiểm chứng 1e-12).
+
+**Tags:** evolve-ledger, feedback-loop, baseline, memory-footprint
+
+## 2026-11-30T11:22:50Z | methodology | score: 8
+
+**Decision:** **CSV thống kê là CHỈ MỤC DẪN XUẤT, không phải nguồn thay thế ledger.** Đặc tả: CSV ghi từ `Evolve/field_ledger_YYYY-MM.jsonl`, cập nhật mỗi khi ledger có alpha mới (real-time), mang **số liệu thô đủ để tính lại** — `(ô bối cảnh, dataset, type) → {n, sum_reward, sum_reward2}` cộng phần reward của arm đều — và **không** bị gitignore.
+
+**Alternatives considered:**
+- **CSV mang sẵn posterior (mean, var) của `(dataset, type)`** ⇒ **loại**: đó là **snapshot**, không phải cache. Mất khả năng tính lại khi thuật toán đổi (đổi reward, đổi cách ước lượng `tau²`), và mất phép kiểm định H₀ §11.12 #1 (cần reward của *từng* alpha arm đều, không phải tổng).
+- **CSV thay hẳn ledger** ⇒ **loại**: mất 7 loại thông tin mà ledger giữ — `alpha_id`, `outcome`, `simulated_at`, `checks[]`, `fitness`/`turnover`/`margin`/`returns`/`drawdown`, `repeat_fields`, `fieldid`. Ledger là **nguồn sự thật**; CSV là **chỉ mục**.
+- **CSV lưu `residual` thay vì reward thô** ⇒ **loại**: khi một alpha arm đều mới rơi vào ô, baseline của ô **đổi** ⇒ residual cũ của dataset đó **lỗi theo thời gian** (nửa cũ, nửa mới). Phải lưu reward thô theo ô và tính residual lúc đọc.
+- **Ghi CSV sau mỗi alpha (real-time đúng nghĩa)** ⇒ **chấp nhận có điều kiện**, xem "Rủi ro vận hành" bên dưới.
+
+**Rationale:** Bốn lý do khiến CSV **không thay** được ledger:
+
+1. **Posterior là hàm của toàn bộ ledger, không phải của một dòng.** Một alpha mới làm thay đổi posterior của dataset *khác*, không chỉ dataset nó đọc. ⇒ "điểm luôn được cập nhật" **bắt buộc phải tính lại toàn bộ**, không thể cập nhật tăng dần trên từng dòng CSV.
+2. **Baseline là hàm của arm đều trong ô.** Ô nào chưa có alpha arm đều nào đo được thì **không có baseline** (không điền 0 — 0 là một tuyên bố "ô này không đáng gì", khác hẳn "chưa biết"). Muốn tính lại ⇒ phải còn reward thô **và** biết alpha nào thuộc arm đều.
+3. **"Trường fix" phải là (ô, dataset, type), không phải (dataset, type).** Vì `baseline` phụ thuộc ô mà `residual` phụ thuộc baseline. Gộp theo dataset ⇒ **không tính lại được** khi baseline đổi.
+4. **Phép kiểm định H₀** (§11.12 #1) cần reward của *từng* alpha arm đều.
+
+**Impact on reported results:** Chưa có con số nào đổi (cơ chế chưa đủ dữ liệu). Đặc tả mới: CSV là **chỉ mục dẫn xuất** được commit (nên tiến bộ của cơ chế review được), ledger vẫn là nguồn sự thật và vẫn gitignored.
+
+**Sentiment:** 8 — đây là quyết định về **vòng đời dữ liệu** của toàn bộ cơ chế học, và nó chặn một sai lầm đắt: coi CSV là nguồn thay thế ledger rồi mất khả năng tính lại + mất phép kiểm định.
+
+**Tags:** evolve-ledger, feedback-loop, baseline, reward-normalization
+
+## 2026-11-30T11:22:50Z | methodology | score: 7
+
+**Decision:** **Rủi ro vận hành của CSV real-time đo được (2026-11-30).** Bốn rủi ro, xếp theo mức độ:
+
+| # | Rủi ro | Số đo | Mức |
+|---|---|---|---|
+| R1 | **Git phình nếu commit mỗi lần ghi** | 20 lần commit CSV 3.3 MB ⇒ `.git` **19 MB** (~0.95 MB/lần). 180 lần ghi/ngay × 365 = **65 700 lần/năm ⇒ ~61 GB `.git`/năm** | 🔴 **nghiêm trọng** |
+| R2 | **Ghi lại toàn bộ CSV sau mỗi alpha** | ở 100k alpha (195 772 dòng, 12 MB): **464 ms/alpha** ⇒ 45 alpha/run = **20.9 s/run**, 4 run/ngày = **83.6 s/ngày** | 🟡 trung bình |
+| R3 | **CSV không thay ledger** | mất 7 nhóm thông tin (`alpha_id`, `outcome`, `simulated_at`, `checks[]`, `fitness`/`turnover`/`margin`/`returns`/`drawdown`, `repeat_fields`, `fieldid`) | 🟢 đã xử lý bằng thiết kế |
+| R4 | **Nhịp chạy có đủ thời gian không** | nhịp thật đo từ run 30/11: **36 s/alpha** ⇒ ghi CSV chiếm **~1%** thời gian chạy | 🟢 không sao |
+
+**Alternatives considered:**
+- **Ghi CSV mỗi alpha** (real-time đúng nghĩa) ⇒ **chấp nhận**: 464 ms/alpha là 1% nhịp chạy (R4), và 84 s/ngày là không đáng kể. Nhưng nó là **ghi lại toàn bộ**, không phải append ⇒ mỗi lần đều phải viết lại 12 MB.
+- **Chỉ ghi CSV mỗi N alpha hoặc mỗi run** ⇒ rẻ hơn (1 lần/run = 0.44 s), nhưng mất ý nghĩa "real-time".
+- **Ghi CSV kiểu append (một dòng mỗi quan sát mới)** ⇒ **loại**: phải **ghi lại toàn bộ** khi baseline đổi, vì điểm phụ thuộc toàn bộ tập quan sát (quyết định 2026-11-30T11:22:50Z).
+
+**Rationale:** R1 là rủi ro **duy nhất** đáng ngăn, và nó **không nằm ở CSV** mà nằm ở **chính sách commit**. CSV là **chỉ mục dẫn xuất thay đổi theo thời gian** — commit nó mỗi lần ghi là commit **dữ liệu thô với tần suất cao**, đúng cái mà quyết định gitignore của ledger tránh. ⇒ Cần một quy tắc commit cho CSV, và quy tắc đó phải được chốt **trước khi** code, không phải sau.
+
+**Impact on reported results:** Chưa có con số nào đổi. Nhưng R1 quyết định **chi phí vận hành dài hạn của repo**, và nó là lý do để tách câu hỏi "CSV có commit không" ra khỏi câu hỏi "CSV chứa gì".
+
+**Sentiment:** 7 — biến một ý tưởng đúng (chỉ mục thống kê, real-time) thành con số có thể kiểm chứng, và phát hiện ra một rủi ro (61 GB `.git`/năm) hoàn toàn không liên quan tới kích thước ledger mà user đang lo.
+
+**Tags:** evolve-ledger, feedback-loop, selection-bias
+
+## 2026-11-30T11:42:31Z | methodology | score: 8
+
+**Decision:** **CSV thống kê có khoá `(region, delay, category, dataset)` — KHÔNG có ô bối cảnh trong khoá.** Đo trên catalog thật: 17 (region,delay) × 183 (dataset,category) = **6 222 dòng**, **213 KB**. Đây là câu trả lời cho "tại sao CSV lại phình to": **nó không phình** — ước lượng 61 GB `.git`/năm trước đó của tôi là sai, vì tôi đã đo với khoá **sai** (có ô bối cảnh ⇒ 195 772 dòng thay vì 6 222). Sai lệch **31×** về số dòng, **7572×** về dung lượng git.
+
+**Alternatives considered:**
+- **Khoá có ô bối cảnh** `(mode, region, delay, neutralization, decay) × dataset` ⇒ **loại**: 195 772 dòng @100k alpha, 12 MB, 464 ms/alpha khi ghi lại toàn bộ. Lý do bỏ không phải kích thước mà là **ý nghĩa**: xem "Vấn đề khoá" bên dưới.
+- **CSV mang sẵn posterior (mean, var)** ⇒ **loại** (đã ghi 2026-11-30T11:22:50Z): mất khả năng tính lại + mất phép kiểm định H₀.
+
+**Rationale — vấn đề khoá (đây là phần khó nhất):**
+
+1. **Baseline vẫn phải theo ô bối cảnh**, vì §8B.9.1 (đo 2026-11-29T15:25:46Z) chứng minh baseline tính trên mẫu đã chọn lọc lệch mẫu đều tới +1.04…+1.78 và posterior **không hồi phục được**. ⇒ Baseline là **hằng số ứng viên** (chi tiết ở "Rủi ro A" bên dưới), **không** phải một cột của CSV.
+2. **Nếu bỏ ô khỏi khoá điểm, thì phần dư phải được tính theo ô ở lúc đọc** ⇒ CSV phải giữ **reward thô theo ô**, không phải reward theo khoá điểm. Nếu không, phần dư của dataset trong ô A bị tính nhầm sang ô B.
+3. **Mode là một chiều của khoá** (spec §6 #6: mô hình tách theo mode, ledger chung một file). Bỏ mode ⇒ hai mode dùng chung baseline ⇒ vi phạm chính spec.
+4. **"Fixed" trong webmail = không có biến ngẫu nhiên ở chiều đó** ⇒ điểm của chiều đó **không đổi** giữa các run, nên **không cần cập nhật**. Điều này **đúng** với ý tưởng của operator: chỗ set cố định thì không cần ghi lại.
+   - Nhưng: **`region` không bao giờ "fixed"** — region là chiều bốc ngẫu nhiên trong run `regular` ⇒ điểm của region **luôn** phải cập nhật. "Normal" (chuẩn hoá để so sánh giữa các region) là **hằng số ứng viên** đi kèm, không phải một cột riêng.
+
+**Impact on reported results:** Chưa có con số nào đổi (cơ chế chưa đủ dữ liệu: ledger 24 alpha, mọi posterior mean = 0). Nhưng nó **sửa một ước lượng sai đã ghi vào diary** (61 GB/năm → **8 MB/năm**) và nó **chốt khoá** của CSV — điều mọi thứ khác phụ thuộc.
+
+**Sentiment:** 8 — một ước lượng của tôi sai 7572× và người dùng bắt được bằng lập luận đúng; bài học là **đo bằng khoá thật**, không bằng khoá giả định.
+
+**Tags:** evolve-ledger, feedback-loop, baseline, scope-as-filter
+
+## 2026-11-30T11:42:31Z | methodology | score: 7
+
+**Decision:** **Rủi ro còn lại của mô hình CSV theo khoá (region, delay, category, dataset)** — ba rủi ro thật, mỗi cái có một cách xử lý đã đề xuất:
+
+| # | Rủi ro | Vì sao | Cách xử lý |
+|---|---|---|---|
+| **A** | **Baseline cần ô bối cảnh nhưng khoá không có ô** | baseline phải theo `(mode, region, delay, neutralization, decay)` (§8B.9.1), còn khoá điểm không có ô ⇒ phải giữ **reward thô theo ô** ở đâu đó | **CSV thứ hai**: `(mode, region, delay, neutralization, decay) → {n_uniform, sum_reward_uniform}`. Nhỏ (ô bối cảnh ~vài nghìn dòng), và là thứ **duy nhất** phải cập nhật thật sự, vì baseline đổi mỗi khi có alpha arm đều mới |
+| **B** | **"Điểm" phải cập nhật cả khi alpha chỉ đọc dataset đã biết** | một alpha mới làm đổi posterior của dataset **khác** (posterior là hàm của toàn bộ tập quan sát) ⇒ không thể cập nhật tăng dần từng dòng | ghi lại **toàn bộ** CSV mỗi lần. Ở khoá này: 6 222 dòng = **~5 ms** (đo) ⇒ **không phải vấn đề** (so với 464 ms ở mô hình khoá sai) |
+| **C** | **Region có "normal" không cập nhật** | nếu "normal" là hằng số chuẩn hoá theo region để so sánh giữa các region, nó **phải** cập nhật khi reward của region đổi | `normal` là **hằng số ứng viên** theo region, tính từ CSV thứ nhất; không phải cột riêng |
+
+**Alternatives considered:**
+- **Gộp cả hai vào một CSV** ⇒ **loại**: hai tầng có **vòng đời khác nhau** (điểm theo dataset bão hoà nhanh; baseline theo ô chỉ đổi khi có arm đều mới) ⇒ hai file, hai nhịp cập nhật, hai quy tắc git.
+- **Bỏ ô bối cảnh khỏi baseline (chỉ theo region, delay)** ⇒ **loại**: nó phá đúng điều kiện tiên quyết đã đo ở §8B.9.1 — baseline lệch +1.04…+1.78 và posterior không hồi phục được.
+
+**Rationale:** Rủi ro **B** — cái tôi tưởng là vấn đề lớn nhất — **biến mất** khi dùng khoá đúng. Rủi ro **A** là cái thật, và nó **giải quyết được** bằng một file thứ hai nhỏ. Đây là điểm quan trọng: **vấn đề không phải "CSV phình", mà là "CSV phải giữ đủ để tính lại được"** — và hai file vẫn giữ được cả hai, với tổng dung lượng ~250 KB.
+
+**Impact on reported results:** Chưa có con số nào đổi. Nhưng nó xác định **cấu trúc file** của cơ chế học — 2 file, 2 nhịp cập nhật.
+
+**Sentiment:** 7 — red-team tìm ra rủi ro thật, nhưng **rủi ro lớn nhất hoá ra là hệ quả của ước lượng sai**, không phải của thiết kế.
+
+**Tags:** evolve-ledger, feedback-loop, baseline, uniform-probe
+
+## 2026-11-30T16:30:49Z | methodology | score: 8
+
+**Decision:** **Kiến trúc 6 tầng cho CSV cache của WeightTable** — mỗi tầng một bảng phân phối phẳng, khoá = tiền tố đầy đủ của đường đi region -> delay -> universe -> category -> subcategory -> dataset -> field.
+
+**Alternatives considered:**
+- Khoá dataset cắt ở `(region, delay)` (1 161 dòng) thay vì đầy đủ (3 448 dòng) => **loại**: lỗi **nhận dạng**, không phải lỗi kích thước. Tầng universe và tầng dataset sẽ giành nhau credit vì cả hai cùng nhận residual.
+- Gộp 46 dataset id mang ca matrix va vector => **loai**, khoá phai co `type`.
+- Cham diem o tang 7 (field) => **loai**, phan phoi deu trong dataset (field da deu la nen).
+
+**Rationale:** Do lai tren `cache/` (41 scope, 2 archive): region 11 dong, (region,delay) 17 dong, (region,delay,universe) 41 dong, (scope,category) 444 dong, (scope,category,subcategory) 965 dong, (scope,category,subcategory,dataset,type) **3 448 dong** — tong **4 926 dong**. `category` va `subcategory` deu la **ham cua (dataset, type)** (0/1 161 truong hop >1) nen tang 4 va 5 khong thua thong tin, chi la cach gom. Tap dataset **khac nhau** giua cac universe cung mot (region,delay): USA D0 88 vs 89, ASI 89 vs 97.
+
+**Impact on reported results:** Chua co con so nao doi. Nhung no chot khoa va so dong cua toan bo co che hoc.
+
+**Sentiment:** 8 — khoa day du (3 448 dong) la lua chon co ly do nhan dang, khong phai do dung luong.
+
+**Tags:** evolve-ledger, feedback-loop, scope-as-filter
+
+## 2026-11-30T16:30:49Z | methodology | score: 8
+
+**Decision:** **Baseline phai giu, va co 3 co che chong drift** cho mo hinh moi.
+
+**Alternatives considered:**
+- Bo baseline (A) => muc tieu thanh **toi uu ky vong**, khong con la attribution; `UNIFORM_ARM_PROBABILITY = 0.10` mat ly do ton tai.
+- Baseline tinh online tu `weight.csv` (B) => giu y nghia attribution, **khong can arm deu** nua.
+
+**Rationale:** Ly do baseline ton tai **da doi**: no khong phai de so sanh dataset voi nhau, ma la **co che duy nhat xu ly cac tang bi "dong bang"**. O `theme`/`theme-regular`, region bi fix trong webmail va delay bi fix 0.5/0.5 => hieu ung cell (D0 de hon nhieu: nguong 2.69 vs 1.58) **khong duoc mo hinh hoa** => no nam trong diem cua tang duoi. Bo baseline o `theme` la de confound chay xuong.
+
+Ba co che chong drift cua B: **(a)** discount theo thoi gian `gamma^t` — bat buoc, da do `per-time 0.519` vs `per-obs 0.427`, nhung gamma=0.99 chi giup khi drift >= 1.5 sigma, va **hai** khi khong drift (t=+11.1, thua 16/16); **(b)** CUSUM chi danh dau, `h=10` (h=5 -> 279 bao dong sai/16x250 luot); **(c)** baseline sach.
+
+**Phat hien moi ve (c):** baseline cua B khong trôi theo mau da chon loc (vi no tinh tren *toan bo* ung vien cua node, ke ca chua tung duoc draw) — nhung no **lech ve 0 theo muc cam ket**: co che tap trung cang nhieu, so ung vien chua draw cang nhieu va giu diem 0 => baseline bi co lai => residual cua dataset tot **tang len** => co che **tu cung co**. Neu su that drift xuong, baseline bi co se **che giau** viec drift va CUSUM bao dong muon hon. => **B khong the thay the duoc (a)**; discount la co che bat buoc.
+
+**Impact on reported results:** Chua co con so nao doi. Nhung no chot: co baseline, va discount `gamma` la tham so bat buoc can chon khi co du lieu.
+
+**Sentiment:** 8 — phat hien co che **tu cung co** cua baseline online, va lam ro ly do baseline ton tai (xu ly tang dong bang, khong phai so sanh dataset).
+
+**Tags:** evolve-ledger, baseline, drift, discount, selection-bias
+
+## 2026-11-30T16:30:49Z | methodology | score: 9
+
+**Decision:** **Phong thuc do cua rieng toi (2026-11-30) khong tai tao duoc phat hien cua §8B.9.1** — va ly do khong phai la sai so nho, ma la **dung setup khac**. Cai nay quan trong cho luachon cua co che, nen phai ghi lai day day truoc khi quyet dinh bo arm deu hay giu no.
+
+**Setup §8B.9 (trong tai lieu):** 3 group, 18 dataset, 6 category, sigma = 1.0, 250 run, **drift xay ra o run 150**, 16 seed. Bai do: trung binh mau **chon loc** lech trung binh mau **deu** cua cung group **+1.04…+1.78**.
+
+**Setup cua toi (2026-11-30):** 1 group = 1 cell, K = 18, T = 400, drift = 5/18 dataset tang 1.5 sigma tai t = T/2, 16 seed, co `DRAW_FLOOR = 0.05` va arm deu 10% (coi loi chon ngau nhien truoc khi chon ung vien, dung nhu `draw_arm` chay truoc `draw_fields`).
+
+**Ket qua do duoc (sau drift, so voi trung binh nhom hien tai):**
+
+| Baseline | bias cua baseline | bias cua posterior cua 5 dataset bi drift | regret |
+|---|---:|---:|---:|
+| `observed` (trung binh mau da chon loc) | −0.333 | −0.913 | 1.4187 |
+| `all` (trung binh **tat ca** ung vien, chua draw giu 0) | −0.324 | −0.920 | 1.4219 |
+| `probe` (trung binh reward cua alpha arm deu) | −0.288 | −0.953 | 1.4161 |
+
+**Alternatives considered:**
+- **B (bo arm deu, baseline online tren tat ca ung vien)** ⇒ **chua duoc chung minh la sach**. Do duoc: `all` khac `observed` **0.009** (bias) va **0.007** (posterior) — **khong phai khoang cach co y nghia**. Ha no khong lam baseline "sach hon".
+- **Giu arm deu** ⇒ chua bi loai bo boi phep thu nay.
+
+**Rationale — phat hien ve LY DO, va no lam doi ket luan cua toi:**
+
+1. **Co mot loi trong phong thuc cua toi, va no quyet dinh ket luan.** Ban do dau cua toi **keo drift o cap CELL** (muc cua ca nhom tang 1.5) thay vi **drift het tren o 5/18 dataset** cua §8B.9. Khi drift o cap cell, **residual cua moi dataset khong doi** khi baseline doi ⇒ **chon baseline nao cung khong giup** ⇒ do khong phan biet duoc giua ba uoc luong. Do la ly do cac ban do sau deu ra "khong khac nhau".
+2. **Khi drift het tren (setup §8B.9), phat hien §8B.9.1 van khong tai tao duoc**: `observed` va `probe` cho posterior bias gan nhau (−0.913 vs −0.953) va **ca hai deu sai ~0.9** so voi su that. ⇒ **Trong setup nay, arm deu KHONG cứu duoc posterior.**
+3. **Cái sai cua toi la o DONG DIEM**: §8B.9.1 do **trung binh reward cua cac alpha chon loc** (reward cua alpha, khong phai trung binh diem cua dataset) lech **+1.04…+1.78** so voi trung binh mau deu. Do la **hieu ung chon loc**: mot mau da chon loc co **gia tri trung binh cao hon** mot mau deu, vi no uu tien phan tu tot. Con **diem cua tung dataset** (mean cua chinh no) thi **khong** co hieu ung chon loc nhu vay — no chi lech khi mau cua dataset **nho**.
+   ⇒ **Khac biet goc** giua hai bai do: mau **cap alpha** (co chon loc) vs mau **cap dataset** (co chon loc it hon). Bai do cua toi do cap dataset ⇒ **it nhiem hon** ⇒ ket luan cua toi (baseline it quan trong) va ket luan cua tai lieu (baseline rat quan trong) **khong phai do cung mot hieu ung**, va **khong truc tiep bac bo**.
+4. **Hieu ung "tu cung co" ma toi do duoc o ban truoc: sai.** Ban do do baseline "bi co ve 0 theo muc cam ket", nhung do la artefact cua **dung drift cap cell**. O setup het tren, `all` va `observed` giong nhau ⇒ **khong co co che tu cung co do do**.
+
+**Impact on reported results:** Chua co con so nao cua he thong doi. Nhung no **lam doi quyet dinh dang chot**: khong duoc dung co do cua rieng toi de **bo arm deu** — luachon do phai duoc chung minh bang mot phong thuc **bieu dien dung mau cap alpha** (chon loc o cap alpha), hoac bang phep thu tren ledger that cua he thong moi.
+
+**Sentiment:** 9 — phong thuc cua toi sai ve setup, phat hien ra tu phia doi, va ket luan "baseline it quan trong" cua toi **bi rut lai**. Ghi lai de khong dung nham mot ket luan da sai lam co so.
+
+**Tags:** baseline, selection-bias, drift, simulator, null-control, evolve-ledger
+
+## 2026-12-01T02:47:19Z | methodology | score: 8
+
+**Decision:** Khoá baseline của cơ chế học giữ **5 thành phần** `(mode, region, delay, neutralization, decay)` — giữ nguyên khi đo trên dữ liệu thật cho thấy nó quá thưa, và chấp nhận rằng ô chưa có baseline sẽ được bổ khuyết dần theo thời gian.
+
+**Alternatives considered:**
+- `(region, delay)` — 17 ô, sau 500 alpha chỉ ~0.8 ô thiếu baseline (4.5%/ô). Bị loại: gộp 11 neutralization và 21 giá trị decay vào cùng một trung bình, tức là confound mạnh giữa cấu hình đo và dữ liệu.
+- `(region)` — 11 ô, chắc chắn nhất. Bị loại: gộp D0 với D1, nên độ trôi của chính thị trường thành nhiễu của ô.
+- `(region, delay, neutralization)` — 84 ô, ~45 ô thiếu baseline sau 500 alpha (53%/ô). Bị loại: thêm một bậc confound (neutralization) mà bỏ được bậc khác (decay), trong khi decay là bậc biến thiên liên tục khó nhất để gom.
+
+**Rationale:** Quyết định cuối cùng là một câu hỏi về **thời gian**, không phải về kích thước mẫu của một lần chạy: cơ chế được thiết kế để chạy nhiều tháng, nên ô thiếu baseline hôm nay là ô sẽ có baseline sau này. Việc giữ khoá 5 thành phần giữ được tính đúng của ô; việc dùng khoá nhỏ hơn để "lấp ô ngay" sẽ nhét nhiễu vào đúng chỗ cần độ sạch nhất.
+
+**Impact on reported results:** Mọi alpha rơi vào ô chưa có baseline **không dạy gì cho cache** (residual của nó không comparable với alpha khác trong cùng ô) — nó vẫn nằm trong ledger, nhưng không vào mô hình. Sau 500 alpha, khoá 5 thành phần để lại ~70/112 ô chưa có baseline; con số này là giới hạn thực tế của cơ chế ở quy mô 1 lần chạy, không phải lỗi. Báo cáo phải nói rõ tỉ lệ alpha thực sự dạy được cơ chế, không chỉ tổng số alpha.
+
+**Sentiment:** 8 — ảnh hưởng trực tiếp tới số được báo cáo; quyết định bảo vệ tính đúng của ô, đổi lại là chấp nhận độ trễ của cơ chế.
+
+**Tags:** baseline, selection-bias, evolve-ledger, weight-cache
+
+## 2026-12-01T03:19:11Z | methodology | score: 7
+
+**Decision:** Khoá cache 6 tầng dùng **đường dẫn đầy đủ** `(region, delay, universe, category, subcategory, dataset, type)` cho từng tầng, và mỗi tầng là một phân phối riêng đọc trong ngữ cảnh của các tầng cha.
+
+**Alternatives considered:**
+- Khoá phẳng toàn cục (chỉ `datasetid`): loại vì 46/270 dataset id mang CẢ MATRIX và VECTOR, và tập dataset khác nhau giữa các universe của cùng một (region, delay) — đo được 89 vs 97 ở ASI, 88 vs 89 ở USA delay 0. Một trung bình chung sẽ trộn hai bản chất dữ liệu.
+- Khoá gồm luôn `decay`/`neutralization`: loại vì biến liên tục, mỗi giá trị gần như là một ô riêng → không còn đo được.
+
+**Rationale:** Khoá đầy đủ làm ô của một tầng **đọc được trong ngữ cảnh**: điểm của một dataset trong `USA/1/TOP3000` là điểm của nó *trong scope đó*, không phải trên toàn thế giới. Cơ chế cần điều đó vì mục tiêu của nó là chọn dữ liệu tốt **cho scope đang chạy**, không phải dữ liệu tốt nhất nói chung.
+
+**Impact on reported results:** Kích thước file cache là hàm của số tầng đã đo, không phải số alpha. Mỗi alpha chạm tối đa 3 dataset → 3 dòng dataset + 3 subcategory + 3 category + 1 universe + 1 delay + 1 region. Sau 500 alpha: ~4 500 dòng, ~200 KB. Viết lại toàn bộ mỗi alpha đo được 3.9 ms — không đáng kể so với thời gian simulate.
+
+**Sentiment:** 7 — ảnh hưởng tới cách đọc kết quả của cơ chế; quyết định bảo vệ tính đúng của ô nhưng làm cache phình theo số tầng.
+
+**Tags:** weight-cache, evolve-ledger, baseline
+
+
+## 2026-12-01T16:53:45Z | methodology | score: 7
+
+**Decision:** Ghi nhận ba hạn chế đo được của cơ chế học sau khi run 2026-12-01 dừng ở 154/250 alpha, và **không** sửa gì trong phiên này.
+
+**Số liệu đo được (run 2026-12-01, ledger `Evolve/field_ledger_2026-12.jsonl`):**
+- 145 alpha trong ledger (131 weighted + 14 uniform); cộng ledger 11/2026 (24 dòng) = 169 dòng.
+- 162 ô bối cảnh 5 thành phần `(mode, region, delay, neutralization, decay)`.
+- Arm uniform 10% chạm 16 ô, **mỗi ô đúng 1 uniform** ⇒ mỗi baseline dựa trên **một** mẫu.
+- Weighted alpha rơi vào ô đã có baseline: **1 / 153 = 0.65%**.
+
+**Alternatives considered:**
+- Rút khoá baseline xuống `(region, delay)` (17 nhóm): tỉ lệ học được nhảy 0.65% → 67.2%, nhưng gộp 11 neutralization × 21 decay vào một trung bình ⇒ đo sai cái cơ chế cần đo. **Chưa đổi** — user chốt giữ khoá 5 thành phần, "năm tháng sẽ bổ khuyết dần".
+- Tăng tỉ lệ arm uniform lên 30–50%: rẻ hơn theo alpha nhưng đổi quyết định §11.12 #8. **Chưa đổi.**
+- Chiến lược chạy nhiều đợt ngắn thay vì một run dài: chưa đề xuất trong phiên này.
+
+**Rationale (mô phỏng coupon-collector trên 139 ô, uniform phân bố đều):**
+| Tổng alpha | Ô có baseline | Ô ≥5 uniform |
+|---|---|---|
+| 500 | 30.3% | 0.0% |
+| 1 000 | 51.3% | 0.1% |
+| 2 000 | 76.4% | 1.5% |
+| 5 000 | 97.2% | 29.3% |
+
+Tốc độ đo được của run 2026-12-01: **38.4 alpha/h** (145 alpha / 3.78 h) ⇒ 5 000 alpha cần **~5.4 ngày** sim liên tục.
+
+**Impact on reported results:** Không có con số tài chính nào đổi. Nhưng **mọi kết luận về "cơ chế đã học được gì" trên ledger 2026-12-01 là không đọc được** — 0.65% alpha có residual. Số alpha, số submit, Sharpe/Fitness đều không đổi.
+
+**Sentiment:** 7 — đo được, tái lập được, và thay đổi cách đọc kết quả của cơ chế.
+
+**Tags:** evolve-ledger, uniform-probe, baseline
+
+## 2026-12-01T16:53:45Z | methodology | score: 6
+
+**Decision:** Ghi nhận giới hạn kiến trúc của `SessionWatchdog` — một run **overnight** không thể sống sót với persona bắt buộc, và đây **không phải bug mail**.
+
+**Sự kiện (run 2026-12-01):** run bắt đầu 06:14 với token còn 14 180 s ⇒ token chết ~10:11. Watchdog renew đúng lúc (link #1 lúc 10:03, `inq_AUAgjsUZttEGyT12VoYYXCR6EVKcNS`, `Login đã dùng hôm nay: 1/15`), nhưng **không ai bấm** link. Link #1 chết sau 240 s, link #2 (10:07) chết, token chết, guard thử login cuối (link #3, 10:15) cũng không ai bấm ⇒ `persona_timeout` lúc 10:19.
+
+**Bằng chứng loại trừ giả thuyết "mail hỏng":** mail persona lúc 10:03:33 và 10:15:23 **đã nằm trong hộp thư** (đọc trực tiếp qua IMAP, subject `Re: BRAIN RUN`, đúng thread, đúng body template). Cơ chế watcher/mailer hoạt động đúng như thiết kế.
+
+**Alternatives considered:**
+- Tăng `SESSION_RENEW_WINDOW_SECONDS` (hiện = `2 × PERSONA_TIMEOUT_SECONDS` = 480 s): tạo nhiều link hơn, nhưng **link chỉ sống 240 s** nên link sau vẫn chết trước khi người vận hành kịp bấm. Không giải quyết gốc rễ.
+- Chạy run theo đợt ngắn (3–4 h) để mỗi đợt nằm gọn trong một vòng renew: hợp lý, **chưa đề xuất** (user bảo dừng).
+
+**Rationale:** Cửa sổ 480 s được thiết kế cho người vận hành **đang nhìn màn hình**. Với người vận hành không có mặt (ngủ, offline), toàn bộ chu kỳ renew vô nghĩa ⇒ với `LOGIN_DAILY_LIMIT = 15` và persona bắt buộc, **mọi run dài hơn 1 vòng đều cần người bấm**. Đây là giới hạn của thiết kế, không phải lỗi gõ.
+
+**Impact on reported results:** Run 2026-12-01 dừng ở 154/250 ⇒ không có kết quả của batch đó. Số liệu của các run trước **không đổi**.
+
+**Sentiment:** 6 — giới hạn kiến trúc đã được đo và đặt tên, chưa có quyết định sửa.
+
+**Tags:** baseline
+
+## 2026-12-01T18:35:32Z | methodology | score: 8
+
+**Decision:** Baseline của ô bối cảnh **dùng ô cha khi ô con thiếu mẫu arm đều**, và pool arm đều **không đóng băng** trong run (alpha đều của chính run được thêm vào khi đo được).
+
+**Alternatives considered:**
+- Giữ pool đóng băng (chỉ ledger quá khứ): phần dư của hai alpha cùng run luôn so sánh được, nhưng ô nào chưa có mẫu đều thì **cả run đó không dạy được gì** ⇒ `weights.csv` không bao giờ được ghi ⇒ cơ chế chỉ học từ run thứ hai. **Loại.**
+- Hạ khoá ô xuống `(region, delay)`: học được 67.2% thay vì 0.65%, nhưng phá vỡ khoá 5 thành phần mà operator đã chốt (§11.6.1), và trộn `neutralization`/`decay` vào cùng một trung bình. **Loại** — thay vào đó dùng ô cha, vẫn giữ `mode` và `region` ở mọi cấp.
+- Điền 0 cho ô không có baseline: 0 là một tuyên bố "ô này không đáng gì", khác hẳn "chưa biết". **Loại** (giữ nguyên từ §11.14).
+
+**Rationale:** Ô bối cảnh 5 thành phần có **5 082 ô lý thuyết**; trên ledger thật 169 dòng chỉ **14/136** alpha có ô khớp đúng — tức cơ chế học được 0.65%. Chuỗi ô cha `(mode, region, delay, neutralization, decay)` → `(mode, region, delay, neutralization)` → `(mode, region, delay)` → `(mode, region)` phủ **101/136** (74%). Mode và region **không bao giờ bị bỏ**: baseline trộn hai thị trường không nói gì về dữ liệu của thị trường nào. Ô nào cả chuỗi đều không có mẫu thì alpha đó không dạy gì — phần dư của nó không so sánh được.
+
+**Giá của pool online:** phần dư của một alpha phụ thuộc **lúc** nó được đo — alpha đo trước mẫu đều đầu tiên của ô không có gì để so. Cái giá này nhỏ hơn cái giá của pool đóng băng (cơ chế không học gì cho tới run thứ hai).
+
+**Impact on reported results:** Không có con số tài chính nào đổi. Nhưng **mọi kết luận "cơ chế học được gì" trên ledger 2026-11/12 trước đây là không đọc được** — 0.65% alpha có residual. Sau khi sửa: 74% alpha có residual, cache dựng lại có **474 dòng / 6 tầng / 52 KB** từ 169 dòng ledger. Số alpha, số submit, Sharpe/Fitness đều không đổi.
+
+**Hệ quả phải nói rõ khi báo cáo:** cache học ở **mức tầng** (một quan sát có reward khác 0 là đủ), còn baseline học ở **mức ô bối cảnh** (cần một mẫu arm đều trong ô, hoặc trong ô cha). Hai thang đo khác nhau.
+
+**Sentiment:** 8 — thay đổi hành vi của toàn bộ cơ chế học, và là điều kiện tiên quyết đã viết trong đặc tả mà code chưa có.
+
+**Tags:** evolve-ledger, weight-cache, baseline, uniform-probe
+
+## 2026-12-02T02:24:53Z | methodology | score: 8 | tag: chn-reward-sign
+
+**Decision:** Reward của alpha ở **CHN giữ dấu** của sharpe (`r = min(sharpe, 10)`), mọi region khác giữ nguyên `r = min(|sharpe|, 10)`. Region nào giữ dấu khai báo ở `const.SIGNED_REWARD_REGIONS` — hiện chỉ có `"CHN"`.
+
+**Alternatives considered:**
+- Giữ `|sharpe|` cho **mọi** region: bỏ — đo trên ledger 2026-12-02 cho thấy EUR tụt từ +0.221 xuống −0.508 và IND từ +0.028 xuống −0.566, đồng thời spread xác suất nới rộng từ 1.48× lên 2.10×. Thay đổi số của mọi region, vượt quá phạm vi yêu cầu.
+- Chuẩn hoá theo sd của region (`r = sharpe / sd(sharpe|region)`): đo, cho CHN 0.081 (rơi đúng chỗ cần) nhưng spread nới rộng tới **5.93×** — cơ chế phân bổ dồn quá mạnh. Chưa chọn; sd phải đo trên ledger và cập nhật theo run, tức là thêm một đại lượng phải ước lượng.
+- Đo cặp `expr` / `reverse(expr)` thật trên platform CHN để kiểm chứng "đảo dấu không giúp": **người dùng chọn không làm** ⇒ giả định đó vẫn là **suy luận từ cấu trúc thị trường**, chưa phải bằng chứng trực tiếp. Ghi rõ trong doc.
+
+**Rationale:** Ở A-share, short bị hạn chế và bất đối xứng (T+1, giới hạn giá ±10/20%, chi phí vay 8–10%/năm, số cổ phiếu cho vay có hạn) ⇒ **đảo dấu một alpha thua ở CHN vẫn thua**, nên `|sharpe|` ở đó không phải "độ mạnh tín hiệu" mà là "mức độ lệch". **Platform đồng ý**: check `LOW_SHARPE` trong `is.checks[]` của alpha CHN so sánh **sharpe có dấu** với limit (2.07 d1 / 3.49 d0) và alpha sharpe âm là FAIL — tức chính BRAIN cũng coi alpha thua là thua, không phải là "tín hiệu mạnh đảo dấu lại được".
+
+Cơ chế lỗi đo được: 14/16 alpha CHN có sharpe âm; 4 alpha arm đều của CHN đều âm (−1.82, −0.67, −3.69, −0.74) ⇒ dưới `|sharpe|`, baseline ô CHN = **+1.08** và **12 alpha thua vẫn mang credit dương +4.42 tổng cộng** (mọi region khác: credit của alpha âm ≈ 0). Với sharpe có dấu, baseline = **−1.08** và credit đó triệt tiêu.
+
+Đo trên ledger thật (169 alpha, rebuild cache): CHN `sum_reward` +3.74 → **−2.94**; P(bốc CHN) 0.110 (cao nhất) → **0.071** (thấp nhất).
+
+**Impact on reported results:** `Evolve/weights.csv` **đã rebuild** từ ledger ⇒ dòng `region,CHN` đổi từ `n=13, sum_reward=+3.743` sang `sum_reward=−2.943`; `sum_reward2` của CHN đổi 9.884 → 11.607. Mọi dòng khác **không đổi** (region khác không nằm trong `SIGNED_REWARD_REGIONS`). Số alpha, số submit, Sharpe/Fitness đều không đổi. **Lưu ý**: `sum_reward` của CHN trong file cũ và file mới **không đọc được bằng cùng một bộ quy tắc** — đây là thay đổi định nghĩa reward, không phải sửa số học thuần.
+
+**Giới hạn phải nói rõ:** đây là **luật riêng cho một region** đặt từ đặc tính cấu trúc thị trường, chưa được kiểm định trực tiếp trên platform. Hướng tổng quát (signed cho mọi region) đã đo và để ngỏ. Ngoài ra, ở CHN **không có cặp alpha đảo dấu nào** trong archive (169 expression, 0 cặp) nên cơ chế chưa từng được đo với reward có dấu ở thị trường này.
+
+**Sentiment:** 8 — sửa được một lỗi có dấu hiệu "credit cho alpha thua" ở đúng thị trường mà platform cũng đánh FAIL, và số đo trước/sau ghi lại được trên ledger thật.
+
+**Tags:** evolve-ledger, weight-cache, reward, chn, market-structure
+
+## 2026-12-02T06:36:50Z | methodology | score: 8
+
+**Decision:** **Không sửa** cơ chế residual của `evolve` sau khi audit 4 tổ hợp liên quan CHN trên ledger 169 dòng. Giữ nguyên `reward = |sharpe|` cho region thường và `reward = sharpe` (có dấu) cho CHN; **không** dịch reward của CHN sang không âm.
+
+**Alternatives considered:**
+- **Dịch reward của vùng giữ dấu sang không âm** (`reward = sharpe + OFFSET`, `OFFSET = REWARD_SHARPE_CAP + 1`): **đã thử, đo được, rồi bỏ**. Offset là hằng số ⇒ nó dịch reward của **mọi** alpha CHN **và** baseline của ô cha CHN **cùng một lượng** ⇒ **triệt tiêu trong phép trừ**: **0/101 alpha** đổi residual, thứ hạng region không đổi (CHN vẫn #8). Chỉ làm `baseline` của CHN đổi từ −1.08 sang +9.92 mà **không đổi một quyết định nào** của cơ chế.
+- Chuẩn hoá z-score theo region (`residual / sd(residual|region)`): đã đo ở entry trước, spread xác suất nới rộng 5.93× — cơ chế dồn quá mạnh. Không chọn.
+- Sửa `baseline_cells` để không giữ `region` trong key: **không** — làm mất khả năng so sánh trong phạm vi region, và 94.3% ô hiện tại chỉ chứa 1 alpha nên fallback về ô cha rộng hơn sẽ trộn hai thị trường.
+
+**Rationale:** Audit 4 tổ hợp liên quan CHN: (1) `reward` giữ dấu — `scoring.py:reward_of`; (2) `baseline` âm của ô cha CHN — `scoring.py:baseline_cells` giữ `mode`+`region` ở **mọi** bậc nên **mọi tầng** của `weights.csv` (region → delay → universe → category → subcategory → dataset) dùng chung baseline −1.08; (3) ngưỡng gate CHN 3.49/2.07 — `constants.py:MODE_SHARPE_THRESHOLDS_BY_REGION`; (4) `MAX_TRADE_BY_REGION["CHN"]="OFF"` — `expression_builder.py`. Tổ hợp 3 và 4 **đúng theo platform**, giữ nguyên.
+
+**Phát hiện quan trọng — "CHN cao" ở run 2026-12-02 là nhiễu mẫu nhỏ, không phải lỗi hệ thống:** trên 169 dòng, mean residual của CHN là **−0.2264, thứ hạng #8/9** (thấp nhất); dataset CHN tốt nhất `shortinterest5` (+0.30), tệ nhất `other561/VECTOR` (−1.63); **không** dataset CHN nào nằm trong top-15 toàn cục. Run hôm nay có **4 mẫu đều của CHN** ⇒ xác suất draw rất dễ bị đẩy lên.
+
+**Phát hiện thứ hai — baseline âm KHÔNG phải lỗi:** 26/169 alpha có sharpe âm nhưng residual dương (ASI 5, EUR 5, GLB 5, CHN 4, IND 3, AMR 2, USA 2). Đây là **cơ chế đúng**: residual đo *"alpha này tốt hơn trung bình ô cha tới mức nào"*, nên alpha âm nhưng **ít âm hơn** trung bình thì residual dương — đúng. Baseline âm của CHN là trung bình **đúng** của ô cha CHN. Entry 2026-12-02 trước đó gọi đây là "credit cho alpha thua" ⇒ **sai**, và audit này đính chính nó.
+
+**Impact on reported results:** **Không có.** Code trả về nguyên trạng (`git diff` rỗng cho `scoring.py`, `constants.py`, `tests/test_evolve_ledger.py` — thay đổi thử nghiệm đã thu hồi sạch). 44/44 test `tests/test_evolve_ledger.py` pass. Số của mọi báo cáo giữ nguyên.
+
+**Giới hạn phải nói rõ:** còn một câu hỏi **chưa trả lời**: `|sharpe|` ở region thường có cho alpha thua credit dương hay không — ở USA có 2 alpha âm mang residual dương, ASI có 5. Nếu muốn "alpha thua phải bị phạt" ở **mọi** region thì cần đổi luật reward cho tất cả, đó là thay đổi khác hẳn và **chưa được yêu cầu**. Cũng chưa đo được: ở CHN có 4 mẫu đều — quá ít để kết luận về thứ hạng region ở thị trường này.
+
+**Sentiment:** 8 — chặn được một sửa đổi sai (offset triệt tiêu trong phép trừ) và đính chính một nhận định sai trong diary về "credit cho alpha thua"; kèm cảnh báo rằng cơ chế **đã đúng** và thứ hạng CHN thấp nhất.
+
+**Tags:** evolve-ledger, weight-cache, reward, chn, residual, baseline, audit
+
+## 2026-12-02T13:58:11Z | methodology | score: 8
+
+**Decision:** Luật phán đoán ứng viên (`potential`) nay dùng **cùng quy tắc dấu** với luật reward của cơ chế evolve: **CHN so sharpe/fitness CÓ DẤU**, mọi region khác so **độ lớn**. Thêm vào đó, luật reward đổi từ `|sharpe|` sang **khoảng cách tới ngưỡng của mode**: `reward = |sharpe| − r` (region thường), `reward = sharpe − r` (CHN), với `r = sharpe_threshold(mode, delay, region)` đọc từ `LOW_SHARPE` của payload platform.
+
+**Alternatives considered:**
+- **Cộng lại `r` vào score sau khi trừ baseline** (để alpha trên ngưỡng ở region yếu vẫn thắng): **đo được rồi bỏ**. `r` là hằng số của mode ⇒ nó dịch reward của **mọi** alpha **và** baseline của **mọi** ô cha cùng một lượng ⇒ triệt tiêu trong phép trừ; kết quả là CHN quay lại đứng cuối bảng xác suất ⇒ **mất tác dụng sửa CHN**.
+- **So `|sharpe|` cho mọi region ở nhánh potential** (giữ nguyên như cũ): **bỏ** vì dự án sẽ có **hai tiêu chuẩn khác nhau** về CHN — luật reward phạt alpha CHN thua, còn nhánh potential vẫn ghi nó vào file ứng viên để submit bằng tay.
+- **Hạ `MIN_BASELINE_SAMPLES`**: **không** chọn — nguyên nhân cache không đầy là *ô cha chỉ có 1 mẫu uniform* (alpha uniform đầu tiên của ô cha luôn có residual 0 vì đo trước khi gia nhập pool), **không** phải ngưỡng 5 mẫu.
+- **Thu hẹp ô cha** (bỏ `neutralization`+`decay` khỏi key): **không** thực hiện — sẽ đổi hành vi cơ chế ngoài phạm vi yêu cầu.
+
+**Rationale:** Đối chiếu logic, không dựa vào dữ liệu cũ. Kiểm tra tính nhất quán giữa hai luật bằng cách quét 60 tổ hợp (region × sharpe): **dấu của reward > 0 trùng khớp hoàn toàn** với quyết định "clears threshold" ở cả hai nhánh. Sai lệch duy nhất là **biên**: alpha có `|sharpe| = r` đúng bằng ⇒ `clears = True` (là ứng viên) nhưng `reward = 0` (không thưởng, không phạt) — đúng theo cả hai luật.
+
+**Impact on reported results:** Nhánh `potential` đổi đối với **CHN duy nhất** — alpha CHN có sharpe âm nay bị loại (không còn nằm trong `session_regular_potential_D*.csv`). Các region khác **không đổi** (vẫn so độ lớn). Tổng kết run (`main.py`) nay đếm bằng cùng quy tắc ⇒ nhãn đổi từ `|sharpe| >= ngưỡng` thành `sharpe >= ngưỡng` vì số của CHN không còn là số của độ lớn.
+
+**Giới hạn phải nói rõ:** `r` là hằng số của mode ⇒ nó lùi **cả** reward **và** baseline của cùng một ô ⇒ phần dư **trong** ô không đổi. Luật chỉ đổi thứ hạng **giữa các ô khác nhau** (CHN có `r` riêng, mode có `r` riêng). Vì vậy ở tầng region, cơ chế vẫn so **tương đối** — "alpha trên ngưỡng ở region yếu có thắng alpha dưới ngưỡng ở region mạnh không" phụ thuộc baseline của từng ô, không chỉ ngưỡng.
+
+**Sentiment:** 8 — sửa một tiêu chuẩn phán đoán kép trong dự án; chặn được alpha CHN đang thua nằm trong danh sách ứng viên submit.
+
+**Tags:** chn, reward, sharpe, threshold, potential, signed-reward, candidate-branch
+
+## 2026-12-02T14:38:57Z | methodology | score: 8
+
+**Decision:** `weights.csv` ghi **reward THÔ** (`|sharpe| − r` cho region thường, `sharpe − r` cho CHN, với `r = sharpe_threshold(mode, delay, region)`), **không trừ baseline**. Vì vậy **mỗi alpha arm `uniform` đo xong ghi vào cache ngay** — không chờ ô bối cảnh nào đủ mẫu, không cần chuỗi ô cha. `BaselinePool`, `baseline_cells`, `MIN_BASeline_SAMPLES` bị xoá khỏi `Functions/evolve/scoring.py`; `evolve/scoring.py` (posterior offline) cũng chuyển sang raw reward để hai nơi cùng thang. Mỗi dòng của `weights.csv` mang thêm cột `r` (ngưỡng của chính nó) — thuần thông tin, KHÔNG đọc khi tính xác suất.
+
+**Alternatives considered:**
+- **Giữ residual, hạ `MIN_BASELINE_SAMPLES` xuống 1**: **bỏ** — residual của alpha đầu tiên của ô luôn bằng 0 vì nó tự là mẫu của baseline, nên "hạ ngưỡng" không làm ô nào dạy được; và alpha đo trước vẫn không dạy được ⇒ vẫn phụ thuộc thứ tự đo.
+- **Dùng `|sharpe|` thô (không trừ `r`)**: **bỏ** — đây chính là nguồn gốc vấn đề "CHN cao": `|sharpe|` so độ lớn thô nên CHN (ngưỡng 2.07, delay 1) bị ưu tiên dù khó nhất. Trừ `r` làm CHN phải vượt xa mới được ưu tiên.
+- **Chuẩn hóa theo tương đối `|sharpe| / r`**: **bỏ** — không được yêu cầu và phá vỡ tính đồng nhất của reward (reward có dấu, trừ ngưỡng thì không).
+- **Chỉ `weights.csv` dùng raw, `scoring.py` giữ residual**: **bỏ** — hai nơi nói khác nhau về "giá trị của một alpha", và `rebuild_from_ledger` sẽ sinh ra cache khác với cái run sống ghi ra.
+- **Cột `r` dùng thật trong softmax**: **bỏ** — sẽ biến phép so sánh về lại thành so `|sharpe|` thô ⇒ CHN ưu tiên trở lại.
+
+**Rationale:** Luật reward đã là **khoảng cách tới ngưỡng** ⇒ nó có nghĩa tuyệt đối, không cần baseline để có nghĩa. Baseline chỉ làm reward **phụ thuộc thứ tự đo**: alpha đo trước khi ô cha đủ mẫu thì không dạy được gì, và reward của hai alpha cùng ô lệch nhau theo thời điểm đo. Bỏ nó làm cơ chế **thứ tự bất biến** và **hết đói lạnh** (cold start): alpha uniform đầu tiên đã ghi được ngay.
+
+**Impact on reported results:** `sum_reward` trong `weights.csv` **đổi nghĩa** — từ "tốt hơn trung bình ô cha bao nhiêu" sang "vượt ngưỡng của chính market bao nhiêu". Hậu nghiệm của `evolve/scoring.py` cũng vậy (dataset mean của `_two_dataset_ledger` đổi 3.0 → 4.0, category mean 1.0 → 2.0, posterior d1 8/3 → 11/3). Ở tầng dataset/category **trong cùng region** thì so sánh vẫn đúng (cùng `r`). Ở tầng region thì **hai region có hai ngưỡng khác nhau ⇒ không cùng thang** — đây là chủ ý: câu hỏi là "dataset vượt ngưỡng của *thị trường của nó* bao xa", không phải "thị trường nào dễ hơn".
+
+**Giới hạn phải nói rõ:** (1) So sánh chéo region ở tầng `region` **không còn nghĩa** như trước — cột `r` cho phép đọc lại thang của từng dòng nhưng code **không** tự chuẩn hóa theo nó. (2) `weights.csv` cũ (không cột `r`) vẫn đọc được, `r = 0.0`. (3) `context_key` còn giữ trong `scoring.py` dù không còn ai dùng để tìm baseline — **chưa xoá** vì nằm ngoài phạm vi và có thể cần cho audit.
+
+**Sentiment:** 8 — bỏ được phụ thuộc thứ tự đo và hết đói lạnh của cache; sửa luật ghi của toàn bộ cơ chế evolve trong khi giữ nguyên quy tắc "chỉ arm đều dạy cache".
+
+**Tags:** evolve-ledger, weight-cache, reward-normalization, baseline, baseline-cell, threshold, chn, uniform-probe
+
+## 2026-12-02T18:08:10Z | methodology | score: 7
+
+**Decision:** Ghi lại công thuc reward 3 metric trong `Docs/research/concept/evolve-field-attribution.md` §11.5.3 va §11.5.4, va sua cac doan doc dang mo ta trung thu reward 1 metric (chi `|sharpe| - r`). Cong thuc hien hanh:
+
+    reward = (min(|sharpe|, CAP) - r) + 1.2 * fitness/L_F + 1.5 * g(TO)
+
+voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks, delay)`, `g(TO)` la dinh Gauss o giua dai turnover. Cap 10 khong con cat winsorize ma **loai alpha khoi mo hinh** (khong co reward). Alpha ngoai dai turnover cung khong co reward.
+
+**Alternatives considered:**
+- Giu cach cat winsorize (`|sharpe| > 10` -> 10): **bo** - mot alpha co `|sharpe| = 350` cat con 10 van la alpha khong that, no se day cache mot gia tri khong co that.
+- Giu khai niem "censored" cho turnover ngoai dai: **bo** - `is_censored()` da khong con ton tai trong code, va "censored" la tu cua phien truoc.
+
+**Rationale:** Doc tai lieu la **dat hop dong** cua he thong: mot cong thuc sai trong tai lieu lam nguoi doc sau do hieu sai hanh vi dang chay. Do la ly do docstring va tai lieu phai sua **cung luc** voi thay doi code, khong phai sua sau.
+
+**Impact on reported results:** Khong doi so. Day la sua tai lieu theo code hien hanh; khong co hanh vi nao cua he thong bi doi.
+
+**Sentiment:** 7 - giup tai lieu dung voi code, nhung khong sua gi ve khoa hoc.
+
+**Tags:** reward-normalization, docs-drift, evolve-ledger, weight-cache
+
+## 2026-12-02T18:21:28Z | methodology | score: 7
+
+**Decision:** **Xac suat cua draw la mot lan rut Thompson that, khong phai trung binh hau nghiem.** `WeightCache.probabilities()` rut `theta ~ N(mean, var/n)` cho tung candidate roi dua qua softmax cong san `DRAW_FLOOR = 0.05`. Ha gom `WeightTable` va `_weights_from_ledger()`: cache 6 tang la **co che duy nhat** cua draw.
+
+**Alternatives considered:**
+- Giu trung binh hau nghiem trong softmax va chi sua tai lieu de noi `mean_reward2` la cot "du phong": **bo** - cot thu hai van duoc ghi va van can cho khi bat lai TS, va hai noi se noi hai dieu ve cach draw.
+- Giu ca `WeightTable` lam lop TS thu hai cho `WeightCache`: **bo** - no la ban rut gon 2 tang da khong ai goi; giu no nghia la co hai noi cau truc "cach draw khac nhau".
+- Hạ `UNIFORM_ARM_PROBABILITY` xuong 0.9 de chay ca hai arm song song: **bo** - operator chon giu 1.0. Run dang thu thap du lieu, va hanh vi draw **khong doi** o 1.0 nen khong ly do de doi thu muc.
+
+**Rationale:** Variance cua hau nghiem la thu noi **tang do chac chan den dau**. Lay trung binh lam gia tri softmax tao ra truong hop hai candidate khac nhau bi gop lai: mot candidate trong tot nhung moi quan sat 2 lan se duoc boc **it hon** mot candidate tot va quan sat 50 lan. Do chinh la thu TS sua: **tham do nhieu hon khai thac** khi chua chắc chan. `mean_reward2` viet bang cach ghi 6 tang ma khong dung, nen no la cot chet, va thay bang giup no thuc su noi dieu gi.
+
+**Impact on reported results:** **Khong doi.** Voi `UNIFORM_ARM_PROBABILITY = 1.0`, moi tang draw kiem tra `self.arm != "weighted"` truoc khi goi `cache.pick()`, nen `pick()` khong bao giờ duoc goi va draw van deu tuyet doi. Khac biet chi xuat hien khi ty le arm deu thap hon 1.0. Cac so do hien co (ledger, `weights.csv`) van dung nguyen tac cu.
+
+**Sentiment:** 7 - sua mot thu dang chet va lam co che khai thac day du, nhong doi gi khi dang thu thap du lieu.
+
+**Tags:** thompson-sampling, weight-cache, evolve-ledger, uniform-probe
+
+## 2026-12-03T09:22:04Z | methodology | score: 8
+
+**Decision:** **Mode `theme` là mode KHAI THÁC: tỷ lệ arm đều = 0.0 và KHÔNG ghi `Evolve/weights.csv`.** Tỷ lệ arm đều trở thành hàm của mode (`const.uniform_arm_probability(mode)`): `theme` → 0.0 (100% arm có trọng số, mọi tầng draw đọc cache), `regular` / `theme-regular` → `UNIFORM_ARM_PROBABILITY` = 1.0 (vẫn thu thập). `SubmitDispatcher._update_cache` bỏ qua mọi row khi `self.mode` nằm trong `const.EXPLOIT_MODES`; `RunPipeline` cũng không ghi file cache dựng lại từ ledger ở mode khai thác.
+
+**Alternatives considered:**
+- Để `theme` vẫn ghi ledger nhưng không ghi cache: **giữ** — ledger là bản ghi, không phải trạng thái; nó vẫn ghi đủ mọi alpha của run khai thác.
+- Áp `EXPLOIT_MODES` cho cả `theme-regular`: **bỏ** — operator chọn chỉ `theme`; `theme-regular` là mode thu thập (ngưỡng của platform, theo `REGION`/`THEME_FIELD`) và vẫn phải nuôi bảng trọng số.
+- Hạ `UNIFORM_ARM_PROBABILITY` xuống 0.9 thay vì theo mode: **bỏ** — thay đổi đó ảnh hưởng cả hai mode thu thập, còn yêu cầu chỉ nói về `theme`.
+
+**Rationale:** Một run dạy bảng trọng số từ chính alpha của nó là **tự trả lời câu hỏi của nó**: bảng trôi về phía những gì run đó tình cờ vẽ ra, và run sau bốc theo cái trôi đó ⇒ cơ chế tự khoá vào một vùng dữ liệu mà không có tín hiệu nào ủng hộ. Mode khai thác và mode thu thập phải là **hai vai khác nhau**: khai thác đọc bảng, thu thập viết bảng. Đây cũng là lý do arm đều vẫn là điều kiện tiên quyết cho hai mode thu thập: chỉ arm đều mới là mẫu không bị chọn lọc.
+
+**Impact on reported results:** **Không đổi số đã đo.** Với `UNIFORM_ARM_PROBABILITY = 1.0` ở hai mode thu thập, hành vi draw giữ nguyên (mọi alpha arm đều ⇒ `cache.pick()` không bao giờ được gọi). Thay đổi chỉ có hiệu lực ở mode `theme`, và ở đó nó **cố ý** làm draw khác: alpha bốc theo bảng trọng số thay vì đều. `Evolve/weights.csv` hiện có (784 dòng, đo 2026-12-03) là bảng do các run `regular` để lại, và mode `theme` sẽ đọc đúng bảng đó mà không sửa nó.
+
+**Sentiment:** 8 - tách rõ hai vai của cơ chế (khai thác / thu thập) bằng một quy tắc duy nhất đọc được trong code; reviewer sẽ hỏi "vì sao không cho `theme-regular` khai thác?" và câu trả lời nằm ở chỗ mode đó vẫn là nguồn của bảng.
+
+**Tags:** exploit-mode, weight-cache, evolve-ledger, uniform-probe
+
+## 2026-12-03T11:01:41Z | methodology | score: 6
+
+**Decision:** Agent chay theo lenh, khong tu phan tich; moi edit cua agent duoc commit ngay sau khi verify, rieng thay doi rule thi commit mot minh.** Rule 15 moi (`.cursor/rules/15-direct-execution.mdc`, `alwaysApply: true`) tach hai dieu: (1) lenh cua operator la viec can lam, nen default la *act, khong analyse*; chi khi operator noi "phan tich / so sanh / audit / ra soat / giai thich" moi phan tich. (2) Sau moi edit: verify -> `git add` file da sua -> `git commit` -> bao hash. Rule 09 §2 duoc thu hep cho phep `add` + `commit` cua chinh agent; `push`, `reset`, `merge`, `revert`, amend van can chi danh rieng. **Khong co auto-commit:** khong hook, khong watcher, khong process nao commit tu dong trong repo nay.
+
+**Alternatives considered:**
+- Chi them vao Rule 02 (scope/output): **khong** — Rule 02 quy dinh *reply* noi gi, khong quy dinh *agent co nen nghi gi truoc khi lam*. Can mot rule rieng cho "co phan tich hay khong".
+- Bo het red-team pass o Rule 03 §1b: **khong** — chuyen thanh opt-in (chi chay khi task la dieu tra) thay vi xoa, vi Rule 03 §1b la thu muc ve giang ma nghiem thuc.
+- Cho phep `push` luon: **khong** — push cong bo khoi ban lam viec ra ngoai, van la quyen cua operator.
+- Gop thay doi rule voi thay doi source vao cung mot commit: **khong** — operator doc va tu chon rule truoc khi no di cung code; tron hai thu lai khong tach duoc.
+
+**Rationale:** Rule 03 + Rule 05 + Rule 14 cung tao ra mot trang thai "nghi truoc khi lam" mac dinh: doc het, so sanh, hoi, roi moi edit. Doi voi thay doi co tinh chat nhung cau hinh co san, do la thoi gian vô ich. Read-before-edit (Rule 03 §1) la **ban phan tich** cua chinh edit, nen giu; phan tich thi khong. Ve git: commit la cach ban "seal" mot edit da xong — de no lai bang moi cau hoi thi phai nho them mot lan, va nho lai chinh la thao tac duoc uu tien nhat cua nguoi viet rule.
+
+**Impact on reported results:** Khong doi gi tren so da do. Rule 15 khong dung vao ma nghien thuc, khong doi tham so, khong doi protocol danh gia. No chi dung quy trinh: mau hinh du lieu va ket qua cua run giong nhu truoc.
+
+**Sentiment:** 6 - quy trinh lam viec, khong phai quyet dinh khoa hoc; nhung no cham vao thoi gian cua operator va lam thay doi hanh vi mac dinh cua agent (khong hoi, khong narrate, co commit).
+
+**Tags:** direct-execution, auto-commit, rules, git-workflow

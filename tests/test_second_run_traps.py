@@ -41,6 +41,18 @@ class FakeImap:
                 if wanted in self.subjects[n].upper()]
         return ("OK", [b" ".join(uids)])
 
+    def uid(self, command, *args):
+        """`imaplib.IMAP4.uid`: lệnh theo UID, không theo sequence number.
+
+        Watcher hỏi SEARCH và FETCH bằng UID, vì đó là hệ số đánh số
+        mà FETCH trả về trong header của mail.
+        """
+        if command.upper() == "SEARCH":
+            return self.search(*args)
+        if command.upper() == "FETCH":
+            return self.fetch(*args)
+        return ("BAD", [b""])
+
     def fetch(self, message_set, parts):
         import email.message
 

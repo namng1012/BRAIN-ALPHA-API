@@ -20,6 +20,8 @@ from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
 from Functions.catalog.data import CatalogBuilder
 from Functions.display.display import ProgressTracker
+from Functions.evolve.cache import WeightCache
+from Functions.evolve.scoring import read_ledger_rows
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.notify.state import RunState
 from Functions.notify.summary import RunSummary
@@ -225,11 +227,41 @@ class RunPipeline:
                 display.pruned_regions(pruned, config["DELAY"], config["UNIVERSE"])
 
             # -- 6. The builder -------------------------------------------------------
+            # The mode of the run. It decides the share of the uniform arm and
+            # whether the run may write to the cache at all, so it is read
+            # HERE — before the builder is built.
+            mode = config.get("MODE", "theme")
+            # The cache of the draw: six levels of probabilities, one row
+            # each. It is read HERE, in the parent process, and handed to
+            # the workers — the workers never read the file themselves.
+            #
+            # A cache that does not exist yet is BUILT from the ledger: the
+            # cache is a derived form of the ledger, so a machine whose
+            # cache was lost starts from the state the ledger already
+            # describes instead of from nothing. Only a ledger that is
+            # empty as well leaves the draw uniform — the safe state: the
+            # mechanism starts from the neutral draw and separates from it
+            # as the cache fills.
+            #
+            # A mode that EXPLOITS the weights never WRITES the file: the
+            # table it reads is the table another run left behind.
+            cache = WeightCache()
+            if cache.path.exists():
+                cache.load()
+            else:
+                cache.rebuild_from_ledger(read_ledger_rows())
+                if mode not in const.EXPLOIT_MODES:
+                    cache.write()
             expressions = expression_class(
                 builder, scope_pool, config["THEME_FIELD"], config["OPERATOR_LIMIT"],
                 config["JOIN_COST"], config["POST_WRAPPERS"],
                 config["SUB_CATEGORY"], config["DATASET"], config["NEUTRALIZATION"],
+                cache=cache,
             )
+            # The mode of the run. It decides the share of the uniform arm
+            # (see `ExpressionBuilder.draw_arm`): the modes that exploit the
+            # weights draw everything with them.
+            expressions.mode = mode
             # The pool is reported per scope of the pool: every alpha of the run
             # reads its fields from one of them, and the pools say what each of
             # them holds.
@@ -251,7 +283,6 @@ class RunPipeline:
 
             # -- 7. The simulation pipeline ----------------------------------------
             progress = ProgressTracker()
-            mode = config.get("MODE", "theme")
             if effective_submit_allow:
                 if s is None:
                     display.no_session()

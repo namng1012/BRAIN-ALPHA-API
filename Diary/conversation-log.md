@@ -7888,3 +7888,312 @@ Functions/constants.py, Functions/submit/brain_api.py, Functions/submit/dispatch
 **Open questions:** Chưa xác minh hook có thật sự được Cursor gọi trong phiên thật (mới test bằng cách gọi tay qua `uv run`); cần mở chat mới và kiểm tra tab Hooks trong Customize. Chưa đo token thực tế của briefing trong context.
 
 **Sentiment:** 8
+
+## 2026-11-29T20:48:00Z | chat-summary | score: 8
+
+**Request:** Chạy plan Evolve (ledger + arm đều + draw có trọng số), re-login BRAIN API, sửa và test offline rồi test online với `MODE=theme-regular`, `REGION=USA`.
+
+**Outcome:**
+- Vòng đóng **đã hoạt động end-to-end trên dữ liệu thật**: run online 2026-11-30 03:31–03:48 UTC+7, `theme-regular` + `REGION=USA`, 24 alpha, **1 potential** (`N1KRpJnX`, sharpe 2.760), 21 `sharpe_below_threshold`, 2 `fitness_unmeasured`. Ledger ghi 24 dòng thật (`Evolve/field_ledger_2026-11.jsonl`).
+- Phân phối arm đúng như thiết kế: **2/24 uniform (8.3%)** — arm đều chạm 5 dataset rộng, arm chính 36 dataset.
+- Cơ chế học đọc được ledger thật: 2 ô bối cảnh có baseline (từ 2 alpha uniform), 5 dataset có điểm, 4 category có hậu nghiệm.
+- Test suite: **746 passed, 1 skipped, 2 failed** — 2 fail **pre-existing**, xác nhận bằng `git worktree` trên HEAD (`dd07db4`): `test_a_simulation_over_its_own_deadline_is_cancelled_by_the_drain` và `test_the_last_429_does_not_wait_for_a_retry_that_never_comes`. **Không** phải hồi quy của thay đổi này.
+- Ledger thật **không còn bị test suite nhiễm** (xem entry kỹ thuật 2026-11-29T20:08:04Z).
+
+**Files touched:**
+- Mới: `Functions/evolve/` (`__init__.py`, `ledger.py`, `scoring.py`, `weights.py`), `tests/test_evolve_ledger.py` (33 test), `Evolve/README.md`.
+- Sửa: `Functions/constants.py`, `Functions/generation/expression_builder.py`, `Functions/generation/alpha_worker.py`, `Functions/catalog/data.py`, `Functions/pipeline/pipeline.py`, `Functions/submit/dispatcher.py`, `main.py`, `.gitignore`.
+- Test isolation: `tests/conftest.py` (`isolated_evolve` → session scope) + 4 file integration (`BRAIN_EVOLVE_DIR` cho tiến trình con).
+- Tài liệu: `Docs/research/concept/evolve-field-attribution.md` (§10, §11.5.3, §11.6.2, §11.9.1a, §11.9.3, §11.14).
+
+**Open questions:**
+- 2 test pre-existing vẫn fail — chưa điều tra (ngoài phạm vi phiên này).
+- Ngưỡng winsorize 10 và phép kiểm định H₀ chưa chạy (§11.12 #1, #7) — cần ledger lớn hơn.
+- Fallback "ô cha" của baseline chưa hiện thực (§11.14) — cần quy tắc rõ ràng, chưa có ledger đủ lớn để biết fallback đó hợp lý không.
+
+**Sentiment:** 8 — vòng đóng chạy thật trên platform thật, và một sự cố isolation (ledger bị nhiễm) đã được tìm ra bằng phép thử loại trừ chứ không phải bằng đọc code.
+
+**Tags:** evolve-ledger, uniform-probe, feedback-loop, selection-bias
+
+## 2026-12-01T03:27:41Z | chat-summary | score: 8
+
+**Request:** (1) Chốt khoá ô bối cảnh 5 thành phần sau khi thấy dữ liệu thật quá thưa; (2) relogin chủ động giữa lúc run đang chạy; (3) nối cache 6 tầng vào phía **đọc** của draw (trước đó chỉ ghi).
+
+**Outcome:**
+- **Khoá ô bối cảnh chốt 5 thành phần** `(mode, region, delay, neutralization, decay)` — quyết định của operator: ô chưa có baseline hôm nay là ô sẽ có baseline sau này; cơ chế chạy nhiều tháng nên không hấp tấp.
+- **Relogin thành công** (Persona verify 1 lần, session mới sống 14 398 tới 13:45) — run 500 alpha không bị gián đoạn.
+- **Cache 6 tầng đã nối vào draw**: thêm tầng `subcategory` vào draw (4 tầng: category → subcategory → dataset → field), và cả 6 tầng cache đều dùng trong draw (region → delay → universe → category → subcategory → dataset). Tầng `field` vẫn bốc đều trong dataset.
+- **Sửa 3 bug im lặng** trong cache: `observe_alpha` đọc `row["scope"]` trong khi ledger row phẳng (→ cache không bao giờ nhận quan sát); `cache.pick` trả về cả khoá nên `pairs_by_region[('GLB',)]` → `KeyError` giết run; khoá ghi bằng `int` mà đọc bằng `str` → ô đã đo bị coi như chưa đo.
+- **Test suite: 748 passed, 1 skipped, 0 failed** (trước đó 2 fail pre-existing cũng đã pass nhờ fix dataset cạn).
+
+**Files touched:**
+- Mới: `Functions/evolve/cache.py` (`WeightCache` + `pick`), `Functions/evolve/__init__.py`.
+- Sửa: `Functions/catalog/data.py` (`subcategories_of`), `Functions/generation/expression_builder.py` (`_draw_scope`, `_draw_theme_field`, `_draw_subcategory`, `_draw_dataset`, `cache=`), `Functions/pipeline/pipeline.py` (đọc cache, truyền cho worker), `Functions/evolve/cache.py` (`observe_alpha` đọc row phẳng), `Functions/constants.py` (`WEIGHTS_CACHE_PATH` theo `BRAIN_EVOLVE_DIR`), `tests/conftest.py` (cache path tạm), `tests/test_main_logic.py`, `tests/test_main_run.py`.
+- Tài liệu: `Docs/research/concept/evolve-field-attribution.md` (§11.6.1 độ thưa ô, §11.8 thứ tự bốc 4 tầng, §11.10 → §11.10.1 cache 6 tầng, §11.11 sơ đồ, §11.14.1, §10, header), `Evolve/README.md` (mục `weights.csv`), `Diary/README.md` (2 tag mới).
+
+**Open questions:**
+- Run 500 alpha còn ở 158/250 (đang chờ platform); `weights.csv` chưa sinh ra vì run đó dùng code cũ trong memory — sẽ có từ run kế tiếp.
+- Cache học ở **mức tầng** (một quan sát là đủ), baseline học ở **mức ô bối cảnh** (cần ≥5 arm đều) — hai thang đo khác nhau, phải không nhầm khi báo cáo.
+- Discount \(\gamma\), nhiệt độ \(T\), ngưỡng winsorize vẫn chưa chốt (§11.12).
+
+**Sentiment:** 8 — ba bug im lặng trong chính cơ chế học đã bị tìm và sửa; vòng đóng cache đã thành vòng kín.
+
+**Tags:** evolve-ledger, weight-cache, feedback-loop, baseline
+
+
+## 2026-12-01T16:53:45Z | chat-summary | score: 6
+
+**Request:** "tiếp tục xem đã đủ chưa" → rồi "dừng lại và đánh giá bug" → "dừng tất cả đây không phải bug từ mailbox" → "có hãy ghi và làm nhanh".
+
+**Outcome:** Đánh giá trạng thái run 2026-12-01 (đã chết ở 154/250 vì token hết hạn 4h + không ai bấm persona) và đo được **tỉ lệ học của cơ chế là 0.65%** (1/153 weighted alpha rơi vào ô có baseline uniform) vì 162 ô bối cảnh × arm uniform 10% chỉ chạm 16 ô, mỗi ô 1 mẫu. Mô phỏng coupon-collector cho thấy cần ~5 000 alpha (5.4 ngày sim @ 38.4 alpha/h) mới phủ 97% ô. Đã loại trừ giả thuyết "mail hỏng" bằng cách đọc trực tiếp hộp thư qua IMAP: mail persona 10:03 và 10:15 đã tới nơi, đúng thread. **Không sửa code nào** trong phiên này.
+
+**Files touched:**
+- `Diary/methodology.md` (2 entry)
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** (1) Có nên rút khoá baseline xuống `(region, delay)` (học được 67.2% thay vì 0.65%) — user chốt giữ khoá 5 thành phần nhưng số liệu mới này là dữ liệu mới. (2) Chiến lược chạy run dài: giữ 1 đợt overnight (cần người bấm persona) hay chia thành nhiều đợt ngắn 3–4 h. (3) `check_login` trả nguyên văn `token.expiry` của API trong khi mọi nơi giả định đó là *số giây còn lại* — hiện chưa gây sự cố (API đang trả số tương đối) nhưng hợp đồng không có assert nào bảo vệ.
+
+**Sentiment:** 6 — không sửa gì nhưng đã thay "cảm giác run chết vì ngẫu nhiên" bằng ba nguyên nhân đo được, và phát hiện rằng cơ chế học hiện gần như chưa học được gì.
+
+## 2026-12-01T18:35:32Z | chat-summary | score: 8
+
+**Request:** "fix bug và thiết kế weights.csv và kết nối chung, bạn đừng vòng vòng nữa" — sửa bug, thiết kế và nối `weights.csv`.
+
+**Outcome:** Ba lỗi thật đã sửa và toàn bộ vòng đóng đã nối kín:
+1. `WeightCache.observe_alpha` đếm **trùng** ở tầng `category`/`subcategory` (mỗi field một phiếu) ⇒ dedupe theo đường dẫn, một alpha = một phiếu mỗi tầng.
+2. Baseline **chết vì không khớp ô**: `context_key` 5 thành phần có 5 082 ô lý thuyết, ledger thật khớp đúng 14/136 alpha ⇒ `weights.csv` chưa bao giờ được ghi. Sửa: **fallback ô cha** (`baseline_cells`: bỏ `decay` → `neutralization` → `delay`, giữ `mode` và `region`), phủ 101/136 (74 %).
+3. Pool baseline **đóng băng** lúc đầu run ⇒ ô nào chưa có mẫu đều thì cả run không dạy được gì. Sửa: pool **online** — alpha đều của chính run được thêm vào khi đo được.
+4. Thêm `WeightCache.rebuild_from_ledger` + nối vào `pipeline.py`: file `weights.csv` mất thì được **dựng lại từ ledger**, không phải bắt đầu từ con số không.
+
+Đã tạo `Evolve/weights.csv` thật: **474 dòng / 6 tầng / 52 KB** (dataset 158 · subcategory 139 · category 127 · universe 30 · delay 12 · region 8).
+
+**Files touched:**
+- `Functions/evolve/cache.py` — dedupe tầng, `rebuild_from_ledger`
+- `Functions/evolve/scoring.py` — `MIN_BASELINE_SAMPLES`, `baseline_cells`, `BaselinePool`, `DatasetScores` dùng chung quy tắc
+- `Functions/submit/dispatcher.py` — pool online, fallback ô cha
+- `Functions/pipeline/pipeline.py` — dựng cache từ ledger khi file không có
+- `tests/test_evolve_ledger.py` — 6 test mới, 1 test cũ sửa theo hành vi mới
+- `Evolve/README.md`, `Docs/research/concept/evolve-field-attribution.md` (§11.14.1.1 mới)
+- `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+
+**Verification:** `uv run pytest` → **755 passed, 1 skipped** (4:29). `ruff check` trên `Functions/evolve/` sạch.
+
+**Open questions:**
+- Phần dư giờ phụ thuộc **lúc** alpha được đo (pool online) — cần nói rõ khi báo cáo số liệu của run.
+- Cache học ở **mức tầng**, baseline học ở **mức ô bối cảnh** — hai thang đo khác nhau.
+- Discount \(\gamma\), nhiệt độ \(T\), ngưỡng winsorize vẫn chưa chốt (§11.12).
+- `check_login` trả nguyên văn `token.expiry` của API trong khi mọi nơi giả định đó là *số giây còn lại* — chưa gây sự cố nhưng hợp đồng không có assert bảo vệ.
+
+**Sentiment:** 8 — cơ chế học chuyển từ "chưa bao giờ ghi được một byte" sang "74 % alpha có residual, cache 474 dòng".
+
+**Tags:** evolve-ledger, weight-cache, baseline, feedback-loop
+
+## 2026-12-02T02:30:00Z | chat-summary | score: 8 | tag: chn-reward-sign
+
+**Request:** (1) "về region CHN đây là 1 region cực kì đặt biệt... nếu tính là abs(sharpe) mọi thứ sẽ sai vì sharpe < 0 trong region này có reverse rồi simulation lại vẫn sẽ âm. tìm hướng giải quyết"; (2) "bạn nên search online để hiểu độ đặt biệt của region CHN"; (3) "1. không làm [chạy cặp đảo dấu trên platform] 2. eli5 hướng 3"; (4) "hãy sửa theo hướng ba chỉ cho region CHN".
+
+**Outcome:** Sửa reward theo hướng 3, **giới hạn ở CHN**:
+- `Functions/constants.py` — thêm `SIGNED_REWARD_REGIONS = ("CHN",)` kèm lý do.
+- `Functions/evolve/scoring.py` — `reward_of()` giữ dấu của sharpe ở các region đó, cắt ở ±10; docstring module cập nhật.
+- `Evolve/weights.csv` — **rebuild** từ ledger: dòng `region,CHN` đổi `sum_reward` +3.743 → **−2.943**, `sum_reward2` 9.884 → 11.607; 7 dòng region khác **không đổi**.
+- `tests/test_evolve_ledger.py` — 3 test mới: CHN giữ dấu, cắt ở cả hai phía, các region khác giữ độ lớn.
+- `Docs/research/concept/evolve-field-attribution.md` §11.5.3 + `Evolve/README.md` — ghi ngoại lệ CHN kèm số đo trước/sau.
+
+**Số đo trên ledger thật (169 alpha):** trước — CHN giữ xác suất bốc **cao nhất** 0.110 (14/16 alpha thua lỗ, credit dương +4.42 tổng cộng); sau — CHN **thấp nhất** 0.071, `sum_reward` +3.74 → −2.94. Baseline ô CHN đổi +1.08 → −1.08 (4 alpha arm đều đều sharpe âm).
+
+**Verification:** `uv run pytest` → **758 passed, 1 skipped** (4:30). `ruff check` trên 3 file đã sửa: 6 lỗi **pre-existing** (I001 + RUF100 `noqa`), không lỗi mới — đã xác nhận bằng `git stash`.
+
+**Files touched:**
+- `Functions/constants.py`, `Functions/evolve/scoring.py`
+- `tests/test_evolve_ledger.py`
+- `Evolve/weights.csv`, `Evolve/README.md`
+- `Docs/research/concept/evolve-field-attribution.md`
+- `Diary/methodology.md`, `Diary/conversation-log.md`
+
+**Open questions:**
+- Giả định "đảo dấu ở CHN không giúp" vẫn là **suy luận từ cấu trúc thị trường** — chưa đo trực tiếp trên platform (người dùng chọn không chạy cặp đảo dấu).
+- Hướng tổng quát hơn (signed cho **mọi** region, hoặc chuẩn hoá theo sd của region) đã đo nhưng **chưa chọn**; cả hai làm spread xác suất nới rộng (1.48× → 2.10× và 5.93×).
+- `sum_reward` của CHN trong file cũ và file mới **không đọc được bằng cùng một bộ quy tắc** (thay đổi định nghĩa reward, không phải sửa số học thuần).
+
+**Sentiment:** 8 — sửa đúng chỗ lệch, có số đo trước/sau trên ledger thật, và giới hạn của giả định được ghi rõ thay vì giấu.
+
+**Tags:** evolve-ledger, weight-cache, reward, chn, market-structure
+
+## 2026-12-02T14:18:35Z | chat-summary | score: 7
+
+**Request:** "tôi cần 1 bạn thêm 1 rule nữa cực kì quan trọng. 'Chỉ dùng dữ liệu cache/log/history khi và chỉ khi user yêu cầu, bởi IDEA của user có thể chưa bao giờ có dữ liệu và có khi dữ liệu đã cũ, CHỈ KHI NÀO USER YÊU CẦU THÌ MỚI LÀM'"
+
+**Outcome:** Thêm `.cursor/rules/14-no-unrequested-history.mdc` (`alwaysApply: true`):
+- §2 — mặc định bắt đầu **sạch**: giải yêu cầu từ yêu cầu + code hiện tại, không mở cache/ledger/results/diary/memory/git log.
+- §3 — bảng 8 nhóm nguồn quá khứ trong project (đã kiểm chứng bằng `Functions/constants.py` và cây thư mục thật).
+- §4 — các hình thức "đã yêu cầu" được chấp nhận; yêu cầu **cho một nguồn** không mở các nguồn còn lại.
+- §5 — cổng hỏi duy nhất: được phép **nói một câu** rằng dữ liệu có sẵn (kèm ngày đo + số mẫu), không được xây câu trả lời trên nó trước khi được đồng ý.
+- §6 — hai phép thử: *phép thử neo* (có "dựa trên lần trước" không) và *phép thử tương lai* (câu trả lời có đúng nếu xoá hết cache/results/Evolve/Diary không).
+- §7 — **không** điều chỉnh hành vi runtime của `main.py` (cơ chế vẫn học từ ledger — đó là mục đích của ledger).
+- §8 — bảng nghị quyết 5 xung đột với rule 02/03/05/06/08/09/10.
+
+Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng all-rules, token table, decision procedure, bảng overlaps, phần "for the manager"); `06-memory.mdc` ("memory là context, không phải specification" + cấm store nội dung run cũ); `05-investigate.mdc` (dẫn chiếu Rule 14 ở §1); `03-edit-discipline.mdc` (dẫn chiếu Rule 14 ở §3).
+
+**Files touched:**
+- `.cursor/rules/14-no-unrequested-history.mdc` (mới)
+- `.cursor/rules/RULES-INDEX.md`
+- `.cursor/rules/06-memory.mdc`, `05-investigate.mdc`, `03-edit-discipline.mdc`
+- `Diary/conversation-log.md`, `Diary/README.md`
+
+**Open questions:**
+- Rule 14 là **alwaysApply: true** → tăng ~2,260 token/turn (9 rule resident: 13,820 → 16,080). Chấp nhận có chủ đích vì rule không resident = rule không áp dụng.
+- `Evolve/` trong repo hiện **chỉ có README.md** — ledger thật nằm ở `~/brain-alpha-evolve-backup-2026-12-02/` (do `BRAIN_EVOLVE_DIR` trỏ ra ngoài). Rule nêu đúng điều đó bằng hằng `EVOLVE_DIR` thay vì đường dẫn cứng.
+
+**Sentiment:** 7 — chặn được một lớp lỗi im lặng (trả lời bị neo vào dữ liệu cũ) mà không đụng vào hành vi runtime của cơ chế; có hai phép thử kiểm được thay vì một lời khuyên chung.
+
+**Tags:** rules, token-cost, memorygraph
+
+## 2026-12-02T14:35:00Z | chat-summary | score: 7
+
+**Request:** (1) "chuyển đổi các rule này sang tiếng anh và phải đảm bảo đúng tính thần của chúng đừng viết dài dòng, lắm lời (bullshit). Tôi cần thực tế thực chiến và không va chạm với nhau giữa các rule"; (2) "thêm 1 ý nữa vào các rule 'KHI EDIT CODE không phải nghĩ đến edit docstring ngay không để mọi thứ bị sai lệch so với code script'".
+
+**Outcome:** Viết lại **toàn bộ 14 rule** bằng tiếng Anh, siết bớt, và thêm điều khoản docstring.
+
+**Bản viết lại (14 file `.cursor/rules/*.mdc`):**
+- Tiếng Việt → tiếng Anh ở **prose**; giữ nguyên tiếng Việt ở những chỗ là **ví dụ người dùng thật** (Rule 01 giữ "Tiếng Việt", Rule 13 giữ ví dụ "Token (một đơn vị dữ liệu…)", Rule 08 giữ tag mẫu, Rule 10 giữ "mục 3.2", Rule 06 giữ marker `Phát hiện`/`Rủi ro` vì hook `sessionEnd` lọc theo chuỗi này).
+- **Cắt bớt**: 88,048 → 85,269 bytes rồi → **62,717 bytes** (resident) — tức resident set **13,820 → 15,680 token/turn**, tăng ~1,860 vì thêm Rule 14; nhưng **mỗi rule ngắn hơn 15–40 %**.
+- **Không va chạm**: bảng xung đột gộp **về một chỗ duy nhất** — `RULES-INDEX.md` (§"Known overlaps and their resolutions", 19 dòng). Mỗi rule chỉ giữ lại 1–3 ranh giới riêng của nó, dạng "Resolved in one place: RULES-INDEX.md". Trước đó 5 rule có bảng trùng nhau.
+
+**Điều khoản mới — Rule 03 §1c "Edit the docstring in the same edit":**
+- Trigger (7 loại thay đổi): giá trị trả về, tham số, side effect, thứ tự thao tác, exception, magic number, tên file/endpoint/nhánh/hằng.
+- Luật: docstring mô tả code **sau** edit; **xoá** phần đã thành sai; không kể lại code; chỉ sửa docstring **mình** làm sai; tiếng Anh (Rule 01), cùng style file.
+- Check trước khi kết thúc: "docstring còn đúng không?" — chưa đúng thì edit chưa xong.
+- Report: nêu dòng nào đã cập nhật docstring.
+- Liên kết chéo: Rule 10 §5 (docstring là tài liệu, phải khớp code) và dòng `03 ↔ 10` trong `RULES-INDEX.md` — 03 sở hữu **edit**, 10 sở hữu **luật**.
+
+**Files touched:**
+- `.cursor/rules/01…14-*.mdc` (viết lại toàn bộ)
+- `.cursor/rules/RULES-INDEX.md` (viết lại: precedence, all-rules, token table, decision procedure, overlaps, "for the manager")
+- `Diary/conversation-log.md`
+
+**Open questions:**
+- Rule 06 vẫn là file dài nhất (13,425 bytes) — là bản ghi server quirk của MemoryGraph, không cắt được mà không mất thông tin thao tác. Nếu cần, có thể tách phần "recipe + quirks" ra `alwaysApply: false`.
+- Rule 11 (`main.py` style) là glob-scoped nhưng vẫn nằm trong bảng token như "on-demand" — không phải token thật cho mọi turn.
+
+**Sentiment:** 7 — bộ rule giờ đọc được như một tài liệu thiết kế, không như một đống luật chồng nhau; thêm được một điều khoản chống docstring lệch code, vốn là nguồn sai lệch im lặng khá phổ biến.
+
+**Tags:** rules, token-cost, data-provenance, docstring
+
+## 2026-12-02T14:38:57Z | chat-summary | score: 7
+
+**Request:** Operator đề xuất bỏ điều kiện "ô cha đủ mẫu" khi ghi `Evolve/weights.csv`: mỗi alpha arm `uniform` đo xong thì ghi ngay, dùng luật reward đã có (`|sharpe| − r` cho region thường, `sharpe − r` cho CHN). Yêu cầu phân tích trước, code sau.
+
+**Outcome:** Đã phân tích và **hiện thực**:
+- `Functions/evolve/cache.py`: `COLUMNS` thêm cột `r`; `observe`/`observe_alpha` nhận `r`; `stats` trả 3 số, `threshold_of` trả `r`; `rebuild_from_ledger` chỉ ghi arm đều với reward thô.
+- `Functions/submit/dispatcher.py`: `_update_cache` chỉ ghi arm `uniform`, ghi reward thô, **không** chờ baseline; xoá `_baselines_from_ledger()` và `self.baselines`.
+- `Functions/evolve/scoring.py`: xoá `BaselinePool`, `baseline_cells`, `MIN_BASELINE_SAMPLES`; thêm `threshold_of`; `_build` dùng reward thô (bỏ phép trừ baseline).
+- `tests/test_evolve_ledger.py`: viết lại 6 test baseline → test reward thô; thêm 2 test dispatcher (alpha uniform đầu tiên ghi ngay; alpha weighted không ghi).
+- `Evolve/README.md`: cập nhật mô tả `weights.csv` (reward thô, cột `r`, không baseline).
+
+**Files touched:**
+- `Functions/evolve/cache.py`, `Functions/evolve/scoring.py`, `Functions/submit/dispatcher.py`
+- `tests/test_evolve_ledger.py`, `Evolve/README.md`
+- `Diary/methodology.md`, `Diary/conversation-log.md`
+
+**Open questions:**
+- `context_key` còn trong `scoring.py` nhưng không còn ai gọi — chưa xoá (ngoài phạm vi).
+- File `weights.csv` cũ (thiếu cột `r`) đọc với `r = 0.0` — chưa có file thật để kiểm tra migration.
+- Chưa chạy simulate thật để xác nhận `weights.csv` đầy sau run đầu tiên.
+
+**Sentiment:** 7 — gỡ được phụ thuộc thứ tự đo và hết đói lạnh của cache; 763 test pass, 1 skipped.
+
+**Tags:** evolve-ledger, weight-cache, baseline, reward-normalization, uniform-probe
+
+## 2026-12-02T18:08:10Z | chat-summary | score: 7
+
+**Request:** Rà soát toàn bộ dự án xem docstring hay Docs nào ghi sai so với code script, rồi sửa lại — chỉ sửa docstring và tài liệu, không đụng code.
+
+**Outcome:** Sửa docstring ở 6 file code và 3 file tài liệu cho khớp code hiện tại: reward 3 metric (không còn trừ baseline), ngưỡng 10 loại alpha thay vì cắt winsorize, khái niệm censored gỡ khỏi cả code lẫn doc, tỷ lệ arm đều 100% thay vì 10%. Sửa 2 test cũ assert tỷ lệ arm đều 1/10. Sửa 17 trích dẫn số dòng đã lệch. Suite xanh: 767 passed, 1 skipped.
+
+**Files touched:**
+- `Functions/evolve/scoring.py`, `Functions/evolve/cache.py`, `Functions/evolve/weights.py`
+- `Functions/submit/dispatcher.py`, `Functions/generation/expression_builder.py`, `Functions/constants.py`
+- `Docs/research/concept/evolve-field-attribution.md`, `Docs/README.md`, `Evolve/README.md`
+- `tests/test_evolve_ledger.py`
+
+**Open questions:**
+- `WeightCache.probabilities()` bỏ qua `variance`, nên cột `mean_reward2` không ảnh hưởng draw — cần bật lại Thompson sampling thì mới dùng tới.
+- `context_key` trong `scoring.py` không còn ai gọi.
+- `WeightTable` và `_weights_from_ledger()` trong `pipeline.py` bị bỏ qua vì draw chỉ gọi `WeightCache.pick()`.
+
+**Sentiment:** 7 — dọn được một lớp drift tài liệu lớn, nhưng phần lớn là ghi nhận trạng thái code chứ không sửa thiết kế.
+
+**Tags:** docstring, docs-drift, evolve-ledger, weight-cache, reward-normalization, uniform-probe
+
+## 2026-12-02T18:22:16Z | chat-summary | score: 7
+
+**Request:** "WeightCache.probabilities() bo qua variance nen mean_reward2 khong anh huong draw; context_key va WeightTable/_weights_from_ledger() khong con ai goi." — tim cach giai quyet 2 van de nay, va chu y rang hien tai dang `arm = uniform` de thu thap du lieu, phai ra soat ky va sua lai tranh thay doi hanh vi.
+
+**Outcome:** `probabilities()` nay rut `theta ~ N(mean, var/n)` truoc khi softmax (Thompson sampling that), nen `mean_reward2` co tac dung. `WeightTable` va `_weights_from_ledger()` da xoa; `context_key` duoc giu vi no mang mot quyet dinh thiet ke da chot va co test. `UNIFORM_ARM_PROBABILITY = 1.0` giu nguyen. Hanh vi draw **khong doi** o 1.0: moi tang draw kiem tra `self.arm != "weighted"` truoc khi goi `cache.pick()`. 767 test pass, ruff khong co loi moi.
+
+**Files touched:**
+- `Functions/evolve/cache.py` (`probabilities`, `pick`, docstring module)
+- `Functions/evolve/weights.py` (xoá)
+- `Functions/evolve/__init__.py` (docstring module)
+- `Functions/evolve/scoring.py` (docstring `context_key`)
+- `Functions/pipeline/pipeline.py` (xoá `_weights_from_ledger`, import)
+- `Functions/generation/expression_builder.py` (xoá tham so `weights=`)
+- `Functions/constants.py` (comment `REWARD_SHARPE_CAP`)
+- `tests/test_evolve_ledger.py` (4 test chuyen tu `WeightTable` sang `WeightCache`)
+- `tests/test_main_run.py` (stub bo `weights=`)
+- `Docs/research/concept/evolve-field-attribution.md` (§11.8, §11.14)
+- `Evolve/README.md`, `Diary/README.md` (tag `weight-cache` bi trung -> sửa)
+- `Diary/code-technique.md`, `Diary/methodology.md`
+
+**Open questions:** `mean_reward2` co tac dung nhung hieu luc chi the hien khi ty le arm deu thap hon 1.0. Khi do can chay lai de do xem co che co thuc su hoc gi, va can chot `T` (nhiet do) va `gamma` (discount) theo danh sach §11.12.
+
+**Sentiment:** 7 - sua xong hai van de cua operator, khong doi hanh vi khi dang thu thap du lieu.
+
+## 2026-12-02T23:59:17Z | chat-summary | score: 6
+
+**Request:** "restart server chạy lại thu thập dữ liệu với webmail — mode regular, field_counts = 1,2,3, alphacount = 500, worker = 8."
+
+**Outcome:** Service `brain-trigger.service` đã restart (trước đó dừng vì SIGTERM, exit 143); lock `run.lock` cũ đã xoá sau khi xác minh process group đã chết. Order được gửi **qua SMTP** (không phải HTTP) với body `MODE=regular / FIELD_COUNTS=1,2,3 / ALPHA_COUNT=500 / WORKERS=8`; watcher mail nhặt mail và start run lúc 06:54:32. Persona đã xác minh (link mail tới `namduy1012@gmail.com`, 240s), run vào guồng sinh và simulate thật (POST 201, POLL COMPLETE, PATCH 200). Cache 6 tầng đang học: 272 → 275 dòng, `updated_at` mới nhất 06:58:48. `UNIFORM_ARM_PROBABILITY` giữ nguyên 1.0 (100% arm đều) theo lựa chọn của operator.
+
+**Files touched:**
+- không có file nguồn nào được sửa — phiên này chỉ thao tác vận hành
+
+**Open questions:** Tổng task = 3 × 500 = 1500 alpha; với 3 slot của platform, run sẽ dài nhiều giờ. Budget login hôm nay: 11/15 theo mail persona. Nếu session chết giữa chừng, ladder renewal cần operator bấm link persona lần nữa (nhắc lại ở giây 100 và 200 của mỗi link).
+
+**Sentiment:** 6 — breadcrumb cho luồng vận hành: restart server + order qua mail + persona xác minh + cache học.
+
+## 2026-12-03T09:22:04Z | chat-summary | score: 7
+
+**Request:** "mode = theme chi được sử dụng bảng @Evolve/weights.csv chứ không được cập nhật. tức là @constants.py (141-145) luôn = 0.0"
+
+**Outcome:** Tỷ lệ arm đều trở thành **hàm của mode**: `const.uniform_arm_probability(mode)` trả 0.0 cho `theme` (`const.EXPLOIT_MODES`) và `UNIFORM_ARM_PROBABILITY` (1.0) cho `regular` / `theme-regular`. `ExpressionBuilder.draw_arm()` dùng hàm đó; `SubmitDispatcher._update_cache()` bỏ qua mọi row ở mode khai thác; `RunPipeline` không ghi file cache dựng lại từ ledger ở mode khai thác. Mode được truyền cho builder bằng `expressions.mode = mode` (gán sau khi khởi tạo, không phải kwarg) để không phá seam `expression_class` của pipeline.
+
+**Files touched:**
+- `Functions/constants.py` (`EXPLOIT_MODES`, `uniform_arm_probability()`)
+- `Functions/generation/expression_builder.py` (`self.mode`, `draw_arm()`)
+- `Functions/submit/dispatcher.py` (`_update_cache()`)
+- `Functions/pipeline/pipeline.py` (bước 6: đọc `mode` sớm, gán `expressions.mode`)
+- `tests/test_evolve_ledger.py` (3 test mới + 2 test cũ chuyển sang mode `regular`)
+- `Evolve/README.md`, `Docs/research/concept/evolve-field-attribution.md` (§11.6.2, §10, header), `Docs/README.md`
+
+**Open questions:** Bảng `Evolve/weights.csv` hiện có 784 dòng do các run `regular` để lại (đo 2026-12-03); mode `theme` sẽ đọc đúng bảng đó mà không sửa nó. Chưa có run `theme` nào chạy sau thay đổi này.
+
+**Sentiment:** 7 — một quy tắc duy nhất ("mode khai thác vs mode thu thập") đọc được từ `EXPLOIT_MODES`, và toàn bộ suite pass.
+
+## 2026-12-03T11:02:10Z | chat-summary | score: 6
+
+**Request:** "CẢI THIỆN RULE CHO TÔI. VÌ BẠN PHÂN TÍCH VÀ SUY NGHĨ QUÁ LÂU RẤT TỐN THỜI GIAN. CHỈ CẦN NGHE LỆNH TÔI. KHI NÀO TÔI YÊU CẦU PHÂN TÍCH THÌ PHÂN TÍCH / EDIT XONG COMMIT LUÔN"
+
+**Outcome:** Them Rule 15 (`15-direct-execution.mdc`, `alwaysApply: true`): default la *act, khong analyse* — khong so sanh phuong an, khong plan, khong narrate, chi phan tich khi operator yeu cau; moi edit cua agent duoc commit ngay sau khi verify. Rule 09 §2 thu hep cho phep `git add` + `git commit` cua chinh agent; `push` / `reset` / `merge` / `revert` / amend van can chi danh rieng. Rule 03 §1b chuyen thanh opt-in (chi chay khi task la dieu tra), Rule 05 §2 bo y nghi rang "plan la cho agent, khong narrate". RULES-INDEX cap nhat precedence, token cost, overlaps va bang manager. Commit rule `0d5e211`. Operator lam ro: **khong co auto-commit** (khong hook/watcher commit tu dong) va **chi duoc commit rule** — nen commit diary da bi undo, va Rule 15 them quy tac "thay doi rule commit mot minh".
+
+**Files touched:**
+- `.cursor/rules/15-direct-execution.mdc`
+- `.cursor/rules/09-docs-reference-git.mdc`
+- `.cursor/rules/03-edit-discipline.mdc`
+- `.cursor/rules/05-investigate.mdc`
+- `.cursor/rules/RULES-INDEX.md`
+- `Diary/methodology.md`, `Diary/README.md`
+
+**Open questions:** none
+
+**Sentiment:** 6 - quy trinh lam viec, khong phai quyet dinh khoa hoc.

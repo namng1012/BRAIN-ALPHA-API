@@ -1,10 +1,14 @@
 # Evolve: ghi công field theo kết quả đo, và cách chống lỗi mòn
 
-> **Ngày: 2026-11-29. Tài liệu đề xuất — chưa có code nào được viết theo nó.**
+> **Ngày: 2026-11-29 (đặc tả) · cập nhật 2026-12-01 (cache 6 tầng đã nối vào draw).**
 >
-> **Tám quyết định đã chốt** (xem §6): attribution bằng hồi quy phân cấp có shrinkage; chống drift bằng Thompson sampling + **discount theo thời gian**, CUSUM **chỉ đánh dấu** (xem §8B.9); mô hình có 4 cấp với 2 cấp trên là confound và 2 cấp dưới là đối tượng ghi công; draw 3 tầng (category → dataset → field); cơ chế dùng cho cả 3 mode với reward chuẩn hóa theo mode; **không có "4 giai đoạn"** mà là **4 tầng luôn bật** (xem §8B); và điểm tổng hợp lưu bằng `npz`, không dùng MySQL (xem §8C).>
+> **Tình trạng:** §11 đã **hiện thực** ở mức *ghi ledger + arm đều + draw có trọng số + cache 6 tầng*. Cơ chế học **đã bật** — nhưng ở mức yếu: ledger chỉ có 24 alpha (2026-11-30) nên mọi posterior có trung bình 0, tức draw có trọng số **chưa khác** draw đều về mặt phân phối. Điều kiện bật đầy đủ ở §11.14 **chưa** đạt. Đã chạy thử online thật (`theme-regular`, `REGION=USA`, 24 alpha, 2026-11-30): vòng đóng **không vỡ**, ledger ghi đúng. Xem §11.6.2 (số đo đầu tiên) và §11.14.
+>
+> **Tám quyết định đã chốt** (xem §6): attribution bằng hồi quy phân cấp có shrinkage; chống drift bằng Thompson sampling + **discount theo thời gian**, CUSUM **chỉ đánh dấu** (xem §8B.9); mô hình có 4 cấp với 2 cấp trên là confound và 2 cấp dưới là đối tượng ghi công; draw 3 tầng (category → dataset → field); cơ chế dùng cho cả 3 mode với reward chuẩn hóa theo mode; **không có "4 giai đoạn"** mà là **4 tầng luôn bật** (xem §8B); và điểm tổng hợp lưu bằng `npz`, không dùng MySQL (xem §8C).
+>
+> **Cập nhật 2026-12-01:** draw nay có **4 tầng** (category → subcategory → dataset → field) và cache có **6 tầng** (`Evolve/weights.csv`, xem §11.10.1). Ba tầng scope (region → delay → universe) cũng đã đọc từ cache. Khoá ô bối cảnh giữ nguyên **5 thành phần** `(mode, region, delay, neutralization, decay)` — quyết định của operator sau khi đo độ thưa trên dữ liệu thật (xem §11.6.1).
 > **§11 là đặc tả vận hành** (viết ngày 2026-11-30): thứ tự thao tác, công thức chấm điểm, ledger, cache, bộ đếm. Ở chỗ §7 và §11 khác nhau, **§11 thắng**.
-> **Baseline của reward phải tính trên mẫu đều, không dùng mẫu đã chọn lọc** — đây là điều kiện tiên quyết của mọi cơ chế chống drift (§8B.9.1). Suy ra: **arm đều 10% là điều kiện tiên quyết**, không phải tối ưu (§11.6.2).
+> **Baseline của reward phải tính trên mẫu đều, không dùng mẫu đã chọn lọc** — đây là điều kiện tiên quyết của mọi cơ chế chống drift (§8B.9.1). Suy ra: **arm đều là điều kiện tiên quyết**, không phải tối ưu (§11.6.2). (Cập nhật 2026-12-03: cơ chế **không còn trừ baseline** — reward là thô; arm đều giờ là nơi **cache học**, và tỷ lệ arm đều **phụ thuộc mode**: `theme` = 0.0, hai mode thu thập = 100%.)
 > Mọi số đo trong §2 đọc từ cache catalog trên đĩa. Mọi mô tả code đều **trích dẫn đường dẫn + số dòng** đã đọc trong lúc viết.
 
 Ngữ cảnh: [research/concept/next-direction.md](next-direction.md) đề xuất draw field theo novelty (độ bão hoà) và một vòng phản hồi. Tài liệu này là **phiên bản sâu hơn** của phần "tiến hóa", trả lời hai câu hỏi mà tài liệu kia để ngỏ: (1) một alpha có 1–3 field thì ghi công thế nào, (2) chống lỗi mòn và drift ra sao.
@@ -17,12 +21,12 @@ Phạm vi: **chỉ về cách chọn field**. Không đề xật thay đổi cá
 
 Hai lý do, độc lập nhau:
 
-1. **Dữ liệu phản hồi chưa tồn tại.** `METRICS_CSV_COLUMNS` ([`Functions/constants.py:801`](../../../Functions/constants.py)) không có cột `fieldid`, `datasetid` hay `categoryid`. Một dòng kết quả không biết alpha đó đọc field nào. `results/` hiện rỗng (0 file), nên cũng không có corpus để học.
-2. **Thông tin field có sẵn ở lúc sinh nhưng bị thả.** `profile["data"]["fields"]` ([`Functions/generation/expression_builder.py:1276`](../../../Functions/generation/expression_builder.py)) mang **toàn bộ** metadata catalog của field đã bốc, gồm `datasetid`, `categoryid`, `subcategoryid` (do `_field_metadata` dựng lại từ frame của draw — [`expression_builder.py:1459`](../../../Functions/generation/expression_builder.py)). Nhưng `enqueue_alpha` ([`main.py:567`](../../../main.py)) chỉ mang sang dispatcher `payload`, `description`, `expression`, `scope`, `source`, hai operator count và `unique_data_fields`. Phần field bị rơi ở ranh giới đó.
+1. **Dữ liệu phản hồi chưa tồn tại.** `METRICS_CSV_COLUMNS` ([`Functions/constants.py:947`](../../../Functions/constants.py)) không có cột `fieldid`, `datasetid` hay `categoryid`. Một dòng kết quả không biết alpha đó đọc field nào. `results/` hiện rỗng (0 file), nên cũng không có corpus để học.
+2. **Thông tin field có sẵn ở lúc sinh nhưng bị thả.** `profile["data"]["fields"]` ([`Functions/generation/expression_builder.py:1617`](../../../Functions/generation/expression_builder.py)) mang **toàn bộ** metadata catalog của field đã bốc, gồm `datasetid`, `categoryid`, `subcategoryid` (do `_field_metadata` dựng lại từ frame của draw — [`expression_builder.py:1667`](../../../Functions/generation/expression_builder.py)). Nhưng `enqueue_alpha` ([`main.py:568`](../../../main.py)) chỉ mang sang dispatcher `payload`, `description`, `expression`, `scope`, `source`, hai operator count và `unique_data_fields`. Phần field bị rơi ở ranh giới đó.
 
 ⇒ Bước đầu tiên bắt buộc là một **ledger sidecar**: khóa theo `alpha_id`, ghi danh sách field đọc (`fieldid`, `categoryid`, `datasetid`), settings của lần simulate, và metrics sau khi đo. File riêng, không thêm cột vào `results/*.csv` — lý do đã nêu ở [next-direction.md §4.6.1](next-direction.md).
 
-Điểm thuận lợi: `MEASURED_LOG_PATH` ([`Functions/constants.py:482`](../../../Functions/constants.py)) **đã** là một jsonl append-only của mọi alpha đã đo, và dispatcher ghi vào nó ở mọi nhánh kết quả ([`Functions/submit/dispatcher.py:1120`](../../../Functions/submit/dispatcher.py)). Ledger có thể mở rộng từ đó thay vì tạo cơ chế ghi thứ hai.
+Điểm thuận lợi: `MEASURED_LOG_PATH` ([`Functions/constants.py:628`](../../../Functions/constants.py)) **đã** là một jsonl append-only của mọi alpha đã đo, và dispatcher ghi vào nó ở mọi nhánh kết quả ([`Functions/submit/dispatcher.py:1140`](../../../Functions/submit/dispatcher.py)). Ledger có thể mở rộng từ đó thay vì tạo cơ chế ghi thứ hai.
 
 ---
 
@@ -124,9 +128,9 @@ Ba cấp trên là hiệu chỉnh, hai cấp dưới là ghi công. Mô hình c�
 
 #### 2.3.5 Sức chứa thống kê: phải tính trên **pool scope thật**
 
-Cấu hình run hiện tại: `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` ([`main.py:813`](../../../main.py), [`main.py:817`](../../../main.py)) ⇒ **90 alpha mỗi run**, trung bình 2.5 field/alpha ⇒ khoảng **225 lần chọn field mỗi run**.
+Cấu hình run hiện tại: `FIELD_COUNTS = (2, 3)` và `ALPHA_COUNT = 45` ([`main.py:828`](../../../main.py), [`main.py:832`](../../../main.py)) ⇒ **90 alpha mỗi run**, trung bình 2.5 field/alpha ⇒ khoảng **225 lần chọn field mỗi run**.
 
-**Cảnh báo — bản đo đầu tiên của tài liệu này sai.** Con số "1.4 lần chọn/dataset mỗi run" được tính trên **một scope** (`USA_1_TOP3000`, 156 dataset). Nhưng run mặc định dùng `REGION = ['GLB']` ([`main.py:790`](../../../main.py)), tức pool scope là **4 scope GLB delay-1** với **62 dataset MATRIX** — không phải 156.
+**Cảnh báo — bản đo đầu tiên của tài liệu này sai.** Con số "1.4 lần chọn/dataset mỗi run" được tính trên **một scope** (`USA_1_TOP3000`, 156 dataset). Nhưng run mặc định dùng `REGION = ['GLB']` ([`main.py:805`](../../../main.py)), tức pool scope là **4 scope GLB delay-1** với **62 dataset MATRIX** — không phải 156.
 
 Đo lại bằng mô phỏng draw thật (`region → delay → universe` đều đều, `category` đều trong scope, `field` đều trong category):
 
@@ -310,7 +314,7 @@ Cùng entry Diary đó: muốn `fitness ≥ 1.0` ở `sharpe = 1.58` cần \(|\t
 - **Chất lượng**: `margin` (hoặc `gsf`), **trừ** trung bình của cùng scope + cùng settings. Không trừ baseline thì field ở một thị trường dễ sẽ được ghi công công đúng đoạn nào nó xuất hiện.
 - **Hướng**: dấu của `sharpe` quyết định nên ưu tiên chiều nào. Dự án dùng `abs()` (độ lớn tín hiệu, không phải hướng đặt cược — xem [candidate-gate.md §3](../methodology/candidate-gate.md)); giữ nguyên quy ước đó.
 - **Turnover**: cổng lọc. Alpha ngoài dải 0.01–0.7 (theo `is.checks[]` của chính alpha) không được cộng điểm, nhưng không bị phạt vì turnover cao.
-- **Field GROUP**: tách riêng, không tính vào attribution. Nó không phải input của alpha, mà là cách gom nhóm (xem `_unique_data_fields` — [`expression_builder.py:1425`](../../../Functions/generation/expression_builder.py)).
+- **Field GROUP**: tách riêng, không tính vào attribution. Nó không phải input của alpha, mà là cách gom nhóm (xem `_unique_data_fields` — [`expression_builder.py:1633`](../../../Functions/generation/expression_builder.py)).
 
 ### 4.5 Thành phần bị bỏ qua: tương quan
 
@@ -382,7 +386,7 @@ Cụ thể:
 | 5 | Draw **3 tầng**: category → dataset → field (đều trong dataset), không phải đều trên field của category | đo §2.5: draw đều trên field ở tầng category khiến 6 category (`news`, `macro`, `shortinterest`, `insiders`, `institutions`, `imbalance`) **không dataset nào** đạt 1 hit/run, và 26/44 dataset của `model` chưa từng được chọn — bốc đều trên field **không phải** là khám phá đều |
 | 6 | Cơ chế dùng cho **cả 3 mode**; ledger **chung một file** nhưng mô hình **tách theo mode**; ledger phải ghi `mode` | pool scope khác nhau theo mode (1 region vs 11 region) ⇒ sức chứa khác nhau nhưng cơ chế không hỏng (§8A.2); nhưng ngưỡng gate và ngân sách operator khác nhau theo mode ⇒ phải chuẩn hóa reward theo mode và không so yield giữa các mode (§8A.3) |
 | 7 | **Không có "4 giai đoạn".** Thay bằng **4 tầng luôn bật**, độ tin cậy là hàm liên tục của số liệu (shrinkage phân cấp) | red-team §8B.4: một mô hình phân cấp thống nhất **thắng** chuyển tiếp tuần tự **+0.29** ở 100 run cuối, và thắng ở mọi mốc thời gian; red-team §8B.3 **bác bỏ** giả thuyết "gate cứng là điểm yếu" (chênh lệch +0.029 ± 0.064, không nhất quán dấu). Vấn đề thật là **tập trung khai thác** (top-3 category chiếm 65–67%), không phải giai đoạn |
-| 8 | Điểm tổng hợp lưu bằng **`npz`**, ghi lại atomically ở process cha sau khi ledger đã flush; **không** dùng MySQL | đo §8C.2: ghi lại 684 dòng mất 1.23 ms ⇒ **không có vấn đề tốc độ**; MySQL/SQLite là quá nặng cho 684 dòng và thêm dependency. Cache phải lưu **số liệu thô** (`n`, `sum_reward`, `sum_reward2`), **không** lưu điểm đã chuẩn hóa — để còn dùng lại được khi thuật toán chuẩn hóa đổi |
+| 8 | Điểm tổng hợp lưu bằng **`npz`**, ghi lại atomically ở process cha sau khi ledger đã flush; **không** dùng MySQL | đo §8C.2: ghi lại 684 dòng mất 1.23 ms ⇒ **không có vấn đề tốc độ**; MySQL/SQLite là quá nặng cho 684 dòng và thêm dependency. Cache phải lưu **số liệu thô** (`n`, `mean_reward`, `mean_reward2`), **không** lưu điểm đã chuẩn hóa — để còn dùng lại được khi thuật toán chuẩn hóa đổi |
 
 ---
 
@@ -435,9 +439,9 @@ Vòng lặp đóng: ledger → học → trọng số → draw. Mũi tên nét �
 |---|---|
 | `alpha_id`, `simulated_at` | `dispatcher._process_completed` đã có |
 | **`mode`** | `item["source"]` hoặc `dispatcher.mode` — bắt buộc, xem §8A.3 |
-| danh sách field: `fieldid`, `categoryid`, `datasetid`, `type` | `profile["data"]["fields"]` — phải mang qua `enqueue_alpha` (`main.py:567`) |
-| settings: `decay`, `neutralization`, `truncation` | `profile["settings"]` (`expression_builder.py:1274`) |
-| scope: region, delay, universe | `profile["scope"]` (`expression_builder.py:1269`) |
+| danh sách field: `fieldid`, `categoryid`, `datasetid`, `type` | `profile["data"]["fields"]` — phải mang qua `enqueue_alpha` (`main.py:568`) |
+| settings: `decay`, `neutralization`, `truncation` | `profile["settings"]` (`expression_builder.py:1614`) |
+| scope: region, delay, universe | `profile["scope"]` (`expression_builder.py:1609`) |
 | metrics: sharpe, fitness, turnover, returns, margin, drawdown | đã có trong `metrics` |
 
 File: `results/<ngày>/field_ledger.jsonl`, append-only, một dòng JSON mỗi alpha. **Không thêm cột vào `results/*.csv`** — `RunDisplay.run_summary` đọc CSV đó.
@@ -486,13 +490,13 @@ flowchart TD
 1. Chọn category: Thompson sampling trên hậu nghiệm, với sàn ε.
 2. Chọn dataset trong category: Thompson sampling, với sàn ε.
 3. Chọn field trong dataset: **đều** (đây là mức đủ chi tiết; field-level là 34 119 đơn vị, học được thì tốn slot hơn lợi ích).
-4. `GROUP` field: tách khỏi attribution, vẫn draw như hiện tại (`_draw_group`, `expression_builder.py:872`).
+4. `GROUP` field: tách khỏi attribution, vẫn draw như hiện tại (`_draw_group`, `expression_builder.py:1058`).
 
 **Thay đổi hành vi so với draw hiện tại — phải nói rõ.** Hiện tại `_draw_leaf` gọi `sample_field_ids` với `theme_field=[category]`, và hàm này bốc **đều trên các field của category** ([`Functions/catalog/data.py:556`](../../../Functions/catalog/data.py)). Tức dataset lớn được bốc **nhiều hơn** — đo §2.5 cho thấy `model` (44 dataset, 13 744 field) chiếm 40% field của scope.
 
 Cơ chế 3 tầng (category → dataset → field đều trong dataset) **đảo ngược điều đó**: dataset nhỏ được bốc nhiều hơn theo số dataset. Đây là một thay đổi hành vi thật, không phải chi tiết kỹ thuật — nó làm phân phối khám phá đều hơn theo dataset, đúng mục tiêu "biết đâu còn tiềm năng".
 
-**Lưu ý về `FIELD_REUSE_PROBABILITY`**: 30% khả năng một lá đọc lại field của lá khác (`expression_builder.py:105`, `_repeat_plan` ở dòng 1527 — **tối đa một lá được lặp**). Lá lặp đó **không phải một quan sát độc lập** về field. Ledger phải ghi field lặp, và mô hình phải tính nó một lần (theo `_unique_data_fields`, dòng 1425).
+**Lưu ý về `FIELD_REUSE_PROBABILITY`**: 30% khả năng một lá đọc lại field của lá khác (`expression_builder.py:1735`, `_repeat_plan` — **tối đa một lá được lặp**). Lá lặp đó **không phải một quan sát độc lập** về field. Ledger phải ghi field lặp, và mô hình phải tính nó một lần (theo `_unique_data_fields`, dòng 1633).
 
 ---
 
@@ -588,7 +592,7 @@ Cơ chế evolve **không phụ thuộc mode** (nó chỉ đổi cách bốc fie
 | `theme-regular` | giữ nguyên | như `theme` — **thường fixed 1 region** |
 | `regular` | **xóa hết** → `REGION=[]` ⇒ mọi region | **11 region**, 211 dataset MATRIX |
 
-`theme` còn bị giới hạn operator 8 ([`Functions/constants.py:252`](../../../Functions/constants.py)) và ngưỡng sharpe 1.0, trong khi `regular`/`theme-regular` dùng ngưỡng 1.58/2.69 và ngồn theo platform.
+`theme` còn bị giới hạn operator 8 ([`Functions/constants.py:396`](../../../Functions/constants.py)) và ngưỡng sharpe 1.0, trong khi `regular`/`theme-regular` dùng ngưỡng 1.58/2.69 và ngồn theo platform.
 
 ### 8A.2 Sức chứa thống kê theo pool — đo bằng mô phỏng draw thật
 
@@ -610,7 +614,7 @@ Cơ chế evolve **không phụ thuộc mode** (nó chỉ đổi cách bốc fie
 
 **(1) Ngưỡng gate khác nhau ⇒ phải so sánh trong từng mode, không gộp.**
 
-`theme` dùng ngưỡng sharpe 1.0 (Power Pool), `regular`/`theme-regular` dùng 1.58/2.69 + fitness + turnover theo platform ([`Functions/constants.py:192`](../../../Functions/constants.py)). Cùng một field có thể "tốt" ở `theme` và "tệ" ở `regular`. ⇒ **Reward phải chuẩn hóa theo mode**, không chỉ theo `(region, delay, settings)`. Không chuẩn hóa theo mode thì ledger sẽ học "field này tốt" từ ngưỡng dễ rồi áp cho ngưỡng khó.
+`theme` dùng ngưỡng sharpe 1.0 (Power Pool), `regular`/`theme-regular` dùng 1.58/2.69 + fitness + turnover theo platform ([`Functions/constants.py:206`](../../../Functions/constants.py)). Cùng một field có thể "tốt" ở `theme` và "tệ" ở `regular`. ⇒ **Reward phải chuẩn hóa theo mode**, không chỉ theo `(region, delay, settings)`. Không chuẩn hóa theo mode thì ledger sẽ học "field này tốt" từ ngưỡng dễ rồi áp cho ngưỡng khó.
 
 **(2) `theme` giới hạn 8 operator ⇒ phân bố field khác hẳn `regular`.**
 
@@ -1078,7 +1082,7 @@ Nếu có cả ledger lẫn cache điểm, thì **chúng phải khớp nhau**. V
 
 - Run bị kill giữa chừng ⇒ ledger có 100 dòng, cache đã cập nhật tới 95 ⇒ lệch.
 - Hai tiến trình cùng ghi (trigger + run tay) ⇒ lost update.
-- `WORKERS = 16` ([`main.py:821`](../../../main.py)) là **16 process sinh expression**; nếu cache nằm trong worker thì sẽ có **16 writer cùng lúc** vào một file.
+- `WORKERS = 4` ([`main.py:836`](../../../main.py)) là **4 process sinh expression**; nếu cache nằm trong worker thì sẽ có **nhiều writer cùng lúc** vào một file.
 
 ⇒ Ba hệ quả thiết kế:
 
@@ -1094,7 +1098,7 @@ Với quy mô 684 dòng, cơ chế này rẻ: ghi lại npz một lần mỗi ru
 
 | Thành phần | Định dạng | Vì sao |
 |---|---|---|
-| **Ledger** (sự kiện) | `results/<ngày>/field_ledger.jsonl`, append-only | đã có tiền lệ: `measured_alphas.jsonl` ([`Functions/constants.py:482`](../../../Functions/constants.py)); crash không mất gì; là nguồn sự thật duy nhất |
+| **Ledger** (sự kiện) | `results/<ngày>/field_ledger.jsonl`, append-only | đã có tiền lệ: `measured_alphas.jsonl` ([`Functions/constants.py:628`](../../../Functions/constants.py)); crash không mất gì; là nguồn sự thật duy nhất |
 | **Điểm tổng hợp** (trạng thái) | `cache/evolve_points.npz` — 684 dòng, ghi lại atomically | đúng kiểuu cache của dự án ([`Functions/catalog/cache.py:175`](../../../Functions/catalog/cache.py)); đọc nhanh; 2.5 KB |
 | **MySQL / SQLite** | ❌ không dùng | 684 dòng không cần server; thêm dependency; schema migration |
 
@@ -1105,11 +1109,11 @@ Với quy mô 684 dòng, cơ chế này rẻ: ghi lại npz một lần mỗi ru
 Cụ thể, mỗi dòng là một `(datasetid, region, delay, settings-hash, ngày)` và mang:
 
 - `n` — số quan sát
-- `sum_reward`, `sum_reward2` — tổng và tổng bình phương (đủ để tính trung bình và phương sai)
+- `mean_reward`, `mean_reward2` — trung bình và trung bình bình phương (đủ để tính lại tổng và phương sai)
 - `sum_field_count` — số lần field của dataset được đọc (tách khỏi số alpha)
 - **không** lưu `mean` đã chuẩn hóa, **không** lưu `score` cuối cùng
 
-Vì sao: khi thuật toán chuẩn hóa reward đổi (điều chắc chắn sẽ xảy ra — §10 liệt kê nhiều điều chưa chốt), chỉ cần tính lại từ `sum_reward` và `sum_reward2`. Cache điểm đã xử lý sẽ phải xóa và xây lại từ đầu.
+Vì sao: khi thuật toán chuẩn hóa reward đổi (điều chắc chắn sẽ xảy ra — §10 liệt kê nhiều điều chưa chốt), chỉ cần tính lại từ `mean_reward` và `mean_reward2`. Cache điểm đã xử lý sẽ phải xóa và xây lại từ đầu.
 
 **Về `categoryid` và `day` — không cần lưu riêng:**
 
@@ -1159,9 +1163,8 @@ Không được so sánh trên dữ liệu trước và sau khi đổi phân ph�
 
 > **Đọc §11 trước khi đọc mục này** — §11 là đặc tả vận hành đã chốt, và nó đã thu hẹp danh sách "chưa làm" ở đây. Những gì §11 đã giai quyết thì không còn ở đây nữa.
 
-- **Chưa** có ledger, **chưa** có mô hình, **chưa** có code nào trong `Functions/generation/`.
-- **Chưa** có arm đều. §11.6.2 coi nó là **điều kiện tiên quyết**, không phải tối ưu: đo được (entry 2026-11-29T15:25:46Z) baseline tính trên mẫu đã chọn lọc lệch mẫu đều tới +1.04…+1.78, và posterior **không hồi phục được**.
-- **Chưa** chốt **đại lượng phần thưởng** (§11.5.3). Ba ứng viên đã ghi, nhưng chọn được bằng phép kiểm định trên ledger sạch — **không** dùng corpus của account, vì đó là sản phẩm của policy draw cũ (§11.3).
+- **Đã có** ledger (`Evolve/field_ledger_YYYY-MM.jsonl`, `Functions/evolve/ledger.py`), **đã có** arm đều (`ExpressionBuilder.draw_arm()`; tỷ lệ arm đều **phụ thuộc mode**: `theme` = 0.0, `regular`/`theme-regular` = `UNIFORM_ARM_PROBABILITY` = 1.0 — xem §11.6.2), **đã có** mô hình chấm điểm (`Functions/evolve/scoring.py`) **và cache 6 tầng** (`Evolve/weights.csv`, `Functions/evolve/cache.py`) — cơ chế **đã bật**: cache đọc từ `weights.csv`, và nếu file đó không có thì được **dựng lại từ ledger** (`rebuild_from_ledger`). Mode `theme` **chỉ đọc** bảng này và **không ghi** vào nó; hai mode thu thập thì ghi. Điều kiện ở §11.14 **chưa** đạt, nên hiệu lực của trọng số còn **rất yếu**: với ledger 24 alpha, mọi posterior có trung bình 0 ⇒ draw **về mặt phân phối** vẫn đều. (2026-12-01: cache 6 tầng đã nối vào draw ở **cả sáu** tầng, xem §11.14.1. 2026-12-03: `WeightTable` và `_weights_from_ledger()` đã bị xoá — cache 6 tầng là **cơ chế duy nhất** của draw, và nó dùng **Thompson sampling thật**.)
+- **Đã chốt** đại lượng phần thưởng (§11.5.3): reward 3 metric — `min(|sharpe|, 10) - r + 1.2·fitness/L_F + 1.5·g(TO)`; `|sharpe| > 10` thì **không có reward** (loại khỏi mô hình, không cắt về 10). Việc **kiểm định** trên ledger sạch vẫn **chưa** chạy (§11.12 #1 và #7).
 - **Chưa** xác minh giả định "tương tác giữa các field là nhỏ" (§11.4.5, §11.7.5). Cách kiểm chứng đã chốt: **arm 5% bỏ 1 field rồi simulate lại**.
 - **Đã** đo được tác dụng của **CUSUM** và **discount \(\gamma\)** (§8B.9, có drift thật, 16 seed ghép cặp). Kết quả **đảo ngược** một phần thiết kế: CUSUM reset cứng **hại**, `γ` chỉ giúp ở drift ≥1.5σ, và mắt xích quyết định là **baseline sạch**. Việc còn lại ở mục này: **chốt \(\gamma\)** (0.99 là ứng viên, nhưng phải quyết định dựa trên tần suất drift thật của BRAIN — mà chưa biết), **chốt ngưỡng \(h\)** (≥10 theo mô phỏng), **chốt \(T\)** và **\(\varepsilon\)**, và **chốt prior của hậu nghiệm** — toàn bộ danh sách ở §11.12, tất cả chốt trên ledger sạch.
 - **Chưa** có **benchmark drift thật của BRAIN**. Toàn bộ §8B.9 dùng thế giới giả với drift một lần ở run 150. Cần phép thử trên ledger thật với drift kiểu "market regime change" (mọi thứ đổi cùng lúc, biên độ lớn) và drift kiểu "catalog thay đổi" (một vài dataset mới xuất hiện, giá trị đổi) — hai loại này có thể đòi hỏi cơ chế khác nhau.
@@ -1175,7 +1178,7 @@ Không được so sánh trên dữ liệu trước và sau khi đổi phân ph�
 - **Chưa** kiểm tra xem `region` và `delay` có tương tác với nhau không (mô hình §3.3 hiện coi chúng là hai fixed effect độc lập; đo §2.3.3 cho thấy `delay-0` có dataset riêng ở 4 region, nên tương tác là khả dĩ).
 - **Chưa** kiểm tra tác động của việc đổi draw 2 tầng → 3 tầng (§7 Tầng 4) lên **chính số liệu hiện tại**: draw 3 tầng làm đổi phân phối field trong mọi scope, nên baseline lấy mẫu đều của §9.1 phải được đo lại trên cùng cơ chế draw.
 - **Chưa** đo được hệ số `type` (MATRIX/VECTOR) trong mô hình §11.7.1 — `type` là tầng bắt buộc vì cùng một `datasetid` ở hai type là **hai tập field rời nhau** (đo 2026-11-30: 48 dataset có mặt ở cả hai type, 462 cặp `(dataset, scope)`, nhưng **0 fieldid chung** trong cùng scope), nhưng độ lớn ảnh hưởng của nó chưa đo được.
-- **Chưa** biết ngưỡng winsorize nào đúng (§11.5.4): đề xuất `|sharpe| > 10` là ngưỡng **định danh** (tất định, không mang bias của mẫu), nhưng phải kiểm bằng phân phối thật của ledger.
+- **Chưa** biết ngưỡng loại bỏ nào đúng (§11.5.4): đề xuất `|sharpe| > 10` là ngưỡng **định danh** (tất định, không mang bias của mẫu), nhưng phải kiểm bằng phân phối thật của ledger.
 
 ---
 
@@ -1200,12 +1203,12 @@ Câu hỏi Q1 có một điểm mấu chốt đã bị nói sai trong các phiê
 
 **Generation không tạo ra tín hiệu.** Worker sinh expression rồi trả về `profile` — không có metric nào. Chỉ khi dispatcher đo được metrics (`sharpe`, `margin`, `turnover`, `is.checks[]`) mới có tín hiệu.
 
-⇒ **Sự kiện "chấm điểm" là: dispatcher hoàn tất một alpha** (`SubmitDispatcher._process_completed`, [`Functions/submit/dispatcher.py:836`](../../../Functions/submit/dispatcher.py)). Không phải: worker sinh xong expression.
+⇒ **Sự kiện "chấm điểm" là: dispatcher hoàn tất một alpha** (`SubmitDispatcher._process_completed`, [`Functions/submit/dispatcher.py:855`](../../../Functions/submit/dispatcher.py)). Không phải: worker sinh xong expression.
 
 Hệ quả thiết kế, cả ba đều là bắt buộc:
 
-1. **Worker không được ghi điểm** — worker không có metrics. 16 worker ([`main.py:821`](../../../main.py)) chỉ sinh expression.
-2. **Chỉ process cha ghi** — dispatcher đã giữ `self._lock` ([`dispatcher.py:80`](../../../Functions/submit/dispatcher.py)) cho các ghi file.
+1. **Worker không được ghi điểm** — worker không có metrics. 4 worker ([`main.py:836`](../../../main.py)) chỉ sinh expression.
+2. **Chỉ process cha ghi** — dispatcher đã giữ `self._lock` ([`dispatcher.py:87`](../../../Functions/submit/dispatcher.py)) cho các ghi file.
 3. **Điểm là batch-per-run** — worker đọc trọng số lúc khởi động pool, nên trọng số của run hôm nay không đổi được run hôm nay. Metrics về hàng giờ sau, sau khi pool đã đóng. ⇒ **độ trễ phản hồi ≈ 1 ngày**, và đây là hệ quả tất yếu, không phải lựa chọn.
 
 ### 11.3 Ràng buộc dữ liệu: cái nào được phép dùng, cái nào không
@@ -1271,19 +1274,19 @@ Ba loại trùng lặp phải xử lý **trước** khi tính điểm, nếu kh�
 |---|---|---|
 | **2 lá đọc cùng dataset** | tính **1** phiếu cho dataset đó | đo được: chiếm 2.67–3.53% các cặp lá (§2.5); nếu không, một alpha cho 2 phiếu vào cùng một dataset ⇒ \(n_d\) giả |
 | **Lá lặp (repeat leaf)** | đánh dấu `repeat: true`, **không** tính thêm phiếu | `_repeat_plan` cho phép lặp field với xác suất 0.3; nó là **cùng một field**, không phải một quan sát độc lập |
-| **Field GROUP** | **tách khỏi hoàn toàn** | nó không phải input của alpha, mà là cách gom nhóm — không đếm trong `_unique_data_fields` ([`expression_builder.py:1425`](../../../Functions/generation/expression_builder.py)) vì lý do đó |
+| **Field GROUP** | **tách khỏi hoàn toàn** | nó không phải input của alpha, mà là cách gom nhóm — không đếm trong `_unique_data_fields` ([`expression_builder.py:1633`](../../../Functions/generation/expression_builder.py)) vì lý do đó |
 
 #### 11.4.4 Thứ tự thao tác
 
 ```
 1. đo alpha (dispatcher)            → metrics thô
-2. kiểm tra loại kết quả            → đo được / đo lỗi / ngoài dải (censored)   §11.5.4
-3. tính phần dư                     → trừ baseline của ô bối cảnh                  §11.6
+2. kiểm tra loại kết quả            → đo được / đo lỗi / ngoài dải (không có reward)   §11.5.4
+3. tính reward                      → thô, KHÔNG trừ baseline                          §11.5.3
 4. ghi vào ledger                   → 1 dòng / alpha, kèm danh sách field đã dedupe
 5. (sau mỗi run) tính lại điểm      → từ ledger, không phải từ biến trong RAM
 ```
 
-Bước 3 **không** được làm trong lúc alpha đang chạy. Baseline phải là ước lượng của một tập, không phải của một quan sát.
+Bước 3 **không** được làm trong lúc alpha đang chạy. Reward phải là ước lượng của một tập, không phải của một quan sát.
 
 #### 11.4.5 Arm kiểm chứng 5% — bỏ 1 field rồi simulate lại
 
@@ -1319,13 +1322,13 @@ Một alpha rơi vào **3** nhóm, và chỉ nhóm 1 mới vào mô hình:
 
 | Nhóm | Điều kiện | Xử lý |
 |---|---|---|
-| **Đo được** | metrics hữu hạn, `sharpe` không None, `turnover` không None | **vào mô hình** |
+| **Đo được** | metrics hữu hạn, `sharpe` không None, `fitness` không None, `turnover` không None | **vào mô hình** |
 | **Đo lỗi** | `measurement_error` (`LOW_FITNESS.result == "ERROR"`), `simulation_cancelled` | **KHÔNG phải nhãn âm** — giữ prior, không ghi vào mô hình |
-| **Ngoài dải turnover** | turnover ngoài \([0.01, 0.7]\) (cap 0.4 ở IND) | **censored** — giữ trong ledger, **không** vào mô hình, **không** phạt |
+| **Ngoài dải turnover** | turnover ngoài \([0.01, 0.7]\) (cap 0.4 ở IND) | **không có reward** — giữ trong ledger, **không** vào mô hình, **không** phạt |
 
 Đây là ranh giới mà dispatcher đã vẽ sẵn: `is_broken_metrics` ([`Functions/submit/brain_api.py:461`](../../../Functions/submit/brain_api.py)) và các nhánh outcome trong `_process_completed`. Ledger phải giữ **đúng** ranh giới đó.
 
-Vì sao censored chứ không phải 0: một alpha turnover 0.65 ngoài dải bị cho điểm 0 là một **nhãn âm giả** — ta đang kết luận "dataset này tệ" từ một sự kiện về *cấu hình*, không phải về *nguồn dữ liệu*.
+Vì sao loại chứ không phải cho 0: một alpha turnover 0.65 ngoài dải bị cho điểm 0 là một **nhãn âm giả** — ta đang kết luận "dataset này tệ" từ một sự kiện về *cấu hình*, không phải về *nguồn dữ liệu*. Bản chất là **không quan sát được**: alpha đó không có reward, nên nó không dạy gì cho cache, và cũng không bị phạt. (Khái niệm "censored" đã bị gỡ khỏi code: `is_censored()` không còn tồn tại, và cột `censor` không được ghi vào ledger.)
 
 #### 11.5.3 Đại lượng phần thưởng — chưa chốt, và vì sao **không cần** chốt ngay
 
@@ -1345,49 +1348,119 @@ Ba ứng viên, để đo trên ledger sạch sau này:
 
 **Tiêu chí chọn (chốt sau, khi có ledger sạch):** ứng viên nào, **sau khi trừ baseline theo bối cảnh**, còn phân biệt được các dataset khác nhau (ví dụ: giả thuyết H₀ "mọi dataset có cùng chất lượng" bị bác bỏ trên arm đều). Đây là một phép kiểm định cụ thể, chạy được offline, không cần slot platform.
 
-**Ba điều không được làm:**
-- Dùng `fitness` và `sharpe` và `turnover` cộng lại — `fitness` không mang thông tin ngoài `sharpe` và `margin` (§4.1), và `turnover` là cổng chứ không phải phần thưởng (§4.2).
-- Cộng `turnover` vào phần thưởng — đó là **định nghĩa lại mục tiêu theo hướng sai**.
+**Lựa chọn của operator (2026-11-30; chốt lại 2026-12-03): `sharpe_norm` + 2 bonus.** Cụ thể:
+
+\[
+\text{reward} = \bigl(\min(\lvert\text{sharpe}\rvert,\ 10) - r\bigr) + 1.2 \cdot \frac{\text{fitness}}{L_F} + 1.5 \cdot g(\text{TO})
+\]
+
+trong đó:
+
+- \(r = \text{const.sharpe\_threshold}(\text{mode}, \text{delay}, \text{region})\) — ngưỡng `LOW_SHARPE` của chính alpha đó;
+- \(L_F = \text{const.fitness\_threshold}(\text{checks}, \text{delay})\) — ngưỡng `LOW_FITNESS` (1.5 ở delay 0, 1.0 ở delay 1);
+- \(g(\text{TO}) = \exp\!\bigl(-\frac{(\text{TO} - \text{TO}^\*)^2}{2\sigma^2}\bigr)\), với \(\text{TO}^\* = (\text{TO}_{\min} + \text{TO}_{\max})/2\) và \(\sigma = (\text{TO}_{\max} - \text{TO}_{\min})/4\) — một đỉnh Gauss tại giữa dải turnover của platform, nên \(g(\text{TO}^\*) = 1\) và \(g\) rơi về \(\exp(-2) \approx 0.135\) ở hai đầu dải.
+
+Hằng số trong code: `REWARD_SHARPE_CAP = 10.0`, `REWARD_FITNESS_WEIGHT = 1.2`, `REWARD_TURNOVER_WEIGHT = 1.5` ([`Functions/constants.py`](../../../Functions/constants.py)).
+
+**Ba điểm cần nói rõ về công thức này:**
+
+1. **Không có baseline, không có phần dư.** Reward là **thô**: không trừ trung bình của ô bối cảnh nào cả. Lý do: baseline cần hơn một mẫu của một ô, nên alpha đầu tiên của một ô sẽ không dạy được gì. Reward thô nói ngay "alpha này vượt ngưỡng của thị trường của nó bao xa", và alpha đầu tiên của một ô cũng là một mẫu như mọi alpha khác.
+2. **Hai bonus là phần thưởng, không phải cổng.** Chúng nâng reward của một alpha đã vượt ngưỡng, và **không** tự biến một alpha thất bại thành thành công — alpha vẫn phải qua `|sharpe| > r` mới có reward dương. Fitness càng cao càng tốt; turnover nhỏ vừa (không quá nhỏ, không quá lớn) là tốt nhất.
+3. **Thang của reward là thang của `|sharpe|`.** Không chia cho 10: con số 10 là **ngưỡng loại bỏ**, không phải thang chuẩn hoá, và một tỷ lệ không ai đoán ý nghĩa sẽ làm reward không đọc được trực tiếp trong ledger.
+
+Lý do chọn `|sharpe|` làm đại lượng chính: `fitness` mang thông tin về `margin` (`fitness = sharpe × √(500·|margin|)` khi TO ≥ 12.5%), tức là nó **trộn** hiệu ứng của dữ liệu với hiệu ứng của cấu hình. `sharpe` là đại lượng thuần của chất lượng tín hiệu trên cùng một cấu hình, và hai bonus được cộng vào **sau** để bù lại phần thông tin mà `sharpe` không mang.
+
+**Đây là lựa chọn định danh, chưa phải kết quả kiểm định.** Ngưỡng loại bỏ 10 là con số từ §11.5.4 (định danh, tất định); nó **chưa** được kiểm bằng phân phối thật của ledger (§11.12 #7), và phép kiểm định H₀ ở §11.12 #1 **chưa** chạy. Khi ledger đủ lớn, cả hai phải chạy lại trên nó.
+
+**Đã hiện thực:** `Functions/evolve/scoring.py` — `reward_of()` tính reward 3 metric, `fitness_ratio()` tính `fitness/L_F`, `turnover_shape()` tính `g(TO)`, `context_key()` dựng khoá ô (giữ lại cho audit, không ai đọc), `DatasetScores` co về hậu nghiệm phân cấp.
+
+**Ngoại lệ CHN (2026-12-02):** Ở CHN (A-share) reward **giữ dấu** của sharpe:
+
+\[
+r_{\text{CHN}} = \min(\text{sharpe},\ 10),\qquad r_{\text{khác}} = \min(\lvert\text{sharpe}\rvert,\ 10)
+\]
+
+Lý do: ở A-share, short bị hạn chế và bất đối xứng (T+1, giới hạn giá, chi phí vay) ⇒ **đảo dấu một alpha thua ở CHN vẫn thua**, nên `|sharpe|` không phải là "độ mạnh của tín hiệu" mà là "mức độ lệch". Platform đồng ý: check `LOW_SHARPE` trong payload của alpha CHN so sánh **sharpe có dấu** với limit, nên alpha sharpe âm là FAIL.
+
+Đo trên ledger 2026-12-02 (169 alpha, 16 của CHN): với `|sharpe|`, CHN giữ **xác suất bốc cao nhất** (0.110, so với 0.076 của USA) dù 14/16 alpha của nó thua lỗ; với sharpe có dấu, CHN rơi xuống **thấp nhất** (0.071). Nguyên nhân cơ học: trung bình của ô CHN lấy từ 4 alpha arm đều, cả 4 đều sharpe âm ⇒ dưới `|sharpe|` trung bình = +1.08 và mọi alpha thua khác vẫn mang credit dương (+4.42 tổng cộng). Với sharpe có dấu, trung bình = −1.08 và credit đó triệt tiêu.
+
+Giới hạn của ngoại lệ này: nó là **luật riêng cho một region**, được đặt từ đặc tính cấu trúc thị trường chứ **chưa được kiểm định trực tiếp trên platform** (chưa chạy cặp `expr` / `reverse(expr)` ở CHN để đo xem đảo dấu có đổi dấu sharpe không). Hướng tổng quát hơn — dùng sharpe có dấu cho **mọi** region — đã đo: nó làm CHN rơi xuống 0.071, USA tăng từ −0.113 lên +0.039, nhưng EUR tụt từ +0.221 xuống −0.508 và IND từ +0.028 xuống −0.566, đồng thời spread xác suất nới rộng từ 1.48× lên 2.10×. Chưa chọn hướng đó vì nó thay đổi số của mọi region.
+
+**Một điều không được làm (còn lại):**
 - Dùng `margin` thô — đơn vị tiền khác nhau giữa các region, không so sánh được.
 
-#### 11.5.4 Cổng, censoring, và ngoại lệ
+Hai điều từng nằm trong danh sách này — *"dùng `fitness` và `sharpe` và `turnover` cộng lại"* và *"cộng `turnover` vào phần thưởng"* — **đã bị đảo ngược** (2026-12-03): cả `fitness` và `turnover` giờ là **bonus** của reward, với trọng số `REWARD_FITNESS_WEIGHT = 1.2` và `REWARD_TURNOVER_WEIGHT = 1.5`. Lý do đảo ngược: Brain định nghĩa một alpha pass qua **ba** đại lượng này, nên phần thưởng phải phản ánh cả ba; và turnover **không còn là cổng** nữa — nó là một đại lượng mà alpha nên có ở **mức vừa phải**, nên hình dạng đúng của nó là một đỉnh Gauss ở giữa dải chứ không phải một nhịp cắt.
 
-**Cổng turnover** — lấy từ `is.checks[]` của chính alpha đó (dải đọc được: `const.turnover_band`, [`Functions/constants.py:359`](../../../Functions/constants.py)). Alpha ngoài dải: censored, không phạt (§11.5.2).
+#### 11.5.4 Cổng, loại bỏ ngoại lệ, và ngoại lệ CHN
 
-**Winsorize.** Đo trên corpus (mà ta không dùng làm chuẩn, nhưng con số này là **sự thật về phân phối metric của platform**, không phải về policy draw): 8/4412 alpha có `|sharpe| > 5`, và một alpha có `|sharpe| = 350` với turnover = 1.0. Một quan sách như vậy sẽ chi phối điểm của cả dataset.
+**Cổng turnover** — lấy từ `is.checks[]` của chính alpha đó (dải đọc được: `const.turnover_band`, [`Functions/constants.py`](../../../Functions/constants.py)). Alpha ngoài dải: **không có reward**, không phạt, không vào mô hình (§11.5.2).
 
-⇒ Chặn ở **giá trị ngưỡng định danh**, không phải bằng z-score: `|sharpe| > 10` bị cắt về 10 (và `|fitness|`, `|margin|` cũng cắt theo tỷ lệ tương ứng). Cắt bằng ngưỡng định danh là **tất định** và không phụ thuộc mẫu, nên không mang bias của mẫu.
+**Loại bỏ theo ngưỡng định danh.** Đo trên corpus (mà ta không dùng làm chuẩn, nhưng con số này là **sự thật về phân phối metric của platform**, không phải về policy draw): 8/4412 alpha có `|sharpe| > 5`, và một alpha có `|sharpe| = 350` với turnover = 1.0. Một quan sách như vậy sẽ chi phối điểm của cả dataset.
+
+⇒ Chặn ở **giá trị ngưỡng định danh**, không phải bằng z-score: alpha có `|sharpe| > 10` **không có reward** — nó bị **loại khỏi mô hình**, chứ không bị cắt về 10. (Cách cắt winsorize cũ đã bị gỡ: một alpha có `|sharpe| = 350` bị cắt còn 10 vẫn là một alpha **không thật**, và nó sẽ dạy cache một giá trị không có thật.) Ngưỡng định danh là **tất định** và không phụ thuộc mẫu, nên không mang bias của mẫu.
+
+**Ngoại lệ CHN** — xem §11.5.3.
 
 **Alpha lỗi** (`measurement_error`, `simulation_cancelled`): không vào mô hình, nhưng **vẫn vào ledger** với cờ riêng — vì sự vắng mặt của chúng cũng là thông tin (nếu một dataset nào đó liên tục sinh ra alpha lỗi, đó là dấu hiệu cần xem).
 
-### 11.6 Baseline — ô bối cảnh và arm đều
+### 11.6 Ô bối cảnh và arm đều
+
+> **Cập nhật 2026-12-03:** cơ chế **không còn trừ baseline** ở bất kỳ đâu. Reward là **thô** (§11.5.3), nên không còn "ô chưa có baseline" và không còn "alpha không dạy được gì vì ô của nó chưa có baseline". Ô bối cảnh (`context_key`) vẫn còn trong code nhưng **không ai đọc** — nó được giữ lại cho audit. Phần này được viết lại theo hành vi hiện tại; các đoạn cũ nói về baseline được bỏ.
 
 #### 11.6.1 Ô bối cảnh
 
-Baseline phải là ước lượng của một **tập**, và tập đó phải đủ lớn ở mỗi ô.
+Ô bối cảnh là `(mode, region, delay, neutralization, decay)`. Cố ý **không** dùng `truncation` trong khoá ô:
 
-**Ô: `(mode, region, delay, neutralization, decay)`.** Cố ý **không** dùng `truncation` trong khoá ô:
-
-- `truncation` là số thực liên tục (`FloatSampler.DECIMALS = 4`) ⇒ mỗi giá trị gần như chỉ xuất hiện 1 lần ⇒ ô có \(n=1\) ⇒ baseline lặp về 0 ⇒ reward ≡ 0.
+- `truncation` là số thực liên tục (`FloatSampler.DECIMALS = 4`) ⇒ mỗi giá trị gần như chỉ xuất hiện 1 lần ⇒ ô có \(n=1\) ⇒ ô không nói được gì về các ô khác.
 - Đo trên 30 run: **94.3%** ô settings chính xác có \(n=1\); khoá thô `(neutralization, decay)` cho **145** ô với occupancy > 0.
 
-⇒ `truncation` vào mô hình như **covariate liên tục** (fixed effect), không phải làm khoá ô.
+**Vì sao ô này vẫn được định nghĩa khi không còn ai dùng:** đó là khoá mà một phân tích theo ô sẽ cần, và nó là bản ghi của một quyết định đã chốt (không dùng `truncation` làm khoá ô) — xoá nó là xoá một quyết định, không phải dọn code thừa.
 
 **Về `universe`:** loại khỏi mô hình, nhưng lý do phải đúng: `universe` được **random hóa trong (region, delay)** — đo §2.3.3 cho thấy tập dataset giống hệt giữa các universe ở EUR (5 universe), GLB (4), HKG (2). Nó **trung lập với** \(\widehat\beta\), nên thêm vào chỉ tốn tham số chứ không thêm thông tin. (Ở ASI và USA có lệch, nên đây là lựa chọn có tính đến ngoại lệ, không phải "universe vô hại".)
 
 #### 11.6.2 Arm đều — điều kiện tiên quyết
 
-**~10% alpha bốc field hoàn toàn ngẫu nhiên**, không dùng trọng số. Ba lý do:
+**Arm đều là những alpha bốc field hoàn toàn ngẫu nhiên**, không dùng trọng số. Ba lý do:
 
 1. **Nguồn thống kê duy nhất không bị chọn lọc** — không bởi policy cũ, không bởi policy mới. Đây là nguồn duy nhất để ước lượng *mức trung bình đều* của mỗi ô bối cảnh mà không bị tự nhiễm.
-2. **Baseline của reward phải tính trên mẫu đều** — đã chốt ở [Diary/methodology.md](../../../Diary/methodology.md) entry 2026-11-29T15:25:46Z, đo được: baseline tính trên mẫu đã chọn lọc lệch mẫu đều tới +1.04…+1.78, hệ quả là posterior **không hồi phục được** (đi ngang quanh +0.15 trong khi sự thật mới là +1.71).
+2. **Cache chỉ học từ arm đều** — đã chốt ở [Diary/methodology.md](../../../Diary/methodology.md) entry 2026-11-29T15:25:46Z, đo được: mức trung bình tính trên mẫu đã chọn lọc lệch mẫu đều tới +1.04…+1.78. Với reward thô (không trừ baseline) thì lý do này không còn là "posterior không hồi phục được", mà là: nếu cache học từ mẫu đã chọn lọc thì nó sẽ học **chính sự chọn lọc của nó** ⇒ mọi tín hiệu về dataset bị co lại về 0 theo thời gian.
 3. **Cơ chế phát hiện lỗi mòn** — nếu yield của arm đều **giảm** cùng yield toàn hệ thống, hệ thống đang tự củng cố. Đây là bộ đếm dừng của cơ chế.
 
 **Cơ chế draw của arm đều phải trùng với arm chính** về mặt phân phối *pool* (cùng scope, cùng settings) — chỉ khác ở chỗ **không dùng trọng số attribution**. Nếu không, arm đều không phải là "mẫu đều" của cùng một bài toán.
 
-**Tỷ lệ: 10%** (đã chốt, operator, 2026-11-30). Con số này là **lựa chọn của operator**, chưa phải kết quả tối ưu — nó là điểm khởi để đo, và sẽ được xem lại khi có ledger (điều kiện đủ: §11.14).
+**Tỷ lệ của mode thu thập: 100%** (đổi 2026-12-03, operator). `UNIFORM_ARM_PROBABILITY = 1.0` ⇒ **mọi** alpha của run là alpha arm đều. Lý do: run đang ở chế độ **thu thập dữ liệu** — nó đo phân phối, chứ chưa học để draw có trọng số. Ở tỷ lệ này cơ chế **không dạy được gì về dataset nào** (mọi alpha đều là mẫu đều, không có alpha nào được bốc theo trọng số để so sánh), nhưng ledger thì đầy đủ và sạch. Cơ chế chỉ bắt đầu draw có trọng số khi tỷ lệ này **thấp hơn 1.0**.
 
-**Vì sao phải có arm đều mà không dùng toàn bộ ledger cho cả 2 việc:** vì toàn bộ ledger là mẫu **đã chọn lọc** theo chính trọng số đang được học. Dùng nó để ước lượng baseline là để mô hình tự định nghĩa mức trung bình của chính nó ⇒ mọi tín hiệu về dataset bị co lại về 0 theo thời gian.
+**Tỷ lệ arm đều phụ thuộc MODE của run** (`const.uniform_arm_probability(mode)`, [`Functions/constants.py`](../../../Functions/constants.py)):
+
+| Mode | Tỷ lệ arm đều | Ghi `weights.csv`? |
+|---|---|---|
+| `theme` | **0.0** — 100% arm có trọng số | **không** — chỉ đọc |
+| `regular` | `UNIFORM_ARM_PROBABILITY` (1.0) | có |
+| `theme-regular` | `UNIFORM_ARM_PROBABILITY` (1.0) | có |
+
+**Mode `theme` là mode KHAI THÁC (2026-12-03, operator).** Nó đào đúng những alpha mà bảng trọng số đang chỉ tới, nên nó **không được ghi lại** (`SubmitDispatcher._update_cache` bỏ qua khi `self.mode` nằm trong `const.EXPLOIT_MODES`). Lý do: một run dạy bảng từ chính alpha của nó là **tự trả lời câu hỏi của nó** — bảng sẽ trôi về phía những gì run đó tình cờ vẽ ra, và run sau sẽ bốc theo cái trôi đó. Bảng mà mode `theme` đọc là bảng mà một run **thu thập** (`regular` / `theme-regular`) để lại.
+
+Hệ quả về mặt kỹ thuật: ở mode `theme` **không có alpha arm đều nào** ⇒ cache không học gì từ run đó, và ledger của run đó vẫn ghi đủ (ledger là bản ghi, không phải trạng thái).
+
+**Đã hiện thực (2026-11-30):** `ExpressionBuilder.draw_arm()` ([`Functions/generation/expression_builder.py`](../../../Functions/generation/expression_builder.py)) vẽ arm **một lần cho cả alpha**, trước vòng lặp lá, nên một alpha hoàn toàn thuộc một arm — alpha trộn hai arm sẽ không mô tả được draw của nó, và cờ trong ledger sẽ vô nghĩa. Arm được ghi vào `profile["arm"]` và đi cùng đường với metadata tới dispatcher. Tham số: `ARM_STREAM = 88` (ở `ExpressionBuilder`), `UNIFORM_ARM_PROBABILITY` (ở [`Functions/constants.py`](../../../Functions/constants.py)).
+
+**Một điểm phải nói rõ, vì nó dễ đọc sai:** arm đều ở bước này **đã tạo ra mẫu đều thật**, chứ không chỉ là cờ. Arm đều bỏ qua trọng số attribution ở **cả sáu tầng của draw** (region → delay → universe → category → subcategory → dataset; field bốc đều trong dataset): mỗi tầng bốc đều trong danh sách ứng viên của tầng đó. Đây là điểm khác biệt then chốt với arm chính, và nó là điều làm cho arm đều là **mẫu đều thật sự** chứ không phải chỉ là "mẫu của một cơ chế draw khác".
+
+**Vì sao phải có arm đều mà không dùng toàn bộ ledger cho cả 2 việc:** vì toàn bộ ledger là mẫu **đã chọn lọc** theo chính trọng số đang được học. Dùng nó để dạy cache là để cơ chế tự định nghĩa mức trung bình của chính nó ⇒ mọi tín hiệu về dataset bị co lại về 0 theo thời gian.
+
+**Đo đầu tiên trên dữ liệu thật (2026-11-30):** run online `MODE=theme-regular`, `REGION=USA`, 24 alpha (`Evolve/field_ledger_2026-11.jsonl`).
+
+| Số đo | Giá trị |
+|---|---|
+| Số alpha | 24 |
+| Arm đều | **2/24 = 8.3%** (mục tiêu 10%; 24 mẫu thì sai số ±1 nhịp đều là bình thường) |
+| Dataset mà arm đều chạm | 5 dataset rộng (`behavioral_signals`, `insiders4`, `institutions18`, `model211`, `other176`) |
+| Dataset mà arm chính chạm | 36 dataset |
+| Category chạm | 14 |
+| Delay | 15 alpha ở delay 1, 9 alpha ở delay 0 |
+| Kết quả | 1 `potential` (`N1KRpJnX`, sharpe 2.760), 21 `sharpe_below_threshold`, 2 `fitness_unmeasured` |
+
+⇒ Arm đều **thực sự bốc rộng** (5 dataset trên 5 alpha, không lặp) — đúng như thiết kế. Cơ chế học đọc ledger này cho ra: 2 ô bối cảnh có baseline (mỗi ô 1 alpha đều), 5 dataset có điểm, 4 category có hậu nghiệm. **Số đo này chưa nói gì về chất lượng của cơ chế** — 24 alpha là quá nhỏ để kết luận, và nó chỉ chứng minh **vòng đóng không vỡ**, không chứng minh nó học đúng.
 
 #### 11.6.3 Điều mà arm đều **không** giải quyết
 
@@ -1468,45 +1541,70 @@ Mô hình này giả định **tương tác giữa các field là nhỏ** so v�
 | `datasetid` | \(\hat\mu_d\) | **Thompson sampling** khi bốc dataset trong category |
 | `field` | — | **không có** — 34 119 đơn vị ở một scope, không học nổi; tần suất bốc ở tầng field là confound, không phải tín hiệu |
 
-**Thứ tự bốc (3 tầng, đã chốt §6 #5):**
+**Thứ tự bốc (đã chốt §6 #5, nay mở rộng thành 4 tầng draw + 6 tầng cache):**
 
 ```
-scope (region → delay → universe)     ← phân bổ theo β_region, β_delay
+scope (region → delay → universe)     ← 3 tầng, đọc từ weights.csv
   → category                          ← Thompson sampling trên v_c
-    → dataset                         ← Thompson sampling trên μ_d
-      → field (đều trong dataset)      ← đều
+    → subcategory                     ← Thompson sampling trên v_sc
+      → dataset                       ← Thompson sampling trên μ_d
+        → field (đều trong dataset)    ← đều
 ```
 
-Lấy mẫu: \(\theta_c \sim \mathcal N(\hat v_c, \text{post.var}_c)\), chọn theo softmax(\(\theta/T\)); sàn \(\varepsilon\); arm đều 10%.
+Lấy mẫu: \(\theta_c \sim \mathcal N(\hat v_c, \text{post.var}_c)\), xác suất \(p_c \propto \exp(\theta_c/T) + \varepsilon\), rồi bốc theo \(p\); arm đều (xem §11.6.2 — hiện là **100%**).
 
-Hai hằng số tự do: \(T\) (nhiệt độ) và \(\varepsilon\) (sàn). Cả hai **phải tune trên ledger sạch** bằng bộ mô phỏng offline (cùng bộ như §8B.1), không được đoán.
+**Đã hiện thực (2026-11-30), ở dạng rút gọn:** bản đầu tiên dùng `WeightTable.pick()` — nó rút \(\theta\) từ hậu nghiệm của từng candidate, đưa qua **softmax**, cộng sàn `DRAW_FLOOR = 0.05`, rồi bốc theo xác suất đó. Ba điểm phải nói rõ vì đặc tả và code **không** khớp ở chỗ này:
+
+- **\(T = 1\) cố định** — chưa có nhiệt độ trong code, và \(T\) chưa được tune (xem §11.12 #2).
+- **Sàn là hằng số, không phải tham số \(\varepsilon\)** — `DRAW_FLOOR = 0.05` được cộng vào **trọng số** trước khi chuẩn hoá, nên nó là **một share cố định** của draw chứ không phải xác suất tối thiểu tuyệt đối.
+- **Softmax là tương đối, không phải argmax** — mọi candidate đều giữ một xác suất khác 0. Một candidate vừa rút giá trị cao chỉ **thành khả năng cao hơn**, không bao giờ chắc chắn (đo: với hậu nghiệm (3, 0.5) / (0, 0.5) / (−3, 0.5), softmax chọn cái đầu 87% và vẫn để 4% cho cái tệ nhất; argmax chọn 100% và không bao giờ thăm dò).
+
+Một hệ quả của cách softmax xử lý candidate **chưa từng biết**: candidate không có hậu nghiệm nhận giá trị 0.0 cố định, còn candidate đã biết có cùng trung bình rút \(\theta \sim \mathcal N(0, 1)\) ⇒ \(\mathbb E[\exp(\theta)] = e^{1/2} \approx 1.65\). Tức candidate **đã biết** nặng hơn ~65% candidate **chưa biết** ở cùng trung bình. Hệ quả tổng thể vẫn đúng hướng (nhóm chưa biết chiếm phần lớn draw — đo trên scope thật: 5 dataset biết / 39 chưa biết ⇒ 84.4% draw về nhóm chưa biết), nhưng nó là **bias có hệ thống**, không phải tính ngẫu nhiên trung tính.
+
+**Đã hiện thực (2026-12-01), dạng đầy đủ 6 tầng:** `WeightCache.pick()` ([`Functions/evolve/cache.py`](../../../Functions/evolve/cache.py)) làm đúng phép softmax + sàn trên **sáu tầng** của draw, mỗi tầng đọc trong ngữ cảnh của các tầng cha (xem §11.10.1). Cache giữ **số liệu thô** (`n`, `mean_reward`, `mean_reward2`) và dẫn xuất hậu nghiệm lúc đọc — nên đổi cách chuẩn hoá không cần viết lại file. Tầng `field` vẫn **không học** (§11.8): field được bốc đều trong dataset.
+
+**Cập nhật 2026-12-03 — cache dùng Thompson sampling THẬT, và `WeightTable` đã bị xoá.** `WeightCache.probabilities()` nay **rút \(\theta\) từ hậu nghiệm** rồi đưa qua softmax, thay vì đưa thẳng **trung bình** hậu nghiệm vào. Hệ quả: cột `mean_reward2` **có tác dụng** — nó là thứ nói "tầng này chắc chắn đến đâu", và một candidate trông tốt nhưng mới quan sát 2 lần sẽ bị bốc **nhiều hơn** một candidate tốt và quan sát 50 lần (thăm dò nhiều hơn khai thác). Lấy trung bình làm giá trị softmax sẽ **xoá** thông tin bất định đó và biến hai candidate thành một.
+
+Vì thế `WeightTable` (`Functions/evolve/weights.py`) và `_weights_from_ledger()` (`Functions/pipeline/pipeline.py`) đã bị **xoá**: chúng là bản rút gọn cũ chỉ 2 tầng, chỉ được khởi tạo mà không ai đọc, và giữ chúng sẽ có **hai** nơi nói khác nhau về cách draw. Cache 6 tầng giờ là **cơ chế duy nhất** của draw.
+
+**Hành vi draw không đổi ở `UNIFORM_ARM_PROBABILITY = 1.0`:** mọi tầng draw kiểm tra `self.arm != "weighted"` trước khi gọi `cache.pick()`, nên khi **100%** alpha là arm đều thì `pick()` **không bao giờ** được gọi và draw vẫn đều tuyệt đối. Khác biệt chỉ xuất hiện khi tỷ lệ arm đều **thấp hơn 1.0** — hoặc khi mode của run là `theme`, tức tỷ lệ arm đều **bằng 0** (§11.6.2).
 
 ### 11.9 Ledger
 
 #### 11.9.1 Vì sao không thêm cột vào `results/*.csv`
 
-`METRICS_CSV_COLUMNS` ([`Functions/constants.py:801`](../../../Functions/constants.py)) là **hợp đồng** với `RunDisplay.run_summary` và với mọi công cụ đọc CSV. Thêm cột là thay đổi hợp đồng đó. Ledger là **file riêng**, append-only — đúng tiền lệ của `MEASURED_LOG_PATH` ([`Functions/constants.py:482`](../../../Functions/constants.py)).
+`METRICS_CSV_COLUMNS` ([`Functions/constants.py:947`](../../../Functions/constants.py)) là **hợp đồng** với `RunDisplay.run_summary` và với mọi công cụ đọc CSV. Thêm cột là thay đổi hợp đồng đó. Ledger là **file riêng**, append-only — đúng tiền lệ của `MEASURED_LOG_PATH` ([`Functions/constants.py:628`](../../../Functions/constants.py)).
 
-#### 11.9.1a Ledger không nằm trong `results/` — và không bị gitignore
+#### 11.9.1a Ledger nằm ở `Evolve/` ở gốc repo — và bị gitignore
 
 Đây là một quyết định của operator (2026-11-30), và nó có lý do riêng.
 
 **Ledger là dữ liệu nghiên cứu dài hạn.** Nó tích luỹ qua các ngày, và giá trị của nó nằm ở **chuỗi thời gian** — không có cái nào trong một file của một ngày đơn lẻ nói được "điều gì đã xảy ra với dataset này trong ba tuần". Mà `results/` bị gitignore (`.gitignore`: `/results*/`) ⇒ ledger đặt ở đó sẽ **mất trắng** mỗi khi người vận hành dọn thư mục kết quả, và repo sẽ không giữ được lịch sử của chính hệ thống nó đang học.
 
-⇒ **Ledger nằm trong cây mã, được commit**: `Functions/evolve/field_ledger.jsonl`.
+⇒ **Ledger nằm ở folder `Evolve/` ở gốc repo**: `Evolve/field_ledger_YYYY-MM.jsonl`, ghi theo tháng.
 
-Hai hệ quả, cả hai đều phải xử lý trong code:
+**Nhưng nó KHÔNG được commit** — và đây là điểm phải nói rõ, vì nó ngược với dự đoán mặc định ("dữ liệu nghiên cứu thì nên vào git"):
 
-1. **File này là của repo, không phải của một lần chạy** ⇒ nó **không** được xoá theo ngày, và nó **không** nằm trong `daily_results_dir()`.
-2. **Nó là tài liệu nghiên cứu, không phải sản phẩm của run** ⇒ `.gitignore` phải **loại trừ** nó (`!/Functions/evolve/field_ledger.jsonl`), vì pattern `/results*/` không đụng tới `Functions/` — nhưng rule "không gitignore dữ liệu nghiên cứu" thì phải viết rõ, kẻ vào người đọc file sau này.
+| | Lý do |
+|---|---|
+| **Không commit** | `Evolve/` là **sản phẩm của run**, không phải mã nguồn — cùng tiền lệ với `cache/` và `results/`. Không có lý do để commit một file dữ liệu sinh ra mỗi ngày. |
+| **Không mất** | Nó **tích luỹ trên đĩa**, không tích luỹ trong git. Và biến môi trường `BRAIN_EVOLVE_DIR` trỏ cả cây ra ngoài repo (ổ backup, thư mục riêng), nên ledger không nằm trong tầm tay của `git clean`. |
+
+Mâu thuẫn "ledger phải tích luỹ" vs "không muốn dữ liệu trong git" được giải quyết **bằng cơ chế, không bằng ý thức**: `.gitignore` giữ `/Evolve/*` (chỉ `!/Evolve/README.md` được commit), và `BRAIN_EVOLVE_DIR` cho phép đặt ledger ngoài repo.
+
+**Hệ quả phải nói với người vận hành:** `git clean -fdx` xoá **mọi** thư mục gitignored, kể cả `Evolve/` ⇒ ledger mất. Cách duy nhất sạch là **sao lưu ra ngoài repo** bằng `BRAIN_EVOLVE_DIR`. `Evolve/README.md` (file duy nhất được commit) ghi lại đúng điều đó.
 
 **Vì sao không đặt trong `Docs/research/results/`:** đó là nơi của **số đo đã tổng hợp** (kèm ngày đo, kèm kết luận). Ledger là **dữ liệu thô**, chưa tổng hợp, và sẽ lớn dần theo thời gian — đưa nó vào cây tài liệu làm cây đó mang dữ liệu thô.
 
-⇒ Khi ledger đủ lớn và đã tổng hợp, phần tổng hợp mới chuyển vào `Docs/research/results/` (theo quy tắc thư mục: đã đo, có con số và ngày đo). Ledger thô thì ở lại trong `Functions/evolve/`.
+⇒ Khi ledger đủ lớn và đã tổng hợp, phần tổng hợp mới chuyển vào `Docs/research/results/` (theo quy tắc thư mục: đã đo, có con số và ngày đo). Ledger thô thì ở lại trong `Evolve/`.
+
+**Đã hiện thực (2026-11-30):** `Functions/evolve/ledger.py` (`ledger_path`, `ensure_ledger_dir`, `append_ledger_row`), `Functions/constants.py` (`EVOLVE_DIR`, `EVOLVE_LEDGER_PREFIX`), `Functions/submit/dispatcher.py` (`_write_ledger`), `.gitignore` (`/Evolve/*` + `!/Evolve/README.md`), `Evolve/README.md`.
+
+**Sự phân biệt về git (2026-12-01):** ledger **không** commit, nhưng cache `Evolve/weights.csv` **có** commit (`.gitignore`: `!/Evolve/weights.csv`). Lý do: cache là **trạng thái hiện tại** của cơ chế — nhỏ, có kích thước giới hạn, và cần được review được để thấy cơ chế đang học gì. Ledger là **lịch sử** — phình vô hạn, và không ai đọc nó bằng mắt. Commit cache làm cho tiến độ của cơ chế nằm trong git; bỏ ledger ra khỏi git làm cho repo không phình theo thời gian.
 
 #### 11.9.2 Schema
 
-`Functions/evolve/field_ledger.jsonl` — 1 dòng JSON / alpha (không 1 dòng / field, để giữ quan hệ "alpha này đọc 3 field này"), append-only, **không bao giờ xoá**.
+`Evolve/field_ledger_YYYY-MM.jsonl` — 1 dòng JSON / alpha (không 1 dòng / field, để giữ quan hệ "alpha này đọc 3 field này"), append-only, **không bao giờ xoá**.
 
 | Nhóm | Trường |
 |---|---|
@@ -1524,16 +1622,17 @@ Hai hệ quả, cả hai đều phải xử lý trong code:
 
 - **Ghi bởi dispatcher**, trong `_process_completed`, dưới `self._lock` — nơi duy nhất có metrics.
 - **1 dòng cho mọi alpha có `alpha_id`**, kể cả các nhánh lỗi (với cờ outcome tương ứng). Không ghi thêm cho alpha chưa có `alpha_id` (`simulation_error` trước POST) — không có gì để học.
-- **Ledger tích luỹ qua các run**, không reset mỗi run: đo §8A.5 cho thấy reset làm median hits/dataset giảm một nửa (USA: 38 → 16 sau 30 run). Vì file nằm trong `Functions/evolve/`, nó **tồn tại qua nhiều ngày và nhiều lần chạy** — đây là điểm mà `results/` không đáp ứng được.
-- **File nằm trong repo ⇒ không được xoá khi dọn kết quả.** Nhưng: một file JSONL append-only mà không bao giờ được xoá thì sẽ phình. ⇒ Cần một **quy tắc luân chuyển (rotation)** đã ghi rõ trong code: ghi theo tháng (`field_ledger_2026-11.jsonl`) là cách đơn giản nhất. Quyết định này **chưa chốt** — nó thuộc §11.12.
+- **Ledger tích luỹ qua các run**, không reset mỗi run: đo §8A.5 cho thấy reset làm median hits/dataset giảm một nửa (USA: 38 → 16 sau 30 run). Vì file nằm trong `Evolve/`, nó **tồn tại qua nhiều ngày và nhiều lần chạy** — đây là điểm mà `results/` không đáp ứng được.
+- **Một file JSONL append-only mà không bao giờ được xoá thì sẽ phình.** ⇒ Quy tắc luân chuyển đã hiện thực: **ghi theo tháng** (`field_ledger_2026-11.jsonl`), tách ở `ledger_path()` nên đổi quy tắc sau không đụng code ghi. Số file giữ lại vẫn **chưa chốt** — thuộc §11.12 #9.
+- **Folder được tạo khi thiếu**, không phải lỗi: project move qua server khác thì `Evolve/` không theo, và lần chạy đầu tiên trên máy mới phải bắt đầu được (tiền lệ: `CatalogCache.save()` cũng `mkdir(parents=True, exist_ok=True)`).
 
 #### 11.9.4 Đường đi của metadata — chỗ đang **rơi mất**
 
 Đây là thay đổi nhỏ nhất và mở khóa mọi thứ sau.
 
-`profile["data"]["fields"]` ([`expression_builder.py:1276`](../../../Functions/generation/expression_builder.py)) đã mang **toàn bộ** metadata catalog của field đã bốc (`datasetid`, `categoryid`, `subcategoryid`, `dataset_valueScore` — dựng lại bởi `_field_metadata`, [`expression_builder.py:1459`](../../../Functions/generation/expression_builder.py)). `profile["settings"]` ([`expression_builder.py:1274`](../../../Functions/generation/expression_builder.py)) mang `decay`, `neutralization`, `truncation`.
+`profile["data"]["fields"]` ([`expression_builder.py:1617`](../../../Functions/generation/expression_builder.py)) đã mang **toàn bộ** metadata catalog của field đã bốc (`datasetid`, `categoryid`, `subcategoryid`, `dataset_valueScore` — dựng lại bởi `_field_metadata`, [`expression_builder.py:1667`](../../../Functions/generation/expression_builder.py)). `profile["settings"]` ([`expression_builder.py:1614`](../../../Functions/generation/expression_builder.py)) mang `decay`, `neutralization`, `truncation`.
 
-Nhưng `RunLogic.enqueue_alpha` ([`main.py:567`](../../../main.py)) chỉ mang sang dispatcher: `payload`, `description`, `expression`, `scope`, `source`, hai operator count, `unique_data_fields`.
+Nhưng `RunLogic.enqueue_alpha` ([`main.py:568`](../../../main.py)) chỉ mang sang dispatcher: `payload`, `description`, `expression`, `scope`, `source`, hai operator count, `unique_data_fields`.
 
 ⇒ **Phần field bị rơi ở đúng ranh giới đó.** Sửa nó là điều kiện tiên quyết để có ledger.
 
@@ -1545,11 +1644,11 @@ Worker quyết định draw (nó mới biết nó đang ở arm nào), nên cờ
 
 ### 11.10 Cache điểm
 
-`cache/evolve_points.npz`, ghi lại atomically (`os.replace`) **ở process cha, sau khi ledger đã flush**.
+`Evolve/weights.csv`, ghi lại atomically (`os.replace`) **ở process cha, sau khi ledger đã flush**.
 
 **Vai đúng:** đây là **chỉ mục dẫn xuất**, không phải nguồn sự thật. Nó tồn tại để không phải đọc lại toàn bộ ledger mỗi lần bốc.
 
-**Phải lưu gì** (theo §8C.6): đủ **số liệu thô** để tính lại bất kỳ cách chuẩn hóa nào — theo ô bối cảnh: `n`, `sum_reward`, `sum_reward2`; cộng hậu nghiệm đã co (`μ`, `var`) và **version của mô hình**. Không lưu `mean` đã chuẩn hóa, không lưu `score` cuối cùng.
+**Phải lưu gì** (theo §8C.6): đủ **số liệu thô** để tính lại bất kỳ cách chuẩn hóa nào — theo ô bối cảnh: `n`, `mean_reward`, `mean_reward2`; cộng hậu nghiệm đã co (`μ`, `var`) và **version của mô hình**. Không lưu `mean` đã chuẩn hóa, không lưu `score` cuối cùng.
 
 **Vì sao không lưu điểm:** khi thuật toán đổi (mà §10 liệt kê nhiều thứ chưa chốt), cache điểm đã xử lý trở thành rác và phải xây lại từ đầu. Cache số liệu thô thì dùng lại được.
 
@@ -1558,21 +1657,48 @@ Worker quyết định draw (nó mới biết nó đang ở arm nào), nên cờ
 2. **Chỉ process cha ghi** — 16 worker không được chạm file.
 3. Ghi **atomic** — không thì một crash giữa chừng để lại npz hỏng ⇒ mất sạch cache.
 
+#### 11.10.1 Hiện thực hoá — sáu tầng, một dòng mỗi ô
+
+`Functions/evolve/cache.py` (`WeightCache`) hiện thực hoá §11.10 theo **sáu tầng**, mỗi tầng là một phân phối riêng:
+
+| Tầng | Khoá (đường dẫn đầy đủ tới tầng đó) |
+|---|---|
+| `region` | `region` |
+| `delay` | `region, delay` |
+| `universe` | `region, delay, universe` |
+| `category` | `region, delay, universe, category` |
+| `subcategory` | `region, delay, universe, category, subcategory` |
+| `dataset` | `region, delay, universe, category, subcategory, dataset, type` |
+
+Khoá của một tầng là **tiền tố** của đường dẫn, nên một tầng luôn được đọc **trong ngữ cảnh của các tầng cha**: điểm của một dataset là điểm của nó *trong scope đó*, không phải trên toàn thế giới.
+
+Vì sao khoá phải đầy đủ: 46/270 dataset id mang **cả** MATRIX và VECTOR, và tập dataset khác nhau giữa các universe của cùng một `(region, delay)` (đo được 89 vs 97 ở ASI, 88 vs 89 ở USA delay 0). Một trung bình chung sẽ trộn hai bản chất dữ liệu.
+
+**File chứa số liệu thô, không chứa điểm.** Mỗi dòng mang `n`, `mean_reward`, `mean_reward2`, `updated_at`. Điểm và xác suất được **dẫn xuất lúc đọc** — đổi cách chuẩn hoá là đọc lại cùng một file khác đi, không phải viết lại file.
+
+**Tầng người vận hành cố định thì không di chuyển.** Khi cấu hình chỉ định một region, tầng đó có một giá trị và xác suất của nó là 1.0 theo định nghĩa — không có gì để học và không có gì để ghi. Các tầng bên dưới vẫn học.
+
+**Tầng chưa ai đo giữ prior trung tính.** Xác suất phẳng, y hệt lần bốc đầu tiên của một run chưa từng thấy ledger.
+
+**Chi phí.** Sau 500 alpha: ~4 500 dòng, ~200 KB. Ghi lại toàn bộ mỗi alpha đo được 3.9 ms — không đáng kể so với thời gian simulate.
+
+**Ràng buộc khoá (dễ sai, đã sửa một lần):** mọi phần tử của khoá phải là **chuỗi** ở cả hai đầu. `delay` trong scope pool là `int`, `categoryid`/`subcategoryid` từ catalog là chuỗi; nếu ghi bằng `int` mà đọc bằng chuỗi thì ô đã đo lại bị coi như chưa đo, và ô đó mất hết lịch sử.
+
 ### 11.11 Vòng đóng và ranh giới tiến trình
 
 ```mermaid
 flowchart LR
     subgraph workers["Worker processes x16"]
-        W1["Draw fields<br/>arm uniform hoac weighted<br/>flag ghi vao profile"]
+        W1["Draw fields<br/>6 tang, doc tu weights.csv<br/>arm uniform hoac weighted<br/>flag ghi vao profile"]
         W2["Dung expression"]
     end
     subgraph parent["Process cha"]
         D1["Dispatcher<br/>do metrics"]
         L1["field_ledger.jsonl<br/>append 1 dong/alpha"]
-        C1["Recompute diem tu ledger<br/>ghi npz atomic"]
+        C1["Cap nhat 6 tang cua weights.csv<br/>ghi atomic"]
     end
     subgraph nextRun["Run sau"]
-        R1["Doc npz<br/>truyen cho worker<br/>luc khoi dong pool"]
+        R1["Doc weights.csv<br/>truyen cho worker<br/>luc khoi dong pool"]
     end
     W1 --> W2 --> D1
     D1 --> L1 --> C1 --> R1 --> W1
@@ -1580,19 +1706,21 @@ flowchart LR
 
 Đường phản hồi **duy nhất** là `ledger → học → trọng số → draw`. Không có đường nào khác từ metric quay lại quyết định draw.
 
+**Một alpha dạy sáu tầng, không phải một.** Alpha đọc 3 dataset sẽ cập nhật 1 region, 1 delay, 1 universe, 3 category, 3 subcategory và 3 dataset — tất cả với **cùng một** reward. Alpha là một phép đo; các tầng dưới là những phần của lựa chọn đã sinh ra nó. Tầng mà alpha không chạm tới thì không được quan sát: alpha không đọc dataset nào của một category thì nói không gì về category đó.
+
 ### 11.12 Quyết định còn mở (chốt sau, khi có ledger sạch)
 
 | # | Cần chốt | Chốt bằng gì |
 |---|---|---|
 | 1 | **Đại lượng phần thưởng** | phép kiểm định H₀ "mọi dataset cùng chất lượng" trên arm đều, sau khi trừ baseline |
-| 2 | **\(T\)** (nhiệt độ) | bộ mô phỏng offline trên ledger sạch |
-| 3 | **\(\varepsilon\)** (sàn) | như trên |
+| 2 | **\(T\)** (nhiệt độ) | bộ mô phỏng offline trên ledger sạch — **hiện code chạy \(T = 1\)** |
+| 3 | **\(\varepsilon\)** (sàn) | như trên — **hiện code dùng hằng số `DRAW_FLOOR = 0.05`** (cộng vào trọng số trước khi chuẩn hoá, không phải xác suất tối thiểu) |
 | 4 | **\(\gamma\)** (discount) | tần suất drift thật của BRAIN — **chưa biết** (§8B.9: \(\gamma=0.99\) chỉ giúp ở drift ≥ 1.5σ, và tệ hơn không discount khi không drift) |
 | 5 | **Ngưỡng CUSUM \(h\)** | ≥10 theo mô phỏng, nhưng phải kiểm lại trên **phân phối reward thật** — mô phỏng dùng \(\sigma=1.0\) và reward Gaussian, còn reward thật có đuôi nặng |
 | 6 | **Prior của hậu nghiệm** | phân phối hậu nghiệm trên ledger sạch, không phải một con số |
-| 7 | **Ngưỡng winsorize** | hiện đề xuất `|sharpe| > 10` (định danh, tất định); cần kiểm bằng phân phối thật |
+| 7 | **Ngưỡng loại bỏ** | hiện đề xuất `|sharpe| > 10` (định danh, tất định); cần kiểm bằng phân phối thật |
 | 8 | **Tỷ lệ arm đều** | đã chốt **10%** (operator, 2026-11-30) |
-| 9 | **Quy tắc luân chuyển của ledger** | đề xuất ghi theo tháng (`field_ledger_YYYY-MM.jsonl`); cần chốt số file giữ lại |
+| 9 | **Quy tắc luân chuyển của ledger** | ghi theo tháng (`field_ledger_YYYY-MM.jsonl`) — **đã hiện thực**; còn mở: số file giữ lại |
 
 ### 11.13 Bộ đếm và điều kiện dừng
 
@@ -1604,7 +1732,7 @@ Bổ sung vào §9 (bộ đếm cũ vẫn giữ nguyên):
 | **Lệch baseline** | \(|\text{baseline}_{\text{mẫu chọn lọc}} - \text{baseline}_{\text{arm đều}}|\) theo ô | **≈ 0** | baseline trôi theo drift (§11.6.2) |
 | **HHI của phân phối draw** | \(\sum_c \text{share}_c^2\) theo đợt | **không tăng** | hội tụ vào vài category |
 | **Độ phủ dataset** | số dataset có ≥1 lần chọn / số dataset trong pool | **tăng** | cơ chế chỉ khai thác phần đã biết |
-| **Tỷ lệ censoring** | số alpha ngoài dải turnover / tổng | ổn định | nếu tăng, cổng đang lọc nhầm |
+| **Tỷ lệ alpha bị loại** | số alpha không có reward (ngoài dải turnover, `|sharpe| > 10`, metric thiếu) / tổng | ổn định | nếu tăng, cổng đang lọc nhầm |
 | **R² của mô hình trên arm đều** | | | nếu thấp, mô hình không giải thích được gì |
 
 **Điều kiện dừng (bổ sung):**
@@ -1617,10 +1745,42 @@ Bổ sung vào §9 (bộ đếm cũ vẫn giữ nguyên):
 
 Cơ chế học **không** bắt đầu ngay khi có ledger đầu tiên. Điều kiện:
 
-1. Ledger có **≥ 2 tuần** dữ liệu, và **arm đều đủ lớn** ở mỗi ô bối cảnh để baseline có \(n \geq 5\) (nếu không, ô đó dùng baseline của ô cha — phải nói rõ quy tắc này, không được điền 0).
+1. Ledger có **≥ 2 tuần** dữ liệu, và **arm đều đủ lớn** ở mỗi ô bối cảnh để mỗi tầng cache có \(n \geq 5\). (Câu này viết theo thời còn có baseline; nay không còn baseline — điều kiện còn lại là: **mỗi tầng cache phải đủ quan sát** để trung bình của nó có nghĩa.)
 2. Mọi quyết định ở §11.12 được chốt **trên dữ liệu đó**, không phải trên corpus.
 
-Trước khi có đủ, hệ thống **chỉ ghi ledger, không học** — và draw giữ nguyên hành vi hiện tại. Đây là trạng thái an toàn: ledger không ảnh hưởng hành vi nào, nên thu thập nó là miễn phí.
+**Điều kiện này là điều kiện của đặc tả, chưa phải của code.** (2026-11-30) Cơ chế chấm điểm và cơ chế draw có trọng số **đã có trong code** (`Functions/evolve/scoring.py`, `Functions/evolve/cache.py`), nhưng **code không kiểm tra điều kiện này**: cache được dựng từ ledger (`rebuild_from_ledger`) và draw đọc cache ngay khi nó có dòng đầu tiên, tức khi ledger có alpha đầu tiên. ⇒ **Cơ chế bật ngay khi ledger có alpha đầu tiên**, chứ không chờ 2 tuần. (2026-12-03: `_weights_from_ledger()` đã bị xoá — cache 6 tầng là cơ chế duy nhất.)
+
+Hệ quả đo được trên ledger 24 alpha (2026-11-30): draw có trọng số **đã chạy**, nhưng mọi posterior có trung bình 0 (vì mỗi ô bối cảnh chỉ có 1 alpha arm đều), nên draw **về mặt phân phối** vẫn đều. Đây là trạng thái **an toàn**: ledger có 24 dòng thì cơ chế chưa học được gì đáng kể, nhưng nó cũng chưa hại gì.
+
+(2026-12-03: với reward thô, quy tắc "ô chưa có alpha arm đều nào đo được thì ô đó không có baseline, không điền 0" **không còn tồn tại** — không có baseline để điền. Thay vào đó, một alpha arm đều đo được **luôn** dạy cache, kể cả alpha đầu tiên của một tầng.)
+
+**Còn lại (chưa code, theo đặc tả):** (1) ngưỡng bật thật — khi nào thì hậu nghiệm đủ tin cậy để dùng; (2) fallback ô cha; (3) nhiệt độ \(T\) và hệ số discount \(\gamma\) (xem §11.12 #2 và #4) — hiện softmax chạy ở \(T = 1\) và **không** có discount, tức chưa có cơ chế chống drift nào chạy thật.
+
+#### 11.14.1.1 Fallback ô cha và pool arm đều không đóng băng (2026-12-02)
+
+Hai thứ đã viết vào code, cả hai đều là **hệ quả** của việc cache 6 tầng không dạy được gì.
+
+**(a) Fallback ô cha.** Ô bối cảnh 5 thành phần có **5 082 ô lý thuyết**, và trên ledger thật 169 dòng chỉ **14/136** alpha có ô khớp đúng ⇒ `weights.csv` **chưa bao giờ được ghi**. Quy tắc fallback (đã chốt ở §11.14, chưa có code): ô thiếu mẫu dùng ô cha, và chuỗi ô cha là `(mode, region, delay, neutralization, decay)` → `(mode, region, delay, neutralization)` → `(mode, region, delay)` → `(mode, region)`. **Mode và region không bao giờ bị bỏ** — baseline trộn hai thị trường không nói gì về dữ liệu của thị trường nào.
+
+Đo trên ledger thật: khớp đúng **14/136**; có fallback ô cha **101/136** (74 %).
+
+**(b) Pool arm đều không đóng băng.** Pool được gieo từ ledger của quá khứ **và** alpha đều của chính run này được thêm vào khi đo được. Lý do: pool đóng băng ⇒ ô nào chưa có mẫu đều thì cả run đó không dạy được gì ⇒ **cache không bao giờ được ghi**, và cơ chế chỉ bắt đầu học từ run thứ hai. Cái giá của pool online: phần dư của một alpha phụ thuộc **lúc** nó được đo (alpha đo trước mẫu đều đầu tiên của ô không có gì để so).
+
+**Điều này làm hai thang đo lệch nhau và phải nói rõ khi báo cáo:** cache học ở **mức tầng** (một quan sát có reward khác 0 là đủ), còn baseline học ở **mức ô bối cảnh** (cần một mẫu arm đều trong ô, hoặc trong ô cha).
+
+#### 11.14.1 Cache 6 tầng đã nối vào draw (2026-12-01)
+
+`WeightCache` ([`Functions/evolve/cache.py`](../../../Functions/evolve/cache.py)) được đọc **một lần ở process cha** và truyền cho worker qua `ExpressionBuilder(cache=...)` ([`Functions/pipeline/pipeline.py`](../../../Functions/pipeline/pipeline.py)). Worker **không** tự đọc file, và **không** tự ghi file — chỉ process cha ghi, sau khi ledger đã flush (§11.10 ràng buộc 2).
+
+**Sáu tầng của cache đều dùng trong draw** (`region → delay → universe → category → subcategory → dataset`); tầng `field` vẫn bốc đều trong dataset (§11.8).
+
+**Điều kiện "bắt đầu học" vẫn chưa có code kiểm tra** — và ở dạng cache 6 tầng thì điều kiện đó **lỏng hơn**, không chặt hơn: một tầng bắt đầu có xác suất khác 0 chỉ cần **một** quan sát có reward khác 0, không cần ô bối cảnh (mode, region, delay, neutralization, decay) đầy đủ. Đây là hệ quả có ý nghĩa: **cache học ở mức tầng, còn baseline học ở mức ô bối cảnh** — hai thang đo khác nhau, và phải không nhầm khi báo cáo.
+
+**Việc dùng cache trong draw đã thay đổi hành vi của run khi cache không rỗng.** Run có cache = draw có trọng số ở cả sáu tầng; run không có cache = draw đều ở cả sáu tầng. Đây là hành vi mong muốn, nhưng nó có nghĩa là **mọi số đo của run phải nói rõ run đó có cache hay không** — nếu không, hai lần chạy khác nhau về mặt phân phối mà trông như cùng một cấu hình.
+
+**Cache dựng lại từ ledger khi file không có** (`WeightCache.rebuild_from_ledger`, [§11.14.1.1](#111411-fallback-ô-cha-và-pool-arm-đều-không-đóng-băng-2026-12-02)): cache là dạng dẫn xuất của ledger, nên một máy mất file bắt đầu từ trạng thái ledger đã mô tả thay vì từ con số không. Cùng cách đo: pool arm đều gieo trước, rồi từng dòng đo so với pool đó. Đo trên ledger 169 dòng: cache dựng lại có **474 dòng** (dataset 158 · subcategory 139 · category 127 · universe 30 · delay 12 · region 8), 52 KB.
+
+**Một alpha là một phiếu ở mỗi tầng.** Alpha đọc ba dataset của cùng một category cho category đó **một** phiếu, không phải ba: ba lần đọc là một phép đo của category, đọc ba lần. Không có dedupe thì một category được đọc nhiều lần trong một alpha sẽ nặng gấp số lần đọc.
 
 ---
 

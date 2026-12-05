@@ -21,6 +21,20 @@ cache/
 /results*/
 /results_V*/
 /results_*/
+
+# The evolve ledger: one JSON line per alpha, appended every run. It is
+# the product of a run, not source code, so it is not in git — but it IS
+# research data, so it must be backed up (BRAIN_EVOLVE_DIR points the
+# whole tree at a folder outside the repository). The README of the folder
+# is the one file of it that IS committed.
+#
+# `weights.csv` is the OTHER half: it is the DERIVED form of the ledger —
+# six levels of probabilities, one row each — rewritten after every alpha.
+# It is a runtime state like the catalog cache, so it is not in git
+# either: a machine that lost it rebuilds it from the ledger
+# (`WeightCache.rebuild_from_ledger`).
+/Evolve/*
+!/Evolve/README.md
 .pytest_cache/
 .ruff_cache/
 .coverage

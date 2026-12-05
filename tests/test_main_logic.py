@@ -266,6 +266,35 @@ class FakeCatalog:
     def categories_of(self, scope, field_type, sub_category=(), dataset=()):
         return {"model": 100, "news": 40}
 
+    def datasets_of(self, scope, field_type, category=None,
+                    sub_category=(), dataset=(), exclude=frozenset()):
+        """The datasets one scope holds, and how many fields each holds.
+
+        The three-tier draw asks the catalog for the datasets of the
+        category the leaf drew, so the fake serves one dataset per
+        category — enough for the draw to narrow to a dataset and to
+        hand the field draw a dataset to draw from.
+
+        `exclude` holds the field ids the leaves before this one took. The
+        fake does not model the fields of a dataset, so it cannot say which
+        dataset ran out; it serves every dataset it has.
+        """
+        if category == "news":
+            return {"news_set": 40}
+        return {"model_set": 60, "risk_set": 30}
+
+    def subcategories_of(self, scope, field_type, category=None,
+                         sub_category=(), dataset=(), exclude=frozenset()):
+        """The subcategories one scope holds, and how many fields each holds.
+
+        The draw walks category -> subcategory -> dataset -> field, so the
+        fake serves one subcategory per category — enough for the draw to
+        narrow a step further.
+        """
+        if category == "news":
+            return {"news_sub": 40}
+        return {"model_sub": 60, "risk_sub": 30}
+
     def sample_field_ids(self, region, delay, universe, data_type, n,
                          theme_field=(), sub_category=(), dataset=(),
                          exclude=frozenset()):

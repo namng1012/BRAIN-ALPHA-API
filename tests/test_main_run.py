@@ -81,7 +81,8 @@ class FakeExpressions:
     """The builder of the expressions, with the pools the test wants."""
 
     def __init__(self, catalog, scope_pool, theme, operator_limit, join_cost,
-                 post_wrappers, sub_category=(), dataset=(), neutralization=()):
+                 post_wrappers, sub_category=(), dataset=(), neutralization=(),
+                 cache=None):
         self.pools = {
             universe: {"MATRIX": 100, "VECTOR": 20, "GROUP": 5}
             for universe in scope_pool["universes_by_pair"].get(("GLB", 1), [])

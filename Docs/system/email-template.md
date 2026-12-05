@@ -66,7 +66,7 @@ Mỗi alpha tốn 1 slot simulate của platform (giới hạn đồng thời 3,
 
 ## Ba mode
 
-| Mode | Bảy knob | Ngưỡng `abs(sharpe)` | Ứng viên nằm ở file |
+| Mode | Bảy knob | Ngưỡng sharpe (CHN: có dấu, region khác: độ lớn) | Ứng viên nằm ở file |
 |---|---|---|---|
 | `theme` (mặc định) | theo knob | `1.0` mọi delay | `session_theme_potential.csv` |
 | `regular` | bị ép về rỗng — mọi region, mọi category, mọi neutralization | platform: `2.69` (D0) / `1.58` (D1); CHN `3.49` / `2.07` | `session_regular_potential_D0.csv` / `_D1.csv` |

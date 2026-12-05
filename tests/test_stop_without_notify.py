@@ -48,6 +48,12 @@ def _child_env(platform, results_dir):
     env["BRAIN_API_URL"] = platform.base_url
     env["BRAIN_RESULTS_DIR"] = str(results_dir)
     env["BRAIN_STATE_DIR"] = str(results_dir / ".brain")
+    # The ledger of the evolve mechanism is research data of the machine, so
+    # a run started by a test must not write into the real one. The child
+    # process does not inherit the fixtures of the test (it is a new
+    # process, not a thread), so the folder has to be named in its
+    # environment.
+    env["BRAIN_EVOLVE_DIR"] = str(results_dir / "Evolve")
     # The notify feature is off: this is the plain `main.py` run, the one
     # that had no run state for the stop handler to set.
     env["BRAIN_NOTIFY"] = "0"

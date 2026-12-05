@@ -374,7 +374,7 @@ Không có DNA, không có lai ghép. Chỉ là **ghi nhớ kinh nghiệm và đ
 | Kiểm tra | Kết quả |
 |---|---|
 | `Functions/generation/` có đọc `results/` không? | **Không** (grep toàn thư mục: 0 kết quả) |
-| Khi `abs(sharpe) < threshold` thì làm gì? | `Functions/submit/dispatcher.py:604-610` — ghi log rồi `return`. Không đường nào quay lại bộ sinh. |
+| Khi sharpe dưới threshold thì làm gì? | `Functions/submit/dispatcher.py` (`_process_completed`, bước 2) — ghi log rồi `return`. Không đường nào quay lại bộ sinh. So sánh theo `const.clears_threshold`: CHN so sharpe có dấu, region khác so độ lớn. |
 | Worker có nhận trọng số không? | `main.py:540` — `pool.submit(AlphaWorker.generate, n)`: không có tham số trọng số nào. |
 
 ⇒ Cấu trúc **open-loop**: draw → simulate → ghi log → quên.

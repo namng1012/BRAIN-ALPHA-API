@@ -216,6 +216,40 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", guarded)
 
 
+@pytest.fixture(autouse=True, scope="session")
+def isolated_evolve(tmp_path_factory):
+    """Point the evolve ledger at a temporary tree for the WHOLE session.
+
+    The dispatcher writes one line per measured alpha into the ledger, so
+    every test that runs the dispatcher would otherwise append to the real
+    ledger of the machine it runs on. The ledger is research data: it must
+    not be polluted by a test suite.
+
+    The scope is SESSION, not function, and that is not a style choice. A
+    function-scoped `monkeypatch` is undone the moment the test ends, while
+    the thread of a dispatcher can still be alive and write AFTER that
+    moment — and then it writes to the real path, because the real path is
+    what the constant holds again. A session-scoped fixture keeps the
+    temporary path in place for every thread of every test, so a late write
+    still lands in the temporary tree.
+
+    The session-scoped `tmp_path_factory` gives one directory per session,
+    which is what makes that possible: a function-scoped `tmp_path` is
+    deleted when its test ends.
+    """
+    folder = tmp_path_factory.mktemp("evolve") / "Evolve"
+    original = const.EVOLVE_DIR
+    const.EVOLVE_DIR = folder
+    # The cache of the draw lives in the same tree, and it is a constant
+    # read at import time, so it has to be pointed at the temporary one as
+    # well — otherwise a test would rewrite the cache of the machine.
+    original_cache = const.WEIGHTS_CACHE_PATH
+    const.WEIGHTS_CACHE_PATH = folder / "weights.csv"
+    yield folder
+    const.EVOLVE_DIR = original
+    const.WEIGHTS_CACHE_PATH = original_cache
+
+
 @pytest.fixture(autouse=True)
 def state_dir(tmp_path, monkeypatch):
     """Point the state folder of the notify feature at a temporary one.
