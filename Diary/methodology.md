@@ -5855,3 +5855,27 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 6 - quy trinh lam viec, khong phai quyet dinh khoa hoc; nhung no cham vao thoi gian cua operator va lam thay doi hanh vi mac dinh cua agent (khong hoi, khong narrate, co commit).
 
 **Tags:** direct-execution, auto-commit, rules, git-workflow
+## 2026-12-05T17:07:20Z | methodology | score: 8
+
+**Decision:** Điều tra multi-simulation cho `theme` / `theme-regular` (không `regular`) và đánh giá rủi ro Evolve. Kết luận: **không dùng multi ở mode `theme`**, và bảng trọng số hiện tại **xếp hạng theo ngưỡng, không theo chất lượng dữ liệu**.
+
+**Alternatives considered:**
+- Dùng multi(10) cho `theme` — rejected: tỉ lệ child lỗi-fatal của platform (0,47 %/alpha) ⇒ P(một batch 10 có ≥1 child lỗi) = 4,58 %, mỗi lần mất trắng 9 alpha; multi(1) lấp đầy bằng single.
+- Dùng multi cho `theme-regular` — rejected: mode này theo `REGION`/`THEME_FIELD` nên một scope có thể đủ 10 alpha, nhưng ngưỡng của nó là 2,69/1,58 ⇒ yield đo được 0,70 % (uniform) / 1,21 % (bảng), thấp hơn nhiều lần; ưu tiên là tăng ALPHA_COUNT, không là gom batch.
+- Sửa bảng trọng số cho mode `theme` dùng ngưỡng 1,0 — **deferred, chưa sửa**: đo cho thấy nó đổi thứ tự region (CHN 0,0096 → 0,0251) nhưng **không** tăng yield (6,32 % so với 6,17 % của bảng hiện tại), vì reward thô vẫn bị chi phối bởi chênh lệch ngưỡng.
+
+**Rationale:**
+1. **Giới hạn multi của platform là toàn cục, không theo region.** Đo 2026-11-26 (`Docs/research/results/multi-simulation-measurements.md` §3.1–3.3, §9): 8 slot chạy song song dùng chung cho **mọi** region × delay × universe; một multi tiêu tốn **1** slot; batch phải có **2..10** alpha và mọi alpha trong batch phải cùng `region` + `delay` (universe/decay/neutralization/truncation tự do). Không tồn tại "giới hạn multi riêng cho từng region".
+2. **Bảng trọng số đang xếp hạng theo ngưỡng.** Trên 1 861 dòng ledger (`Evolve/field_ledger_2026-12.jsonl`, đo 2026-12-05), mean `|sharpe|` gần như bằng nhau giữa các delay (0,487 vs 0,433) nhưng mean reward của delay 0 thấp hơn delay 1 **đúng 1,11** — bằng đúng chênh lệch ngưỡng (2,69 − 1,58). Spearman giữa xác suất vẽ và mean `|sharpe|` chỉ **0,091**, còn giữa xác suất vẽ và mean reward là **0,90**. Hệ quả: ASI (mean `|sharpe|` thấp nhất, 0,288) vẫn nhận xác suất 0,123, còn CHN (chất lượng tốt nhất, 1,387) chỉ 0,0096.
+3. **Bảng dùng ngưỡng của mode *không* phải mode đang chạy.** `weights.csv` được viết bởi các run `regular` (ngưỡng 2,69/1,58) và được đọc bởi `theme` (ngưỡng 1,0). Vì reward thô trừ ngưỡng của **mode ghi bảng**, mọi so sánh giữa các ô của các mode khác nhau là so sánh trên hai thước đo khác nhau.
+4. **Yield đo được.** Với ngưỡng đúng của từng mode: `theme` = 4,74 % (uniform region+delay) / 3,95 % (uniform trên 17 ô) / **6,17 %** (bảng trọng số); `theme-regular` = 0,70 % (uniform) / **1,21 %** (bảng). Bảng trọng số **có** giúp, nhưng chỉ ở tầng region/delay, và không giúp ở `theme-regular` vì ngưỡng quá cao.
+5. **Chiều sâu bảng không đủ.** 679 dòng `dataset` có median `n = 1` (438 dòng có đúng 1 mẫu); 340 dòng `category` median `n = 2`. Với `n = 1` hậu nghiệm dùng `DEFAULT_NOISE = 1,0` ⇒ mức độ tin cậy gần như bằng 0, nên Thompson sampling ở tầng dataset gần như đều.
+
+**Impact on reported results:**
+- Chưa đổi số đã đo; đây là điều tra và đánh giá rủi ro, không phải thay đổi cơ chế.
+- Nếu mode `theme` được dùng để *định hướng* (bảng trọng số đáng tin) thì con số yield 6,17 % là con số hiện tại và **không** phải con số tối ưu: bảng học từ ngưỡng của `regular` nên nó tối ưu cho `theme-regular`, không tối ưu cho `theme`.
+- Ngưỡng của `theme-regular` (2,69/1,58) là ngưỡng **submit** của platform, không phải ngưỡng **theme**; yield 1,21 % có nghĩa là trung bình ~83 alpha mới ra 1 ứng viên.
+
+**Sentiment:** 8 - phát hiện "bảng trọng số xếp hạng theo ngưỡng chứ không theo chất lượng dữ liệu" là một lỗi thiết kế có thể phá kết quả của mọi run `theme`; reviewer sẽ hỏi ngay.
+
+**Tags:** multi vs single simulation, weight-cache, evolve-ledger, exploit-mode, selection-bias

@@ -8197,3 +8197,17 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 **Open questions:** none
 
 **Sentiment:** 6 - quy trinh lam viec, khong phai quyet dinh khoa hoc.
+
+## 2026-12-05T17:07:20Z | chat-summary | score: 7
+
+**Request:** "ACE_API__Gold_ bây giờ điều tra về multi-simulation tôi dự định sẽ dùng cho mode theme và theme-regular (KHÔNG CÓ REGULAR) — 1) giới hạn tối đã cho từng region có đồng thời MULTI-Simulation (bao nhiêu single simulation cho 1 batch); 2) đánh giá rủi ro liên quan đến Evolve, quan trọng nhất là cập nhật weights.csv và dùng nó để tạo alpha; 3) liệt kê rủi ro khác. KHÔNG CODE."
+
+**Outcome:** Báo cáo điều tra (không viết code). Kết luận: (1) platform giới hạn **8 slot toàn cục** cho mọi region, **1 multi = 1 slot**, batch **2..10** alpha, cùng `region`+`delay` — **không có limit riêng theo region**; (2) bảng trọng số hiện xếp hạng theo **ngưỡng** chứ không theo chất lượng dữ liệu (Spearman p-vs-mean|s| = 0,091; p-vs-reward = 0,90) và được học từ ngưỡng của `regular` trong khi `theme` dùng ngưỡng 1,0; (3) yield đo được `theme` 6,17 % (bảng) vs 3,95 % (uniform), `theme-regular` 1,21 % vs 0,70 %; (4) multi bị loại cho `theme` vì P(batch 10 có ≥1 child fatal) = 4,58 % (tỉ lệ fatal 0,47 %/alpha đo từ 2 131 dòng kết quả).
+
+**Files touched:**
+- `Diary/methodology.md` (entry `2026-12-05T17:07:20Z`, score 8)
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** có nên tách bảng trọng số theo ngưỡng của mode (một bảng cho `theme`, một bảng cho `theme-regular`)? Đo sơ bộ cho thấy bảng học với ngưỡng 1,0 **không** tăng yield `theme` (6,32 % vs 6,17 %), nên câu trả lời có vẻ là không — nhưng chưa sửa gì.
+
+**Sentiment:** 7 — phát hiện lỗi thiết kế về ngưỡng trong bảng trọng số, và cơ sở định lượng để bác bỏ multi.
