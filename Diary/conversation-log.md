@@ -8263,3 +8263,28 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 **Sentiment:** 6 - không có khoa học mới, nhưng có một quyết định cấu trúc mà người sau sẽ dựa vào: `Docs/` chứa cả code tham khảo, và index là bắt buộc.
 
 **Tags:** docs-structure, docs-index, reference-folders, path-refactor
+
+## 2026-12-06T16:44:59Z | chat-summary | score: 6
+
+**Request:** Audit + tối ưu project bằng `shrink-anything MCP` qua 3 phase tách biệt (audit → plan → execution), không `shrink_cut` khi chưa được duyệt.
+
+**Outcome:**
+- **Phase 1 (audit)**: baseline `768 passed, 1 skipped` (299.50s), coverage **80%** (6,500 stmt). `shrink_scan` trả 12 candidate + 32 nhóm trùng lặp. Đã loại bỏ các candidate theo Rule 09 §1 (`Docs/ACE_API__Gold_/`: 4 mục — cấm scan & báo cáo từ thư mục này) và `.agents/skills/` (vendored `K-Dense-AI/scientific-agent-skills`, `skills-lock.json` ghi `computedHash` mỗi skill).
+- **False positive quan trọng**: 17 F401 trong `main.py` là **re-export cố ý** (comment `main.py:50-52` nói rõ, và test đếm 1–30 lần/name) — xoá sẽ vỡ suite.
+- **Phase 2 (plan)** → operator chọn **option D** (P1+P2+P3 + sửa comment stale), kèm yêu cầu "cực kì cẩn thận về thay đổi hành vi".
+- **Phase 3 (execution)** — đã thực hiện:
+  - `readable.py:806` xoá `operators = [operator_name(n) for n in uses]` (biến chết; `uses` vẫn dùng ở dòng sau).
+  - `dispatcher.py:1154` bỏ binding `status =` — lệnh `patch_description` **phải giữ** vì nó có side effect (PATCH + trace).
+  - `memory_hook.py:31` xoá `MIN_SCORE = 6` (không nơi nào đọc).
+  - `pyproject.toml` bỏ `matplotlib`, `networkx`, `plotly`, `seaborn` — 0 import ở production lẫn test. `uv.lock`: 274 → 240 entry (8 package + 26 transitive).
+  - **P3 dedup test**: `FakeBuilder`/`FakeExpressions`/`FakeWorker` byte-identical ở `test_knob_run_offline.py` và `test_notify_offline.py` → dời vào `tests/conftest.py`. Verify bằng **AST** (method bodies giống hệt, chỉ thêm docstring).
+- **Sai lầm đã sửa**: đã xoá `import os`/`import subprocess` ở `main.py` theo grep **sai** (grep `main, "os"` không bắt dạng `main.subprocess`) → **10 test fail**. Kiểm tra lại bằng `grep -rn "main\.subprocess\|main\.os\b"` cho thấy **18 chỗ dùng** trong 4 file test. Đã **khôi phục nguyên vẹn** `main.py` (diff rỗng so với HEAD). Comment ở `main.py:32-35` là **đúng**, không phải stale.
+
+**Files touched:** `main.py` (rồi khôi phục về nguyên trạng), `Functions/generation/llm/readable.py`, `Functions/submit/dispatcher.py`, `.cursor/hooks/memory_hook.py`, `pyproject.toml`, `uv.lock`, `tests/conftest.py`, `tests/test_knob_run_offline.py`, `tests/test_notify_offline.py`.
+
+**Open questions:** working tree dirty (chưa commit — theo Rule 09 §2 chỉ commit khi operator yêu cầu). Khoảng trống coverage: `Functions/generation/llm/` mới nhất và ít test nhất (`description.py` 15%, `readable.py` 17%, `builder.py` 31%), `alpha_worker.py` 40%.
+
+**Sentiment:** 6 - phát hiện được đúng loại code chết thật và một false positive đắt giá (seam `main.os`/`main.subprocess`); kỹ thuật verify bằng AST cho dedup test là đáng dùng lại.
+
+**Tags:** shrink-audit, dead-code, dedup-tests, unused-dependencies, false-positive
+

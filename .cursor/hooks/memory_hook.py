@@ -26,10 +26,6 @@ DB_PATH = os.environ.get("MEMORY_SQLITE_PATH", "")
 PROJECT_PATH = os.environ.get("CURSOR_PROJECT_DIR") or os.environ.get("CLAUDE_PROJECT_DIR") or ""
 PROJECTS_DIR = Path.home() / ".cursor/projects"
 
-# Findings below this score are not worth a node: they restate what the code or
-# the diary already records.
-MIN_SCORE = 6
-
 # A briefing longer than this costs more context than it saves.
 MAX_BRIEFING_CHARS = 4000
 

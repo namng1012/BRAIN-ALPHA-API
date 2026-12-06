@@ -1151,7 +1151,7 @@ class SubmitDispatcher:
         description = item.get("description")
         if not description:
             return
-        status = self.api.patch_description(alpha_id, description)
+        self.api.patch_description(alpha_id, description)
         metrics = item.get("metrics")
         if metrics is not None:
             raw = metrics.get("raw")

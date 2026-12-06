@@ -4212,3 +4212,28 @@ Ba mảnh ghép:
 **Sentiment:** 7 - reviewer sẽ hỏi "sau khi move thì đường dẫn nào còn hỏng?" và câu trả lời cần là một quy trình kiểm tra, không phải một danh sách link đã sửa tay.
 
 **Tags:** docs-structure, path-refactor, reference-folders, git-rename
+
+## 2026-12-06T16:44:59Z | code-technique | score: 7
+
+**Where:** `tests/conftest.py` (3 fake dùng chung), `tests/test_knob_run_offline.py`, `tests/test_notify_offline.py`
+
+**Pattern:** **Khi gom một fake class ra `conftest.py`, phải chứng minh bằng AST rằng thân các method giống hệt — không được so bằng `diff` text.** Một fake nằm trong một hàm test (thụt 4 space) và bản ở `conftest.py` (thụt 0) luôn khác nhau về text, nên `diff` báo sai khác biệt thật. Cách đúng là parse cả hai bằng `ast` rồi so `ast.dump()` của từng `FunctionDef`:
+
+```python
+def norm(cls):
+    return [(f.name, ast.dump(ast.parse(ast.unparse(f))))
+            for f in cls.body if isinstance(f, ast.FunctionDef)]
+```
+
+Kết quả: `FakeBuilder` 3 method, `FakeExpressions` 4 method, `FakeWorker` 2 method — **identical = True** cả với bản trong `test_notify_offline.py`. Khác biệt duy nhất là docstring thêm vào.
+
+**Why:** Một `diff` text trên code thụt lồi nhau báo "khác" cho mọi lần di chuyển, và người đọc dừng lại để hỏi "thay đổi này có làm hỏng gì không?". AST so **ý nghĩa**: cùng tên hàm + cùng bytecode ⇒ cùng hành vi, bất kể vị trí hay docstring. Đây cũng là cách kiểm tra an toàn cho mọi lần rút gọn: *tương đương hành vi* chứ không phải *tương đương văn bản*.
+
+**Reusable in:** mọi lần dời helper/fake/stub giữa các file test. Đặc biệt đáng dùng khi có hai bản "trông giống nhau" nhưng một bản là con lồng trong hàm — lúc đó `diff` sẽ báo khác ở mọi dòng.
+
+**Reusable in (2):** **Một import trong `main.py` trông thừa có thể là seam mà test patch vào — và cách grep sai sẽ xoá nhầm.** Grep `main, "os"` không bắt dạng `main.subprocess`; phải grep cả dạng **dấu chấm**: `grep -rn "main\.subprocess\|main\.os\b" tests/`. Ở đây 18 chỗ dùng trong 4 file test đã bị bỏ sót, xoá đi làm **10 test fail**. Quy tắc: một import được comment giải thích là "seam cho test" thì **không bao giờ xoá khi chưa grep cả hai dạng**; nếu xoá rồi phát hiện hỏng thì khôi phục nguyên vẹn, không sửa test để làm pass.
+
+**Sentiment:** 7 - reviewer sẽ hỏi "làm sao biết fake gộp lại không đổi hành vi?" và câu trả lời là bằng chứng AST, không phải mắt thường.
+
+**Tags:** dedup-tests, ast-verify, conftest-fixtures, test-seam, false-positive
+

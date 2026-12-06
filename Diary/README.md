@@ -69,6 +69,13 @@ Current tags:
 | `429-throttling` | Xử lý 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED |
 | `wave-estimator` | Ước lượng trần từ nhóm POST đang bay (wave) |
 | `submit-dispatcher` | `Functions/submit/dispatcher.py` — hàng đợi, slot, nhánh quyết định |
+| `shrink-audit` | Audit rút gọn codebase bằng `shrink-anything MCP` |
+| `dead-code` | Phát hiện và gỡ code chết / biến chết |
+| `unused-dependencies` | Gỡ dependency không ai import |
+| `dedup-tests` | Gộp fake/helper trùng lặp trong test |
+| `ast-verify` | Chứng minh tương đương hành vi bằng AST thay vì diff text |
+| `test-seam` | Import trong `main.py` mà test patch vào — không được xoá tùy tiện |
+| `false-positive` | Kết quả của công cụ phân tích không phải là phát hiện thật |
 
 ## Tra cứu
 

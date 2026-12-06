@@ -803,7 +803,6 @@ def factual_implementation(root: Node, source: str, profile: dict | None) -> str
     being incomplete, never by inventing what a field measures.
     """
     uses = [n for n in postorder(root) if n.kind == "call"]
-    operators = [operator_name(n) for n in uses]
     raw_fields = profile_fields(profile)
     used_names = original_identifiers(source)
     known = [(f.get("fieldid", ""), str(f.get("field_description", "")).strip())

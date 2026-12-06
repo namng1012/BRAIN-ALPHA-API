@@ -16,6 +16,7 @@ from Functions.catalog.data import CatalogBuilder
 from Functions.generation.expression_builder import ExpressionBuilder
 from main import RunLogic
 from test_main_run import InlinePool
+from conftest import FakeBuilder, FakeExpressions, FakeWorker
 
 
 @pytest.fixture(scope="module")
@@ -166,22 +167,6 @@ def _run_offline(monkeypatch, tmp_path, overrides):
     monkeypatch.setattr(const, "ALPHA_DIR", const.alpha_dir(root=tmp_path))
     monkeypatch.setenv("BRAIN_NOTIFY", "")
 
-    class FakeBuilder:
-        def __init__(self, *args, **kwargs):
-            self.pairs = [{"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]}]
-            self.scopes = [{"region": "GLB", "delay": 1, "universe": "MINVOL1M"}]
-            self.cache = type("C", (), {
-                "key": lambda self, scope: "GLB_1_MINVOL1M",
-                "cached": lambda self, scope: {"paths": True},
-                "expires_in_seconds": lambda self, paths: 3600,
-            })()
-
-        def needs_download(self):
-            return False
-
-        def run(self, data):
-            pass
-
     class FakeLogin:
         base_url = "https://api.example.test"
 
@@ -193,38 +178,6 @@ def _run_offline(monkeypatch, tmp_path, overrides):
 
         def check_login(self, session):
             return 3600
-
-    class FakeExpressions:
-        MIN_POOL_SIZE = {"MATRIX": 1}
-
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def pools_of(self, scope):
-            return {"MATRIX": 100, "VECTOR": 20, "GROUP": 5}
-
-        @staticmethod
-        def replicate(profile):
-            return profile["expression"]
-
-        @staticmethod
-        def simulation_payload(profile, expression=None):
-            return {"type": "REGULAR", "regular": expression}
-
-    class FakeWorker:
-        @classmethod
-        def init_worker(cls, expressions, operators):
-            pass
-
-        @classmethod
-        def generate(cls, n):
-            return n, {
-                "expression": "add(a, b)",
-                "operator_count": 3,
-                "readable_expression": "add(a, b)",
-                "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
-                "settings": {},
-            }, None
 
     class FakeTable:
         @staticmethod
