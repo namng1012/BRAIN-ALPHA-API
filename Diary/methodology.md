@@ -5904,3 +5904,25 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 9 - chạm trực tiếp vào một con số đã báo cáo (18 lần 429, 1080 s chờ), và sửa một lỗi đo làm số liệu báo ra sai (trần học từ bộ đếm đang chạy). Reviewer sẽ hỏi "tại sao không suy ra trần từ con số bị từ chối?" — câu trả lời nằm ở tính không-xác-định của thứ tự trả lời.
 
 **Tags:** concurrency-limit, 429-throttling, wave-estimator, submit-dispatcher
+
+## 2026-12-06T13:51:54Z | methodology | score: 7
+
+**Decision:** Agent **không được commit** nếu chưa có yêu cầu rõ ràng. Rule 15 §2 đổi từ "Commit right after the edit" thành "Never commit without being told to"; Rule 09 §2 đồng bộ: **mọi** git write (kể cả `git add` và `git commit` của chính agent) đều cần operator nói ra.
+
+**Alternatives considered:**
+- Chỉ gỡ `push`, giữ `commit` — rejected: operator nói rõ "KHÔNG ĐƯỢC auto commit", và `commit` mà không có `push` vẫn là một quyết định về lịch sử bị lấy khỏi tay operator.
+- Giữ `commit` nhưng chỉ khi test pass — rejected: điều kiện "test pass" không phải tiêu chí của operator về việc một thay đổi có nên vào lịch sử hay không.
+
+**Rationale:**
+1. **Commit là một tuyên bố về lịch sử.** Operator có thể muốn thay đổi nằm ở commit khác, ở dạng khác, hoặc chưa vào lịch sử cho tới khi họ đọc xong. Agent tự commit lấy mất quyết định đó mà không được hỏi.
+2. **Chi phí của việc hỏi là 1 dòng trong reply**; chi phí của một commit không mong muốn là phải viết lại lịch sử (`reset --hard` / `revert`).
+3. **Cây bẩn là trạng thái đúng cuối session**, không phải việc làm dở. Agent vẫn báo đầy đủ: file nào đổi, hành vi nào đổi, đã verify gì, còn mở gì — chỉ thiếu hash, và hash là của operator.
+
+**Impact on reported results:**
+- Không đổi số đo, không đổi code nghiệ thu, không đổi thuật toán.
+- Đổi **hành vi git** của agent: mọi session sau này kết thúc với working tree dirty, và operator tự commit.
+- Cần sửa đồng bộ 3 file: `15-direct-execution.mdc` (§2, tiêu đề, description, conflict table, self-check), `09-docs-reference-git.mdc` (§2, description), `RULES-INDEX.md` (precedence, bảng rule, overlap 15↔09, bảng manager, one-line summary).
+
+**Sentiment:** 7 - đảo ngược một quyền hành vi đã có hiệu lực; reviewer (chính là operator) sẽ hỏi "agent có còn tự commit không?" và câu trả lời phải nằm ngay trong rule.
+
+**Tags:** direct-execution, auto-commit, rules, git-workflow

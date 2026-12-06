@@ -59,8 +59,8 @@ Current tags:
 | `docstring` | Docstring phải sửa cùng lúc với code (Rule 03 §1c) |
 | `docs-drift` | Tài liệu mô tả khác với code hiện hành — rà soát docstring + Docs |
 | `exploit-mode` | Mode khai thác bảng trọng số: chỉ đọc, không cập nhật |
-| `direct-execution` | Rule 15 — nghe lệnh, không phân tích khi không được yêu cầu, commit ngay |
-| `auto-commit` | Commit tự động sau mỗi edit của agent |
+| `direct-execution` | Rule 15 — nghe lệnh, không phân tích khi không được yêu cầu |
+| `auto-commit` | Quyền commit tự động của agent — **đã bị gỡ** (Rule 15 §2, 2026-12-06) |
 | `concurrency-limit` | Trần concurrency của platform học từ 429 |
 | `429-throttling` | Xử lý 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED |
 | `wave-estimator` | Ước lượng trần từ nhóm POST đang bay (wave) |

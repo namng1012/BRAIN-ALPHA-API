@@ -756,7 +756,7 @@ def main(overrides=None):
         # Draws only pick fields whose dataset_valueScore is at most this.
         # Applied when drawing, not when fetching, so the cache on disk is
         # unchanged. None disables the cut.
-        "MAX_VALUE_SCORE": 4,
+        "MAX_VALUE_SCORE": 6,
         # Draws only pick fields whose dataset_valueScore is at least this.
         # The mirror of MAX_VALUE_SCORE: it drops the cheapest datasets and
         # keeps the ones the platform rates highest. A missing score is NaN
