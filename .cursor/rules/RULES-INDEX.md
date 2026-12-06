@@ -15,10 +15,10 @@ The single precedence table for `.cursor/rules/`. Every rule file points back he
 | 7 | **Docs** | `10-docs.mdc` | Where a doc lives, how it is written, docstring↔code agreement. |
 | 8 | **Edit discipline** | `03-edit-discipline.mdc` | Read+grep before edit, red-team the docstring, update it in the same edit, contain the blast radius. |
 | 9 | **Investigation & cost** | `05-investigate.mdc` | Read before answering, ground claims in code, detect the spiral. |
-| 10 | **Reference & Git** | `09-docs-reference-git.mdc` | Reference folders read-only; git writes need an explicit request — except the agent's own commit (Rule 15). |
+| 10 | **Reference & Git** | `09-docs-reference-git.mdc` | Reference folders read-only; **every** git write needs an explicit request. |
 | 11 | **Diary** | `08-diary.mdc` | When a research-log entry is written. |
 | 12 | **Tooling** | `12-tooling-uv.mdc` | uv only; `uv.lock` is the source of truth. |
-| 13 | **Direct execution** | `15-direct-execution.mdc` | Obey the command; analyse only when asked; commit the edit when done. |
+| 13 | **Direct execution** | `15-direct-execution.mdc` | Obey the command; analyse only when asked; never commit without being told to. |
 
 Domain rules always apply: `01` language, `02` scope, `03` edit discipline, `05` investigation, `06` memory, `07` safety, `08` diary, `13` plain language, `14` data provenance, `15` direct execution. They rarely collide, so they sit outside the ranking.
 
@@ -51,7 +51,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 12 | `12-tooling-uv.mdc` | on commands | uv replaces pip; always `uv run`; `uv.lock` committed |
 | 13 | `13-plain-language.mdc` | always | Explain a concept once in plain Vietnamese when the vocabulary would be opaque |
 | 14 | `14-no-unrequested-history.mdc` | always | Cache / log / ledger / history only on explicit request; every answer says where its data came from |
-| 15 | `15-direct-execution.mdc` | always | Obey the command; no unsolicited analysis; commit the agent's own edit right after it is done; a rule change is committed alone |
+| 15 | `15-direct-execution.mdc` | always | Obey the command; no unsolicited analysis; **never commit without being told to** |
 
 `Scope` is the **current frontmatter**. `always` = injected every turn; the others are "Apply Intelligently" (`alwaysApply: false` + a `description`), pulled in when the description matches the task.
 
@@ -129,7 +129,7 @@ If the question is still open after that, the agent **names the conflict and ask
 | 13 ↔ 04 | Simplifying the wording vs preserving the number | 04 wins on content. A definition never alters a formula, a number or a caveat that changes a reported result. |
 | 13 ↔ 05 | Explaining terms vs the spiral | 05 §5 still governs scope. Explaining a term the user asked about is in scope; explaining the whole codebase is a spiral. |
 | 15 ↔ 03 | "Read before you edit" vs "act, do not analyse" | **The read is not analysis.** 03 §1's minimal read (the touched function + its caller) is part of the edit. 03 §1b's full red-team pass is opt-in — it applies when the task is an investigation, not to a mechanical change. |
-| 15 ↔ 09 §2 | Git writes need an explicit request | 09 §2 was narrowed: the agent's own `add` + `commit` is authorised by 15 §2; `push` / `reset` / `merge` / history rewriting still need an instruction. |
+| 15 ↔ 09 §2 | Git writes need an explicit request | 09 §2 stands as written: **every** git write needs an explicit request, including the commit of the agent's own edit. 15 §2 says the same thing — the agent leaves the tree dirty. |
 | 15 ↔ 05 §5 | The decision gate vs a request that answers itself | 15 §1 removes the gate when the operator named the file, the value or the command. The gate stays for a genuinely forked choice (2+ defensible ways, no default). |
 
 ## Rules are hypotheses too
@@ -144,11 +144,11 @@ This rule set is written for two readers: the **agent** that executes, and the *
 |---|---|---|
 | **03** | The code. Nothing outside the requested change moves; nothing is encoded from a single observation without a green light; **the docstring is updated in the same edit as the code**. | The Changed / Untouched / Open report at the end of every non-trivial edit, including which docstrings were updated. |
 | **05** | The manager's **time**. No spiral, no heuristic from stale history, a question instead of a silent hour. | The agent stops and asks with a fork instead of continuing on its own. |
-| **09 §2** | The repository's **history**. Nothing is committed, pushed, branched or reset without an explicit instruction. | The working tree is left dirty on purpose; the commit is the manager's call. |
+| **09 §2** | The repository's **history**. Nothing is staged, committed, pushed, branched or reset without an explicit instruction — not even the agent's own edit. | The working tree is left dirty on purpose; the commit is the manager's call. |
 | **10** | The **documentation**. A doc lives where its certainty level belongs, and a docstring that contradicts the code is a defect. | The 5-point pre-finish checklist in Rule 10 §6; `Docs/README.md` stays the index. |
 | **08** | The **research record**. The diary captures what a later session needs, without polluting every turn. | Entries appear at session end and are flagged when they score ≥6. |
 | **13** | The manager's **comprehension**. A correct finding the manager cannot read is a finding not delivered. | Definitions appear inline, once, next to the term they explain. |
 | **14** | The manager's **intent**. The answer comes from the request in front of it, not from what the machine happened to remember. | Every answer can say where its data came from, when it was measured, and who asked for it. |
-| **15** | The manager's **time**. The command is executed, not debated; the edit is committed, not left hanging. | Every reply ends with the commit hash; no plan slides unless analysis was requested; a rule change is committed on its own. |
+| **15** | The manager's **time**. The command is executed, not debated; the edit is finished and verified, not left half-done. | Every reply says what changed and that the tree is dirty; no plan slides unless analysis was requested. |
 
-**The one-line summary of the whole set:** the agent does the work that was asked, obeys the command instead of debating it, reads the code rather than the documentation of the code, keeps the docstring in step with the code it documents, changes only what was asked to change, commits its own edit when it is done, says when it is going beyond, never pushes or rewrites history without being told to, and never lets old data answer a question the manager did not ask.
+**The one-line summary of the whole set:** the agent does the work that was asked, obeys the command instead of debating it, reads the code rather than the documentation of the code, keeps the docstring in step with the code it documents, changes only what was asked to change, says when it is going beyond, never stages, commits, pushes or rewrites history without being told to, and never lets old data answer a question the manager did not ask.

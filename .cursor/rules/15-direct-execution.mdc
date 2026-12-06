@@ -1,11 +1,11 @@
 ---
-description: Direct execution — obey the command, do not analyse or investigate unless asked; commit the edit right after it is done
+description: Direct execution — obey the command, do not analyse or investigate unless asked; never commit without being told to
 alwaysApply: true
 ---
 
-# Rule 15 — Direct Execution and Immediate Commit
+# Rule 15 — Direct Execution
 
-**Precedence:** decides *when to act* and *when the work is sealed*. Rule 04 wins on scientific content; Rule 03 governs *how* an edit is made; Rule 09 §2 governs *what a git write may do*.
+**Precedence:** decides *when to act* and *how much work precedes the reply*. Rule 04 wins on scientific content; Rule 03 governs *how* an edit is made; Rule 09 §2 governs *what a git write may do*.
 
 ## 1. Obey the command — do not think out loud
 
@@ -29,18 +29,19 @@ Not asked ⇒ do not:
 
 **No narration.** The chat shows the work being done, not the agent reasoning about doing it. Progress lines carry a number or a file:line, never a plan.
 
-## 2. Commit right after the edit
+## 2. Never commit without being told to
 
-Every edit the agent makes is committed before the reply that reports it.
+The agent edits files, verifies the edit, and **leaves the working tree dirty**. It does not run `git add`, and it does not run `git commit` — not even for its own edit, and not even when the change is obviously finished and tested.
 
-**Order:** edit → verify (tests / run of what was asked) → `git add` the touched files → `git commit` → report.
+**Why.** The commit is the operator's call. A commit is a statement about what belongs in the history; the operator may want the change in a different commit, in a different shape, or not at all until they have read it. An agent that commits on its own removes that decision from the operator's hands without being asked to. The cost of asking is one line in the reply; the cost of an unwanted commit is a rewrite of history.
 
-**What may be committed:**
+**Order:** edit → verify (tests / run of what was asked) → **report, and stop**. The report names the files that changed and says the tree is dirty.
 
-- `git add` of the files the agent changed, plus the files that belong to the same change (new files it created, tests it wrote for it).
-- `git commit` with a message that says what changed and why, in one imperative line — the same language the diff speaks.
+**What the reply says instead of a hash:** which files changed, one line on what changed and why, and the fact that the change is not committed yet. The operator decides whether to commit, and what the message says.
 
-**Exception — the rule set is committed on its own.** When the edit *is* a rule file (`.cursor/rules/`), the commit contains the rule files and nothing else. The operator reads and curates the rules before they travel with the code; folding a run's source changes into the same commit as a rule change makes the two impossible to review apart.
+**When the operator asks for a commit**, do exactly that operation and nothing more: `git add` the files of the change, `git commit` with a message that says what changed and why in one imperative line, report the hash and the message. No extra `--amend`, no extra `push`, no sweeping in files the operator changed and the agent did not touch.
+
+**A rule change is committed on its own.** When the operator asks for a rule change to be committed, the commit contains the rule files and nothing else. The operator reads and curates the rules before they travel with the code; folding a run's source changes into the same commit as a rule change makes the two impossible to review apart.
 
 **What still needs an explicit instruction** (unchanged from Rule 09 §2):
 
@@ -48,17 +49,15 @@ Every edit the agent makes is committed before the reply that reports it.
 - rewriting history (`commit --amend`, `reset --hard` on a pushed commit);
 - `git rm` / `git mv` of a file the operator did not touch.
 
-These are not "git writes the agent makes while finishing the task" — they change the repository beyond the edit. The commit is authorised; the rest is not.
-
 **The message must not claim more than the diff shows.** No "verified online", no "all tests pass" unless they were run in this session, no run id that was not produced by this session.
 
-**There is no automatic commit.** Nothing in this repository commits by itself — no hook, no watcher, no background process. `git status` before and after a session is the operator's own check. The commit in this rule is an action the agent performs with its own hands, on the files it edited, and it is reported in the reply with its hash.
+**There is no automatic commit.** Nothing in this repository commits by itself — no hook, no watcher, no background process. `git status` before and after a session is the operator's own check.
 
-**Report:** the commit hash and the message, in one line.
+## 3. Leaving the tree dirty is not leaving the work unfinished
 
-## 3. Committing is not a licence
+The edit is done when the code is changed and verified. The commit is a separate, later act the operator asks for. Leaving the tree dirty is the correct end state of a session, not a half-finished one.
 
-The standing authorisation to commit does not widen the scope of the work. The commit contains exactly the change that was asked for; the working tree is otherwise left as it was found. Files the operator changed and the agent did not touch are not swept into the commit unless the operator asked for them.
+The agent still reports everything a commit would have said: which files changed, what behaviour changed, what was verified, and what is still open. The only thing missing is the hash — and the hash is the operator's to create.
 
 ## Conflict resolution
 
@@ -66,7 +65,7 @@ The standing authorisation to commit does not widen the scope of the work. The c
 |---|---|
 | 15 ↔ 03 | 03 governs *how* the edit is made (read before edit, docstring in the same edit, contain the blast radius); 15 governs *how much investigation precedes it*. A mechanical edit needs the read, not the audit. |
 | 15 ↔ 05 | 05 §5 (no spiral) and 15 §1 (no unsolicited analysis) say the same thing from two sides. 15 is the shorter version of the same rule and wins on wording. |
-| 15 ↔ 09 §2 | 09 §2 becomes: git writes need an explicit request, **except the commit of the agent's own edit, which Rule 15 §2 authorises**. Everything else in 09 §2 stands. |
+| 15 ↔ 09 §2 | 09 §2 becomes: **every** git write needs an explicit request — including the commit of the agent's own edit. The agent leaves the tree dirty and reports it. |
 | 15 ↔ 02 | No conflict. Both cut: 02 caps the length of the reply, 15 cuts the work before the reply exists. |
 | 15 ↔ 04 | 04 wins: "act first" never authorises a wrong number. A change that alters an evaluation protocol still goes through 04's checks. |
 | 15 ↔ 14 | 14 wins: "act first" never authorises reading past data the operator did not ask for. |
@@ -75,5 +74,5 @@ The standing authorisation to commit does not widen the scope of the work. The c
 
 1. Did I do exactly what was asked, without adding analysis nobody requested?
 2. Did I avoid producing a plan, an options list or an audit trail for a mechanical change?
-3. Is the edit committed, with a message that claims only what the diff shows?
+3. Did I leave the working tree **dirty** — no `git add`, no `git commit` — unless the operator asked for a commit?
 4. Did I leave `push` / `reset` / `merge` / history rewriting alone?
