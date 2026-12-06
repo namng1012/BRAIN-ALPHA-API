@@ -1,9 +1,9 @@
-"""Three simulation slots running in parallel; a new payload fills a free slot.
+"""Simulation slots running in parallel; a new payload fills a free slot.
 
-The dispatcher owns the three queues, the three slots and the decision
-branches. The calls to the platform live in `BrainAPI`, the writing of the
-results in `ResultStore`, and the session in `SessionGuard` — this module is
-only about the order of things.
+The dispatcher owns the queues, the slots and the decision branches. The
+calls to the platform live in `BrainAPI`, the writing of the results in
+`ResultStore`, and the session in `SessionGuard` — this module is only
+about the order of things.
 
 The dispatcher does NOT submit. It simulates an alpha, measures it, and
 writes the verdict down: an alpha whose |sharpe| clears the threshold is a
@@ -37,7 +37,7 @@ from Functions.submit.simulation_registry import SimulationRegistry
 
 
 class SubmitDispatcher:
-    """Three simulation slots running in parallel; a new payload fills a free slot.
+    """Simulation slots running in parallel; a new payload fills a free slot.
 
     Two queues:
     - `queue_normal`: payloads that have not been posted.
@@ -84,8 +84,11 @@ class SubmitDispatcher:
         # already on the platform may still be finished. The dispatcher
         # stops taking NEW payloads and keeps the ones it is working on.
         self._draining = False
-        self._lock = threading.Lock()  # protects the file writes of the slots
+        self._lock = threading.Lock()  # protects the state of the slots
         self._trace_lock = threading.Lock()  # protects the trace file only
+        self._cache_lock = threading.Lock()  # protects the cache of the draw
+        self._cache_dirty = False  # the cache has rows that the file lacks
+        self._cache_written_at = 0.0  # when the file was last written
         self._active = 0               # slots currently working on something
         self._recovered = False        # the in-flight recovery ran already
         # The cache of the draw: six levels of probabilities, one row each.
@@ -114,6 +117,16 @@ class SubmitDispatcher:
         # limit.
         self._sim_alive = 0            # POSTed, not finished, not cancelled
         self._posting = 0              # POST in flight right now
+        # The concurrency limit the PLATFORM turned out to hold.
+        #
+        # `SUBMIT_SLOTS` is the ceiling the run asks for; this is the number
+        # the platform actually accepted. A 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED
+        # says the platform is full, so the run lowers its ceiling to what it
+        # is running right now and never posts beyond it again. The limit is
+        # learned ONCE (it only ever goes down) and lives in RAM for the run:
+        # a new run starts from the ceiling again, because the platform may
+        # have room again by then.
+        self._platform_limit = self.slots
         # The guard tells the dispatcher when a re-login happened, so the
         # event lands in the trace next to the verdicts it affects.
         if hasattr(guard, "refresh_listener"):
@@ -131,6 +144,46 @@ class SubmitDispatcher:
         """
         with self._lock:
             return self._sim_alive + self._posting
+
+    def alive_count(self):
+        """The number of simulations that are really running on the platform.
+
+        A POST that was REFUSED starts nothing, so it holds no slot of the
+        platform — but it is a concurrent request the platform saw, and it
+        is the one that counts against the limit. That is why the two
+        numbers are kept apart: `holds_count` is what the run must keep
+        below, `alive_count` is what the platform actually holds.
+        """
+        with self._lock:
+            return self._sim_alive
+
+    def _learn_limit(self, held):
+        """Lower the ceiling of the run to what the platform accepted.
+
+        A 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED is the platform saying it
+        is full. The refused POST is the one that did not fit, so the
+        platform holds fewer simulations than the run asked for, and the
+        ceiling of the run drops to what was really running at that moment.
+
+        `held` counts the simulations that are really on the platform — the
+        ones that hold a slot of the platform — and NOT the POSTs that were
+        refused: a refused POST starts nothing, so it holds no slot, and
+        counting it would make the ceiling stay too high.
+
+        The limit only ever goes DOWN: a run that lowered it never raises
+        it again, so the platform is never pushed past what it accepted.
+
+        The learned limit is reported once, in the trace, so the reader sees
+        why the run slowed down.
+        """
+        with self._lock:
+            if held >= self._platform_limit:
+                return
+            self._platform_limit = held
+            limit = self._platform_limit
+        self._trace_line(f"       [429] giới hạn concurrency của platform thấp hơn "
+                         f"dự kiến: run hạ xuống {limit} simulation song song "
+                         f"(từ {self.slots})")
 
     def _release_post(self):
         """Give the slot of a POST back.
@@ -294,7 +347,7 @@ class SubmitDispatcher:
             # both decide that there is room. The reservation is given back
             # when the POST did not start a simulation, and becomes a live
             # simulation when it did.
-            at_limit = (self._sim_alive + self._posting) >= self.slots
+            at_limit = (self._sim_alive + self._posting) >= self._platform_limit
             if self.queue_normal and not at_limit:
                 job = ("payload", self.queue_normal.popleft())
                 self._posting += 1
@@ -391,7 +444,21 @@ class SubmitDispatcher:
                 # the payload goes back to the queue: it is not a broken
                 # alpha, it is an alpha that arrived too early. It is
                 # given up only after too many refusals.
+                #
+                # The count is taken BEFORE the slot is given back, because
+                # the count has to include this very POST: it is one of the
+                # concurrent requests the platform saw, and it is the one it
+                # refused. The platform saw `held` requests at once and
+                # refused the last of them, so the platform holds `held - 1`
+                # simulations — that is the ceiling of the run from now on.
+                #
+                # The count is the number of simulations that are really
+                # running, plus this refused POST: a refused POST starts
+                # nothing, so it holds no slot of the platform, but it IS
+                # one of the concurrent requests the platform refused.
+                held = self.alive_count() + 1
                 self._release_post()
+                self._learn_limit(max(1, held - 1))
                 if self._requeue_throttled(item):
                     return
                 reason = (f"POST /simulations bị từ chối vì platform đang đầy "
@@ -1153,9 +1220,15 @@ class SubmitDispatcher:
                 "checks": metrics.get("checks") or [],
                 "arm": item.get("arm") or "weighted",
             }
+            # The ledger line is written under the lock of the dispatcher, so
+            # two slots never interleave a line. The CACHE is NOT: the write
+            # of the cache is a file rewrite of the whole table, and holding
+            # the lock across it makes every other slot wait for the disk.
+            # The cache is written under its own lock, and only the last
+            # writer of a burst pays for the write (see `_flush_cache`).
             with self._lock:
                 append_ledger_row(row)
-                self._update_cache(row)
+            self._update_cache(row)
 
     def _update_cache(self, row):
         """Teach the cache of the draw what this alpha was worth.
@@ -1207,8 +1280,38 @@ class SubmitDispatcher:
         reward = reward_of(row)
         if reward is NO_REWARD:
             return
-        self.cache.observe_alpha(row, reward, threshold_of(row))
-        self.cache.write()
+        with self._cache_lock:
+            self.cache.observe_alpha(row, reward, threshold_of(row))
+            self._cache_dirty = True
+            now = time.monotonic()
+            if now - self._cache_written_at >= const.SUBMIT_CACHE_WRITE_DEBOUNCE_SECONDS:
+                self.cache.write()
+                self._cache_written_at = now
+                self._cache_dirty = False
+
+    def _flush_cache(self):
+        """Write the cache of the draw, if anything is pending.
+
+        The write is DEBOUNCED during the run: the cache is rewritten in
+        full after every alpha, and a run that measures eight alphas in a
+        minute would rewrite the whole table eight times for one batch of
+        measurements. The write happens at most once per
+        `SUBMIT_CACHE_WRITE_DEBOUNCE_SECONDS`, and the alphas that arrived
+        in between are all in the file that is written at the end of the
+        window — the file is a snapshot of a known state, never a log.
+
+        The cost of the debounce is that a run killed in the middle of a
+        window loses the alphas of that window. The ledger has them: the
+        cache is rebuilt from the ledger when it is missing.
+        """
+        if self.cache is None:
+            return
+        with self._cache_lock:
+            if not self._cache_dirty:
+                return
+            self.cache.write()
+            self._cache_written_at = time.monotonic()
+            self._cache_dirty = False
 
     def _platform_gate(self, metrics, item):
         """Why the alpha is not a candidate of the platform's route, or None.
@@ -1477,6 +1580,7 @@ class SubmitDispatcher:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.session_dead:
+                self._flush_cache()
                 return True
             self._cancel_expired()
             with self._lock:
@@ -1486,8 +1590,10 @@ class SubmitDispatcher:
                     and not self.poll_queue
                 )
             if idle:
+                self._flush_cache()
                 return True
             time.sleep(0.05)
+        self._flush_cache()
         return False
 
     def _cancel_expired(self):

@@ -88,10 +88,6 @@ COLUMNS = (
     "updated_at", "r",
 )
 
-# The levels that carry a `type`: the dataset id alone does not tell the
-# archive it came from.
-TYPED_LEVELS = ("dataset",)
-
 # The share of the probability mass that is spread evenly over the
 # candidates of a level, whatever their score. It is the floor of the
 # exploration: a candidate that looks terrible is still drawn once in a
@@ -102,28 +98,6 @@ DRAW_FLOOR = 0.05
 def cache_path():
     """The file the cache lives in."""
     return const.WEIGHTS_CACHE_PATH
-
-
-def _key_of(level, path):
-    """The key of a level, from the path of the draw.
-
-    `path` is the tuple of the steps already walked: (region, delay,
-    universe, category, subcategory, dataset, type). The key of a level is
-    the prefix of the path that ends with it.
-    """
-    if level == "region":
-        return (path[0],)
-    if level == "delay":
-        return (path[0], path[1])
-    if level == "universe":
-        return (path[0], path[1], path[2])
-    if level == "category":
-        return (path[0], path[1], path[2], path[3])
-    if level == "subcategory":
-        return (path[0], path[1], path[2], path[3], path[4])
-    if level == "dataset":
-        return (path[0], path[1], path[2], path[3], path[4], path[5], path[6])
-    raise ValueError(f"unknown level: {level}")
 
 
 def _row_of(level, path, n=0, mean_reward=0.0, mean_reward2=0.0,

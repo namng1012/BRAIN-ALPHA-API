@@ -759,10 +759,12 @@ RESEND_INTERVAL_SECONDS = 30
 # Catalog
 # ---------------------------------------------------------------------------
 
-# Rows per stored block. Large enough that a full scan pays little per-member
-# overhead, small enough that one sampled row does not drag in megabytes of
-# unrelated text.
-CHUNK_ROWS = 8192
+# Rows per stored block. Small on purpose: the draw reads a handful of rows
+# out of tens of thousands, and a block is decompressed whole, so a big block
+# pays for rows nobody asked for. Measured on a real archive (34 119 rows, 19
+# columns): one row of ten columns costs 23.3 ms with blocks of 8192 and
+# 1.4 ms with blocks of 512.
+CHUNK_ROWS = 512
 
 # Field types cached separately. MATRIX and VECTOR feed different expression
 # semantics; GROUP is not an alpha input at all, so the three are never mixed.
@@ -852,7 +854,12 @@ PART_LIMIT = 400
 # §3.1–3.2). The run holds a slot of the platform for every simulation it
 # posted that has not finished, and it never posts while its own count is at
 # `SUBMIT_SLOTS`.
-SUBMIT_SLOTS = 3
+#
+# The limit is a CEILING, not a promise: a 429 of the platform lowers the
+# ceiling of the run for good (see `SubmitDispatcher._learn_limit`), so a
+# platform that turns out to hold fewer simulations is never pushed past
+# what it accepted.
+SUBMIT_SLOTS = 8
 
 # The threshold of |sharpe| an alpha has to clear is decided by the MODE of
 # the run: see MODE_SHARPE_THRESHOLDS below.
@@ -896,8 +903,9 @@ SUBMIT_POLL_TIMEOUT_SECONDS = 120
 SUBMIT_POLL_BUDGET_SECONDS = 5400
 
 # On 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED the platform gives no
-# Retry-After header, so the client has to wait on its own. Three slots sit
-# below the limit, but a slot stuck in a slow poll can push the total over.
+# Retry-After header, so the client has to wait on its own. The run asks
+# for `SUBMIT_SLOTS` parallel simulations, but a slot stuck in a slow poll
+# can push the total over the limit the platform really holds.
 SUBMIT_429_WAIT_SECONDS = 60
 
 # How many times a payload that the platform refused with a 429 goes back on
@@ -911,6 +919,21 @@ SUBMIT_429_WAIT_SECONDS = 60
 # answer back), which is longer than a normal simulation takes, so a
 # platform that is merely busy gets its chance.
 SUBMIT_THROTTLE_MAX_REQUEUE = 3
+
+# How long the cache of the draw may wait before it is written to disk.
+#
+# The cache is rewritten IN FULL after every alpha: it is a snapshot of a
+# known state, not a log, and the table is small (measured: 4 926 rows,
+# 203 KB, 3.9 ms to write). With eight slots measuring alphas at the same
+# time, that is eight full rewrites for one batch of measurements, and the
+# write of one slot holds the others up.
+#
+# Ten seconds is far below the time a simulation takes (the platform's own
+# p50 is 7 min), so the cache is written several times per simulation
+# anyway — the debounce costs nothing in freshness. What it does cost: a
+# run killed inside the window loses the alphas of that window, and the
+# cache is rebuilt from the ledger when the file is missing.
+SUBMIT_CACHE_WRITE_DEBOUNCE_SECONDS = 10
 
 # How long the run waits for the simulation slots to finish before it gives up
 # on them. The wait has to be bounded: a simulation that the platform keeps

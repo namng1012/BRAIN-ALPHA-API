@@ -1372,7 +1372,7 @@ Lý do chọn `|sharpe|` làm đại lượng chính: `fitness` mang thông tin 
 
 **Đây là lựa chọn định danh, chưa phải kết quả kiểm định.** Ngưỡng loại bỏ 10 là con số từ §11.5.4 (định danh, tất định); nó **chưa** được kiểm bằng phân phối thật của ledger (§11.12 #7), và phép kiểm định H₀ ở §11.12 #1 **chưa** chạy. Khi ledger đủ lớn, cả hai phải chạy lại trên nó.
 
-**Đã hiện thực:** `Functions/evolve/scoring.py` — `reward_of()` tính reward 3 metric, `fitness_ratio()` tính `fitness/L_F`, `turnover_shape()` tính `g(TO)`, `context_key()` dựng khoá ô (giữ lại cho audit, không ai đọc), `DatasetScores` co về hậu nghiệm phân cấp.
+**Đã hiện thực:** `Functions/evolve/scoring.py` — `reward_of()` tính reward 3 metric, `fitness_ratio()` tính `fitness/L_F`, `turnover_shape()` tính `g(TO)`.
 
 **Ngoại lệ CHN (2026-12-02):** Ở CHN (A-share) reward **giữ dấu** của sharpe:
 
@@ -1405,7 +1405,7 @@ Hai điều từng nằm trong danh sách này — *"dùng `fitness` và `sharpe
 
 ### 11.6 Ô bối cảnh và arm đều
 
-> **Cập nhật 2026-12-03:** cơ chế **không còn trừ baseline** ở bất kỳ đâu. Reward là **thô** (§11.5.3), nên không còn "ô chưa có baseline" và không còn "alpha không dạy được gì vì ô của nó chưa có baseline". Ô bối cảnh (`context_key`) vẫn còn trong code nhưng **không ai đọc** — nó được giữ lại cho audit. Phần này được viết lại theo hành vi hiện tại; các đoạn cũ nói về baseline được bỏ.
+> **Cập nhật 2026-12-03:** cơ chế **không còn trừ baseline** ở bất kỳ đâu. Reward là **thô** (§11.5.3), nên không còn "ô chưa có baseline" và không còn "alpha không dạy được gì vì ô của nó chưa có baseline". Ô bối cảnh (`context_key`) **đã bị xoá khỏi code** — không ai đọc nó. Phần này được viết lại theo hành vi hiện tại; các đoạn cũ nói về baseline được bỏ.
 
 #### 11.6.1 Ô bối cảnh
 

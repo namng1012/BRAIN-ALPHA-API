@@ -14,6 +14,15 @@ import pandas as pd
 from Functions import constants as const
 from Functions.catalog.data import BrainData
 
+# The name of an argument in a definition, e.g. "add(x, field_3)" -> "x".
+# The pattern is compiled once: the table types every operator of the
+# catalog, and the pattern does not change.
+_ARG_NAME = re.compile(r"[A-Za-z0-9_]*")
+
+# The word "group" as a whole, in a definition. The word boundary matters:
+# "group_rank" is not a group operator.
+_GROUP_WORD = re.compile(r"\bgroup\b")
+
 
 class OperatorTable:
     """The operator table: fetched from /operators, typed, and cached as a CSV.
@@ -67,8 +76,8 @@ class OperatorTable:
         parts.append(current)
 
         return [
-            re.match(
-                r"[A-Za-z0-9_]*", p.split("=")[0].strip().rsplit("(", 1)[-1]
+            _ARG_NAME.match(
+                p.split("=")[0].strip().rsplit("(", 1)[-1]
             ).group()
             for p in parts
         ]
@@ -94,7 +103,7 @@ class OperatorTable:
         # falls out structurally instead — it is the one group_ operator that never
         # names a group argument.
         is_grouping=name in ("bucket", "densify") or (
-            name.startswith("group_") and not re.search(r"\bgroup\b", definition)
+            name.startswith("group_") and not _GROUP_WORD.search(definition)
         )
 
         if is_grouping:

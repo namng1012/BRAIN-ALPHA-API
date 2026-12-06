@@ -105,6 +105,10 @@ MAIL_POLL_SECONDS = 60
 # found by scanning the mails of the window.
 MAIL_SCAN_LIMIT = 60
 
+# The UID of a mail in the answer of the server ("1 (UID 12345 BODY[] {50").
+# The pattern is compiled once: every mail of every poll goes through it.
+_UID_IN_HEAD = re.compile(r"\bUID\s+(\d+)")
+
 
 class MailTrigger:
     """The run that a mail starts.
@@ -308,7 +312,7 @@ class MailTrigger:
             if not isinstance(part, tuple):
                 continue
             head = part[0].decode("latin-1", errors="replace")
-            match = re.search(r"\bUID\s+(\d+)", head)
+            match = _UID_IN_HEAD.search(head)
             # The uid of the SEARCH is BYTES, so the uid of the answer is
             # bytes too — the two are compared with each other.
             fetched.append((match.group(1).encode() if match else None,

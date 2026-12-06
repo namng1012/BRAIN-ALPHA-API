@@ -75,6 +75,11 @@ import yaml
 
 from Functions import constants as const
 
+# The index inside an expression, e.g. "add(field_3, b)" -> 3. The pattern is
+# compiled once: the mock answers every request of a test, and the pattern
+# does not change.
+_INDEX_IN_CODE = re.compile(r"(\d+)")
+
 
 def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -140,6 +145,17 @@ class MockBrain:
     def paths(self, method):
         with self._lock:
             return [r["path"] for r in self.requests if r["method"] == method]
+
+    def alive_count(self):
+        """How many simulations the platform is still holding a slot for.
+
+        A simulation holds its slot from the POST until it is polled to
+        COMPLETE or is cancelled — that is what the real platform counts,
+        and what makes a POST over the limit be refused.
+        """
+        with self._lock:
+            return sum(1 for sim_id in self._simulations
+                       if sim_id not in self._sim_done_at)
 
     def log_event(self, event, **fields):
         """Record something the platform "experienced" (a Timeout, a persona)."""
@@ -233,7 +249,7 @@ class MockBrain:
         take the queue, so a scenario can say "alpha 3 is a policy 403" and
         mean the same alpha whatever the interleaving is.
         """
-        match = re.search(r"(\d+)", code or "")
+        match = _INDEX_IN_CODE.search(code or "")
         return int(match.group(1)) if match else None
 
     def _plan_for(self, alpha_id, index=None, kind=None):
@@ -625,6 +641,18 @@ def _make_handler(mock):
             if mode == "http_429_concurrent":
                 # The concurrency limit of the platform: no Retry-After, the
                 # client has to wait it out on its own.
+                self._send(429, {"detail": "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"})
+                return
+            # The concurrency limit of the platform, as the real one has it:
+            # a POST that arrives while the limit is reached is refused with
+            # a 429, and the refusal says nothing about the payload. The
+            # simulation that is running holds its slot until it is polled
+            # to COMPLETE, so a limit of 3 means the fourth POST is refused
+            # while the first three are still on their way.
+            limit = mock.plan.get("concurrency_limit")
+            if limit is not None and mock.alive_count() >= int(limit):
+                mock.log_event("Throttled", alive=mock.alive_count(),
+                               limit=int(limit))
                 self._send(429, {"detail": "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"})
                 return
             if mode == "session_401_always":

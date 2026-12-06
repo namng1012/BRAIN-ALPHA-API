@@ -28,6 +28,34 @@ from Functions.catalog.cache import (
     frame_id,
 )
 
+# The columns a draw reads out of an archive. The archive holds 19 columns;
+# these are the ones that end up in the profile of an alpha, in the ledger
+# row and in the payload of the LLM.
+#
+# The nine that are NOT read are the ones nobody uses: `dataset_description`
+# (read at fetch time only), `coverage` and `dateCoverage` (the filter that
+# produced the archive), `pyramidMultiplier`, and the four that restate the
+# scope the draw already knows (`region`, `delay`, `universe`) or the moment
+# the field was created (`dateCreated`, `dataset_dateUpdated`).
+#
+# Leaving them out changes nothing about the draw: the positions come from
+# `drawable_positions`, which filters on the stored columns, and the field
+# ids that come out of the draw are the same either way. It changes the
+# PROFILE, which therefore carries these ten columns and not nineteen.
+DRAW_COLUMNS = (
+    "fieldid",
+    "type",
+    "field_description",
+    "categoryid",
+    "categoryname",
+    "subcategoryid",
+    "subcategoryname",
+    "datasetid",
+    "datasetname",
+    "dataset_valueScore",
+)
+
+
 
 class CatalogAPI:
     """Transport-level access to BRAIN: session, rate limit, OPTIONS negotiation.
@@ -635,11 +663,11 @@ class CatalogBuilder:
     ) -> pd.DataFrame:
         """Draw `n` distinct fields at random from one scope's stored catalog.
 
-        Returns one row per drawn field, carrying every column the archive
-        holds — the field id, its type, description, category, dataset and the
-        numeric coverage / value-score columns. The row order is the draw
-        order, so the caller can pop fields off the front and still know which
-        metadata belongs to which field.
+        Returns one row per drawn field, carrying the ten columns of
+        `DRAW_COLUMNS` — the field id, its type, description, category,
+        subcategory, dataset and the dataset value score. The row order is the
+        draw order, so the caller can pop fields off the front and still know
+        which metadata belongs to which field.
 
         Every stored row already clears the coverage filter (`fetch_scope`
         applies it before writing); the value-score cuts, if set, are applied
@@ -684,7 +712,7 @@ class CatalogBuilder:
                 positions.size, size=min(n, positions.size), replace=False
             )
         ]
-        frame = cache.take(picked)
+        frame = cache.take(picked, columns=DRAW_COLUMNS)
         cache.close()
         return frame
 

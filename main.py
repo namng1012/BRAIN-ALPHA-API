@@ -531,7 +531,7 @@ class RunLogic:
     def start_dispatcher(guard, progress, mode="theme"):
         """Start the simulation pipeline in its own thread.
 
-        Three slots run in parallel, sharing ONE session through the
+        The slots run in parallel, sharing ONE session through the
         SessionGuard. A BRAIN session lives about four hours, enough for the
         whole run; if it dies halfway the guard re-logs in EXACTLY ONCE (persona
         included), and if the persona cannot be verified the whole run stops —

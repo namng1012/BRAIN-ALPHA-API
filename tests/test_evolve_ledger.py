@@ -34,14 +34,11 @@ from Functions.evolve.ledger import (  # noqa: E402
     ledger_path,
 )
 from Functions.evolve.scoring import (  # noqa: E402
-    DatasetScores,
-    context_key,
     fitness_ratio,
     read_ledger_rows,
     reward_of,
     threshold_of,
     turnover_shape,
-    unique_datasets,
 )
 from Functions.generation.expression_builder import ExpressionBuilder  # noqa: E402
 
@@ -200,86 +197,10 @@ def test_the_two_helpers_read_the_tables_of_the_platform():
     assert 0.0 < turnover_shape(edge) < 1.0
 
 
-# ---------------------------------------------------------------------------
-# The cell of the baseline
-# ---------------------------------------------------------------------------
-
-def test_the_cell_holds_the_settings_but_not_the_truncation():
-    """`truncation` is a continuous float, so a cell that held it would
-    hold one alpha and its baseline would be the alpha itself."""
-    row = make_row("a", 1.0)
-    assert context_key(row) == ("theme", "GLB", 1, "NONE", 0)
-    assert "truncation" not in repr(context_key(row))
-
-
-def test_the_cell_separates_two_neutralizations():
-    first = make_row("a", 1.0, neutralization="NONE")
-    second = make_row("b", 1.0, neutralization="SECTOR")
-    assert context_key(first) != context_key(second)
-
-
-# ---------------------------------------------------------------------------
-# The attribution key
-# ---------------------------------------------------------------------------
-
-def test_two_fields_of_one_dataset_are_one_observation():
-    """The two fields are not two observations of the dataset, they are one
-    observation read twice."""
-    row = make_row("a", 1.0)
-    row["fields"].append({"fieldid": "f2", "datasetid": "d1",
-                          "categoryid": "model", "type": "MATRIX"})
-    assert len(unique_datasets(row)) == 1
-
-
-def test_the_same_dataset_in_two_types_is_two_observations():
-    """The same dataset id carries two disjoint sets of fields in MATRIX
-    and in VECTOR, so the key is (datasetid, type)."""
-    row = make_row("a", 1.0)
-    row["fields"].append({"fieldid": "f2", "datasetid": "d1",
-                          "categoryid": "model", "type": "VECTOR"})
-    assert len(unique_datasets(row)) == 2
-
 
 # ---------------------------------------------------------------------------
 # The reward: no baseline is subtracted
 # ---------------------------------------------------------------------------
-
-def test_the_reward_is_the_distance_to_the_threshold_and_nothing_else():
-    """The reward of an alpha is measured against the threshold of its own
-    market, and NO baseline is subtracted — so the first alpha of a cell is
-    as good a sample as the tenth."""
-    rows = [
-        make_row("u1", 1.0, arm="uniform", dataset="d3"),
-        make_row("u2", 2.0, arm="uniform", dataset="d3"),
-    ]
-    scores = DatasetScores(rows)
-    # mode "theme", delay 1, region GLB -> the threshold is 1.0, and the
-    # two bonus terms are the same for both alphas.
-    expected = (_expected(1.0) + _expected(2.0)) / 2.0
-    assert scores.dataset_mean[("d3", "MATRIX")] == pytest.approx(expected)
-
-
-def test_the_first_alpha_of_a_cell_is_counted():
-    """A residual would need a baseline to be subtracted from, and a
-    baseline needs more than one sample of a cell — so the first alpha
-    would teach nothing. The raw reward needs no baseline."""
-    rows = [make_row("w1", 9.0, arm="weighted", dataset="d1")]
-    scores = DatasetScores(rows)
-    assert scores.dataset_n == {("d1", "MATRIX"): 1}
-
-
-def test_a_row_of_another_market_is_counted_on_its_own_scale():
-    """The rewards of one dataset all come from the same region, the same
-    delay and the same mode, so they share one threshold. Two regions have
-    two thresholds, so their rewards are NOT comparable."""
-    rows = [
-        make_row("u1", 1.0, arm="uniform", dataset="d3"),
-        make_row("w1", 9.0, arm="weighted", dataset="d1"),
-        make_row("w2", 5.0, arm="weighted", dataset="d2", region="USA"),
-    ]
-    scores = DatasetScores(rows)
-    assert scores.dataset_n == {("d3", "MATRIX"): 1, ("d1", "MATRIX"): 1,
-                                ("d2", "MATRIX"): 1}
 
 
 def test_the_threshold_of_a_row_is_the_threshold_of_its_market():
@@ -425,110 +346,6 @@ def test_the_cache_is_built_from_the_ledger():
     # And the row carries the threshold it was measured against.
     assert cache.threshold_of("region", ("GLB",)) == pytest.approx(1.0)
 
-
-# ---------------------------------------------------------------------------
-# The residual and the shrinkage
-# ---------------------------------------------------------------------------
-
-def _two_dataset_ledger():
-    """A ledger with one cell, one category and three datasets.
-
-    The reward of an alpha is its distance to the threshold of the mode
-    "theme", which is 1.0. So d1 gives +4 twice, d2 gives +1 twice, and
-    d3 (the uniform arm) gives +1 twice.
-    """
-    rows = [
-        make_row("u1", 2.0, arm="uniform", dataset="d3"),
-        make_row("u2", 2.0, arm="uniform", dataset="d3"),
-        make_row("w1", 5.0, arm="weighted", dataset="d1"),
-        make_row("w2", 5.0, arm="weighted", dataset="d1"),
-        make_row("w3", 2.0, arm="weighted", dataset="d2"),
-        make_row("w4", 2.0, arm="weighted", dataset="d2"),
-    ]
-    return rows
-
-
-def test_the_reward_of_a_dataset_is_its_mean_reward():
-    """No baseline is subtracted, so the mean of a dataset is the mean of
-    its RAW rewards."""
-    scores = DatasetScores(_two_dataset_ledger())
-    assert scores.dataset_mean[("d1", "MATRIX")] == pytest.approx(
-        _expected(5.0))
-    assert scores.dataset_mean[("d2", "MATRIX")] == pytest.approx(
-        _expected(2.0))
-
-
-def test_the_posterior_shrinks_the_dataset_towards_its_category():
-    """With a between-dataset variance inside the category, the posterior
-    of a dataset sits BETWEEN its own mean and the mean of its category.
-
-    The numbers on paper: the noise is 1.0 (the two observations of every
-    dataset agree exactly, so the pooled within-dataset variance is zero
-    and the model falls back to its default noise). The bonus terms of the
-    reward are the SAME for every alpha of the ledger, so they add the same
-    constant to every reward and the SPREAD of the means is the spread the
-    old formula had: the means of the three datasets are `m1` (d1) and
-    `m2` (d2, d3), which differ by 3.0, so the spread of the means is 3.0.
-    The between-dataset variance is that spread minus the variance the
-    sampling alone would produce (2 observations per dataset at noise
-    1.0), so
-
-        tau^2 = 3.0 - 0.5 = 2.5
-
-    and the posterior of d1 is then
-
-        var  = 1 / (1/2.5 + 2/1.0) = 5/12
-        mean = (5/12) * (mean_c/2.5 + 2*m1/1.0)
-    """
-    m1 = _expected(5.0)
-    m2 = _expected(2.0)
-    mean_c = (m1 + m2 + m2) / 3.0
-    expected = (5.0 / 12.0) * (mean_c / 2.5 + 2.0 * m1)
-
-    scores = DatasetScores(_two_dataset_ledger())
-    assert scores.noise == pytest.approx(1.0)
-    assert scores.dataset_tau2["model"] == pytest.approx(2.5)
-    assert scores.category_mean["model"] == pytest.approx(mean_c)
-
-    score = scores.score_dataset(("d1", "MATRIX"))
-    assert score == pytest.approx(expected)
-    assert m2 < score < m1
-
-    # And the other way round: a dataset below the category is lifted
-    # towards it.
-    other = scores.score_dataset(("d2", "MATRIX"))
-    assert m2 < other < mean_c
-
-
-def test_an_unknown_dataset_scores_neutral():
-    """A dataset the ledger never saw is drawn exactly as an unknown one:
-    the mechanism explores instead of committing."""
-    scores = DatasetScores(_two_dataset_ledger())
-    assert scores.score_dataset(("nope", "MATRIX")) == 0.0
-    assert scores.score_category("nope") == 0.0
-
-
-def test_an_alpha_without_a_reward_does_not_enter_the_model():
-    """It stays in the ledger, but it does not enter the model and it is
-    not punished."""
-    rows = [
-        make_row("u1", 2.0, arm="uniform", dataset="d3"),
-        make_row("w1", 5.0, arm="weighted", dataset="d1", turnover=0.95),
-    ]
-    scores = DatasetScores(rows)
-    assert scores.dataset_n == {("d3", "MATRIX"): 1}
-
-
-def test_the_snapshot_is_serialisable():
-    """The snapshot is the plain dict a JSON file can hold."""
-    snapshot = DatasetScores(_two_dataset_ledger()).snapshot()
-    text = json.dumps(snapshot)
-    assert "d1|MATRIX" in text
-    m1 = _expected(5.0)
-    m2 = _expected(2.0)
-    mean_c = (m1 + m2 + m2) / 3.0
-    assert json.loads(text)["datasets"]["d1|MATRIX"]["mean"] == pytest.approx(
-        (5.0 / 12.0) * (mean_c / 2.5 + 2.0 * m1))
 
 
 # ---------------------------------------------------------------------------

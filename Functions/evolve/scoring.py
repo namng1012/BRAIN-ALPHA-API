@@ -1,28 +1,28 @@
-"""The score the ledger holds, and the distribution it teaches the draw.
+"""The reward the ledger holds, and the distribution it teaches the draw.
 
 The ledger holds raw metrics. This module turns them into what the draw
-asks for: for every dataset, how good it looks, how sure we are, and how
-wide the uncertainty around that estimate is.
+asks for: how far past the line of its market an alpha went, and how sure
+the mechanism is about that.
 
 The order of the steps is the point, and it is not negotiable.
 
 1. **The reward** of one alpha is its distance to the threshold `r` that
-    its mode, delay and region ask for (`const.sharpe_threshold`), PLUS
-    the bonus of its fitness and of its turnover:
-        region thuong    reward = (min(|sharpe|, CAP) - r)
-                                    + REWARD_FITNESS_WEIGHT * fitness/L_F
-                                    + REWARD_TURNOVER_WEIGHT * g(TO)
-        CHN              reward = (min( sharpe, CAP) - r)
-                                    + ... the same two bonus terms ...
-    The magnitude of the sharpe is used in the regions that can be traded
-    both ways, and the sign is kept in the regions of
-    `const.SIGNED_REWARD_REGIONS` (CHN), where a wrong-signed alpha cannot
-    be negated and traded the other way. A reward above zero is an alpha
-    that cleared the threshold, a reward below zero is one that did not.
-    The three metrics are the three the platform itself decides a pass
-    with. The cut is at a FIXED value (`const.REWARD_SHARPE_CAP`) and not
-    at a z-score of the sample, so the reward of an alpha does not change
-    when the run gets more alphas — see `reward_of`.
+   its mode, delay and region ask for (`const.sharpe_threshold`), PLUS
+   the bonus of its fitness and of its turnover:
+       region thuong    reward = (min(|sharpe|, CAP) - r)
+                                   + REWARD_FITNESS_WEIGHT * fitness/L_F
+                                   + REWARD_TURNOVER_WEIGHT * g(TO)
+       CHN              reward = (min( sharpe, CAP) - r)
+                                   + ... the same two bonus terms ...
+   The magnitude of the sharpe is used in the regions that can be traded
+   both ways, and the sign is kept in the regions of
+   `const.SIGNED_REWARD_REGIONS` (CHN), where a wrong-signed alpha cannot
+   be negated and traded the other way. A reward above zero is an alpha
+   that cleared the threshold, a reward below zero is one that did not.
+   The three metrics are the three the platform itself decides a pass
+   with. The cut is at a FIXED value (`const.REWARD_SHARPE_CAP`) and not
+   at a z-score of the sample, so the reward of an alpha does not change
+   when the run gets more alphas — see `reward_of`.
 2. **The threshold `r`** of an alpha is the limit its mode, delay and
    region ask for (`const.sharpe_threshold`). It is stored with the alpha
    so that every row says on its own which scale its reward lives on —
@@ -36,33 +36,17 @@ The order of the steps is the point, and it is not negotiable.
    measure, or whose sharpe is above the cap or whose turnover is above
    the band of the platform, has NO reward: it teaches nothing, and it is
    not punished either.
-4. **The score of a dataset** is a Bayesian shrinkage of the mean of its
-   rewards towards the score of its category:
-
-       prior    dataset_d  ~  N(score_category, tau_c^2)
-       data     rewards    ~  N(mean_d, sigma^2 / n_d)
-
-   so
-
-       post_var_d   = 1 / (1/tau_c^2 + n_d/sigma^2)
-       post_mean_d  = (score_c/tau_c^2 + n_d*mean_d/sigma^2) * post_var_d
-
-   `tau_c^2` is estimated by the method of moments (the variance of the
-   dataset means of the category minus the variance the sampling alone
-   produces), and cut at zero. A zero estimate says the data says the
-   datasets do not differ, and then nothing is shrunk.
 
 The rewards of one dataset are measured against the SAME threshold, because
 they come from the same region, the same delay and the same mode. Two
-regions have two thresholds, so the score of a dataset of CHN and the score
+regions have two thresholds, so the reward of a dataset of CHN and the reward
 of a dataset of USA are NOT on the same scale — and that is deliberate: the
-question the score answers is "how far past the line of ITS market did this
+question the reward answers is "how far past the line of ITS market did this
 dataset go", not "which market is easier".
 
-The shrinkage is what makes the mechanism "smarter by degrees": with few
-observations the score of a dataset IS the score of its category, and it
-separates from it as the observations come in. There is no threshold and no
-stage to cross.
+The cache of the draw is what holds these rewards: it keeps the two moments
+of the rewards of every level (see `Functions/evolve/cache.py`), and the
+draw reads the probability of a candidate out of them.
 
 Only the parent process reads the ledger, and only it hands the result to
 the workers.
@@ -78,16 +62,6 @@ from Functions import constants as const
 # zero: an alpha that was not measured says nothing about the dataset it
 # read.
 NO_REWARD = None
-
-# The score of something nobody has observed yet. It is the score of the
-# neutral draw, so an unknown dataset is drawn exactly as an unknown one —
-# the mechanism explores instead of committing.
-NEUTRAL_SCORE = 0.0
-
-# The variance used when nothing at all is known: it is the score of the
-# prior. It is the pooled noise of the rewards, so the exploration of an
-# unknown dataset has the same scale as the noise of a known one.
-DEFAULT_NOISE = 1.0
 
 
 def threshold_of(row):
@@ -295,277 +269,3 @@ def reward_of(row):
     value += const.REWARD_FITNESS_WEIGHT * ratio
     value += const.REWARD_TURNOVER_WEIGHT * shape
     return value
-
-
-def context_key(row):
-    """The context cell an alpha belongs to.
-
-    The cell is (mode, region, delay, neutralization, decay). `truncation`
-    is deliberately NOT part of it: it is a continuous float, so almost
-    every cell would hold exactly one alpha and the cell would say
-    nothing about the others (measured: 94.3% of the cells hold one
-    alpha).
-
-    Nothing in the draw reads it: the reward is raw and no baseline is
-    subtracted, so there is no cell to look up. It is the key a
-    cell-scoped ANALYSIS needs — a run that asks "how did this
-    (neutralization, decay) combination do" builds it here rather than
-    writing the key down a second time.
-    """
-    settings = row.get("settings") or {}
-    return (
-        row.get("mode"),
-        row.get("region"),
-        row.get("delay"),
-        settings.get("neutralization"),
-        settings.get("decay"),
-    )
-
-
-def unique_datasets(row):
-    """The (datasetid, type) pairs the alpha read, each one only once.
-
-    An alpha that reads two fields of the same dataset gives that dataset
-    ONE vote, not two: the two fields are not two observations of the
-    dataset, they are one observation read twice. The attribution key is
-    (datasetid, type) and not datasetid alone, because the same dataset id
-    carries two disjoint sets of fields in MATRIX and in VECTOR (measured
-    over the 123 archives of the 41 scopes: 48 dataset ids hold both
-    types, and no scope shares a single field id between the two).
-    """
-    seen = set()
-    out = []
-    for field in row.get("fields") or ():
-        dataset = field.get("datasetid")
-        if dataset is None:
-            continue
-        key = (str(dataset), str(field.get("type")))
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append((key, field))
-    return out
-
-
-def _mean(values):
-    return sum(values) / len(values)
-
-
-def _variance(values):
-    if len(values) < 2:
-        return 0.0
-    mean = _mean(values)
-    return sum((v - mean) ** 2 for v in values) / (len(values) - 1)
-
-
-class DatasetScores:
-    """What the ledger taught: the posterior of every dataset and category.
-
-    The scores are computed once, from the whole ledger, and then held. The
-    draw asks this object, and it never reads the ledger itself.
-    """
-
-    def __init__(self, rows=None):
-        self.rows = rows if rows is not None else read_ledger_rows()
-        self._build()
-
-    def _build(self):
-        """Compute the rewards, the per-level means and the posteriors."""
-        # The rewards, per dataset and per category: how far past the line
-        # of its market each alpha went. The reward is the RAW distance to
-        # the threshold `r` — no baseline is subtracted, because a baseline
-        # would need more than one sample of a cell and the first alpha of
-        # a cell would then teach nothing.
-        #
-        # The rewards of one dataset all come from the same region, the
-        # same delay and the same mode, so they share one threshold and
-        # live on one scale. Two regions have two thresholds, so their
-        # rewards are NOT comparable — deliberately: the question is "how
-        # far past ITS line did this dataset go", not "which market is
-        # easier".
-        per_dataset = {}
-        per_category = {}
-        self.category_of = {}
-        for row in self.rows:
-            reward = reward_of(row)
-            if reward is NO_REWARD:
-                continue
-            for (dataset, field_type), field in unique_datasets(row):
-                key = (dataset, field_type)
-                per_dataset.setdefault(key, []).append(reward)
-                category = field.get("categoryid")
-                if category is not None:
-                    category = str(category)
-                    self.category_of.setdefault(key, category)
-                    per_category.setdefault(category, []).append(reward)
-
-        self.dataset_n = {key: len(values) for key, values in per_dataset.items()}
-        self.dataset_mean = {
-            key: _mean(values) for key, values in per_dataset.items()
-        }
-        self.category_n = {key: len(values) for key, values in per_category.items()}
-        self.category_mean = {
-            key: _mean(values) for key, values in per_category.items()
-        }
-
-        # The noise: the variance of one observation of a reward. It is
-        # pooled over the datasets, because a dataset with one observation
-        # has no variance of its own.
-        self.noise = self._pooled_noise(per_dataset)
-
-        # The between-category variance, and then the between-dataset
-        # variance inside each category. Both are estimated by the method
-        # of moments and cut at zero.
-        self.category_tau2 = self._tau_squared(
-            {
-                name: (self.category_mean[name], self.category_n[name])
-                for name in per_category
-            }
-        )
-        datasets_by_category = {}
-        for key in per_dataset:
-            datasets_by_category.setdefault(self.category_of.get(key), []).append(key)
-        self.dataset_tau2 = {}
-        for category, keys in datasets_by_category.items():
-            group = {
-                key: (self.dataset_mean[key], self.dataset_n[key]) for key in keys
-            }
-            self.dataset_tau2[category] = self._tau_squared(group)
-
-        # The posteriors.
-        self.category_posterior = {}
-        for name, mean in self.category_mean.items():
-            self.category_posterior[name] = self._normal_posterior(
-                prior_mean=0.0,
-                prior_var=self.category_tau2,
-                data_mean=mean,
-                data_n=self.category_n[name],
-            )
-
-        self.dataset_posterior = {}
-        for key, mean in self.dataset_mean.items():
-            category = self.category_of.get(key)
-            prior_mean = self.category_mean.get(category, NEUTRAL_SCORE)
-            prior_var = self.dataset_tau2.get(category, self.category_tau2)
-            self.dataset_posterior[key] = self._normal_posterior(
-                prior_mean=prior_mean,
-                prior_var=prior_var,
-                data_mean=mean,
-                data_n=self.dataset_n[key],
-            )
-
-    @staticmethod
-    def _pooled_noise(per_dataset):
-        """The variance of one observation of a reward.
-
-        It is the pooled within-dataset variance. The spread of the
-        rewards of a dataset itself is not used for it: that spread holds
-        the signal of the datasets as well, and the signal is what the
-        noise estimate must not absorb.
-        """
-        total = 0.0
-        degrees = 0
-        for values in per_dataset.values():
-            if len(values) < 2:
-                continue
-            mean = _mean(values)
-            total += sum((v - mean) ** 2 for v in values)
-            degrees += len(values) - 1
-        if degrees == 0:
-            return DEFAULT_NOISE
-        noise = total / degrees
-        return noise if noise > 0 else DEFAULT_NOISE
-
-    def _tau_squared(self, group):
-        """The between-group variance of one family, by the method of moments.
-
-        `group` maps a name to (mean, n) of the group. The variance of the
-        group means holds the between-group variance PLUS the variance the
-        sampling alone would produce (`noise / n` per group), so the
-        estimate of the between-group variance is the difference.
-
-        It is cut at zero: a negative estimate means the data says the
-        groups do not differ, and then nothing is shrunk — the prior of the
-        children is then their parent's mean, with no spread of its own.
-        """
-        usable = [(mean, n) for mean, n in group.values() if n > 0]
-        if len(usable) < 2:
-            return 0.0
-        means = [mean for mean, _ in usable]
-        spread = _variance(means)
-        if spread <= 0:
-            return 0.0
-        sampling = sum(self.noise / n for _mean, n in usable) / len(usable)
-        return max(0.0, spread - sampling)
-
-    def _normal_posterior(self, prior_mean, prior_var, data_mean, data_n):
-        """The posterior of a normal prior and a normal sample.
-
-        The prior has variance `prior_var`; the data are `data_n`
-        observations of one reward, each with the noise variance of the
-        model, so the mean of the data has variance `noise / data_n`.
-
-        A prior variance of zero is a point mass: the posterior is then the
-        data alone, with the sampling variance.
-        """
-        noise = self.noise
-        if data_n <= 0:
-            return (NEUTRAL_SCORE, max(prior_var, noise))
-        if prior_var <= 0:
-            return (data_mean, noise / data_n)
-        prior_precision = 1.0 / prior_var
-        data_precision = data_n / noise
-        posterior_var = 1.0 / (prior_precision + data_precision)
-        posterior_mean = posterior_var * (
-            prior_mean * prior_precision + data_mean * data_precision
-        )
-        return (posterior_mean, posterior_var)
-
-    def score_dataset(self, key):
-        """The score of one (datasetid, type): the mean of its posterior."""
-        key = (str(key[0]), str(key[1]))
-        posterior = self.dataset_posterior.get(key)
-        if posterior is None:
-            return NEUTRAL_SCORE
-        return posterior[0]
-
-    def score_category(self, category):
-        """The score of one category: the mean of its posterior."""
-        if category is None:
-            return NEUTRAL_SCORE
-        posterior = self.category_posterior.get(str(category))
-        if posterior is None:
-            return NEUTRAL_SCORE
-        return posterior[0]
-
-    def posterior_dataset(self, key):
-        """The (mean, variance) of the posterior of one dataset."""
-        key = (str(key[0]), str(key[1]))
-        return self.dataset_posterior.get(key)
-
-    def posterior_category(self, category):
-        """The (mean, variance) of the posterior of one category."""
-        if category is None:
-            return None
-        return self.category_posterior.get(str(category))
-
-    def snapshot(self):
-        """The scores as a plain dict, ready to be written down.
-
-        The keys of the datasets are the string "datasetid|type", because a
-        JSON object has one kind of key.
-        """
-        return {
-            "noise": self.noise,
-            "categories": {
-                name: {"mean": mean, "var": var}
-                for name, (mean, var) in self.category_posterior.items()
-            },
-            "datasets": {
-                f"{key[0]}|{key[1]}": {"mean": mean, "var": var}
-                for key, (mean, var) in self.dataset_posterior.items()
-            },
-        }
-
-    def __len__(self):
-        return len(self.rows)

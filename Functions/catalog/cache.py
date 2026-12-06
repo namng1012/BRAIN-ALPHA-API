@@ -11,6 +11,21 @@ first touched. Rows are therefore stored in blocks of `CHUNK_ROWS` and each
 column is a separate member, so fetching a handful of rows touches only the
 blocks and columns it needs instead of the whole catalog.
 
+Two layouts of the same archive are readable. The current one stores every
+string column as a fixed-width numpy string (`<U`), so a column of 34 119
+short category ids reserves the width of the LONGEST value of the column for
+every row. The `bytes` layout stores the utf-8 bytes of each value with the
+width it really has, so the archive holds a third of the bytes and the
+decompression touches a third of the memory. `meta["layout"]` says which one an
+archive uses; an archive without the key is the `<U` one. The reader accepts
+both, so a snapshot written by an older build stays usable.
+
+`CHUNK_ROWS` is small on purpose (512): the draw reads a handful of rows out
+of tens of thousands, and a block is decompressed whole, so a big block pays
+for rows nobody asked for. Measured on a real archive (34 119 rows, 19
+columns): one row of ten columns costs 23.3 ms with blocks of 8192 and 1.4 ms
+with blocks of 512.
+
 Each archive holds every *eligible* field of one type for one scope: the
 coverage filter is applied when the catalog is fetched, before the type split,
 so a field too sparse to backtest on is never written to disk. The stored
@@ -146,7 +161,11 @@ class CatalogCache:
                 encoded = series.to_numpy(dtype="float64", na_value=np.nan)
             else:
                 numpy_dtypes[col] = "str"
-                encoded = series.fillna("").astype(str).to_numpy(dtype="U")
+                # utf-8 bytes, one per value, each with the width it really
+                # has: the fixed-width `<U` layout reserves the width of the
+                # longest value of the column for every row, which is what
+                # made the archives three times bigger than the data in them.
+                encoded = series.fillna("").astype(str).map(str.encode).to_numpy(dtype="S")
             for k in range(n_chunks):
                 arrays[f"c::{col}::{k}"] = encoded[k * const.CHUNK_ROWS : (k + 1) * const.CHUNK_ROWS]
 
@@ -162,6 +181,7 @@ class CatalogCache:
                     "columns": columns,
                     "numpy_dtypes": numpy_dtypes,
                     "pandas_dtypes": pandas_dtypes,
+                    "layout": "bytes",
                     "frame_id": frame_id(frame["fieldid"]) if "fieldid" in frame.columns else None,
                     "catalog_frame_id": catalog_frame_id,
                     "catalog_total": catalog_total,
@@ -194,6 +214,13 @@ class ScopeCache:
         self.catalog_frame_id = meta.get("catalog_frame_id")
         self.frame_id = meta.get("frame_id")
         self.fetched_at = meta.get("fetched_at")
+        # "bytes" means the string columns hold utf-8 bytes; anything else
+        # (an archive written before the key existed) holds fixed-width
+        # numpy strings. Both are readable.
+        self.layout = meta.get("layout", "u")
+        # The columns read whole and kept in memory. The draw asks for the
+        # same few columns again and again, so the second read is free.
+        self._memo: dict[str, np.ndarray] = {}
 
     def close(self) -> None:
         self._npz.close()
@@ -202,13 +229,27 @@ class ScopeCache:
         kind = self.numpy_dtypes[col]
         return np.dtype("O") if kind == "str" else np.dtype(kind)
 
+    def _is_bytes(self, col: str) -> bool:
+        return self.layout == "bytes" and self.numpy_dtypes[col] == "str"
+
+    def _decode(self, values: np.ndarray) -> np.ndarray:
+        if values.dtype.kind == "S":
+            return np.array([value.decode() for value in values], dtype="U")
+        return values
+
     def column(self, col: str) -> np.ndarray:
         """Read one whole column back, joining its blocks."""
+        if col in self._memo:
+            return self._memo[col]
         blocks = [
             self._npz[f"c::{col}::{k}"]
             for k in range(int(self.meta["n_chunks"]))
         ]
-        return np.concatenate(blocks) if blocks else np.array([])
+        if not blocks:
+            return np.array([])
+        values = self._decode(np.concatenate(blocks))
+        self._memo[col] = values
+        return values
 
     def take(self, indices, columns=None) -> pd.DataFrame:
         """Return the rows at the given positions, touching only the blocks they fall in.
@@ -230,11 +271,13 @@ class ScopeCache:
 
         data = {}
         for col in cols:
-            values = np.empty(sorted_idx.size, dtype=self._numpy_dtype(col))
+            is_bytes = self._is_bytes(col)
+            values = np.empty(sorted_idx.size, dtype=object if is_bytes else self._numpy_dtype(col))
             for block in np.unique(blocks):
                 mask = blocks == block
                 local = sorted_idx[mask] - int(block) * self.chunk_rows
-                values[mask] = self._npz[f"c::{col}::{int(block)}"][local]
+                raw = self._npz[f"c::{col}::{int(block)}"][local]
+                values[mask] = self._decode(raw) if is_bytes else raw
             data[col] = values[restore]
 
         frame = pd.DataFrame(data)
