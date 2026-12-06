@@ -61,6 +61,10 @@ Current tags:
 | `exploit-mode` | Mode khai thác bảng trọng số: chỉ đọc, không cập nhật |
 | `direct-execution` | Rule 15 — nghe lệnh, không phân tích khi không được yêu cầu, commit ngay |
 | `auto-commit` | Commit tự động sau mỗi edit của agent |
+| `concurrency-limit` | Trần concurrency của platform học từ 429 |
+| `429-throttling` | Xử lý 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED |
+| `wave-estimator` | Ước lượng trần từ nhóm POST đang bay (wave) |
+| `submit-dispatcher` | `Functions/submit/dispatcher.py` — hàng đợi, slot, nhánh quyết định |
 
 ## Tra cứu
 

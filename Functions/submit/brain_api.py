@@ -47,12 +47,15 @@ class BrainAPI:
     def __init__(self, guard, trace=None):
         self.guard = guard
         self._trace = trace or (lambda text: None)
-        # How many times the platform throttled a simulation POST with 429,
-        # and how many seconds the client spent waiting for it. The counters
-        # live here because the concurrency limit of the platform is a
-        # property of the whole run, not of one slot.
+        # How many times the platform throttled a simulation POST with 429.
+        # The counter lives here because the concurrency limit of the
+        # platform is a property of the whole run, not of one slot.
+        #
+        # There is no "waited" counter any more: the refusal is given back
+        # to the caller at once, so the POST itself does not wait. The run
+        # waits for room by NOT posting — the ceiling it learned keeps it
+        # under the limit of the platform.
         self.sim_429_count = 0
-        self.sim_429_wait_total = 0
         self._lock = threading.Lock()
 
     # -- 1. Simulation -------------------------------------------------------
@@ -75,16 +78,28 @@ class BrainAPI:
         A 5xx is the opposite: the platform is unwell, not the payload, so
         it is still retried.
 
-        429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED is handled apart: it is the
-        platform's concurrency limit (measured at 8 simultaneous simulations,
-        2026-11-26), not an error of the payload, so it has to be waited out
-        and retried.
+        429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED is NOT retried here: it is
+        the platform's concurrency limit (measured at 8 simultaneous
+        simulations, 2026-11-26), and the answer to it is to stop POSTing
+        until the platform has room again — not to POST again into a
+        platform that just said it is full. The refusal is given back to the
+        caller, which lowers the ceiling of the run and puts the payload
+        back on the queue.
+
+        The refusal used to be retried here, twice, 60 s apart. That was
+        wrong twice over: the ceiling of the run was only lowered after the
+        last of the three attempts — two minutes later, when the simulations
+        that had been holding the platform had often finished, so the
+        number the ceiling was learned from was no longer the number the
+        platform was holding. The ceiling walked down one step per refusal
+        (measured 2026-12-06: 8 → 7 → 6 → 5 → 4 → 3 for a platform that
+        held 3). And the retry cost the run two minutes of waiting per
+        refused alpha, on top of the requeue.
 
         The 429s are counted: the platform's concurrency limit is a number the
         stress test has to be able to report (how many times the client was
-        throttled, and how long it waited), and the counter is the only place
-        that knows it — the response of the last attempt does not say how many
-        retries came before it.
+        throttled), and the counter is the only place that knows it — the
+        response does not say how many refusals came before it.
         """
         for attempt in range(const.SUBMIT_RETRY_ATTEMPTS + 1):
             r = self.guard.request("POST", "/simulations", json=payload)
@@ -95,14 +110,15 @@ class BrainAPI:
             if r.status_code == 429 and "CONCURRENT_SIMULATION_LIMIT_EXCEEDED" in r.text:
                 with self._lock:
                     self.sim_429_count += 1
-                    self.sim_429_wait_total += const.SUBMIT_429_WAIT_SECONDS
                     count = self.sim_429_count
                 self._trace(f"       [429] simulation throttled "
-                            f"(CONCURRENT_SIMULATION_LIMIT_EXCEEDED) — retry #{count}, "
-                            f"waiting {const.SUBMIT_429_WAIT_SECONDS}s")
-                if attempt < const.SUBMIT_RETRY_ATTEMPTS:
-                    time.sleep(const.SUBMIT_429_WAIT_SECONDS)
-                continue
+                            f"(CONCURRENT_SIMULATION_LIMIT_EXCEEDED) — refusal #{count}")
+                # The refusal goes back to the caller at once: the caller is
+                # the one that knows how many simulations the platform is
+                # holding, and that is the number the ceiling has to be
+                # learned from. Waiting here would make the caller learn it
+                # from a number that has moved on.
+                return r
             if 400 <= r.status_code < 500:
                 # Permanent: the platform refuses this payload. A second
                 # attempt would be the same refusal, so the answer is given

@@ -8211,3 +8211,35 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 **Open questions:** có nên tách bảng trọng số theo ngưỡng của mode (một bảng cho `theme`, một bảng cho `theme-regular`)? Đo sơ bộ cho thấy bảng học với ngưỡng 1,0 **không** tăng yield `theme` (6,32 % vs 6,17 %), nên câu trả lời có vẻ là không — nhưng chưa sửa gì.
 
 **Sentiment:** 7 — phát hiện lỗi thiết kế về ngưỡng trong bảng trọng số, và cơ sở định lượng để bác bỏ multi.
+
+## 2026-12-06T11:42:02Z | chat-summary | score: 7
+
+**Request:** Rà soát toàn diện rủi ro của phần concurrency 429 và dispatcher ("hãy test tất cả các rủi ro VÌ TÔI MUỐN PHẦN NÀY THẬT HOÀN HẢO"); sửa việc hạ trần từ từ 8→7→6→5→4→3 thành học đúng trần trong một lần 429.
+
+**Outcome:** 429 giờ trả về cho dispatcher ngay (gỡ retry nội bộ 2×60 s trong `post_simulation`), và trần được học từ **wave** — nhóm POST đang bay — bằng cách đếm số POST platform **nhận**, nên không phụ thuộc thứ tự trả lời. Kết quả: `tests/test_adaptive_concurrency_limit.py` pass **20/20** lần chạy (trước đó có lúc fail), toàn bộ suite **768 passed, 1 skipped**. Gỡ constant chết `SUBMIT_429_WAIT_SECONDS`. Sửa luôn một flake có sẵn từ trước trong `test_anti_hang.py` (test đợi DELETE rồi đọc dòng CSV, mà dòng CSV viết sau).
+
+**Files touched:**
+- `Functions/submit/dispatcher.py` — wave estimator (`_wave_open`, `_wave_post_answered`), chặn POST khi refusal pending, `_take` trả `sent_at`.
+- `Functions/submit/brain_api.py` — 429 trả về ngay, gỡ `sim_429_wait_total`.
+- `Functions/testing/mock_brain.py` — check limit + tạo simulation dưới **một** lần giữ `RLock`.
+- `Functions/constants.py` — gỡ `SUBMIT_429_WAIT_SECONDS`.
+- `main.py` — bỏ dòng "waited" khỏi summary.
+- `Docs/system/submit-pipeline.md` — §4 viết lại, thêm §4.1–4.2.
+- `tests/` — `conftest.py`, `test_anti_hang.py`, `test_run_endings_offline.py`, `test_scenario_offline.py`, `test_bug_fixes_2026_11_28.py`, và các test fake đã dọn `sim_429_wait_total`.
+
+**Open questions:** Trần chỉ học được khi một wave **vượt** trần thật. Nếu trần thật ≥ 8 thì run không bao giờ gặp 429 ⇒ "không có 429" không chứng minh "trần = 8".
+
+**Sentiment:** 7 - thay đổi chạm vào số liệu đã báo cáo (18 lần 429, 1080 s chờ) và làm một cơ chế trước đó flaky trở thành tất định.
+
+## 2026-12-06T15:07:00Z | chat-summary | score: 7
+
+**Request:** "đã verify xong đã bắt đầu chạy hãy quan sát xem có lỗi gì không. thu lại dữ liệu để đánh giá" — theo dõi run mở bằng webmail (Persona verify 21:00, 2026-12-06), thu dữ liệu để đánh giá.
+
+**Outcome:** Run live (`MODE=theme`, REGION=ASI, DELAY=1, UNIVERSE=MINVOL1M, ALPHA_COUNT=1000) khởi động lúc 21:00 UTC+7 sau khi Persona verify. Tại 22:06 UTC+7: 97 alpha đã sinh, 81 POST `/simulations` (100 % HTTP 201), 73 poll xong (72 COMPLETE, 1 WARNING), **0 lỗi 401 / 429 / 5xx trong cửa sổ run** (các dòng 429 chỉ nằm ở run trước lúc 14:09). 75 alpha fail (tất cả `sharpe_below_threshold`, |Sharpe| max 0.85) + 6 potential (Sharpe −1.12, 1.98, 1.96, 1.46, 1.33, 1.37) ⇒ yield 6/81 ≈ 7,4 %. Thời gian mô phỏng: median 311 s, p90 668 s, max 1360 s. Cột `operator_count` = 0 cho `ZYgGXor1` (`imb5_score`) và `mLd96Y81` có ops 4 vs `operator_count_effective` 3 ⇒ backfill được tính miễn phí. Evolve ledger ghi bình thường (`Evolve/field_ledger_2026-12.jsonl`).
+
+**Files touched:**
+- `Diary/conversation-log.md` (entry này)
+
+**Open questions:** (1) Cả 6 potential đều FAIL ít nhất một check của platform ngoài `LOW_SHARPE` (nổi bật `LOW_ASI_JPN_SHARPE` limit 1.0 và `CLUSTER_TEST` limit 1.58) — ngưỡng nội bộ của mode `theme` (|Sharpe| ≥ 1.0) không đồng nghĩa "đủ điều kiện submit"; chưa rõ nên có báo cáo riêng. (2) Run còn chạy (~97/1000 sau 66 phút) ⇒ ước tính thời gian hoàn tất còn sơ bộ.
+
+**Sentiment:** 7 — số liệu thật của một run live đầu tiên qua kênh webmail, có yield và phân phối lỗi đo được.

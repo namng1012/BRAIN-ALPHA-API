@@ -97,7 +97,6 @@ def results_dir(tmp_path, monkeypatch):
     # The retry waits are 30 s and 60 s in production; a test must not
     # spend a minute waiting for a 500.
     monkeypatch.setattr(const, "SUBMIT_RETRY_WAIT_SECONDS", 0)
-    monkeypatch.setattr(const, "SUBMIT_429_WAIT_SECONDS", 0)
     # The cap of the measurement wait: 60 s in production, and the platform
     # answers a Retry-After of 3191 s. A test that hits that path must not
     # sleep for a minute either.

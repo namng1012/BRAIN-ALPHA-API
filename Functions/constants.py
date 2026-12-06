@@ -902,22 +902,16 @@ SUBMIT_POLL_TIMEOUT_SECONDS = 120
 # and the simulation is cancelled on the platform, so the run keeps going.
 SUBMIT_POLL_BUDGET_SECONDS = 5400
 
-# On 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED the platform gives no
-# Retry-After header, so the client has to wait on its own. The run asks
-# for `SUBMIT_SLOTS` parallel simulations, but a slot stuck in a slow poll
-# can push the total over the limit the platform really holds.
-SUBMIT_429_WAIT_SECONDS = 60
-
 # How many times a payload that the platform refused with a 429 goes back on
 # the queue before it is given up.
 #
 # A 429 is not an error of the alpha: the platform is full and refuses to
 # start one more simulation. The alpha is fine, so it waits. But it cannot
 # wait for ever — a platform that stays full would keep the run from ever
-# finishing. Three requeues cost about six minutes (each requeue pays the
-# two minutes of retries inside `post_simulation` before it gives the
-# answer back), which is longer than a normal simulation takes, so a
-# platform that is merely busy gets its chance.
+# finishing. The wait costs nothing but the time the payload spends in the
+# queue: the refusal is given back to the dispatcher at once, and the run
+# holds the ceiling it learned, so the payload is posted again as soon as
+# the platform has room.
 SUBMIT_THROTTLE_MAX_REQUEUE = 3
 
 # How long the cache of the draw may wait before it is written to disk.

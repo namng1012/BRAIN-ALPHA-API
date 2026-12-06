@@ -365,8 +365,7 @@ class RunDisplay:
         print(f"  session re-logins: {guard.refresh_count} "
               f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
         print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")
-        print(f"  simulations 429  : {dispatcher.api.sim_429_count} "
-              f"(waited {dispatcher.api.sim_429_wait_total}s)")
+        print(f"  simulations 429  : {dispatcher.api.sim_429_count}")
         print(f"  duplicate alphas : {len(alpha_ids) - len(set(alpha_ids))}")
         print(f"  trace file       : {const.MEASURED_TRACE_LOG_PATH}")
 

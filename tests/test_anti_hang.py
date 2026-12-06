@@ -434,8 +434,12 @@ def test_a_simulation_over_its_own_deadline_is_cancelled_by_the_drain(
 
     # The drain waits long enough for the deadline of the simulation to
     # pass — and the drain is still far from its own hard cap.
+    #
+    # The wait is on the ROW, not on the DELETE: the DELETE is the platform
+    # being told to let go of the simulation, and the row is written after
+    # it. Waiting for the DELETE alone reads the CSV a moment too early.
     deadline = time.monotonic() + 30
-    while (mock_brain.count("DELETE", "/simulations/") < 1
+    while (not branch_rows(results_dir, const.FAIL_BRANCH)
            and time.monotonic() < deadline):
         time.sleep(0.05)
 

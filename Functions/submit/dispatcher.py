@@ -121,12 +121,78 @@ class SubmitDispatcher:
         #
         # `SUBMIT_SLOTS` is the ceiling the run asks for; this is the number
         # the platform actually accepted. A 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED
-        # says the platform is full, so the run lowers its ceiling to what it
-        # is running right now and never posts beyond it again. The limit is
-        # learned ONCE (it only ever goes down) and lives in RAM for the run:
-        # a new run starts from the ceiling again, because the platform may
-        # have room again by then.
+        # says the platform is full, so the run lowers its ceiling to what
+        # the platform was holding at that moment and never posts beyond it
+        # again. The limit is learned ONCE (it only ever goes down) and lives
+        # in RAM for the run: a new run starts from the ceiling again, because
+        # the platform may have room again by then.
         self._platform_limit = self.slots
+        # The bookkeeping of the WAVE — the group of POSTs the run had in
+        # flight at the same time.
+        #
+        # A wave is the group of POSTs that are in flight together. It opens
+        # when the first POST of the group goes out and closes when the last
+        # one has been answered. The number of simulations the platform
+        # ACCEPTED of that wave does not move while the wave is running — so
+        # it is the only figure that says what the platform's limit really
+        # is.
+        #
+        # The client's own `_sim_alive` does NOT: it counts the simulations
+        # the client knows about, and it moves every time one finishes. A
+        # ceiling learned from a moving counter is a ceiling that walks down
+        # one step per refusal (measured 2026-12-06 on the fake platform:
+        # the run held 7 slots of an 8-slot platform, the 429 pushed the
+        # ceiling to 7, then to 6, then to 5 — five rounds of 429 for a
+        # limit that was 3 all along).
+        #
+        # Each POST of the wave carries its OWN record — WHEN it went out,
+        # whether it has answered, and whether the platform took it. The
+        # answers come back in whatever order the platform finishes them, so
+        # a record matched by position would say that the POST the platform
+        # refused was one it accepted.
+        #
+        # A REFUSAL closes the wave: it is the platform saying it is full.
+        # The occupancy of the platform at that moment is what the ceiling
+        # has to be — and it is read off the wave itself: the simulations the
+        # platform ACCEPTED of the wave, plus the base it held when the wave
+        # opened, minus the ones that had already finished when it refused.
+        #
+        # The obvious reading — "the run was holding N slots when it sent the
+        # refused POST, so the platform holds N" — is WRONG, and measurably
+        # so. The client sends its POSTs before it has heard anything, so
+        # every POST of the burst is on the wire at once; the platform
+        # processes them in its own order, and the one it refuses is the one
+        # that arrives when IT is full — which is not the last one the
+        # client sent, and not the first one either (measured 2026-12-06 on
+        # the fake platform: the client sent 8 POSTs, the platform took 3
+        # and refused 5, and the refusal the client heard about FIRST was
+        # the third POST it sent — so reading the held count off it gave 3
+        # where the truth was 3, while the refusal it heard about LAST was
+        # the eighth POST and gave 8).
+        #
+        # So the count is made at the moment the refusal ANSWER arrives, and
+        # it counts the POSTs of the wave the platform ACCEPTED — those are
+        # the simulations it was holding, minus the ones that had already
+        # finished when the refusal came.
+        #
+        # The finishes are counted by TIME as well. The platform decided to
+        # refuse when it received the POST; the client learns of the refusal
+        # later, and a simulation may have finished in between. Counting the
+        # finishes that happened before the refused POST went out — and not
+        # the ones the client happened to see first — is what makes the
+        # ceiling the number the platform was actually holding.
+        #
+        # While the wave is open and the platform has already refused, the
+        # run does NOT POST again: the ceiling is not known yet, and asking
+        # a platform that just said it is full is what turns one refusal
+        # into a storm of them.
+        self._wave_generation = 0     # which wave the records below belong to
+        self._wave_base = 0           # the occupancy when the wave opened
+        self._wave_finishes = []      # when the simulations of the wave finished
+        self._wave_refused = 0        # the POSTs the platform refused
+        self._wave_refusal_sent_at = None    # when the refused POST went out
+        self._wave_records = []       # [generation, sent_at, answered?, accepted?]
+        self._wave_inflight = 0       # the POSTs of the wave not yet answered
         # The guard tells the dispatcher when a re-login happened, so the
         # event lands in the trace next to the verdicts it affects.
         if hasattr(guard, "refresh_listener"):
@@ -168,22 +234,139 @@ class SubmitDispatcher:
         `held` counts the simulations that are really on the platform — the
         ones that hold a slot of the platform — and NOT the POSTs that were
         refused: a refused POST starts nothing, so it holds no slot, and
-        counting it would make the ceiling stay too high.
+        counting it would make the ceiling stay too high. The wave counts
+        them and hands the number over.
 
         The limit only ever goes DOWN: a run that lowered it never raises
         it again, so the platform is never pushed past what it accepted.
 
         The learned limit is reported once, in the trace, so the reader sees
         why the run slowed down.
+
+        The caller holds the lock of the dispatcher: the ceiling has to be
+        lowered AT THE MOMENT the wave settles, under the same lock that
+        decides whether the next POST goes out. If it were lowered a moment
+        later, a slot that woke up in between would POST against the
+        ceiling the run has not learned yet — and get refused again.
         """
-        with self._lock:
-            if held >= self._platform_limit:
-                return
-            self._platform_limit = held
-            limit = self._platform_limit
+        if held >= self._platform_limit:
+            return
+        self._platform_limit = held
+        limit = self._platform_limit
         self._trace_line(f"       [429] giới hạn concurrency của platform thấp hơn "
                          f"dự kiến: run hạ xuống {limit} simulation song song "
                          f"(từ {self.slots})")
+
+    # -- the wave ------------------------------------------------------------
+
+    def _wave_open(self, sent_at):
+        """A POST of a new wave goes out.
+
+        The wave opens when the first POST of a group goes out: its base is
+        the occupancy the client knows about, which is exact — every POST of
+        the earlier waves has been answered by then, so none of them is in
+        flight.
+
+        `sent_at` is when this POST went out. It is the identity of the
+        POST inside the wave: the answers come back in whatever order the
+        platform finishes them, so the wave cannot tell which answer belongs
+        to which POST by the order they arrived.
+
+        INLINE: the lock of the dispatcher is already held by the caller.
+        """
+        if self._wave_inflight == 0:
+            self._wave_generation += 1
+            self._wave_base = self._sim_alive
+            self._wave_finishes = []
+            self._wave_refused = 0
+            self._wave_refusal_sent_at = None
+            self._wave_records = []
+        self._wave_inflight += 1
+        self._wave_records.append([self._wave_generation, sent_at,
+                                   False, None])
+
+    def _wave_post_answered(self, accepted, sent_at):
+        """A POST of the wave has been answered.
+
+        `accepted` says whether the platform took it (True), refused it
+        (False), or the POST failed without an answer (None — the session
+        died, the network broke). A failed POST is NOT a refusal: it says
+        nothing about the occupancy of the platform, so it must not close
+        the wave and it must not stop the run from POSTing again.
+
+        `sent_at` is when THIS POST went out. It is what the answer is
+        matched on: the answers come back in whatever order the platform
+        finishes them, so the wave cannot tell which POST is which by the
+        order the answers arrived. The POST itself knows when it was sent.
+
+        Returns the limit the wave shows, or None when the wave has not
+        settled yet.
+
+        The wave is settled by its REFUSAL: the refusal is the platform
+        saying it is full. The occupancy of the platform at that moment is
+        what the ceiling has to be, and it is read off the wave itself: the
+        simulations the platform ACCEPTED of this wave, plus the base it
+        held when the wave opened, minus the ones that had already finished
+        when it refused.
+
+        The wave settles once EVERY POST of it has answered: a POST that is
+        still in flight may still be accepted, and the count of the taken
+        ones would be short. So the ceiling is learned by the POST that
+        settles the wave.
+        """
+        with self._lock:
+            for record in reversed(self._wave_records):
+                if (record[0] == self._wave_generation
+                        and not record[2] and record[1] == sent_at):
+                    record[2] = True
+                    record[3] = accepted
+                    break
+            else:
+                self._wave_records.append([self._wave_generation, sent_at,
+                                           True, accepted])
+            if accepted is False:
+                self._wave_refused += 1
+                if (self._wave_refusal_sent_at is None
+                        or sent_at < self._wave_refusal_sent_at):
+                    # The refusal is the moment the platform ran out of room.
+                    # The EARLIEST refusal by send time is the frontier: it
+                    # is the one the platform was most likely to have
+                    # processed first, and it is the one that decides how
+                    # many simulations the platform was holding.
+                    self._wave_refusal_sent_at = sent_at
+            self._wave_inflight -= 1
+            if self._wave_inflight < 0:
+                self._wave_inflight = 0
+            if self._wave_refused == 0 or self._wave_inflight > 0:
+                return None
+            # The wave has settled: the platform refused one of its POSTs and
+            # every other one has answered.
+            #
+            # The occupancy of the platform at the refusal: the base it held
+            # when the wave opened, plus the simulations it took of this
+            # wave, minus the ones that had already finished when it
+            # refused.
+            #
+            # The finishes are counted by TIME: the platform decided to
+            # refuse when it received the refused POST, and a simulation
+            # that finished before that POST went out was already gone then.
+            # Counting the finishes the client happened to see first is
+            # wrong — the client learns of the refusal late, and a simulation
+            # may have finished in between.
+            taken = sum(1 for record in self._wave_records
+                        if record[3] is True)
+            ended_before = sum(1 for finished_at in self._wave_finishes
+                               if finished_at < self._wave_refusal_sent_at)
+            limit = max(1, self._wave_base + taken - ended_before)
+            # The wave is over: the run may POST again. What it may not do
+            # is POST more than the ceiling it has just learned — so the
+            # ceiling is lowered HERE, under the same lock that decides
+            # whether the next POST goes out. A slot that woke up a moment
+            # later would otherwise POST against a ceiling the run has not
+            # learned yet, and be refused again.
+            self._wave_refused = 0
+            self._learn_limit(limit)
+            return limit
 
     def _release_post(self):
         """Give the slot of a POST back.
@@ -220,6 +403,13 @@ class SubmitDispatcher:
         with self._lock:
             if self._sim_alive > 0:
                 self._sim_alive -= 1
+            # The simulation that finished is one less on the platform, so
+            # the wave's count of the platform's occupancy drops with it.
+            # The TIME of the finish is what matters: the platform decided to
+            # refuse at the moment it received a POST, and a simulation that
+            # finished before that POST went out was already gone.
+            # Inline: the lock of the dispatcher is already held here.
+            self._wave_finishes.append(time.monotonic())
 
     def pending_count(self):
         """Return the total number of payloads pending (not yet taken by a slot).
@@ -320,9 +510,12 @@ class SubmitDispatcher:
         waits: the payload stays in the queue until one of the running
         simulations is over.
 
-        Returns ("payload", item) for a payload, ("poll", progress_url) for a
-        progress URL, or None when there is no work left or the session is
-        dead.
+        Returns ("payload", item, sent_at) for a payload, ("poll",
+        progress_url, None) for a progress URL, or None when there is no
+        work left or the session is dead. `sent_at` is when the POST of the
+        payload went out: it is the identity of the POST inside the wave of
+        the run, because the answers come back in whatever order the
+        platform finishes them.
         """
         if self.session_dead:
             return None
@@ -333,7 +526,7 @@ class SubmitDispatcher:
                 # polled to the end.
                 if not self.poll_queue:
                     return None
-                job = ("poll", self.poll_queue.popleft())
+                job = ("poll", self.poll_queue.popleft(), None)
                 self._active += 1
                 return job
             # The platform holds a slot for every simulation that is running
@@ -348,17 +541,33 @@ class SubmitDispatcher:
             # when the POST did not start a simulation, and becomes a live
             # simulation when it did.
             at_limit = (self._sim_alive + self._posting) >= self._platform_limit
-            if self.queue_normal and not at_limit:
+            # A refusal is PENDING: the platform has already said it is
+            # full, and the wave that says by how much has not settled yet.
+            # Posting again into a platform that just refused is what turns
+            # ONE refusal into a storm of them: every POST of the wave is
+            # refused, and every refusal costs a requeue of its payload.
+            # So the run waits for the wave to settle first.
+            refusal_pending = self._wave_refused > 0
+            if self.queue_normal and not at_limit and not refusal_pending:
                 job = ("payload", self.queue_normal.popleft())
                 self._posting += 1
+                # The POST of this job joins the WAVE — the group of POSTs
+                # that are in flight at the same time. The wave is what says
+                # how many simulations the platform really holds. The
+                # send time travels with the job: it is what the answer of
+                # the POST is matched on, because the answers come back in
+                # whatever order the platform finishes them.
+                sent_at = time.monotonic()
+                self._wave_open(sent_at)
+                job = ("payload", job[1], sent_at)
             elif self.poll_queue:
-                job = ("poll", self.poll_queue.popleft())
+                job = ("poll", self.poll_queue.popleft(), None)
             elif self.queue_normal:
                 # Every slot of the platform is held by a simulation that is
-                # still running: the payload waits for one of them to be
-                # over. Returning None (instead of the payload) is what
-                # stops the slot from posting a simulation the platform
-                # would refuse with a 429.
+                # still running — or the wave is still settling. The payload
+                # waits for one of them to be over. Returning None (instead
+                # of the payload) is what stops the slot from posting a
+                # simulation the platform would refuse with a 429.
                 return None
             else:
                 return None
@@ -380,7 +589,7 @@ class SubmitDispatcher:
 
     # -- 2. One slot ---------------------------------------------------------
 
-    def _run_slot(self, item):
+    def _run_slot(self, item, sent_at):
         """Run one slot through: POST → poll → measure → PATCH → save.
 
         item = {"payload", "description", "expression", "scope", "source"}.
@@ -396,6 +605,11 @@ class SubmitDispatcher:
         separates the two cases of a dead session: dead before the POST, the
         payload can be simulated again; dead after the POST, the progress URL
         has to be polled again instead of posting a second time.
+
+        `sent_at` is when the POST of this job went out. It is the identity
+        of the POST inside the wave of the run: the answers come back in
+        whatever order the platform finishes them, so the wave can only tell
+        which answer belongs to which POST by the time the POST went out.
         """
         # The moment we POST /simulations — written down so the CSV has the
         # real simulate time, even when the alpha dies later while polling.
@@ -424,6 +638,7 @@ class SubmitDispatcher:
                              f"sim={simulation_id(location)}")
             if self.guard.dead:
                 self.session_dead = True
+                self._wave_post_answered(None, sent_at)
                 self._release_post()
                 self._log({"alpha_id": None, "source": item["source"],
                            "error": self._session_dead_reason("session lost — run stopped")})
@@ -432,6 +647,7 @@ class SubmitDispatcher:
                 # The guard used its re-login and still got a 401: the token
                 # was revoked, which cannot be recovered in this run. Stop.
                 self.session_dead = True
+                self._wave_post_answered(None, sent_at)
                 self._release_post()
                 self._log({"alpha_id": None, "source": item["source"],
                            "error": self._session_dead_reason(
@@ -445,20 +661,29 @@ class SubmitDispatcher:
                 # alpha, it is an alpha that arrived too early. It is
                 # given up only after too many refusals.
                 #
-                # The count is taken BEFORE the slot is given back, because
-                # the count has to include this very POST: it is one of the
-                # concurrent requests the platform saw, and it is the one it
-                # refused. The platform saw `held` requests at once and
-                # refused the last of them, so the platform holds `held - 1`
-                # simulations — that is the ceiling of the run from now on.
+                # The ceiling is learned from the WAVE, not from the client's
+                # own counter: the wave counted the simulations the platform
+                # ACCEPTED while this group of POSTs was in flight, and that
+                # is the number of simulations the platform was holding when
+                # it ran out of room. The client's counter says how many
+                # simulations IT knows about, and the two differ: the client
+                # does not know about a simulation until its POST is
+                # answered, so at the moment of the refusal its count is
+                # short by every POST that is still in flight (measured
+                # 2026-12-06: the gap reached 7 slots on an 8-slot
+                # platform, and the ceiling walked down 8→7→6→5→4→3 over
+                # five refusals for a limit that was 3 all along).
                 #
-                # The count is the number of simulations that are really
-                # running, plus this refused POST: a refused POST starts
-                # nothing, so it holds no slot of the platform, but it IS
-                # one of the concurrent requests the platform refused.
-                held = self.alive_count() + 1
+                # The count is only final once the wave has settled: a POST
+                # that was still in flight when the refusal came may still
+                # be accepted afterwards. So the ceiling is learned by the
+                # POST that settles the wave — which is why the answer of
+                # `_wave_post_answered` may be None here. The wave lowers
+                # the ceiling itself, under the lock that guards the next
+                # POST, so no slot can slip a POST in before the ceiling
+                # has been lowered.
+                self._wave_post_answered(False, sent_at)
                 self._release_post()
-                self._learn_limit(max(1, held - 1))
                 if self._requeue_throttled(item):
                     return
                 reason = (f"POST /simulations bị từ chối vì platform đang đầy "
@@ -470,6 +695,11 @@ class SubmitDispatcher:
                     self.store.save_failure(item, simulated_at, reason)
                 return
             if response.status_code // 100 != 2:
+                # Not a concurrency refusal: a 400 is the platform refusing
+                # the payload, a 500 is the platform being unwell. Neither
+                # says anything about the occupancy, so the wave is NOT
+                # closed and no ceiling is learned from it.
+                self._wave_post_answered(None, sent_at)
                 self._release_post()
                 reason = (f"POST /simulations thất bại với HTTP {response.status_code}: "
                           f"{response.text[:300]}")
@@ -486,6 +716,10 @@ class SubmitDispatcher:
                 # the platform for the rest of the day. Nothing can be done
                 # about it, but the row has to say it: reading the missing
                 # header as a plain failure would hide it.
+                #
+                # The platform DID take the payload, so the wave counts it as
+                # accepted: it holds a slot of the platform.
+                self._wave_post_answered(True, sent_at)
                 self._release_post()
                 reason = ("POST /simulations trả HTTP 2xx nhưng thiếu header Location — "
                           "không xác định được simulation để theo dõi hoặc huỷ.")
@@ -497,6 +731,7 @@ class SubmitDispatcher:
             # one of the slots of the platform until it is finished or
             # cancelled. The reservation of the POST becomes that slot.
             posted = True
+            self._wave_post_answered(True, sent_at)
             self._simulation_started()
             # Written into the registry BEFORE the poll, so that a session
             # that dies during the poll still leaves this progress URL
@@ -678,6 +913,10 @@ class SubmitDispatcher:
             # reservation of the slot of the platform goes back, because
             # nothing was started.
             if not posted:
+                # The POST failed without an answer: the network or the
+                # session. It is not a refusal of the platform, so the wave
+                # stays open.
+                self._wave_post_answered(None, sent_at)
                 self._release_post()
             # The alpha must not disappear: it gets a row of its own, with
             # the reason, so that "one row per alpha" holds even when the
@@ -1548,10 +1787,10 @@ class SubmitDispatcher:
                     return
                 time.sleep(0.05)
                 continue
-            kind, value = job
+            kind, value, sent_at = job
             try:
                 if kind == "payload":
-                    self._run_slot(value)
+                    self._run_slot(value, sent_at)
                 else:
                     self._run_poll(value)
             finally:

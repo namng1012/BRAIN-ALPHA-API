@@ -33,7 +33,7 @@ Hai nguyên nhân, và cả hai đều là lỗi của client:
 
 ### 2.1 Chỗ đặt bộ đếm: trong `_take()`, dưới cùng lock với việc pop
 
-`_take()` chỉ lấy payload khi `holds_count() < self.slots`; nếu đang ở trần thì nó lấy job poll, hoặc trả `None` để slot ngủ 0.05 s rồi thử lại.
+`_take()` chỉ lấy payload khi `holds_count() < self._platform_limit`; nếu đang ở trần thì nó lấy job poll, hoặc trả `None` để slot ngủ 0.05 s rồi thử lại. `_platform_limit` bắt đầu bằng `SUBMIT_SLOTS` (= 8) và chỉ đi xuống (§4.1).
 
 Việc `self._posting += 1` nằm **trong cùng lock** với `self.queue_normal.popleft()`. Nếu không, hai slot cùng thức dậy có thể cùng đọc `holds_count() == 2` rồi cùng POST → 4 slot trong khi giới hạn là 3.
 
@@ -71,9 +71,30 @@ Dòng CSV ghi `outcome=simulation_cancelled` (không phải `measurement_error`)
 `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED` **không phải lỗi của alpha** — platform đang đầy. Nên payload được xếp lại **cuối** hàng đợi (`_requeue_throttled`), chờ platform có chỗ rồi mô phỏng lại.
 
 - Tối đa `SUBMIT_THROTTLE_MAX_REQUEUE` (= 3) lần xếp lại. Lần thứ tư thì payload bị bỏ và dòng của nó được ghi với `outcome=simulation_error` — một platform đầy lâu như vậy sẽ không nhận alpha này nữa, và một payload chờ mãi là một run không bao giờ kết thúc.
-- Chi phí của một lần xếp lại là thời gian chờ bên trong `post_simulation` (2 phút retry), nên 3 lần xếp lại tốn khoảng 6 phút — dài hơn một simulation bình thường, nên platform chỉ "đông" vẫn có cơ hội.
+- Một lần xếp lại **không tốn phí thời gian chờ cố định**: `post_simulation` trả 429 về ngay lập tức (không retry nội bộ), và run giữ trần đã học được nên payload được POST lại ngay khi platform có chỗ.
 
 Số lần xếp lại đi cùng payload (`item["throttle_count"]`), nên lý do của dòng CSV nói được alpha đã bị từ chối mấy lần.
+
+### 4.1 Học trần thật của platform trong MỘT lần từ chối
+
+Khi platform từ chối, run **hạ trần của mình** xuống đúng số simulation mà platform đang giữ — không đi từng bước 8→7→6→5→4→3.
+
+Cơ chế là **wave** (`_wave_open` / `_wave_post_answered` trong `Functions/submit/dispatcher.py`):
+
+1. **Wave** = nhóm các POST đang bay cùng lúc. Mỗi POST có một record riêng: thời điểm gửi, đã trả lời chưa, platform có nhận không.
+2. Khi platform **từ chối** một POST, wave đó bị đánh dấu. Run **không POST thêm** cho tới khi wave lắng xuống (`refusal_pending` trong `_take`) — hỏi một platform vừa báo "đầy" là cách biến một lần từ chối thành cơn bão từ chối.
+3. Wave lắng xuống khi **mọi** POST của nó đã trả lời. Lúc đó trần = `base` (số slot run đang giữ lúc wave mở) + **số POST platform đã NHẬN** của wave này − **số simulation đã xong trước lúc platform từ chối**.
+
+Vì sao đếm **số POST được nhận** mà không đếm "số slot run giữ lúc gửi POST bị từ chối":
+
+- Run gửi cả loạt POST **trước khi nghe được bất kỳ câu trả lời nào**. Platform xử lý theo thứ tự của nó, nên POST mà platform từ chối **không phải** cái cuối run gửi, cũng không phải cái đầu (đo 2026-12-06 trên fake platform: run gửi 8 POST, platform nhận 3 và từ chối 5, lần từ chối run nghe được **đầu tiên** là POST thứ ba).
+- Vì vậy đọc "số slot run đang giữ" từ lần từ chối đầu tiên cho ra 3 — đúng — nhưng từ lần từ chối **cuối cùng** thì ra 8. Số **được nhận** không phụ thuộc thứ tự trả lời.
+
+Đây cũng là lý do retry 429 bên trong `post_simulation` bị gỡ bỏ: nó làm run chỉ học trần **2 phút sau**, lúc đó các simulation đang giữ platform đã xong và con số đã cũ.
+
+### 4.2 Trần chỉ đi xuống, và sống trong RAM
+
+`_learn_limit` chỉ ghi đè khi con số mới **thấp hơn** trần hiện tại. Trần sống trong RAM của process: run mới bắt đầu lại từ `SUBMIT_SLOTS` (= 8), vì platform có thể đã có chỗ trống.
 
 ## 5. Test
 
@@ -82,6 +103,14 @@ Số lần xếp lại đi cùng payload (`item["throttle_count"]`), nên lý do
 1. Run không POST khi bộ đếm đang ở trần; bộ đếm về 0 khi run xong.
 2. Simulation bị timeout bị DELETE, dòng là `simulation_cancelled`, slot trả lại.
 3. Payload bị 429 được xếp lại hàng đợi và cuối cùng bị bỏ với đúng số lần.
+
+`tests/test_adaptive_concurrency_limit.py` (5 test) ghim phần học trần:
+
+1. Run bắt đầu ở `SUBMIT_SLOTS` (= 8).
+2. Một lần từ chối hạ trần xuống dưới 8, không alpha nào bị mất.
+3. **Một** lần từ chối là đủ để học đúng trần (3, không phải 3 bước từ 8 xuống).
+4. Sau khi học, run không vượt trần nữa.
+5. Một alpha bị từ chối liên tục quá `SUBMIT_THROTTLE_MAX_REQUEUE` thì bị bỏ.
 
 Thêm: `tests/test_submit_smoke.py::test_poll_timeout` (DELETE + `simulation_cancelled`) và `tests/test_submit_smoke.py::test_session_401_then_dead` (simulation bị bỏ rơi khi session chết).
 

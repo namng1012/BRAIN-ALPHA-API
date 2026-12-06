@@ -92,7 +92,13 @@ class MockBrain:
         self.plan = dict(plan or {})
         self.requests = []
         self.events = []         # what the platform "experienced" (Timeout, ...)
-        self._lock = threading.Lock()
+        # A RE-ENTRANT lock: the handler checks the concurrency limit and
+        # creates the simulation under ONE acquisition of it. With a plain
+        # lock the check and the creation would be two steps, and two
+        # threads could both pass the check and both create a simulation —
+        # so the fake platform would hold MORE simulations than its own
+        # limit, and every measurement of the 429 behaviour would be wrong.
+        self._lock = threading.RLock()
         self._counter = 0
         self._simulations = {}   # simulation id -> alpha id
         self._sim_order = []     # the simulation ids, in the order they were posted
@@ -649,10 +655,25 @@ def _make_handler(mock):
             # simulation that is running holds its slot until it is polled
             # to COMPLETE, so a limit of 3 means the fourth POST is refused
             # while the first three are still on their way.
+            #
+            # The check of the limit and the creation of the simulation are
+            # ONE step, under ONE acquisition of the lock: two threads that
+            # arrive together must not both pass the check, or the fake
+            # platform would hold more simulations than its own limit, and
+            # the 429 it produced would not be the 429 of the real one.
             limit = mock.plan.get("concurrency_limit")
-            if limit is not None and mock.alive_count() >= int(limit):
-                mock.log_event("Throttled", alive=mock.alive_count(),
-                               limit=int(limit))
+            with mock._lock:
+                alive = mock.alive_count()
+                if limit is not None and alive >= int(limit):
+                    mock.log_event("Throttled", alive=alive, limit=int(limit))
+                    throttled = True
+                else:
+                    throttled = False
+                    alpha_id = mock.new_alpha(payload)
+                    sim_id = mock.next_id("sim")
+                    mock._simulations[sim_id] = alpha_id
+                    mock._sim_posted_at[sim_id] = time.monotonic()
+            if throttled:
                 self._send(429, {"detail": "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"})
                 return
             if mode == "session_401_always":
@@ -662,10 +683,6 @@ def _make_handler(mock):
                 if mock.count("POST", "/simulations") == 1:
                     self._send(401, {"detail": "session expired"})
                     return
-            alpha_id = mock.new_alpha(payload)
-            sim_id = mock.next_id("sim")
-            mock._simulations[sim_id] = alpha_id
-            mock._sim_posted_at[sim_id] = time.monotonic()
             mock._post_simulation_index(sim_id)
             self._send(201, {"progress": "simulation started"},
                        headers={"Location": f"{mock.base_url}/simulations/{sim_id}"})

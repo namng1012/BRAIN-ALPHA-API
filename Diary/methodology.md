@@ -5879,3 +5879,28 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 8 - phát hiện "bảng trọng số xếp hạng theo ngưỡng chứ không theo chất lượng dữ liệu" là một lỗi thiết kế có thể phá kết quả của mọi run `theme`; reviewer sẽ hỏi ngay.
 
 **Tags:** multi vs single simulation, weight-cache, evolve-ledger, exploit-mode, selection-bias
+
+## 2026-12-06T11:41:54Z | methodology | score: 9
+
+**Decision:** Trần concurrency của run được **học trong MỘT lần 429**, xuống thẳng số simulation mà platform thật sự giữ — không đi từng bước 8→7→6→5→4→3. 429 trả về cho dispatcher **ngay lập tức** (không retry nội bộ nữa), và trần được đọc từ **wave** (nhóm các POST đang bay cùng lúc) chứ không từ bộ đếm `_sim_alive` của client.
+
+**Alternatives considered:**
+- Retry 429 bên trong `post_simulation` (2 lần, cách nhau 60 s) — rejected: dispatcher chỉ biết 429 sau ~120 s, lúc đó các simulation đang giữ platform đã xong nên con số học được đã cũ; đồng thời mỗi alpha bị từ chối mất 2 phút chờ.
+- Hạ trần theo "số slot client đang giữ lúc gửi POST bị từ chối" — rejected: run gửi cả loạt POST **trước khi nghe bất kỳ câu trả lời nào**, platform xử lý theo thứ tự của nó ⇒ POST bị từ chối không phải cái cuối run gửi. Đo 2026-12-06 trên fake platform: run gửi 8 POST, platform nhận 3 và từ chối 5; lần từ chối nghe được **đầu tiên** là POST thứ ba (đọc 3 — đúng), lần **cuối** là POST thứ tám (đọc 8 — sai).
+- Đếm số POST **platform đã nhận** trong wave — **chọn**: không phụ thuộc thứ tự trả lời, nên ổn định tuyệt đối.
+
+**Rationale:**
+1. **Wave = nguồn sự thật.** Trong lúc wave đang bay, số simulation platform **nhận** được là hằng số — không đổi theo thời gian như bộ đếm `_sim_alive` của client (bộ đếm đó giảm mỗi khi một simulation xong). Một trần học từ một bộ đếm đang chạy là một trần **đi xuống một bước mỗi lần từ chối**.
+2. **Công thức:** `limit = base + taken − ended_before`, trong đó `base` = số slot run giữ lúc wave mở (chính xác: mọi POST của wave trước đã trả lời hết), `taken` = số POST platform **nhận** của wave, `ended_before` = số simulation đã xong **trước** thời điểm run gửi POST bị từ chối (đếm theo **thời gian**, không theo thứ tự client nhìn thấy).
+3. **Chặn POST khi còn refusal pending.** Giữa lúc wave chưa lắng xuống, run **không POST thêm** (`refusal_pending` trong `_take`) — hỏi một platform vừa báo "đầy" là cách biến **một** lần từ chối thành **cơn bão** từ chối (mỗi lần từ chối lại tốn một lần xếp lại hàng đợi cho một alpha).
+4. **Số POST được nhận là thứ không phụ thuộc thứ tự trả lời.** Đây là điều làm cho trần học được **tất định**: 20/20 lần chạy `tests/test_adaptive_concurrency_limit.py` đều pass, trước đó có lúc fail do việc ghép bản ghi theo thứ tự trả lời.
+5. **Trần chỉ đi xuống, sống trong RAM.** Run mới bắt đầu lại từ `SUBMIT_SLOTS` (= 8), vì platform có thể đã có chỗ trống.
+
+**Impact on reported results:**
+- **Thay đổi trực tiếp** số 429 và thời gian của run. Run `regular` 20 alpha ngày 2026-12-06 (đo trước khi sửa): 38 alpha xử lý, **18 lần 429**, **1080 s** chờ tổng cộng. Sau khi sửa: 429 trả về ngay, trần học trong một lần ⇒ không còn chuỗi 8→7→6→5→4→3.
+- **Không** đổi thuật toán sinh alpha, ngưỡng, protocol đánh giá, hay seed ⇒ **không** đổi số đo được của alpha nào.
+- Rủi ro còn lại: trần học từ **số POST platform nhận** trong một wave chỉ đúng nếu wave đó **chứa đủ** POST để vượt trần. Nếu trần thật ≥ 8 thì run **không bao giờ** gặp 429 và không học được gì — hành vi đúng, nhưng nghĩa là "không có 429" không chứng minh "trần = 8".
+
+**Sentiment:** 9 - chạm trực tiếp vào một con số đã báo cáo (18 lần 429, 1080 s chờ), và sửa một lỗi đo làm số liệu báo ra sai (trần học từ bộ đếm đang chạy). Reviewer sẽ hỏi "tại sao không suy ra trần từ con số bị từ chối?" — câu trả lời nằm ở tính không-xác-định của thứ tự trả lời.
+
+**Tags:** concurrency-limit, 429-throttling, wave-estimator, submit-dispatcher

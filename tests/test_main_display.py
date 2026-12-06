@@ -229,7 +229,6 @@ def test_generated_alpha_online_announces_the_payload():
 
 class FakeApi:
     sim_429_count = 1
-    sim_429_wait_total = 7
 
 
 class FakeDispatcher:

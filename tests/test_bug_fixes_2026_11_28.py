@@ -8,8 +8,9 @@ run.
 
 The fixes under test:
 1. A 4xx that is not 429 is permanent: it is not retried.
-2. The 429 of the last attempt does not sleep for a retry that never
-   comes.
+2. A 429 is NOT retried inside the POST: the refusal goes back to the
+   caller at once, so the ceiling of the run is learned from the occupancy
+   of the platform at the moment it refused — and not two minutes later.
 3. A poll of one simulation is bounded by a timeout.
 4. The summary of a run counts the alphas of THAT run.
 """
@@ -62,15 +63,25 @@ def test_a_server_error_is_still_retried(mock_brain, dispatcher, results_dir):
     assert mock_brain.count("POST", "/simulations") == const.SUBMIT_RETRY_ATTEMPTS + 1
 
 
-# -- 2. The last 429 does not sleep ------------------------------------------
+# -- 2. The 429 is not retried inside the POST -------------------------------
 
-def test_the_last_429_does_not_wait_for_a_retry_that_never_comes(
-        mock_brain, monkeypatch):
-    """The 429 of the LAST attempt is returned without the wait.
+def test_a_refusal_is_given_back_at_once(mock_brain, monkeypatch):
+    """A 429 is not retried inside the POST: it goes back to the caller.
 
-    The wait exists so the next attempt has a chance. On the last attempt
-    there is no next attempt, so the wait buys nothing but a minute of
-    the run's life per throttled alpha.
+    The refusal of the platform is the answer to the question "how many
+    simulations is the platform holding" — but only at the moment it
+    happened. The retry that used to sit here waited 60 s and POSTed again
+    into a platform that had just said it was full, twice, before giving
+    the refusal back. Two minutes later the simulations that had been
+    holding the platform had often finished, so the occupancy the caller
+    learned from was no longer the occupancy the platform had.
+
+    That is what made the ceiling of the run walk down one step per
+    refusal (measured 2026-12-06: 8 → 7 → 6 → 5 → 4 → 3 for a platform
+    that held 3).
+
+    So the refusal is given back at once: one POST, one refusal, and the
+    caller lowers the ceiling while the number is still true.
     """
     slept = []
     monkeypatch.setattr("Functions.submit.brain_api.time.sleep", slept.append)
@@ -84,10 +95,12 @@ def test_the_last_429_does_not_wait_for_a_retry_that_never_comes(
                                     "regular": {"code": "add(a, b)"}})
 
     assert response.status_code == 429
-    assert mock_brain.count("POST", "/simulations") == const.SUBMIT_RETRY_ATTEMPTS + 1
-    # The waits of the attempts that DO have a next one, and not the last.
-    assert slept == [const.SUBMIT_429_WAIT_SECONDS] * const.SUBMIT_RETRY_ATTEMPTS
-    assert api.sim_429_count == const.SUBMIT_RETRY_ATTEMPTS + 1
+    # ONE POST: the platform was asked once and said no once.
+    assert mock_brain.count("POST", "/simulations") == 1
+    # No wait: the run has other work to do, and the refusal is not going
+    # to change by waiting.
+    assert slept == []
+    assert api.sim_429_count == 1
 
 
 # -- 3. A poll of one simulation is bounded ---------------------------------
@@ -140,7 +153,6 @@ def test_the_summary_skips_the_alphas_of_an_earlier_run(tmp_path, monkeypatch,
     class FakeDispatcher:
         class api:
             sim_429_count = 0
-            sim_429_wait_total = 0
 
     class FakeGuard:
         refresh_count = 0
@@ -173,7 +185,6 @@ def test_the_summary_counts_the_alphas_of_this_run(tmp_path, monkeypatch,
     class FakeDispatcher:
         class api:
             sim_429_count = 0
-            sim_429_wait_total = 0
 
     class FakeGuard:
         refresh_count = 0

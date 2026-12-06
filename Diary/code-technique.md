@@ -4177,3 +4177,20 @@ Một hệ quả thứ hai phát sinh từ cách softmax xử lý candidate **ch
 **Reusable in:** mọi cặp "hằng số + ngoại lệ theo mode"; mọi khi một tham số phải trở thành hàm của mode mà vẫn giữ hằng số cũ nguyên vẹn cho mode còn lại.
 
 **Sentiment:** 7 - reviewer sẽ hỏi "vì sao không set `UNIFORM_ARM_PROBABILITY = 0.0` cho mode theme?" và câu trả lời là hằng số đó phục vụ **hai** mode thu thập cùng lúc; đổi nó sẽ phá cả hai.
+
+## 2026-12-06T11:41:58Z | code-technique | score: 8
+
+**Where:** `Functions/submit/dispatcher.py` — `_wave_open` / `_wave_post_answered` (khoảng dòng 260–370)
+
+**Pattern:** **Wave estimator** — suy ra một ngưỡng của server từ *nhóm request đang bay cùng lúc*, bằng cách đếm **số request server đã nhận**, chứ không phải số request server đã **trả lời trước**.
+
+**Why:** Khi N request được gửi đồng loạt, câu trả lời về **không theo thứ tự gửi**. Nên "request bị từ chối" không phải cái cuối cùng client gửi, và cũng không phải cái client nghe thấy đầu tiên. Đếm *câu trả lời đã đến* lúc bị từ chối ⇒ kết quả phụ thuộc thứ tự ⇒ **flaky**. Đếm *số request server đã nhận* trong wave ⇒ kết quả **không phụ thuộc thứ tự** ⇒ tất định.
+
+Ba mảnh ghép:
+1. Mỗi request mang **record riêng** của nó (`[generation, sent_at, answered?, accepted?]`) — record được khớp bằng `sent_at` (mốc thời gian **gửi**), không phải bằng thứ tự câu trả lời.
+2. `sent_at` được mang **theo job** từ lúc pop khỏi hàng đợi tới lúc POST, vì có độ trễ giữa "pop" và "gửi socket" ⇒ `sent_at` phải đo ở đúng chỗ gửi.
+3. Ngưỡng chỉ được **chốt** khi wave **lắng xuống** (mọi request đã trả lời), vì một request còn bay có thể vẫn được nhận ⇒ đếm thiếu.
+
+**Reusable in:** bất kỳ chỗ nào client phải suy ra giới hạn của server từ tín hiệu từ chối — rate limit, connection pool, số worker, quota.
+
+**Sentiment:** 8 - reviewer sẽ hỏi "tại sao không đếm số slot client đang giữ?"; câu trả lời nằm ở tính không-xác-định của thứ tự trả lời, và đó là điều khó thấy trong diff.

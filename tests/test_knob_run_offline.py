@@ -241,7 +241,7 @@ def _run_offline(monkeypatch, tmp_path, overrides):
     monkeypatch.setattr(main, "SubmitDispatcher", lambda *a, **k: type(
         "D", (), {
             "quota": type("Q", (), {"daily": 4, "used": lambda s: 0, "remaining": lambda s: 4})(),
-            "api": type("A", (), {"sim_429_count": 0, "sim_429_wait_total": 0})(),
+            "api": type("A", (), {"sim_429_count": 0})(),
             "session_dead": False,
             "pbar": None,
             "pending_count": lambda s: 0,

@@ -217,9 +217,10 @@ def test_the_dispatcher_keeps_polling_the_simulations_that_are_running():
     dispatcher.begin_drain()
 
     # The payload that was never posted is gone, the poll that was
-    # already on its way is not.
+    # already on its way is not. The job carries the time the POST went
+    # out — None for a poll, which does not POST anything.
     assert dispatcher.pending_count() == 0
-    assert dispatcher._take() == ("poll", "http://platform.test/simulations/1")
+    assert dispatcher._take() == ("poll", "http://platform.test/simulations/1", None)
 
 
 def test_the_stop_handler_stops_the_run_the_graceful_way():

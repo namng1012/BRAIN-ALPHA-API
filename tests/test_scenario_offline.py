@@ -432,7 +432,6 @@ def test_a_run_against_the_fake_platform_produces_alphas(
     monkeypatch.setattr(const, "MEASURED_LOG_PATH", tmp_path / "measured_alphas.jsonl")
     monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", tmp_path / "measured_trace.log")
     monkeypatch.setattr(const, "SUBMIT_RETRY_WAIT_SECONDS", 0)
-    monkeypatch.setattr(const, "SUBMIT_429_WAIT_SECONDS", 0)
     monkeypatch.setenv("BRAIN_API_URL", fake_platform.base_url)
     fake_platform.plan = {"simulate": "ok", "sharpe": 1.8}
 
