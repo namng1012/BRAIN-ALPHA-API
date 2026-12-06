@@ -4,7 +4,7 @@
 **Mục tiêu:** Phân tích toàn bộ dự án Python, tìm lỗi tiềm tàng, kiểm tra logic, bảo mật, chất lượng kiểm thử và thiết lập bộ nhớ Knowledge Graph riêng cho từng dự án; bổ sung nghiên cứu Computer Science, AI, toán học và Agent Skills.  
 **Cập nhật:** 06/12/2026.
 
-> Fast-anything và Shrink-anything là công cụ tối ưu hiệu năng và rút gọn codebase, không thuộc quy trình điều tra lỗi bên dưới. Hướng dẫn cài đặt của chúng được giữ ở phụ lục (Fast-anything) và Bước 18 (Shrink-anything) để tham khảo. Không cần tạo các project demo hoặc thư mục thử nghiệm trong quá trình cài đặt.
+> Fast-anything, Shrink-anything và rust-anything là công cụ tối ưu hiệu năng, rút gọn codebase và chuyển đổi ngôn ngữ, không thuộc quy trình điều tra lỗi bên dưới. Hướng dẫn cài đặt của chúng được giữ ở phụ lục (Fast-anything), Bước 18 (Shrink-anything) và Bước 19 (rust-anything) để tham khảo. Không cần tạo các project demo hoặc thư mục thử nghiệm trong quá trình cài đặt.
 
 ## Bước 1. Hiểu cách tổ chức công cụ
 
@@ -24,6 +24,7 @@
 | deptry | Kiểm tra dependencies | UV project (tùy chọn) |
 | Fast-anything | Tối ưu hiệu năng | Global MCP (ngoài phạm vi audit) |
 | Shrink-anything | Rút gọn codebase, kiểm chứng bằng test | Global MCP (ngoài phạm vi audit) |
+| rust-anything | Viết lại app bằng Rust, chứng minh hành vi giống nhau | Global MCP (ngoài phạm vi audit) |
 | Google Stitch | Thiết kế UI bằng AI | Global Remote MCP |
 | alphaXiv | Tìm và đọc paper AI | Global Remote MCP |
 | Scholar MCP | Literature review, citation graph | Global MCP |
@@ -344,7 +345,7 @@ Perform a comprehensive bug investigation of the entire main Python project.
 
 Use actual MCP calls from Analyzer, Python-checkup and Semgrep. If MemoryGraph is available, retrieve relevant project memories in read-only mode; do not write to the memory database during this audit. Use Origin only for read-only repository investigation if available. Combine with BugHunt, CrossHair, Hypothesis, Pytest, Pytest-cov, Mutmut and deptry (if installed).
 
-Do NOT use Fast-anything or Shrink-anything. Completely exclude Reference-System/ and all its descendants from every scan, file read, index, test, coverage calculation and temporary copy. Exclude virtual environments, caches and generated artifacts from source analysis.
+Do NOT use Fast-anything, Shrink-anything or rust-anything. Completely exclude Reference-System/ and all its descendants from every scan, file read, index, test, coverage calculation and temporary copy. Exclude virtual environments, caches and generated artifacts from source analysis.
 
 The original project must remain unchanged. Do not add, delete, move, modify or overwrite any project files, tests, configuration, dependencies, lockfiles or Git history. Do not fix, refactor or optimize anything. Record original state before and after the audit without traversing Reference-System/. Run tests and mutation testing only in an isolated external copy, without access to production services or secrets. Temporary tests are permitted only there. Do not install or upgrade dependencies during the audit. If safe isolation is impossible, skip the relevant operation and disclose why.
 
@@ -1129,7 +1130,225 @@ shrink-anything go --agent claude -- uv run --locked --no-sync pytest
 - `shrink_weigh` cần thư mục build; project không có build output thì bỏ qua bước này.
 - `shrink-anything` là công cụ **rút gọn**, khác `fast-anything` (tối ưu hiệu năng). Cả hai đều nằm ngoài quy trình audit chỉ đọc của Bước 9–10.
 
-## Bước 19. Kiểm tra cấu hình tổng hợp và workflow nghiên cứu
+## Bước 19. rust-anything MCP — Viết lại app bằng Rust và chứng minh hành vi giống nhau
+
+**Phạm vi:** Global MCP. Server stdio cục bộ, cài bằng npm hoặc cargo, không cần API key.
+
+Repository: <https://github.com/erkamyaman/rust-anything>  
+Website: <https://rustanything.ai/>  
+Tài liệu cài đặt: <https://rustanything.ai/docs/introduction/install>  
+Cấu hình agent: <https://rustanything.ai/docs/introduction/agents>  
+Danh sách MCP tool: <https://rustanything.ai/docs/reference/mcp-tools>
+
+rust-anything **không dịch code tự động**. Nó *ghi lại* (record) hành vi của code gốc, sinh khung crate Rust và wrapper, rồi *phát lại* (replay) từng case đã ghi lên bản Rust. Agent — hoặc chính bạn — viết `src/port.rs`. Chỉ khi `gate` pass thì port mới được coi là xong.
+
+Vòng lặp chuẩn cho **một unit**:
+
+```text
+profile ──> analyze ──> bridge ──> record ──> port.rs ──> build ──> diff ──> shadow ──> gate
+  đo chỗ     lập kế     khung crate  ghi hành vi   bạn viết   biên dịch   so khớp   chạy song   xong khi
+  nào nặng   hoạch động  + wrapper    của gốc        Rust                              song      gate pass
+```
+
+### Bước 19.1. Yêu cầu môi trường
+
+Bản npm đóng gói sẵn binary, nên **không cần Rust toolchain** để dùng. Chỉ cần Rust khi bạn muốn build từ mã nguồn, cài bằng cargo, hoặc làm việc với bridge wasm.
+
+| Thành phần | Cần cho | Kiểm tra |
+|---|---|---|
+| Node.js + npm | cài đặt qua npm, và chạy workload Node | `node --version`, `npm --version` |
+| Rust + Cargo | cài đặt qua cargo, build từ mã nguồn, target wasm | `rustc --version`, `cargo --version` |
+| Rust runtime của **ngôn ngữ gốc** | `record`/`diff`/`bench` chạy code gốc trong runtime của chính nó | xem bảng bên dưới |
+
+Cài Rust toolchain (nếu chưa có): <https://rustup.rs/>
+
+```bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Runtime cần cho từng ngôn ngữ gốc:
+
+| Ngôn ngữ gốc | Runtime tối thiểu |
+|---|---|
+| TypeScript / JavaScript | Node 22.6+ |
+| Python, C (ctypes) | Python 3.9+; C cần thêm C compiler |
+| Go | Go 1.22+ |
+| Ruby | Ruby 3+ (magnus không build trên bản cũ hơn) |
+| Java | JDK 17+ (`javac` và `java`) |
+| Kotlin | `kotlinc` |
+| PHP | PHP 8+ kèm extension FFI (`ext-ffi`) |
+| C# | .NET SDK (`dotnet`) |
+| PowerShell | PowerShell 7.4+ (`pwsh`) |
+| Swift | Swift 5.9+ (`swiftc`) |
+
+Bridge wasm cần thêm:
+
+```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version <phiên bản wasm-bindgen của crate> --locked
+```
+
+`build` sẽ in ra đúng phiên bản `wasm-bindgen-cli` cần dùng.
+
+### Bước 19.2. Cài đặt trên Ubuntu
+
+**Cách A — npm (khuyến nghị, không cần Rust toolchain):**
+
+```bash
+npm install -g rust-anything@latest
+rust-anything --version
+command -v rust-anything
+```
+
+**Cách B — cargo (build từ mã nguồn, cần Rust toolchain):**
+
+```bash
+cargo install rust-anything
+rust-anything --version
+command -v rust-anything
+```
+
+**Cách C — gói `.deb` của release (không cần cargo/npm):**
+
+Mỗi release trên GitHub có file `.deb` cho x86_64 (`amd64`) và arm64. Tải đúng bản cho máy rồi cài:
+
+```bash
+sudo apt install ./rust-anything_*_amd64.deb   # hoặc ./rust-anything_*_arm64.deb
+```
+
+Chưa có kho apt, nên `apt upgrade` **không** cập nhật bản này; phải tải `.deb` của release mới và cài lại theo cách trên.
+
+**Cách D — Homebrew (nếu dùng trên Linux):**
+
+```bash
+brew install erkamyaman/tap/rust-anything
+```
+
+### Bước 19.3. Đăng ký MCP server vào Cursor
+
+```bash
+rust-anything setup
+```
+
+`setup` tự thêm MCP server vào các agent mà nó tìm thấy (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) và cài workflow skill ở nơi agent đọc skill. Với **Cursor** nó ghi vào `~/.cursor/mcp.json`. Lệnh giữ nguyên các mục khác, chạy lại được, và `--remove` gỡ đúng các mục của rust-anything.
+
+Trước khi sửa một file đã tồn tại, `setup` lưu một bản sao cạnh nó (`.rust-anything.bak`); bản sao này **không** bị `--remove` xoá.
+
+Đăng ký bằng tay (nếu không dùng `setup`), thêm vào `mcpServers` của `~/.cursor/mcp.json`:
+
+```json
+"rust-anything": {
+  "command": "rust-anything",
+  "args": ["mcp"]
+}
+```
+
+Hoặc dùng đường dẫn tuyệt đối nếu Cursor không tìm thấy executable trong PATH:
+
+```json
+"rust-anything": {
+  "command": "/home/YOUR_USER/.local/bin/rust-anything",
+  "args": ["mcp"]
+}
+```
+
+Thay đường dẫn bằng kết quả `command -v rust-anything`. Kiểm tra JSON rồi Reload Window:
+
+```bash
+python3 -m json.tool ~/.cursor/mcp.json
+python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
+```
+
+### Bước 19.4. Kiểm tra cài đặt
+
+```bash
+rust-anything --version
+rust-anything doctor
+```
+
+`doctor` kiểm tra các runtime của ngôn ngữ, cấu hình agent và MCP server, in ra **lệnh sửa** cho từng vấn đề, và **exit 1** nếu thiếu thứ bắt buộc. Dùng `--json` để lấy cùng kết luận ở dạng máy đọc được:
+
+```bash
+rust-anything doctor --json
+```
+
+Trên máy người dùng, `doctor` báo `ok` cho `cargo` 1.100.1, `node` v24.22.1, `python3` 3.14.10, `cc` 13.3.0 và `java` 21.0.13.1; các runtime còn lại (`go`, `ruby`, `javac`, `kotlinc`, `php`, `dotnet`, `pwsh`, `swiftc`, wasm, Android NDK) bị báo `missing` và đánh dấu **optional** — thiếu chúng chỉ bỏ qua phần test tương ứng, không làm hỏng port.
+
+Sau khi cấu hình, mở Cursor → Settings → Tools & MCP và xác nhận server `rust-anything` có dấu xanh.
+
+### Bước 19.5. Khả năng (tools)
+
+Server có **31 tool stdio** (đã đối chiếu với server đang chạy trên máy người dùng ngày 06/12/2026: rust-anything 5.1.1):
+
+| Nhóm | Tools | Việc |
+|---|---|---|
+| Lập kế hoạch | `analyze` | Vẽ bản đồ repository: unit, thứ tự port (wave), rủi ro kèm `file:line`, bridge cho từng unit, dependency nào hợp crate nào, `start_here` |
+| Đo hiệu năng | `profile` | Chạy workload thật dưới profiler của ngôn ngữ, xếp hạng hàm nóng theo thời gian bao hàm |
+| Khung port | `bridge`, `refresh` | Sinh crate Rust + wrapper (napi-rs, wasm-bindgen, PyO3); `refresh` sinh lại bindings sau khi đổi chữ ký trong `port.rs` |
+| Ghi lại | `record` | Chạy code gốc trên input biên (non-ASCII, emoji, -0, NaN…) và lưu kết quả thành `cases.jsonl` |
+| Kiểm chứng | `build`, `diff`, `bench`, `fuzz`, `shadow`, `gate` | Build crate; phát lại case và liệt kê chỗ lệch; đo tốc độ; differential test bằng seed mới; chạy song song gốc–Rust; **cổng định nghĩa "xong"** |
+| Bật/tắt | `enable`, `disable` | Bật unit trên code gốc (một khối đánh dấu trong file nguồn); `disable` gỡ đúng các dòng đó, file về byte-for-byte |
+| Báo cáo | `report`, `log`, `map`, `rules` | Viết `REPORT.md` + `card.svg`; nhật ký audit `rust/audit.jsonl`; bản đồ port; các quy tắc hành vi phải giữ |
+| Cả app | `app_record`, `app_replay`, `app_front_door`, `app_wire`, `app_lift`, `app_drift` | Ghi/replay hành vi cả CLI hoặc server; dựng cửa Rust; nối unit vào app; nâng thành app Rust thuần; phát hiện trôi |
+| Nghĩa vụ | `obligations`, `obligations_check`, `obligations_fallbacks` | Đọc từ nguồn gốc những gì app cung cấp (export, lệnh, route, biến môi trường) và chỗ cố ý hỏng; phần nào chưa được case nào kiểm chứng |
+| App mới | `new`, `spec_check` | Tạo app Rust mới theo spec trước; `spec_check` là phán quyết duy nhất |
+| Vòng lặp | `go` | Chuỗi hot-path trong một lệnh: profile → bridge → record → port → build → diff → gate → bật |
+| Tự kiểm | `selftest` | Kiểm tra chính bộ kiểm: cài sẵn port sai, xem `diff`/`gate` có chặn được không |
+
+Server còn cung cấp hai prompt, `port_unit` và `port_whole_app`, dựng từ workflow skill.
+
+### Bước 19.6. Kiểm thử (chỉ đọc)
+
+```text
+Use the rust-anything MCP. Call analyze on this repository with no changes, and report the units it found, the port order, the risks with their file:line, and start_here. Then call map and report the current port map. Do not run bridge, record, build, enable, go or app_lift.
+```
+
+`analyze` không ghi vào mã nguồn — nó chỉ lập kế hoạch.
+
+### Bước 19.7. Hướng dẫn sử dụng và giới hạn
+
+**Phải được cho phép trước khi migrate code.** Skill chính thức của rust-anything yêu cầu Agent làm đúng thứ tự: *profile → lập kế hoạch → **dừng lại chờ duyệt** → port từng unit → chứng minh → ship sau shadow → chỉ coi là xong khi `gate` pass*. Khi `gate` pass, skill yêu cầu Agent **báo cáo rồi dừng**, chờ đồng ý trước unit tiếp theo. Trong quy trình này hãy giữ nguyên điều đó: không tự ý chạy `go`, `enable`, `app_lift` hay `app_wire` mà không có yêu cầu rõ ràng của bạn.
+
+**Phân loại rủi ro theo tool** (theo tài liệu chính thức, mỗi tool ghi rõ nó có thể chạm vào gì):
+
+| Tool | Mức chạm |
+|---|---|
+| `analyze`, `profile`, `map`, `log`, `rules`, `obligations*` | Chỉ đọc |
+| `record`, `diff`, `bench`, `fuzz`, `shadow`, `gate`, `selftest` | **Chạy code gốc hoặc lệnh của bạn** — có side effect ngoài đĩa |
+| `bridge`, `refresh`, `build`, `package`, `report` | Ghi file trong thư mục crate `rust/` |
+| `enable`, `disable`, `go`, `app_lift` | **Ghi đè file nguồn gốc** (chèn/xoá khối đánh dấu trong file code gốc) |
+
+- **`enable` chèn code vào file nguồn gốc.** Đây là thay đổi lớn nhất: file nguồn của project bị sửa. `disable` gỡ lại đúng những dòng đó, để file về byte-for-byte — nhưng chỉ trong phạm vi các lần `enable` của rust-anything, và **không** hoàn tác được việc bạn tự sửa file.
+- **`go` và `app_lift` chạy code gốc và ghi đè file.** `go` còn chạy một agent khác (`claude`, `codex`, hoặc lệnh đọc prompt từ stdin) để viết port — cần đồng ý rõ ràng trước khi chạy.
+- **`record` chạy code gốc của bạn.** Nó sinh input biên và chạy chúng; code gốc có thể ghi file, gọi network hay chạm dữ liệu thật. Dùng `sandbox` để chạy trong sandbox (bubblewrap trên Linux — tool thiếu thì `record` **fail** chứ không chạy không sandbox), và dùng `test_command` để ghi lại chính các lệnh test của bạn.
+- **Không dịch code tự động.** Agent viết `src/port.rs`; `diff` và `gate` mới quyết định port đúng hay sai. Đừng coi "biên dịch được" là "xong".
+- **`gate` là phán quyết duy nhất.** Nó kiểm tra `cargo fmt`, `clippy -D warnings`, `cargo test`, audit `unsafe` (chỉ còn `unsafe` kèm comment `SAFETY`), không còn hàm `todo!`/`unimplemented!`, hành vi khớp mọi case đã ghi, input held-out khớp, port không hard-code giá trị đã ghi, không chạy lại code gốc và không đọc file recording. Không đạt thì `isError` và `verdict: "fail"`.
+- **`enable` có thể bị từ chối** nếu case đã ghi lệch, recording cũ/bị sửa/rỗng, hoặc port chạy lại code gốc. `force` vượt qua các cấm đó — và ghi rõ vào `notes` cùng nhật ký audit. **Đừng dùng `force` để né kiểm chứng.**
+- **Các cờ `accept_*` của `gate` làm lỏng bớt kiểm chứng.** `accept_known_diffs` cho phép case lệch, `accept_smaller_recording` cho phép recording ít case hơn, `accept_dropped` cho phép bỏ qua input không ghi được. Mỗi cái phải được xem xét và nêu rõ với bạn, không bật "cho có".
+- **`float_tolerance` và `ignore_key_order` thay đổi tiêu chuẩn so khớp.** Chỉ nới khi sai khác là do làm tròn thật sự, và phải nói rõ giá trị đã dùng. Trên `gate`, `float_tolerance` trên `1e-6` cần thêm `allow_large_tolerance`.
+- **`bridge` hỏi `end_state` trước khi sinh binding:** `replace` (xoá gốc sau cut-over), `bindings` (binding là API công khai, giữ lâu dài) hay `scaffold` (xoá binding sau cut-over). Đây là quyết định về API công khai ⇒ cần bạn chọn, không chọn hộ.
+- **`app_lift` là bước nặng nhất:** nó biến cả app thành app Rust thuần. Công cụ **từ chối** (lỗi `obligations_open`) nếu còn nghĩa vụ chưa được case nào kiểm chứng, fallback rate chưa về 0, hoặc unit nào chưa qua `gate`. `obligations_check` cho biết cần làm gì với từng nghĩa vụ còn mở. Việc này chạy **trên bản sao trước**, và không bao giờ đụng vào code gốc.
+- **Đường dẫn cần loại trừ.** `record`/`diff`/`analyze` quét cả repository. Thư mục tham khảu (`Docs/ACE_API__Gold_/`), môi trường ảo, cache và artifact phải bị loại trừ giống Bước 9, nếu không port sẽ nhặp cả code của người khác.
+- **Chạy trong bản sao cô lập** khi project có thao tác phá hủy, `.git` cần giữ nguyên, hoặc có thư mục tham khảo phải loại trừ. `disable` hoàn tác được `enable` byte-for-byte, nhưng không hoàn tác được việc agent viết `src/port.rs` hay commit.
+- **Đây là công cụ *chuyển đổi ngôn ngữ*, khác `fast-anything` (chỉ tối ưu phần nóng) và `shrink-anything` (chỉ rút gọn).** Cả ba đều nằm ngoài quy trình audit chỉ đọc của Bước 9–10.
+- **Không có telemetry và không cần tài khoản.** `analyze` không dùng model và không tốn token.
+
+### Bước 19.8. Cập nhật và gỡ
+
+```bash
+cargo install rust-anything                                     # cập nhật (Cargo)
+npm install -g rust-anything@latest                             # cập nhật (npm)
+brew upgrade rust-anything                                      # cập nhật (Homebrew)
+rust-anything setup                                             # làm mới cấu hình agent
+```
+
+```bash
+rust-anything setup --remove && cargo uninstall rust-anything   # gỡ (Cargo)
+rust-anything setup --remove && npm uninstall -g rust-anything  # gỡ (npm)
+rust-anything setup --remove && sudo apt remove rust-anything   # gỡ (.deb)
+```
+
+## Bước 20. Kiểm tra cấu hình tổng hợp và workflow nghiên cứu
 
 Không ghi đè file global bằng các đoạn JSON riêng lẻ. Mọi server phải là các mục ngang hàng bên trong `mcpServers`. Sau khi thêm từng công cụ:
 
@@ -1138,9 +1357,9 @@ python3 -m json.tool ~/.cursor/mcp.json
 python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
 ```
 
-Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything. Origin do Cursor cung cấp nếu có. MemoryGraph chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. Skills và thư viện UV không xuất hiện như MCP server.
+Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything, rust-anything. Origin do Cursor cung cấp nếu có. MemoryGraph chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. Skills và thư viện UV không xuất hiện như MCP server.
 
-### Bước 19.1. Prompt nghiên cứu tổng hợp
+### Bước 20.1. Prompt nghiên cứu tổng hợp
 
 ```text
 Act as a senior Computer Science and AI research scientist. Use relevant installed Scientific Agent Skills, alphaXiv, Scholar MCP, ArxSource and SymPy MCP.
@@ -1150,7 +1369,7 @@ Act as a senior Computer Science and AI research scientist. Use relevant install
 4. Verify mathematical derivations with SymPy where appropriate.
 5. Propose falsifiable hypotheses, experimental controls, ablations and statistical evaluation.
 6. Separate verified evidence, inference and unverified hypotheses. Report missing full text and failed tool calls.
-Do not modify source code, tests, settings, dependencies, Git history or memory databases. Exclude Reference-System/ entirely. Do not use Fast-anything or Shrink-anything. Do not upload private project data. Present findings in Vietnamese directly in chat.
+Do not modify source code, tests, settings, dependencies, Git history or memory databases. Exclude Reference-System/ entirely. Do not use Fast-anything, Shrink-anything or rust-anything. Do not upload private project data. Present findings in Vietnamese directly in chat.
 ```
 
 Trong audit chỉ đọc, các quy định cách ly và bảo vệ project ở Bước 9–11 vẫn được ưu tiên. Không tự lưu paper hoặc ghi memory trong project nếu chưa được phép. Remote research tools chỉ nhận câu truy vấn học thuật đã loại bỏ thông tin nội bộ. Việc cài các công cụ không bảo đảm Agent tự động dùng đúng: kiểm tra tool calls thực tế và bật phê duyệt khi cần.
@@ -1219,6 +1438,13 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 - Fast-anything: <https://github.com/EL4CTEO/fast-anything>
 - Shrink-anything: <https://github.com/EL4CTEO/shrink-anything>
 - Shrink-anything (npm): <https://www.npmjs.com/package/@el4cteo/shrink-anything>
+- rust-anything: <https://github.com/erkamyaman/rust-anything>
+- rust-anything (npm): <https://www.npmjs.com/package/rust-anything>
+- rust-anything (crates.io): <https://crates.io/crates/rust-anything>
+- rust-anything Quick start: <https://rustanything.ai/docs/introduction/quick-start>
+- rust-anything Install: <https://rustanything.ai/docs/introduction/install>
+- rust-anything Set up your agent: <https://rustanything.ai/docs/introduction/agents>
+- rust-anything MCP tools: <https://rustanything.ai/docs/reference/mcp-tools>
 - Google Stitch MCP: <https://stitch.withgoogle.com/docs/mcp/setup/>
 - Google Stitch Skills (tham khảo cấu hình MCP): <https://github.com/google-labs-code/stitch-skills>
 
@@ -1232,3 +1458,5 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 **Giới hạn xác minh:** Cấu hình MCP và cách xử lý lỗi được tổng hợp từ quá trình cài đặt đã trao đổi và tài liệu công khai. Các lệnh chưa được chạy lại trên một máy Ubuntu sạch trong phiên tạo tài liệu này. Phiên bản công cụ có thể thay đổi cú pháp; ưu tiên `--help` của phiên bản thực tế và kiểm tra từng công cụ trước khi tiếp tục.
 
 Bước 17 (Google Stitch) và Bước 18 (Shrink-anything) được đối chiếu với tài liệu chính thức và với server đang chạy trên máy người dùng ngày 06/12/2026: Google Stitch 18 tool chức năng trên remote `https://stitch.googleapis.com/mcp`, shrink-anything 0.1.3 với 8 tool stdio qua `shrink-anything mcp`. Cả hai server đã có trong `~/.cursor/mcp.json`. Cách xác thực OAuth của Stitch **chưa** được kiểm thử; hướng dẫn dùng API key đã được dùng thực tế.
+
+Bước 19 (rust-anything) được đối chiếu với tài liệu chính thức trên `rustanything.ai` và với server đang chạy trên máy người dùng ngày 06/12/2026: rust-anything 5.1.1 với **31 tool stdio** qua `rust-anything mcp`, đã có trong `~/.cursor/mcp.json` (đường dẫn tuyệt đối tới binary của npm). `rust-anything doctor` trên máy đó báo `ok` cho `cargo`, `node`, `python3`, `cc` và `java`; các runtime còn lại bị báo `missing` và đánh dấu optional. Các cách cài bằng npm, cargo và `.deb` của release trên Ubuntu được lấy từ tài liệu chính thức; **cách cài `.deb` chưa được chạy thử** trên máy này (bản đang chạy cài qua npm). Không có lệnh nào trong Bước 19 được chạy để sửa mã nguồn của bất kỳ project nào.
