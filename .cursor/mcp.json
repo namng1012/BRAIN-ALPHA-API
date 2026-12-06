@@ -1,11 +1,20 @@
 {
   "mcpServers": {
-    "memorygraph": {
-      "command": "${userHome}/.local/bin/memorygraph",
-      "args": ["--backend", "sqlite", "--profile", "extended"],
-      "env": {
-        "MEMORY_SQLITE_PATH": "${workspaceFolder}/.cursor/memory.db"
+      "memorygraph": {
+          "command": "${userHome}/.local/bin/memorygraph",
+          "args": ["--backend", "sqlite", "--profile", "extended"],
+          "env": {
+              "MEMORY_SQLITE_PATH": "${workspaceFolder}/.cursor/memory.db"
+          }
+      },
+      "agent-engineering-handbook": {
+          "command": "node",
+          "args": [
+              "${workspaceFolder}/.cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp/dist/index.js"
+          ],
+          "env": {
+              "CURSOR_RULES_PATH": "${workspaceFolder}/.cursor/mcp-tools/agent-engineering-handbook/rules"
+          }
       }
-    }
   }
 }

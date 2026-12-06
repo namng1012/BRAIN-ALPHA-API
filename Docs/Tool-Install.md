@@ -5,6 +5,8 @@
 **Cập nhật:** 06/12/2026.
 
 > Fast-anything, Shrink-anything và rust-anything là công cụ tối ưu hiệu năng, rút gọn codebase và chuyển đổi ngôn ngữ, không thuộc quy trình điều tra lỗi bên dưới. Hướng dẫn cài đặt của chúng được giữ ở phụ lục (Fast-anything), Bước 18 (Shrink-anything) và Bước 19 (rust-anything) để tham khảo. Không cần tạo các project demo hoặc thư mục thử nghiệm trong quá trình cài đặt.
+>
+> Agent Engineering Handbook (Bước 20), Cursor Rules Generator (Bước 21) và Rulesync (Bước 22) là nhóm công cụ quản lý **rule**, nằm ngoài quy trình audit chỉ đọc ở Bước 9–10: Cursor Rules Generator và Rulesync đều **ghi file** vào project. Quy trình phối hợp của ba công cụ nằm ở Bước 23.
 
 ## Bước 1. Hiểu cách tổ chức công cụ
 
@@ -26,6 +28,9 @@
 | Shrink-anything | Rút gọn codebase, kiểm chứng bằng test | Global MCP (ngoài phạm vi audit) |
 | rust-anything | Viết lại app bằng Rust, chứng minh hành vi giống nhau | Global MCP (ngoài phạm vi audit) |
 | Google Stitch | Thiết kế UI bằng AI | Global Remote MCP |
+| Agent Engineering Handbook | Chuẩn kỹ thuật, luật tham chiếu, Agent Skills | Project MCP (clone cục bộ) + Skills |
+| Cursor Rules Generator | Phân tích project, sinh Cursor Rules | Global MCP |
+| Rulesync | Quản lý, validate, đồng bộ rule nhiều agent | Global MCP |
 | alphaXiv | Tìm và đọc paper AI | Global Remote MCP |
 | Scholar MCP | Literature review, citation graph | Global MCP |
 | ArxSource | Paper-to-code, PDF, semantic search | Global MCP |
@@ -345,7 +350,7 @@ Perform a comprehensive bug investigation of the entire main Python project.
 
 Use actual MCP calls from Analyzer, Python-checkup and Semgrep. If MemoryGraph is available, retrieve relevant project memories in read-only mode; do not write to the memory database during this audit. Use Origin only for read-only repository investigation if available. Combine with BugHunt, CrossHair, Hypothesis, Pytest, Pytest-cov, Mutmut and deptry (if installed).
 
-Do NOT use Fast-anything, Shrink-anything or rust-anything. Completely exclude Reference-System/ and all its descendants from every scan, file read, index, test, coverage calculation and temporary copy. Exclude virtual environments, caches and generated artifacts from source analysis.
+Do NOT use Fast-anything, Shrink-anything or rust-anything. Do NOT use Cursor Rules Generator, Rulesync generate/import/convert, or any tool that writes rule files. Completely exclude Reference-System/ and all its descendants from every scan, file read, index, test, coverage calculation and temporary copy. Exclude virtual environments, caches and generated artifacts from source analysis.
 
 The original project must remain unchanged. Do not add, delete, move, modify or overwrite any project files, tests, configuration, dependencies, lockfiles or Git history. Do not fix, refactor or optimize anything. Record original state before and after the audit without traversing Reference-System/. Run tests and mutation testing only in an isolated external copy, without access to production services or secrets. Temporary tests are permitted only there. Do not install or upgrade dependencies during the audit. If safe isolation is impossible, skip the relevant operation and disclose why.
 
@@ -1348,7 +1353,683 @@ rust-anything setup --remove && npm uninstall -g rust-anything  # gỡ (npm)
 rust-anything setup --remove && sudo apt remove rust-anything   # gỡ (.deb)
 ```
 
-## Bước 20. Kiểm tra cấu hình tổng hợp và workflow nghiên cứu
+## Bước 20. Agent Engineering Handbook MCP — Chuẩn kỹ thuật và luật tham chiếu
+
+**Phạm vi:** **Project MCP** (cài cục bộ trong từng project), server stdio chạy bằng Node.js. Đây là nguồn **chuẩn kỹ thuật và luật tham chiếu** — không phải công cụ sinh rule, không phải công cụ quản lý rule.
+
+Repository: <https://github.com/d-padmanabhan/agent-engineering-handbook>  
+MCP server: <https://github.com/d-padmanabhan/agent-engineering-handbook/tree/main/mcp/cursor-rules-mcp>  
+Tài liệu cài đặt: <https://github.com/d-padmanabhan/agent-engineering-handbook/blob/main/mcp/cursor-rules-mcp/INSTALLATION.md>
+
+Repository chứa **52 rule file** (`.cursor/rules/*.mdc`), **80 Agent Skill**, **19 Cursor command**, 35 bộ eval và một MCP server. MCP server **đọc file rule từ đĩa** — nó không sinh rule mới.
+
+### Bước 20.1. Yêu cầu môi trường
+
+| Thành phần | Yêu cầu | Kiểm tra |
+|---|---|---|
+| Node.js | 20+ (README ghi 25+; bản đã cài chạy với Node 24) | `node --version` |
+| npm | 10+ | `npm --version` |
+| TypeScript | 5.x (dev dependency, dùng để build) | `npm run build` |
+| TypeScript target | ES2022, module NodeNext | xem `tsconfig.json` |
+
+Không cần Python, Rust, Docker hay API key. Không sửa `pyproject.toml` của project.
+
+### Bước 20.2. Cài đặt cục bộ trong project
+
+Đây là cách **đã thực hiện thật** trong project này: clone vào `.cursor/mcp-tools/agent-engineering-handbook/` để server, rule và skill nằm trong workspace mà không đụng vào thư mục gốc của project.
+
+```bash
+cd /path/to/your-project
+mkdir -p .cursor/mcp-tools
+git clone https://github.com/d-padmanabhan/agent-engineering-handbook.git \
+  .cursor/mcp-tools/agent-engineering-handbook
+cd .cursor/mcp-tools/agent-engineering-handbook
+```
+
+Không `npm link` và không cài global: server được gọi bằng đường dẫn tuyệt đối tới `dist/index.js`, nên không cần executable trên `PATH`.
+
+### Bước 20.3. Cài dependency và build TypeScript
+
+```bash
+cd .cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp
+npm install
+npm run build
+```
+
+`npm run build` chạy `tsc`, biên dịch `src/` → `dist/`. Kiểm tra kết quả:
+
+```bash
+ls -la dist/
+ls -la dist/index.js dist/server/ dist/api/
+```
+
+### Bước 20.4. Lỗ hổng bảo mật của MCP SDK và cách xử lý
+
+**Đây là phần quan trọng nhất của bước này và là trải nghiệm thật trong project này.**
+
+Bản `package.json` gốc của repo khai báo:
+
+```json
+"dependencies": {
+  "@modelcontextprotocol/sdk": "^0.6.0"
+}
+```
+
+Phiên bản `^0.6.0` **không** phải bản 1.x hiện hành của MCP SDK. Khi cài và build với range này, `npm audit` báo lỗ hổng trong chuỗi dependency (SDK 0.6.x kéo theo `zod` 3.x — bản cũ có advisory đã biết). Cách xử lý **đã áp dụng** trong project này là:
+
+1. **Nâng SDK lên bản 1.x hiện hành** — ghim chính xác, không dùng `^`:
+
+```json
+"dependencies": {
+  "@modelcontextprotocol/sdk": "1.32.2"
+}
+```
+
+2. **Chạy `npm audit fix`** để nâng `zod` lên bản đã vá (Zod 4.x).
+
+3. **Build lại** và kiểm tra audit còn sạch.
+
+Bằng chứng trực tiếp từ `package-lock.json.bak` (trước bản vá) và `package-lock.json` (sau bản vá):
+
+| Package | Trước bản vá | Sau bản vá |
+|---|---|---|
+| `@modelcontextprotocol/sdk` | `0.6.1` | **`1.32.2`** |
+| `zod` | `3.25.76` | **`4.6.7`** |
+| `zod-to-json-schema` | — | `3.25.2` |
+| `typescript` | — | `5.9.3` |
+
+Sau khi áp dụng, phiên bản thực tế trong project này:
+
+| Package | Phiên bản |
+|---|---|
+| `@modelcontextprotocol/sdk` | **1.32.2** |
+| `zod` | **4.6.7** |
+| `typescript` | **5.9.3** |
+| `zod-to-json-schema` | **3.25.2** |
+
+Kiểm tra audit:
+
+```bash
+npm audit
+npm audit --json | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{console.log(JSON.stringify(JSON.parse(d).metadata.vulnerabilities))})"
+```
+
+Kết quả đã ghi nhận trong project này: **`{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}`** — 0 lỗ hổng.
+
+**Tại sao không dùng `npm audit fix --force`.**
+
+`--force` ép cài phiên bản **mới nhất** của package để xử lý advisory, kể cả khi bản đó **phá vỡ** các ràng buộc peer dependency hoặc thay đổi API mà code đang dùng. Với MCP SDK, `^0.6.0` và `1.32.2` **không tương thích API**: server được viết cho SDK 0.6.x dùng API server cũ (`setRequestHandler`, transport stdio kiểu cũ). Nâng SDK từ 0.6.x lên 1.x đã là một thay đổi lớn, và `npm audit fix --force` có thể đưa lên bản 2.x, vốn phá vỡ API hoàn toàn.
+
+Thứ tự an toàn đã dùng:
+
+1. Sửa `package.json` **thủ công** để ghim đúng phiên bản đã kiểm chứng tương thích (`"1.32.2"`, không có `^`).
+2. `npm install` — cài đúng phiên bản đó.
+3. `npm audit fix` — chỉ vá những gì **không** phá major.
+4. `npm run build` — build lại; build fail nghĩa là phiên bản đó không tương thích, phải chọn phiên bản khác.
+5. `npm audit` — xác nhận 0 lỗ hổng.
+6. Smoke test server (Bước 20.6) — xác nhận tool thực sự chạy.
+
+Nếu `npm audit fix` (không có `--force`) vẫn báo lỗi, **đừng** dùng `--force`; hãy chọn phiên bản dependency cụ thể đã biết là vá và tương thích.
+
+### Bước 20.5. Cấu hình `.cursor/mcp.json` của project
+
+Dùng `${workspaceFolder}` để cấu hình **theo project**, không hard-code đường dẫn tuyệt đối. File `.cursor/mcp.json` của project này hiện có **hai** mục ngang hàng — `memorygraph` và `agent-engineering-handbook`:
+
+```json
+{
+  "mcpServers": {
+    "memorygraph": {
+      "command": "${userHome}/.local/bin/memorygraph",
+      "args": ["--backend", "sqlite", "--profile", "extended"],
+      "env": {
+        "MEMORY_SQLITE_PATH": "${workspaceFolder}/.cursor/memory.db"
+      }
+    },
+    "agent-engineering-handbook": {
+      "command": "node",
+      "args": [
+        "${workspaceFolder}/.cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp/dist/index.js"
+      ],
+      "env": {
+        "CURSOR_RULES_PATH": "${workspaceFolder}/.cursor/mcp-tools/agent-engineering-handbook/rules"
+      }
+    }
+  }
+}
+```
+
+| Biến | Ý nghĩa |
+|---|---|
+| `${workspaceFolder}` | Thư mục gốc project đang mở trong Cursor — cấu hình chạy được ở mọi máy và mọi project |
+| `${userHome}` | Thư mục home của người dùng — dùng cho executable global như `memorygraph` |
+| `CURSOR_RULES_PATH` | Thư mục chứa file `.mdc`. **Bắt buộc** khi clone vào `.cursor/mcp-tools/`, vì mặc định server tìm `rules` theo đường dẫn tương đối so với `dist/api/` |
+
+Biến `CURSOR_RULES_PATH` là tham số của `ApiClient` constructor (`src/api/client.ts:22`): `this.rulesPath = baseUrl || join(__dirname, '../../../rules')`. Khi clone ở vị trí khác, đường dẫn tương đối mặc định **không** trỏ đúng ⇒ phải đặt `CURSOR_RULES_PATH`.
+
+**Cấu hình global (tuỳ chọn).** Nếu muốn dùng ở mọi project, cài global và đăng ký ở `~/.cursor/mcp.json`:
+
+```bash
+cd .cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp
+npm install -g .
+```
+
+```json
+"agent-engineering-handbook": {
+  "command": "cursor-rules-mcp",
+  "env": {
+    "CURSOR_RULES_PATH": "/home/YOUR_USER/.cursor/mcp-tools/agent-engineering-handbook/rules"
+  }
+}
+```
+
+Kiểm tra JSON rồi Reload Window:
+
+```bash
+python3 -m json.tool .cursor/mcp.json
+```
+
+### Bước 20.6. Kiểm tra cài đặt và xác minh server chạy
+
+Smoke test server **độc lập** với Cursor (không cần Cursor mở):
+
+```bash
+cd .cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+  | timeout 20 node dist/index.js
+```
+
+Kết quả đã ghi nhận trong project này:
+
+```text
+INIT OK: {"name":"cursor-engineering-rules-mcp","version":"1.0.0"}
+TOOLS: fetch_workflow_guide, fetch_rule, list_available_rules
+```
+
+Server ghi log khởi động ra **stderr** (`console.error`), không phải stdout — đúng chuẩn stdio MCP, nên stdout chỉ mang JSON-RPC.
+
+Trong Cursor: Reload Window → Settings → Tools & MCP → xác nhận `agent-engineering-handbook` có dấu xanh với **3 tools**.
+
+### Bước 20.7. Khả năng (tools)
+
+Server có **3 tool** (đã đối chiếu với `src/server/mcp-server.ts` và server đang chạy):
+
+| Tool | Tham số | Việc |
+|---|---|---|
+| `fetch_workflow_guide` | không có | Lấy `010-workflow.mdc` — triết lý workflow Plan/Implement/Review + Golden Rules. **Đọc bắt buộc trước khi làm việc.** |
+| `fetch_rule` | `category`, `topic` | Lấy một rule cụ thể, kèm title/description/priority đọc từ frontmatter |
+| `list_available_rules` | không có | Liệt kê toàn bộ rule theo category, sắp theo priority |
+
+Server **đọc file từ đĩa** và trả về nội dung `.mdc` nguyên văn — không gọi API, không sinh nội dung, không sửa file.
+
+**Drift giữa README của repo và code thực tế** (đã kiểm tra trên `src/server/mcp-server.ts:63`): enum `category` trong `fetch_rule` khai báo `['core', 'languages', 'infrastructure', 'cloud', 'devops', 'patterns', 'databases', 'other']`, trong khi README liệt kê thêm `data`, `ai`, `docs` và bản `fileMap` trong `src/api/client.ts:55-128` **có** thực sự hỗ trợ `data`, `ai`, `docs`. Enum của tool chỉ là metadata mô tả — `fetchRule` tra `fileMap` chứ không kiểm tra enum, nên `fetch_rule(category="data", topic="postgresql")` vẫn chạy được. Nhưng client MCP nào kiểm tra enum trước khi gửi có thể chặn. Cứ dùng `category` **có** trong `fileMap`.
+
+### Bước 20.8. Cài Agent Skills mà không ghi đè skill đã có
+
+Cài skill **cục bộ trong project** (không dùng `--global`), để không ảnh hưởng project khác:
+
+```bash
+cd /path/to/your-project
+mkdir -p .cursor/skills
+cp -R .cursor/mcp-tools/agent-engineering-handbook/skills/. .cursor/skills/
+```
+
+Cách **an toàn khi đã có skill cùng tên** — chỉ copy những skill chưa tồn tại, không ghi đè bản của bạn:
+
+```bash
+cd /path/to/your-project
+HANDBOOK_ROOT="$(pwd -P)/.cursor/mcp-tools/agent-engineering-handbook"
+mkdir -p .cursor/skills
+shopt -s nullglob
+
+for source in "${HANDBOOK_ROOT}"/skills/*; do
+  if [[ ! -f "${source}/SKILL.md" ]]; then
+    continue
+  fi
+  destination=".cursor/skills/$(basename "${source}")"
+  test -e "${destination}" || cp -R "${source}" "${destination}"
+done
+```
+
+Destination đã tồn tại được **giữ nguyên**; script chỉ copy phần chưa có. Xem lại các tên bị bỏ qua và đối chiếu thủ công — đừng ghi đè cấu hình của người dùng.
+
+Cài skill **cho user** (mọi project) — bản merge-safe trong README của repo, dùng `test -e … || ln -s …` để không đè lên destination đã có:
+
+```bash
+export HANDBOOK_ROOT="/home/YOUR_USER/.cursor/mcp-tools/agent-engineering-handbook"
+mkdir -p "${HOME}/.cursor/rules" "${HOME}/.cursor/skills" "${HOME}/.cursor/commands"
+shopt -s nullglob
+
+for source in "${HANDBOOK_ROOT}"/skills/*; do
+  if [[ ! -f "${source}/SKILL.md" ]]; then continue; fi
+  destination="${HOME}/.cursor/skills/$(basename "${source}")"
+  test -e "${destination}" || test -L "${destination}" || ln -s "${source}" "${destination}"
+done
+```
+
+Sau khi cài: `npx skills list` hoặc Customize → Skills trong Cursor để xác nhận. Skill trùng tên với skill sẵn có của Cursor có thể bị Cursor ưu tiên; kiểm tra bằng `ls .cursor/skills/`.
+
+### Bước 20.9. Phân biệt MCP tool, Agent Skill và Cursor Rule
+
+Ba khái niệm này thường bị nhầm là một. Bảng này là ranh giới cần giữ:
+
+| | **MCP tool** | **Agent Skill** | **Cursor Rule** |
+|---|---|---|---|
+| Bản chất | Hàm tool server gọi được | Thư mục có `SKILL.md` | File `.mdc` có frontmatter |
+| Vị trí | Không có trên đĩa — khai báo trong server | `.cursor/skills/<tên>/SKILL.md` | `.cursor/rules/<tên>.mdc` |
+| Kích hoạt | Agent chủ động gọi tool | Cursor tự chọn theo `description`, hoặc gọi `/tên-skill` | `alwaysApply: true`, hoặc theo `globs`, hoặc theo mô tả |
+| Ai cung cấp | Agent Engineering Handbook MCP (3 tool đọc rule) | Agent Engineering Handbook (`skills/`, 80 skill) | Agent Engineering Handbook (`rules/`, 52 file) |
+| Ghi file? | **Không** — server chỉ đọc | Không (trừ skill có script riêng) | Không (trừ khi Agent sửa) |
+| Cài ở đâu | `.cursor/mcp.json` của project | `.cursor/skills/` của project | `.cursor/rules/` của project |
+
+Quy trình đúng: **MCP tool** đọc rule từ đĩa và trả nội dung cho Agent; **Cursor Rule** là file Cursor tự nạp và áp dụng; **Agent Skill** là playbook dài, Agent tự kích hoạt khi đúng ngữ cảnh.
+
+### Bước 20.10. `.gitignore` và cấu trúc thư mục cuối cùng
+
+`.cursor/mcp-tools/` chứa **một repo Git lồng nhau** (`.git` riêng) và `node_modules/` — cả hai **không** nên vào Git của project. Thêm vào `.gitignore` của project:
+
+```gitignore
+# Agent Engineering Handbook: repo lồng nhau + node_modules + build output
+.cursor/mcp-tools/
+```
+
+Nếu muốn **theo dõi phiên bản** của handbook trong Git project, dùng submodule thay vì clone:
+
+```bash
+git submodule add https://github.com/d-padmanabhan/agent-engineering-handbook.git \
+  .cursor/mcp-tools/agent-engineering-handbook
+```
+
+Submodule **không** tự chứa `node_modules/` hay `dist/` (đã bị `.gitignore` của chính repo đó loại), nên vẫn cần `.gitignore` cho các artifact build:
+
+```gitignore
+.cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp/node_modules/
+.cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp/dist/
+```
+
+Cấu trúc cuối cùng trong project này:
+
+```text
+Your-Project/
+├── .cursor/
+│   ├── mcp.json                     # memorygraph + agent-engineering-handbook
+│   ├── memory.db                    # SQLite của MemoryGraph (gitignored)
+│   ├── rules/                       # Cursor Rules của project (01..15)
+│   ├── skills/                      # Agent Skills đã cài (nếu có)
+│   └── mcp-tools/
+│       └── agent-engineering-handbook/     # clone cục bộ (gitignored hoặc submodule)
+│           ├── rules/                        # 52 file .mdc — nguồn cho MCP
+│           ├── skills/                       # 80 Agent Skill
+│           ├── commands/                     # 19 Cursor command
+│           └── mcp/cursor-rules-mcp/
+│               ├── package.json              # đã patch: sdk 1.32.2
+│               ├── package-lock.json
+│               ├── node_modules/             # gitignored
+│               ├── dist/                     # build output — gitignored
+│               └── src/                      # TypeScript nguồn
+```
+
+**Lưu ý quan trọng:** nếu `.cursor/mcp-tools/` **không** được gitignore, `git add` sẽ thêm cả repo lồng nhau vào Git của project — Git sẽ lưu nó dưới dạng gitlink (submodule-like) **không** có commit tương ứng trong repo cha, và clone máy khác sẽ hỏng. Kiểm tra trước khi commit:
+
+```bash
+git check-ignore -v .cursor/mcp-tools/agent-engineering-handbook/README.md
+git status --short .cursor/
+```
+
+### Bước 20.11. Cập nhật repository mà không mất bản vá bảo mật
+
+Bản vá SDK (`package.json` ghim `1.32.2`) là **thay đổi cục bộ chưa commit** trong repo clone. `git pull` sẽ báo conflict nếu upstream cũng sửa `package.json`.
+
+Cách an toàn — giữ bản vá thành patch tách riêng:
+
+```bash
+cd .cursor/mcp-tools/agent-engineering-handbook
+git diff > /tmp/aeh-mcp-sdk-1.32.2.patch
+git stash
+git pull --ff-only
+git stash pop          # hoặc: git apply /tmp/aeh-mcp-sdk-1.32.2.patch
+```
+
+Sau khi pull, xác nhận lại phiên bản và audit:
+
+```bash
+cd mcp/cursor-rules-mcp
+node -e "console.log(JSON.parse(require('fs').readFileSync('node_modules/@modelcontextprotocol/sdk/package.json','utf8')).version)"
+npm audit
+npm run build
+```
+
+**Cách bền hơn:** đẩy bản vá lên nhánh riêng của **bạn** thay vì giữ nó là thay đổi cục bộ:
+
+```bash
+cd .cursor/mcp-tools/agent-engineering-handbook
+git checkout -b local/mcp-sdk-1.32.2
+git add mcp/cursor-rules-mcp/package.json
+git commit -m "fix(mcp): pin @modelcontextprotocol/sdk to 1.32.2 for security"
+```
+
+Rồi `git pull --rebase origin main` để rebase lên upstream. Nhánh `local/…` không bị `git pull` ghi đè.
+
+### Bước 20.12. Gỡ cài đặt
+
+```bash
+# Gỡ mục khỏi .cursor/mcp.json của project (xoá tay mục "agent-engineering-handbook")
+# Rồi:
+rm -rf .cursor/mcp-tools/agent-engineering-handbook
+
+# Nếu đã npm link / cài global:
+npm unlink -g cursor-engineering-rules-mcp
+```
+
+Xoá `.cursor/skills/` chỉ khi bạn đã cài skill từ handbook — nhưng **kiểm tra trước**: `.cursor/skills/` có thể chứa skill của bạn hoặc skill cài từ nguồn khác (ví dụ Scientific Agent Skills ở Bước 15). Xoá từng thư mục con thay vì xoá cả thư mục.
+
+### Bước 20.13. Hướng dẫn sử dụng và giới hạn
+
+- **Server chỉ đọc.** Nó trả nội dung `.mdc` từ đĩa; không sinh, không sửa, không xoá rule. Muốn *sinh* rule mới ⇒ dùng Cursor Rules Generator (Bước 21). Muốn *quản lý đồng bộ* rule ⇒ dùng Rulesync (Bước 22).
+- **Đọc `fetch_workflow_guide` trước.** Đây là quy trình Plan/Implement/Review mà các rule khác giả định đã biết.
+- **Đừng nhét cả handbook vào `.cursor/rules/`.** 52 file rule của handbook ở mức generic (SOLID, AWS, Terraform…) — chúng **không** biết gì về project của bạn. Rule của project phải viết riêng cho project đó. Handbook là nguồn tham khảo để tra cứu, không phải bộ rule áp dụng.
+- **Cần `CURSOR_RULES_PATH` trỏ đúng.** Nếu trỏ sai, `fetch_rule` ném lỗi `ENOENT`; `fetch_workflow_guide` sẽ fail trước cả khi bạn kịp kiểm tra.
+- **Skill của handbook giả định tooling riêng** (một số skill dùng script riêng của repo). Đọc `SKILL.md` trước khi chạy.
+- **Cập nhật upstream có thể thêm/bớt rule.** Sau `git pull`, danh sách rule thay đổi — `list_available_rules` là nguồn sự thật, không phải README.
+
+## Bước 21. Cursor Rules Generator MCP — Phân tích project và sinh rule
+
+**Phạm vi:** Global MCP. Server stdio cục bộ, cài bằng npm, không cần API key.
+
+Repository: <https://github.com/ankitpro/cursor-rules-generator>  
+npm: <https://www.npmjs.com/package/cursor-rules-generator-mcp>
+
+Cursor Rules Generator **phân tích project** rồi **sinh rule modular** dạng `.cursor/rules/*.mdc` — mục tiêu là bắt đầu từ số 0 cho một project chưa có rule.
+
+### Bước 21.1. Yêu cầu môi trường
+
+| Thành phần | Yêu cầu | Kiểm tra |
+|---|---|---|
+| Node.js | 20+ | `node --version` |
+| npm | 10+ (dùng `npx`) | `npm --version` |
+| Network | Cần cho `npx` tải package lần đầu | — |
+
+Không cần Python, Rust hay API key. `TEMPLATE_REPO_URL` trỏ tới repo template công khai nên template cần tải từ mạng.
+
+### Bước 21.2. Cài đặt trên Ubuntu
+
+**Cách A — qua `npx` (không cài gì, khuyến nghị):**
+
+```json
+"cursor-rules-generator": {
+  "command": "npx",
+  "args": ["-y", "cursor-rules-generator-mcp@latest"],
+  "env": {
+    "TEMPLATE_REPO_URL": "https://github.com/ankitpro/cursor-rules-generator.git"
+  }
+}
+```
+
+`npx` tải package mỗi lần khởi động server. Ghim phiên bản (`cursor-rules-generator-mcp@3.4.0`) nếu muốn tái lập đúng và tránh nhận bản mới lúc khởi động.
+
+**Cách B — cài global:**
+
+```bash
+npm install -g cursor-rules-generator-mcp
+cursor-rules-mcp --version
+command -v cursor-rules-mcp
+```
+
+```json
+"cursor-rules-generator": {
+  "command": "cursor-rules-mcp",
+  "env": {
+    "TEMPLATE_REPO_URL": "https://github.com/ankitpro/cursor-rules-generator.git"
+  }
+}
+```
+
+### Bước 21.3. Kiểm tra cài đặt
+
+Smoke test server độc lập:
+
+```bash
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+  | timeout 120 npx -y cursor-rules-generator-mcp@latest
+```
+
+Kết quả đã ghi nhận trên máy người dùng:
+
+```text
+INIT: {"name":"cursor-rules-generator","version":"3.3.0"}
+TOOLS: analyze_project, list_templates, suggest_templates, generate_cursor_rules
+```
+
+Lưu ý: `npm view` báo phiên bản **3.4.0** (bản mới nhất trên npm), còn server chạy báo **3.3.0** — đây là do `npx` dùng cache hoặc bản đã tải trước đó. Ghim phiên bản cụ thể nếu cần nhất quán.
+
+### Bước 21.4. Khả năng (tools)
+
+Server có **4 tool**:
+
+| Tool | Tham số chính | Việc |
+|---|---|---|
+| `analyze_project` | `projectPath` (bắt buộc) | Quét project: công nghệ, pattern, cấu trúc. **Bước đầu tiên** trước khi sinh rule |
+| `list_templates` | `category`, `tags` | Liệt kê template dựng sẵn cho các stack/framework phổ biến |
+| `suggest_templates` | `analysisResult` (bắt buộc) | Gợi ý template dựa trên kết quả phân tích |
+| `generate_cursor_rules` | `projectPath` (bắt buộc), `analysisResult`, `approach`, `template` | Sinh rule modular vào `.cursor/rules/` |
+
+Tham số của `generate_cursor_rules`:
+
+| Tham số | Giá trị | Nghĩa |
+|---|---|---|
+| `approach` | `current_patterns` | Ghi lại project **đúng như hiện tại** |
+| | `best_practices` (mặc định) | Áp dụng chuẩn ngành |
+| | `hybrid` | Trộn cả hai |
+| `template.templateId` | id từ `list_templates` | Bắt đầu từ template dựng sẵn |
+| `template.mergeStrategy` | `template-first` / `analysis-first` / `balanced` | Cách trộn template với phân tích |
+
+### Bước 21.5. Kiểm thử (chỉ đọc)
+
+```text
+Use the Cursor Rules Generator MCP. Call analyze_project on this project with no changes, then list_templates, and report the detected technologies, patterns and structure it found, plus the available templates. Do not run generate_cursor_rules.
+```
+
+`analyze_project` và `list_templates` **không ghi file**. `generate_cursor_rules` **ghi vào `.cursor/rules/`** — cần được cho phép trước.
+
+### Bước 21.6. Hướng dẫn sử dụng và giới hạn
+
+- **Cần duyệt trước khi sinh.** `generate_cursor_rules` ghi đè/thêm file trong `.cursor/rules/`. Trong project đã có rule (ví dụ `.cursor/rules/01-language.mdc`…`15-direct-execution.mdc`), hãy sinh vào **thư mục riêng** rồi đọc trước khi di chuyển, hoặc copy project ra bản sao cô lập.
+- **Đây là công cụ *sinh*, không phải công cụ *quản lý*.** Sau khi sinh, dùng Rulesync (Bước 22) để quản lý, validate và đồng bộ rule giữa nhiều agent.
+- **Đừng để nó sinh đè lên rule tay.** `current_patterns` mô tả project đúng như hiện tại — đôi khi project hiện tại có anti-pattern, và rule sinh ra sẽ khẳng định anti-pattern đó là chuẩn. Đọc kỹ trước khi áp dụng.
+- **Cần network.** Template tải từ `TEMPLATE_REPO_URL`; project offline thì `list_templates`/`generate_cursor_rules` có thể lỗi.
+- **Không dùng trong quy trình audit chỉ đọc** của Bước 9–10, vì nó ghi file.
+
+## Bước 22. Rulesync MCP — Quản lý, validate và đồng bộ rule
+
+**Phạm vi:** Global MCP. Server stdio cục bộ, cài bằng npm, không cần API key.
+
+Repository: <https://github.com/dyoshikawa/rulesync>  
+npm: <https://www.npmjs.com/package/rulesync>  
+Tài liệu: <https://rulesync.dyoshikawa.com>
+
+Rulesync quản lý rule theo kiểu **single source of truth**: bạn viết rule trong `.rulesync/`, rồi `generate` ra bản dịch cho từng agent (Cursor, Claude Code, Copilot, Codex…). Nó cũng **import** được config sẵn có của agent về `.rulesync/`.
+
+### Bước 22.1. Yêu cầu môi trường
+
+| Thành phần | Yêu cầu | Kiểm tra |
+|---|---|---|
+| Node.js | 20+ | `node --version` |
+| npm | 10+ | `npm --version` |
+| Git | bắt buộc cho `fetch`/`add` từ remote | `git --version` |
+
+Không cần API key cho phần cơ bản. Token GitHub (biến `GITHUB_TOKEN` / `GH_TOKEN`) chỉ cần cho thao tác private repo.
+
+### Bước 22.2. Cài đặt trên Ubuntu
+
+```bash
+npm install -g rulesync
+rulesync --version
+command -v rulesync
+```
+
+### Bước 22.3. Cấu hình Cursor
+
+```json
+"rulesync": {
+  "command": "rulesync",
+  "args": ["mcp"]
+}
+```
+
+Nếu cài bằng `npx` thay vì global:
+
+```json
+"rulesync": {
+  "command": "npx",
+  "args": ["-y", "rulesync", "mcp"]
+}
+```
+
+### Bước 22.4. Kiểm tra cài đặt
+
+```bash
+rulesync --version
+rulesync --help
+rulesync doctor
+```
+
+`doctor` là **read-only, không bao giờ ghi file** — chẩn đoán cấu hình rulesync và báo vấn đề theo mức độ. Dùng `--strict` để coi warning là lỗi (exit 1).
+
+Smoke test server:
+
+```bash
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+  | timeout 30 rulesync mcp
+```
+
+Kết quả đã ghi nhận trên máy người dùng:
+
+```text
+INIT: {"name":"Rulesync MCP Server","version":"43.20.1"}
+TOOLS: rulesyncTool
+```
+
+### Bước 22.5. Khả năng (tools)
+
+Server có **1 tool** (`rulesyncTool`) với hai tham số bắt buộc: `feature` và `operation`. Mọi lệnh CLI đều chạy qua tool này.
+
+| `feature` | `operation` | Việc |
+|---|---|---|
+| `rule`, `command`, `subagent`, `skill`, `check` | `list` / `get` / `put` / `delete` | Đọc và ghi file nguồn trong `.rulesync/` |
+| `ignore`, `mcp`, `permissions`, `hooks` | `get` / `put` / `delete` | File cấu hình dạng cố định (`.rulesyncignore`, `mcp.jsonc`, `permissions.jsonc`) |
+| `generate` | `run` | Sinh bản cho các agent khác từ `.rulesync/` |
+| `import` | `run` | Nhập config của agent về `.rulesync/` |
+| `convert` | `run` | Chuyển trực tiếp giữa hai agent, không ghi `.rulesync/` |
+| `init` | `run` | Khởi tạo `.rulesync/` trong thư mục hiện tại |
+| `gitignore` | `run` | Thêm file sinh ra vào `.gitignore` |
+| `add` | `run` | Cài rule/skill/command/subagent từ nguồn khai báo (`source`) |
+| `fetch` | `run` | Tải file từ repo Git (GitHub/GitLab) |
+| `install` | `run` | Cài từ nguồn khai báo (`rulesync.jsonc`) hoặc `apm.yml` |
+| `doctor` | `run` | Chẩn đoán cấu hình, read-only |
+| `docs` | `run` | In tài liệu đi kèm |
+| `releaseNotes` | `run` | In release notes GitHub của một repo |
+
+Tham số `generateOptions` quan trọng:
+
+| Tham số | Việc |
+|---|---|
+| `targets` | Danh sách agent đích (`cursor`, `claudecode`, `copilot`, `codexcli`, `*`) |
+| `features` | `rules`, `ignore`, `mcp`, `subagents`, `commands`, `skills`, `hooks`, `permissions`, `checks` |
+| `delete` | Xoá file cũ trước khi sinh |
+| `dryRun` | **Chỉ xem** sẽ làm gì, không ghi |
+| `global` | Sinh cho phạm vi user (`~/.cursor/…`) thay vì project |
+| `outputRoots` / `inputRoots` | Thư mục output / input |
+| `configPath` | Đường dẫn file cấu hình rulesync |
+
+**Ràng buộc đường dẫn:** `configPath` và `output` **phải nằm trong project**. Tool sẽ từ chối đường dẫn ra ngoài.
+
+### Bước 22.6. Cấu trúc `.rulesync/`
+
+```text
+.rulesync/
+├── rules/
+│   └── *.md            # rule nguồn, frontmatter + body
+├── skills/
+│   └── <tên>/
+│       ├── SKILL.md
+│       └── ...         # file phụ, nhận encoding "utf-8" (mặc định) hoặc "base64"
+├── commands/
+├── subagents/
+├── mcp.jsonc
+├── permissions.jsonc
+└── .rulesyncignore
+```
+
+Rule nguồn có frontmatter `root`, `localRoot`, `targets`, `description`, `globs`.
+
+### Bước 22.7. Kiểm thử (chỉ đọc)
+
+```text
+Use the Rulesync MCP. Call rulesyncTool with feature "doctor" and operation "run" to diagnose the rulesync configuration, and call feature "docs" with operation "run" to list the bundled documents. Report the diagnostics with their severities. Do not run generate, import, convert, init, add, fetch or install.
+```
+
+### Bước 22.8. Hướng dẫn sử dụng và giới hạn
+
+- **`dryRun` trước khi `generate`.** `generate` ghi file vào thư mục của agent đích (`.cursor/`, `.claude/`, `.github/…`). Chạy `dryRun: true` để xem danh sách sẽ ghi rồi mới chạy thật.
+- **`--delete` xoá file.** `generate` với `delete: true` xoá sạch output directory trước khi sinh — file tay trong đó cũng mất. Không dùng ở lần đầu.
+- **`--retire-targets`** xoá output của agent project không còn dùng; cần `--features` đi kèm.
+- **`install --mode gh`** và **`--mode apm`** ở phạm vi project **từ chối** mọi symlink bên dưới project root, kể cả symlink ở lại trong project (lỗi `Refusing to follow a symbolic link`) — biện pháp chống việc remote bytes ghi đè file khác.
+- **`fetch` chỉ tải về trong project root.** Link ra ngoài ⇒ lỗi `Path resolves outside … through a symbolic link`.
+- **MCP server nghiêm ngặt hơn CLI về symlink**: `list` / `get` / `put` **từ chối** file nguồn đi tới qua symlink bên dưới thư mục feature — tức là một skill dùng chung được link vào sẽ **không** truy cập được qua MCP server (dù CLI vẫn dùng được).
+- **Token GitHub** đọc từ `GITHUB_TOKEN` / `GH_TOKEN`; không nhúng token vào cấu hình.
+- **Không đồng bộ rule của project trong lúc audit chỉ đọc** (Bước 9–10) — `generate`/`import`/`convert` đều ghi file.
+
+## Bước 23. Quy trình phối hợp của ba MCP: chuẩn → sinh → quản lý
+
+Ba công cụ trên làm ba việc khác nhau, theo đúng thứ tự:
+
+| Công cụ | Vai trò | Ghi file? |
+|---|---|---|
+| **Agent Engineering Handbook** | **Chuẩn kỹ thuật và luật tham chiếu** — 52 rule `.mdc` + 80 skill, đọc qua 3 MCP tool | Không (server chỉ đọc) |
+| **Cursor Rules Generator** | **Phân tích project và sinh rule** — đọc code, sinh `.cursor/rules/` ban đầu | **Có** (`generate_cursor_rules`) |
+| **Rulesync** | **Quản lý, validate và đồng bộ** — single source of truth, generate cho nhiều agent | **Có** (`generate`, `import`, `convert`) |
+
+```mermaid
+flowchart TD
+    A[Agent Engineering Handbook<br/>52 rule + 80 skill<br/>3 MCP tool — CHỈ ĐỌC] --> B[Cursor Rules Generator<br/>analyze_project + generate_cursor_rules<br/>GHI .cursor/rules/]
+    C[Project hiện tại<br/>code, config, test] --> B
+    B --> D[.cursor/rules/*.mdc<br/>rule sinh ra cho project]
+    D --> E[Rulesync<br/>import → .rulesync/ (nguồn chân lý)]
+    E --> F[generate → Cursor, Claude Code,<br/>Copilot, Codex...]
+    F --> G[Agent đọc rule đã đồng bộ]
+    A -.->|tra cứu chuẩn kỹ thuật<br/>khi sinh rule| B
+    G -.->|yêu cầu chỉnh rule| H{User approval}
+    H -->|duyệt| D
+    H -->|từ chối| B
+    style H fill:#ffe0b2,stroke:#e65100,stroke-width:2px
+    style A fill:#e1f5fe
+    style E fill:#e8f5e9
+```
+
+**Cổng duyệt của người dùng** là điểm bắt buộc trong vòng lặp: `generate_cursor_rules` và `rulesync generate` đều **ghi file** vào project. Quy trình đúng:
+
+1. `fetch_workflow_guide` + `fetch_rule` — đọc chuẩn Handbook có liên quan.
+2. `analyze_project` — hiểu project (chỉ đọc).
+3. `list_templates` / `suggest_templates` — chọn nền tảng.
+4. **Duyệt** cách sinh rule và cách merge.
+5. `generate_cursor_rules` — sinh rule (ghi file).
+6. **Đọc lại rule đã sinh**, sửa tay phần sai.
+7. `rulesync import` → `.rulesync/` — chuyển thành nguồn chân lý.
+8. `rulesync generate --dry-run` → xem sẽ ghi gì.
+9. **Duyệt** danh sách file sẽ ghi.
+10. `rulesync generate` — đồng bộ sang các agent khác.
+
+Bước 4 và 9 là cổng duyệt. Không bỏ qua: rule sinh tự động mà không đọc là rule chưa kiểm chứng.
+
+## Bước 24. Kiểm tra cấu hình tổng hợp và workflow nghiên cứu
 
 Không ghi đè file global bằng các đoạn JSON riêng lẻ. Mọi server phải là các mục ngang hàng bên trong `mcpServers`. Sau khi thêm từng công cụ:
 
@@ -1357,9 +2038,9 @@ python3 -m json.tool ~/.cursor/mcp.json
 python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
 ```
 
-Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything, rust-anything. Origin do Cursor cung cấp nếu có. MemoryGraph chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. Skills và thư viện UV không xuất hiện như MCP server.
+Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything, rust-anything, cursor-rules-generator, rulesync. Origin do Cursor cung cấp nếu có. MemoryGraph và agent-engineering-handbook chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. Skills và thư viện UV không xuất hiện như MCP server.
 
-### Bước 20.1. Prompt nghiên cứu tổng hợp
+### Bước 24.1. Prompt nghiên cứu tổng hợp
 
 ```text
 Act as a senior Computer Science and AI research scientist. Use relevant installed Scientific Agent Skills, alphaXiv, Scholar MCP, ArxSource and SymPy MCP.
@@ -1369,7 +2050,7 @@ Act as a senior Computer Science and AI research scientist. Use relevant install
 4. Verify mathematical derivations with SymPy where appropriate.
 5. Propose falsifiable hypotheses, experimental controls, ablations and statistical evaluation.
 6. Separate verified evidence, inference and unverified hypotheses. Report missing full text and failed tool calls.
-Do not modify source code, tests, settings, dependencies, Git history or memory databases. Exclude Reference-System/ entirely. Do not use Fast-anything, Shrink-anything or rust-anything. Do not upload private project data. Present findings in Vietnamese directly in chat.
+Do not modify source code, tests, settings, dependencies, Git history or memory databases. Exclude Reference-System/ entirely. Do not use Fast-anything, Shrink-anything or rust-anything. Do not use Cursor Rules Generator or Rulesync generate/import/convert (they write rule files); reading rules via the Agent Engineering Handbook MCP is allowed. Do not upload private project data. Present findings in Vietnamese directly in chat.
 ```
 
 Trong audit chỉ đọc, các quy định cách ly và bảo vệ project ở Bước 9–11 vẫn được ưu tiên. Không tự lưu paper hoặc ghi memory trong project nếu chưa được phép. Remote research tools chỉ nhận câu truy vấn học thuật đã loại bỏ thông tin nội bộ. Việc cài các công cụ không bảo đảm Agent tự động dùng đúng: kiểm tra tool calls thực tế và bật phê duyệt khi cần.
@@ -1447,6 +2128,18 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 - rust-anything MCP tools: <https://rustanything.ai/docs/reference/mcp-tools>
 - Google Stitch MCP: <https://stitch.withgoogle.com/docs/mcp/setup/>
 - Google Stitch Skills (tham khảo cấu hình MCP): <https://github.com/google-labs-code/stitch-skills>
+- Agent Engineering Handbook: <https://github.com/d-padmanabhan/agent-engineering-handbook>
+- Agent Engineering Handbook MCP server: <https://github.com/d-padmanabhan/agent-engineering-handbook/tree/main/mcp/cursor-rules-mcp>
+- Agent Engineering Handbook Installation guide: <https://github.com/d-padmanabhan/agent-engineering-handbook/blob/main/mcp/cursor-rules-mcp/INSTALLATION.md>
+- Agent Engineering Handbook New repo checklist: <https://github.com/d-padmanabhan/agent-engineering-handbook/blob/main/NEW_REPO_CHECKLIST.md>
+- MCP SDK (TypeScript): <https://github.com/modelcontextprotocol/typescript-sdk>
+- MCP specification: <https://modelcontextprotocol.io>
+- Cursor Rules Generator: <https://github.com/ankitpro/cursor-rules-generator>
+- Cursor Rules Generator (npm): <https://www.npmjs.com/package/cursor-rules-generator-mcp>
+- Rulesync: <https://github.com/dyoshikawa/rulesync>
+- Rulesync (npm): <https://www.npmjs.com/package/rulesync>
+- Rulesync docs: <https://rulesync.dyoshikawa.com>
+- Rulesync MCP server doc: <https://rulesync.dyoshikawa.com/reference/mcp-server>
 
 - alphaXiv MCP: <https://www.alphaxiv.org/docs/mcp>
 - Scholar MCP: <https://github.com/Liyux3/scholar-mcp>
@@ -1460,3 +2153,7 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 Bước 17 (Google Stitch) và Bước 18 (Shrink-anything) được đối chiếu với tài liệu chính thức và với server đang chạy trên máy người dùng ngày 06/12/2026: Google Stitch 18 tool chức năng trên remote `https://stitch.googleapis.com/mcp`, shrink-anything 0.1.3 với 8 tool stdio qua `shrink-anything mcp`. Cả hai server đã có trong `~/.cursor/mcp.json`. Cách xác thực OAuth của Stitch **chưa** được kiểm thử; hướng dẫn dùng API key đã được dùng thực tế.
 
 Bước 19 (rust-anything) được đối chiếu với tài liệu chính thức trên `rustanything.ai` và với server đang chạy trên máy người dùng ngày 06/12/2026: rust-anything 5.1.1 với **31 tool stdio** qua `rust-anything mcp`, đã có trong `~/.cursor/mcp.json` (đường dẫn tuyệt đối tới binary của npm). `rust-anything doctor` trên máy đó báo `ok` cho `cargo`, `node`, `python3`, `cc` và `java`; các runtime còn lại bị báo `missing` và đánh dấu optional. Các cách cài bằng npm, cargo và `.deb` của release trên Ubuntu được lấy từ tài liệu chính thức; **cách cài `.deb` chưa được chạy thử** trên máy này (bản đang chạy cài qua npm). Không có lệnh nào trong Bước 19 được chạy để sửa mã nguồn của bất kỳ project nào.
+
+Bước 20 (Agent Engineering Handbook) mô tả **cài đặt đã tồn tại thật** trong project này, không phải quy trình giả định. Đã đối chiếu trực tiếp với bản cài: repo clone tại `.cursor/mcp-tools/agent-engineering-handbook/` (origin `https://github.com/d-padmanabhan/agent-engineering-handbook.git`, HEAD `b4346e0`), MCP SDK đã nâng lên **1.32.2** (bản gốc khai báo `^0.6.0`) bằng bản vá cục bộ trong `mcp/cursor-rules-mcp/package.json`, Zod **4.6.7**, TypeScript **5.9.3**, `zod-to-json-schema` **3.25.2**; `npm audit` báo **0 lỗ hổng** (`{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}`); `npm run build` thành công; smoke test stdio trả về `cursor-engineering-rules-mcp` 1.0.0 với **3 tool** (`fetch_workflow_guide`, `fetch_rule`, `list_available_rules`) — khớp với `src/server/mcp-server.ts`. Mục `memorygraph` trong `.cursor/mcp.json` được giữ nguyên, cả hai dùng `${workspaceFolder}`/`${userHome}`. Quy trình cài **Agent Skills** cục bộ không ghi đè skill đã có lấy từ phần merge-safe trong README của repo; phần này **chưa** được chạy trong project này (`.cursor/skills/` hiện chưa có skill từ handbook) — nên nó là hướng dẫn, không phải kết quả đã kiểm chứng.
+
+Bước 21 (Cursor Rules Generator) và Bước 22 (Rulesync) được đối chiếu với server đang chạy trên máy người dùng ngày 07/12/2026: cursor-rules-generator **3.3.0** với **4 tool** (`analyze_project`, `list_templates`, `suggest_templates`, `generate_cursor_rules`) qua `npx -y cursor-rules-generator-mcp@latest`; rulesync **43.20.1** với **1 tool** (`rulesyncTool`) qua `rulesync mcp`. Cả hai đã có trong `~/.cursor/mcp.json`. `npm view cursor-rules-generator-mcp` báo phiên bản mới nhất **3.4.0** — chênh lệch với bản server đang chạy do `npx` dùng bản đã tải trước đó; hướng dẫn khuyến nghị ghim phiên bản cụ thể. Quy trình `generate_cursor_rules`, `rulesync generate/import/convert` **chưa** được chạy trong project này vì chúng ghi file; các lệnh ghi file trong Bước 20–23 được ghi theo tài liệu chính thức và `--help` của phiên bản thực tế, không phải kết quả đã kiểm chứng trên máy này.

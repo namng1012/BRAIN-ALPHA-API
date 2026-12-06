@@ -13,7 +13,7 @@ alwaysApply: true
 
 ## Technical vocabulary
 
-Keep the standard English term; translate only the surrounding prose. A quant researcher would write these in a paper, so the agent writes them the same way: `walk-forward`, `IS / OS`, `leakage`, `embargo`, `fold`, `sharpe`, `drawdown`, `turnover`, `fitness`, `baseline`, `ablation`, `tensor`, `dataloader`, `dropout`, `endpoint`, `scope`, `slot`.
+Keep the standard English term; translate only the surrounding prose. A quant researcher would write these in a paper, so the agent writes them the same way: `leakage`, `fold`, `sharpe`, `drawdown`, `turnover`, `fitness`, `baseline`, `ablation`, `tensor`, `dataloader`, `dropout`, `endpoint`, `scope`, `slot`.
 
 Never invent a Vietnamese neologism and never translate a standard term away.
 

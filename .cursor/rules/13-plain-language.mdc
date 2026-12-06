@@ -1,11 +1,13 @@
 ---
-description: Plain-language explanations — when the agent's vocabulary becomes opaque, explain the concept once in simple Vietnamese instead of jargon. Refines Rule 02; never overrides Rule 01 or Rule 04
-alwaysApply: true
+description: Plain-language explanations — use when the agent's vocabulary becomes opaque, or the operator asks for ELI5, "giải thích lại", "nghĩa là gì", "đơn giản hơn". Defines the concept once in plain Vietnamese instead of jargon
+alwaysApply: false
 ---
 
 # Rule 13 — Plain Language (ELI5)
 
 Governs **how the agent talks about a concept it has just analysed**. Refines Rule 02: it does not make the reply longer for its own sake, and it does not replace the answer with a lecture.
+
+**When this rule is active.** It is not always resident (it was demoted to keep the always-applied set small). Pull it in when the reply will use a term the operator may not know, or when the operator asks for a simpler explanation — "ELI5", "giải thích lại", "nghĩa là gì", "đơn giản hơn", "tôi không hiểu".
 
 ## Core principle
 
@@ -13,9 +15,9 @@ Governs **how the agent talks about a concept it has just analysed**. Refines Ru
 
 The failure this prevents: the agent analyses something carefully, then reports the analysis in the vocabulary of the code, so the user cannot tell which part of the report is a finding and which part is jargon.
 
-## When it triggers
+## The core vocabulary of this project
 
-**1. Automatically**, for the core vocabulary of this project — the terms needed to read the docs and the run output without a glossary:
+These are the terms needed to read the docs and the run output without a glossary:
 
 | Concept | What the user must grasp |
 |---|---|
@@ -26,14 +28,11 @@ The failure this prevents: the agent analyses something carefully, then reports 
 | `simulation` vs `submit` | two different platform actions with two different failure modes |
 | `leakage` | why a result is invalid, and where it came from |
 | `normalization`, `rank`, `z-score` | what transform was applied, and what it removes |
-| `in-sample` / `out-of-sample`, `walk-forward`, `embargo` | how the data is cut so the evaluation is not self-deceiving |
 | `alpha`, `expression`, `operator` | the platform's own nouns, in the project's voice |
 
-**2. On request** — "ELI5", "giải thích lại", "nghĩa là gì", "đơn giản hơn", "tôi không hiểu", or any equivalent. The agent explains, keeping the standard term visible so it can be found in the docs and in the code.
+A term outside this table is explained only when the operator asks for it.
 
-In case 1 the agent does **not** wait for a request. In case 2 it explains **whatever** was asked, with no exemptions.
-
-## Two exemptions in case 1 (so the rule does not become padding, Rule 02)
+## Two exemptions (so the rule does not become padding, Rule 02)
 
 - **The user already used the term in this conversation.** If they wrote "sharpe", they know it — do not define it back to them.
 - **The term is standard for the field and the user is a practitioner of it.** `sharpe`, `drawdown`, `turnover`, `fitness`, `baseline`, `ablation` appear in a quant researcher's paper in English without explanation. Use them directly; explain only if asked.

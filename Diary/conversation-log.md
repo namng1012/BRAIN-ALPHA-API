@@ -8288,3 +8288,17 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 
 **Tags:** shrink-audit, dead-code, dedup-tests, unused-dependencies, false-positive
 
+
+## 2026-12-06T18:02:19Z | chat-summary | score: 7
+
+**Request:** Audit read-only 5-phase (Context Discovery → Red Team → Adversarial Testing → Blue Team Redesign → Scoring) của hệ thống Cursor Agent Rules; sau đó theo 3 quyết định của operator: (Q1) thêm lớp chặn cứng thay cho lời hứa "agent không được commit", (Q2) cho phép demote 3 rule, (Q3) loại bỏ các thuật ngữ không cần thiết.
+
+**Outcome:** 17 rule + 2 skill + 3 hook script + pre-commit framework + CI workflow. Resident set giảm từ ~17,664 xuống ~11,013 token/lượt chat (tiết kiệm ~6,650). Rule 16 (commit guard) và Rule 17 (secrets) mới. Rule 06/08/13 demote, cơ chế chuyển sang `.agents/skills/memory-graph/` và `.agents/skills/research-diary/`. Sửa lỗi dedup của `memory_hook.py` (substring match trên text blob → exact title match + `search_tolerance="strict"`). Sửa `RULES-INDEX.md`: số byte sai ở 5 rule, thêm 16/17 vào precedence + bảng rule + conflict table.
+
+**Files touched:** `.cursor/rules/{01,06,08,13}-*.mdc`, `.cursor/rules/{16-commit-guard,17-secrets}.mdc` (mới), `.cursor/rules/RULES-INDEX.md`, `.cursor/hooks/{guard_commit,check_rules,check_commits}.py` (mới), `.cursor/hooks/memory_hook.py`, `.agents/skills/{memory-graph,research-diary}/SKILL.md` (mới), `.pre-commit-config.yaml` (mới), `.github/workflows/ci.yml` (mới), `pyproject.toml`, `Diary/{README,methodology,code-technique,conversation-log}.md`.
+
+**Open questions:** (1) Khoảng trống IS/OS — cơ chế evolve dùng feedback loop qua `Evolve/weights.csv` mà không tách dữ liệu; ghi vào `methodology.md` như điểm mở, chưa hành động. (2) Working tree dirty — chưa commit, chờ operator duyệt (Rule 09 §2). (3) 462 lỗi ruff pre-existing trong `tests/` + `Functions/` chưa sửa; CI chỉ lint `.cursor/hooks/` để không fail vì lỗi có sẵn.
+
+**Sentiment:** 7 - thay đổi cấu trúc hệ thống rule, có số đo token trước/sau và 2 kỹ thuật tái dùng được; một khoảng trống khoa học được ghi nhận thay vì giấu.
+
+**Tags:** rules, rule-demotion, commit-guard, token-cost, is-os-gap

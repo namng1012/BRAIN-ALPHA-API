@@ -48,8 +48,13 @@ htmlcov/
 .cursor/memory.db*
 # Runtime state của hook MemoryGraph (sessionStart/sessionEnd) — sinh lại mỗi lần chạy.
 .cursor/hooks/state/
+# MCP tools cài từ bên ngoài (Agent Engineering Handbook). Đây là clone có
+# `.git` riêng và `node_modules` (~72 MB) — không phải source của project này.
+# `.cursor/mcp.json` được commit vì nó chỉ chứa đường dẫn tương đối.
+.cursor/mcp-tools/
 # Secrets
 .env
 .brain/
 .vscode/
+.shink/
 AGENTS.md

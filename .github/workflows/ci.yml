@@ -1,0 +1,87 @@
+name: CI
+
+# Purpose: verify the project on every push and pull request.
+# Triggers: push, pull_request.
+# Required Secrets: none.
+# Dependencies: uv (astral-sh/setup-uv), the Python toolchain pinned by uv.lock.
+#
+# The `commit-guard` job is the second layer of Rule 16 — the pre-commit hook
+# is the first. See .cursor/rules/16-commit-guard.mdc.
+
+on:
+  push:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Run test suite
+        run: uv run pytest -q
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Ruff check
+        run: uvx ruff check .cursor/hooks/
+
+      - name: Ruff format check
+        run: uvx ruff format --check .cursor/hooks/
+
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Check every rule file has valid frontmatter
+        run: uv run python .cursor/hooks/check_rules.py
+
+  commit-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Reject commits touching protected paths without approval
+        run: uv run python .cursor/hooks/check_commits.py

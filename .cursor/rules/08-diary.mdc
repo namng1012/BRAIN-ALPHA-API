@@ -1,31 +1,13 @@
 ---
-description: Research diary — three append-only files in Diary/, written at session end and for entries scoring 6 or above; the score is a label, not a filter
-alwaysApply: true
+description: Research diary — three append-only files in Diary/, written at session end and for entries scoring 6 or above; the score is a label, not a filter. Also applies when the entry format, the sentiment rubric or the file templates are needed
+alwaysApply: false
 ---
 
 # Rule 08 — Diary Logging
 
 The agent maintains a persistent research diary in `Diary/`. Three files, one per category. Diary writing is a **research record**, not a chat reply — it does not count as scope expansion (Rule 02).
 
-## The three files
-
-```
-Diary/
-├── README.md
-├── conversation-log.md   # chat summaries: what was asked, outcome, files touched, open questions
-├── code-technique.md     # reusable coding patterns, non-trivial fixes, slicing tricks, layouts
-└── methodology.md        # paper-worthy scientific decisions
-```
-
-Each file is **append-only**, sorted by timestamp (oldest at top, newest at bottom).
-
-| File | Contains | Does NOT contain |
-|---|---|---|
-| `conversation-log.md` | chat summaries, request, outcome, files touched, open questions | code patterns, scientific rationale |
-| `code-technique.md` | reusable coding patterns, non-trivial fixes, helper functions, layouts | chat narrative, paper decisions |
-| `methodology.md` | data split policy, leakage, normalization, walk-forward layout, sample-size derivation, validation strategy, evaluation protocol | code style, chat chatter |
-
-One item may produce **two or three entries** (one per file) if it has content in multiple categories — same timestamp, different kinds.
+**This rule is the policy.** The mechanics — the entry templates, the header format, the tag table — live in the `research-diary` skill (`.agents/skills/research-diary/SKILL.md`) and in `Diary/README.md`. Pull the skill when you need the exact format; do not carry it in your head.
 
 ## When to write
 
@@ -37,6 +19,16 @@ The agent writes a diary entry when **either** fires:
 Entries scoring below 6 are **not** written on their own. They fold into the session summary. A turn that changes nothing — a pure question, a one-line answer, a read-only look — produces **no** separate entry.
 
 **The agent does not wait for the user to ask**, and does not write a breadcrumb after every turn.
+
+## The three files
+
+| File | Contains | Does NOT contain |
+|---|---|---|
+| `conversation-log.md` | chat summaries, request, outcome, files touched, open questions | code patterns, scientific rationale |
+| `code-technique.md` | reusable coding patterns, non-trivial fixes, helper functions, layouts | chat narrative, paper decisions |
+| `methodology.md` | data split policy, leakage, normalization, validation strategy, evaluation protocol | code style, chat chatter |
+
+One item may produce **two or three entries** (one per file) if it has content in multiple categories — same timestamp, different kinds.
 
 ## Sentiment score 1–10
 
@@ -72,34 +64,6 @@ Calibration from this codebase:
 | Rename `train_hours` → `train_rows` | 3 | Obvious from diff |
 | `MIN_TRAIN_HOURS` floor + `min(...)` switch | 7 | Bug-prevention (0 folds), non-obvious, reusable |
 | Chat-summary for "fix the drift" turn | 6 | Useful as breadcrumb, but mostly narrative |
-
-## File format
-
-Entries are separated by a blank line. Each file uses its own template — the three templates live in `Diary/README.md`, which is the single source for entry structure. In short:
-
-- `conversation-log.md` — Request / Outcome / Files touched / Open questions / Sentiment.
-- `code-technique.md` — Where / Pattern / Why / Reusable in / Sentiment.
-- `methodology.md` — Decision / Alternatives considered / Rationale / Impact on reported results / Sentiment.
-
-### Header format
-
-```
-## <ISO-8601 UTC> | <kind> | score: <1-10>
-```
-
-`<kind>` ∈ {`chat-summary`, `code-technique`, `methodology`}. One timestamp per entry, never reused in the same file — append `Z.1`, `Z.2` if two land in the same second.
-
-## Timestamps
-
-**UTC**, ISO 8601, second precision: `YYYY-MM-DDTHH:MM:SSZ`. Source: `<system_reminder>` or `date -u +%FT%TZ`. Never invented.
-
-## Tags
-
-Entries **may** carry a `**Tags:**` line with lowercase, hyphenated tags reused across entries so a topic can be pulled up in one search. Tags are **optional** — an entry without tags is still valid. When a tag is used for the first time, add it to the table in `Diary/README.md`.
-
-```bash
-rg -o "\*\*Tags:\*\* (.+)" -r '$1' Diary/*.md | sort | uniq -c | sort -rn
-```
 
 ## Conflict resolution
 

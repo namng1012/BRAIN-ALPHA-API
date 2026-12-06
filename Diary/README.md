@@ -76,6 +76,9 @@ Current tags:
 | `ast-verify` | Chứng minh tương đương hành vi bằng AST thay vì diff text |
 | `test-seam` | Import trong `main.py` mà test patch vào — không được xoá tùy tiện |
 | `false-positive` | Kết quả của công cụ phân tích không phải là phát hiện thật |
+| `rule-demotion` | Hạ rule khỏi alwaysApply, chuyển cơ chế sang skill |
+| `commit-guard` | Pre-commit hook + CI chặn commit tự ý |
+| `is-os-gap` | Cơ chế evolve chưa tách dữ liệu IS/OS |
 
 ## Tra cứu
 

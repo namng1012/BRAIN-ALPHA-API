@@ -5949,3 +5949,27 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 7 - không đổi khoa học, nhưng thay đổi *bố cục* của toàn bộ tài liệu tham khảo và cách một người sau tìm thấy thứ cần đọc; reviewer sẽ hỏi "vì sao code tham khảo nằm trong Docs/?" và câu trả lời nằm ở quyết định của operator.
 
 **Tags:** docs-structure, docs-index, reference-folders
+
+## 2026-12-06T18:02:19Z | methodology | score: 8
+
+**Decision:** Loại bỏ 4 thuật ngữ `in-sample` / `out-of-sample` / `walk-forward` / `embargo` khỏi vocabulary của Rule 13 và Rule 01, vì chúng **không mô tả** hệ thống này — nhưng khoảng trống khoa học bên dưới được ghi lại thành một điểm mở, không âm thầm xóa đi.
+
+**Alternatives considered:**
+- Giữ nguyên 4 thuật ngữ — rejected: Rule 13 định nghĩa chúng là "từ vựng lõi của project", tức là một lời hứa cho người đọc rằng hệ thống có những khái niệm này. Grep `Functions/`, `main.py`, `tests/` cho `out_of_sample` / `walk_forward` / `embargo` / `train_test_split` / `in_sample` → **0 kết quả**. Rule phải khớp với code (Rule 05 §1).
+- Sửa cơ chế evolve để tách dữ liệu IS/OS ngay bây giờ — rejected: đây là **thay đổi phương pháp nghiên cứu**, không thuộc phạm vi audit rule. Nó cần checkpoint riêng, và operator chưa chốt hướng.
+- Xóa 4 thuật ngữ và coi như đã xong — rejected: xóa khỏi rule chỉ làm cho rule khớp với thực tế; nó **không xóa được** rủi ro khoa học.
+
+**Rationale:**
+1. **Rule là lời hứa về hệ thống.** Một rule định nghĩa `embargo` khiến người đọc tin rằng hệ thống có embargo. Không có nó thì rule sai — và Rule 05 §1 nói code thắng tài liệu.
+2. **Rủi ro khoa học vẫn tồn tại và được ghi lại ở đây.** Cơ chế evolve chọn alpha bằng trọng số `Evolve/weights.csv`, trọng số này được rebuild từ ledger của các alpha đã đo trước đó. Đó là một vòng lặp phản hồi (feedback loop): alpha được chọn bởi chính kết quả của các alpha trước. Selection bias có thể tích luỹ theo thời gian. Đây **có thể** là thiết kế có chủ ý (một cơ chế tối ưu hóa thích nghi) — nhưng chưa có tài liệu nào xác nhận, và một thiết kế có chủ ý cũng phải được ghi lại là chủ ý.
+3. **Điểm mở, không phải kết luận.** Entry này ghi nhận rằng khoảng trống tồn tại. Việc tách dữ liệu hay việc xác nhận "cố ý" là quyết định của operator, không phải của rule audit.
+
+**Impact on reported results:**
+- **Không** đổi số đo, không đổi thuật toán, không đổi hành vi của `main.py`.
+- Đổi **từ vựng** của rule: 2 file `.mdc` (Rule 01, Rule 13) + `RULES-INDEX.md` không còn liệt kê 4 thuật ngữ đó. Kích thước resident giảm.
+- Nếu sau này cơ chế evolve **được** tách dữ liệu, 4 thuật ngữ này phải quay lại Rule 13 — và phải kèm mô tả cách chia cụ thể, không chỉ tên.
+- Đây là điểm mở khoa học, không phải lỗi đã sửa.
+
+**Sentiment:** 8 - reviewer sẽ hỏi "số bạn báo cáo có bị selection bias không?" và câu trả lời hiện chưa có trong tài liệu; entry này làm câu hỏi đó hiện ra thay vì giấu nó.
+
+**Tags:** is-os-gap, selection-bias, feedback-loop, rules, token-cost

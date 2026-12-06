@@ -17,6 +17,7 @@ explicitly calls store_memory.
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -45,11 +46,14 @@ class MemoryGraph:
             bufsize=1,
         )
         self._id = 0
-        self._rpc("initialize", {
-            "protocolVersion": "2024-11-05",
-            "capabilities": {},
-            "clientInfo": {"name": "cursor-hooks", "version": "1"},
-        })
+        self._rpc(
+            "initialize",
+            {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "cursor-hooks", "version": "1"},
+            },
+        )
 
     def _rpc(self, method: str, params: dict | None = None) -> dict:
         self._id += 1
@@ -101,7 +105,7 @@ def build_briefing(graph: MemoryGraph, project: str) -> str:
     recent = graph.call("get_recent_activity", {})
 
     lines = []
-    for block, label in ((stats, "Graph"), (recent, "Recent")):
+    for block in (stats, recent):
         for raw in block.splitlines():
             text = raw.strip()
             if not text or text.startswith("**") and text.endswith("**"):
@@ -140,30 +144,85 @@ def find_transcript(session_id: str) -> Path | None:
 # heading alone is not enough: the agent's chat headings ("Đã xong", "Còn một
 # điểm") say nothing durable, and storing them fills the graph with chatter.
 HEADING_MARKERS = (
-    "Root cause", "root cause", "Verified", "verified", "Confirmed", "confirmed",
-    "Decision", "decision", "Bug", "bug", "drift", "Fix", "fix",
-    "Rule", "rule", "Gotcha", "gotcha", "Lesson", "lesson", "Note", "note",
-    "Rủi ro", "rủi ro", "Ngang", "Phát hiện", "phát hiện", "Sai lệch",
+    "Root cause",
+    "root cause",
+    "Verified",
+    "verified",
+    "Confirmed",
+    "confirmed",
+    "Decision",
+    "decision",
+    "Bug",
+    "bug",
+    "drift",
+    "Fix",
+    "fix",
+    "Rule",
+    "rule",
+    "Gotcha",
+    "gotcha",
+    "Lesson",
+    "lesson",
+    "Note",
+    "note",
+    "Rủi ro",
+    "rủi ro",
+    "Ngang",
+    "Phát hiện",
+    "phát hiện",
+    "Sai lệch",
 )
 
 # Headings that read like a chat turn, never like a finding.
 REJECT_HEADINGS = (
-    "Đã xong", "Xong", "Đã rõ", "Còn một điểm", "Trả lời", "Câu trả lời",
-    "Đã đọc", "Đã hoạt động", "Báo cáo", "Tóm tắt", "Kết luận", "Cảm ơn",
-    "Kết quả", "Bạn muốn", "Tôi sẽ", "Đơn giản",
+    "Đã xong",
+    "Xong",
+    "Đã rõ",
+    "Còn một điểm",
+    "Trả lời",
+    "Câu trả lời",
+    "Đã đọc",
+    "Đã hoạt động",
+    "Báo cáo",
+    "Tóm tắt",
+    "Kết luận",
+    "Cảm ơn",
+    "Kết quả",
+    "Bạn muốn",
+    "Tôi sẽ",
+    "Đơn giản",
 )
 
 # Words that mean the section is about the conversation, not the project.
 REJECT_BODY = (
-    "**Tags:**", "Sentiment", "conversation-log", "code-technique.md",
-    "methodology.md", "AskQuestion", "Open questions:", "Files touched:",
+    "**Tags:**",
+    "Sentiment",
+    "conversation-log",
+    "code-technique.md",
+    "methodology.md",
+    "AskQuestion",
+    "Open questions:",
+    "Files touched:",
 )
 
 # A heading that offers rather than states is a hypothesis, and Rule 06
 # requires the distinction to be visible in the title itself.
 HYPOTHESIS_HEADINGS = (
-    "Đề xuất", "đề xuất", "Nên ", "nên ", "Có thể", "có thể", "Hypothesis",
-    "hypothesis", "Nếu ", "nếu ", "Cách ", "cách ", "Nên làm", "gợi ý", "gợi ý",
+    "Đề xuất",
+    "đề xuất",
+    "Nên ",
+    "nên ",
+    "Có thể",
+    "có thể",
+    "Hypothesis",
+    "hypothesis",
+    "Nếu ",
+    "nếu ",
+    "Cách ",
+    "cách ",
+    "Nên làm",
+    "gợi ý",
+    "gợi ý",
 )
 
 MIN_HEADING_CHARS = 12
@@ -179,7 +238,7 @@ def split_sections(text: str) -> list[tuple[str, str]]:
     body: list[str] = []
 
     for line in text.splitlines():
-        if line.startswith("## ") or line.startswith("### "):
+        if line.startswith(("## ", "### ")):
             if heading:
                 sections.append((heading, "\n".join(body).strip()))
             heading = line.lstrip("#").strip()
@@ -240,14 +299,44 @@ def extract_findings(transcript: Path) -> list[dict]:
                     continue
                 if any(bad in body for bad in REJECT_BODY):
                     continue
-                findings.append({
-                    "title": classify_title(heading)[:MAX_TITLE_CHARS],
-                    "content": f"{heading}\n\n{body}"[:4000],
-                })
+                findings.append(
+                    {
+                        "title": classify_title(heading)[:MAX_TITLE_CHARS],
+                        "content": f"{heading}\n\n{body}"[:4000],
+                    }
+                )
                 if len(findings) >= MAX_SECTIONS:
                     return findings
 
     return findings
+
+
+def existing_titles(graph: MemoryGraph, project: str) -> set[str]:
+    """The titles already stored for this project, matched exactly.
+
+    `search_memories` returns a formatted text blob, so the titles have to be
+    pulled out of it. A plain substring test against the whole blob would
+    treat "Rule 06" as present when only "Rule 06 memorygraph" is stored.
+    """
+    blob = graph.call(
+        "search_memories",
+        {
+            "tags": ["session-finding"],
+            "search_tolerance": "strict",
+            "project_path": project,
+        },
+    )
+
+    titles = set()
+    for line in blob.splitlines():
+        line = line.strip()
+        if not line.startswith("**"):
+            continue
+        # "**1. [VERIFIED] Some title** (ID: ...)"
+        match = re.match(r"^\*\*\d+\.\s*(.+?)\*\*", line)
+        if match:
+            titles.add(match.group(1).strip())
+    return titles
 
 
 def store_findings(graph: MemoryGraph, project: str, findings: list[dict]) -> int:
@@ -256,20 +345,23 @@ def store_findings(graph: MemoryGraph, project: str, findings: list[dict]) -> in
     sessionEnd can fire more than once for the same conversation (window close
     then user close); without this check the graph would grow duplicates.
     """
-    existing = graph.call("search_memories", {"tags": ["session-finding"]})
+    existing = existing_titles(graph, project)
 
     stored = 0
     for finding in findings:
         title = finding["title"]
         if title in existing:
             continue
-        graph.call("store_memory", {
-            "type": "general",
-            "title": title,
-            "content": finding["content"],
-            "tags": ["session-finding", "brain-alpha-api"],
-            "context": {"project_path": project},
-        })
+        graph.call(
+            "store_memory",
+            {
+                "type": "general",
+                "title": title,
+                "content": finding["content"],
+                "tags": ["session-finding", "brain-alpha-api"],
+                "context": {"project_path": project},
+            },
+        )
         stored += 1
     return stored
 

@@ -31,7 +31,7 @@ This project uses **[uv](https://docs.astral.sh/uv/)** as its package manager. `
 - **`requires-python`** is pinned in `pyproject.toml` (currently `>=3.14`).
 - **First clone** → run `uv sync` before doing anything else. Do not assume the env exists.
 - **CI** → use `uv sync --frozen --no-cache` so the lockfile is honoured exactly.
-- **Pre-commit / hooks** → install with `uv run pre-commit install`, not `pip install pre-commit`.
+- **Git hooks** → the hook file is committed under `.github/hooks/`; point git at it with `git config core.hooksPath .github/hooks`. `core.hooksPath` lives in `.git/config`, so a fresh clone needs that one command.
 
 ## Index and CUDA builds
 

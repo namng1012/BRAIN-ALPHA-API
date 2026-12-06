@@ -1,0 +1,66 @@
+---
+description: Commit guard — the mechanical enforcement of Rule 09 §2 and Rule 15 §2. Applies when a commit touches .cursor/rules/ or tests/, or when the pre-commit hook, the CI workflow or the guard scripts are involved
+alwaysApply: false
+---
+
+# Rule 16 — Commit Guard
+
+Rule 09 §2 and Rule 15 §2 say the agent must never commit on its own. A rule is a promise the agent can forget, forget under pressure, or rationalize past. This rule names the **machine** that checks it, so the promise has a teeth.
+
+## The two layers
+
+| Layer | Where | What it catches | Bypass |
+|---|---|---|---|
+| **pre-commit hook** | `.github/hooks/pre-commit` | a commit that touches `.cursor/rules/` or `tests/` without the approval marker | `git commit --no-verify` |
+| **CI** | `.github/workflows/ci.yml` → `check_commits.py` | a commit that reached the remote without the marker | rewriting history |
+
+The hook is the fast feedback; CI is the line that holds, because a pushed commit cannot be quietly rewritten. **Neither layer replaces the rule** — they enforce it.
+
+## The approval marker
+
+A commit that touches `.cursor/rules/` or `tests/` must carry `operator-approved:` in its message:
+
+```
+operator-approved: add the IS/OS guard to Rule 13
+```
+
+The marker means the operator asked for this change. It is not a formality the agent writes on its own initiative — the operator's request is what makes it true.
+
+## Protected paths
+
+| Path | Why |
+|---|---|
+| `.cursor/rules/` | the agent's own behaviour definition — an unapproved edit changes what the agent is allowed to do |
+| `tests/` | the project's evidence that the code works — an unapproved edit can remove the evidence |
+
+Other paths are not gated: the guard is a tripwire on the two places where an unapproved change does the most damage, not a general commit policy.
+
+## What the agent must do
+
+- **Do not add the marker to a commit the operator did not ask for.** The marker records the operator's instruction; writing it unprompted defeats the check.
+- **Do not use `--no-verify`** to get past the hook. That is the operator's escape hatch, not the agent's.
+- **When the guard blocks a commit**, report the block to the operator and ask for the commit — do not look for a way around it.
+- The guard's own scripts (`guard_commit.py`, `check_rules.py`, `check_commits.py`) live under `.cursor/hooks/`, not under `.cursor/rules/`, so editing them is not itself gated. Treat them with the same discipline anyway: a guard the agent can edit freely is not a guard.
+
+## Installing the hook
+
+The hook file is **committed** at `.github/hooks/pre-commit`. Git only runs it when `core.hooksPath` points there:
+
+```bash
+git config core.hooksPath .github/hooks
+```
+
+`core.hooksPath` lives in `.git/config`, which is **not** part of the repository — a fresh clone needs this one command. The committed hook file under `.github/hooks/` is the version-pinned source of truth; the setting is what makes git find it.
+
+## CI jobs
+
+| Job | What it runs |
+|---|---|
+| `test` | `uv run pytest -q` |
+| `lint` | `uvx ruff check .cursor/hooks/` and `uvx ruff format --check .cursor/hooks/` |
+| `rules` | `.cursor/hooks/check_rules.py` — every `.mdc` has a valid `description` and `alwaysApply` |
+| `commit-guard` | `.cursor/hooks/check_commits.py` — no unapproved protected-path commit after the guard landed |
+
+## Conflict resolution
+
+Resolved in one place: `RULES-INDEX.md`. This rule's own boundaries: Rule 09 §2 and Rule 15 §2 remain the **policy** — the agent does not commit because the operator said so, not because a script stopped it. This rule is the **enforcement** of that policy. If the two disagree — say the operator asks for a commit and the hook blocks it — the operator's instruction wins, and `--no-verify` is the way to honour it.

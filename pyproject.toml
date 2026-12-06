@@ -33,3 +33,24 @@ dev = [
 # dependencies (scipy, ...); collecting it pulls foreign modules into the
 # run of this project.
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+# The reference folder is other people's code, the MCP tool folders carry
+# their own virtualenvs, and the installed skills ship their own scripts.
+# None of them is this project's source.
+extend-exclude = [
+    "Docs/ACE_API__Gold_",
+    "Docs/LLM_example",
+    ".cursor/mcp-tools",
+    ".agents/skills",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "PIE", "FURB", "EXE"]
+ignore = [
+    # A hook wraps a system boundary (an MCP subprocess over stdio) and must
+    # never break the session it decorates — Rule 07 §1 explicitly allows it.
+    "BLE001",
+]

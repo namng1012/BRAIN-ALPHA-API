@@ -1,0 +1,13 @@
+#!/bin/sh
+# Pre-commit guard for the agent rule system.
+#
+# The rules (Rule 09 §2, Rule 15 §2) say the agent must never commit on its
+# own. A rule is a promise the agent can forget; this hook is the machine
+# that checks it.
+#
+# Installed by pointing git at this directory:
+#
+#     git config core.hooksPath .github/hooks
+#
+# `git commit --no-verify` bypasses it. The CI workflow is the second layer.
+exec uv run python "$(git rev-parse --show-toplevel)/.cursor/hooks/guard_commit.py"

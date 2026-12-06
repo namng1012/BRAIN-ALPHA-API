@@ -4237,3 +4237,21 @@ Kết quả: `FakeBuilder` 3 method, `FakeExpressions` 4 method, `FakeWorker` 2 
 
 **Tags:** dedup-tests, ast-verify, conftest-fixtures, test-seam, false-positive
 
+
+## 2026-12-06T18:02:19Z | code-technique | score: 8
+
+**Where:** `.cursor/hooks/guard_commit.py`, `.cursor/hooks/check_commits.py`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`
+
+**Pattern:** Enforce a behavioural rule with a machine, not with prose. A rule says "never commit without being told"; the hook checks the staged file list against a protected-path prefix and refuses the commit unless the message carries an approval marker.
+
+**Why:** A rule the agent can forget is not a control. Two details make the difference between a working guard and a decorative one:
+1. **The approval marker is checked against the commit message**, not against the agent's intent — the operator's words are the input, so the marker is a record of a real instruction.
+2. **The CI layer checks history, not the working tree.** `git commit --no-verify` skips the local hook, but it cannot rewrite a commit that is already pushed. The CI job walks `rev-list base..HEAD` and rejects a protected-path commit without the marker.
+
+A third detail that cost a debugging round: the CI check must **skip the commits that predate the guard**. Scanning the whole history on a repository with 46 older commits made CI permanently unsatisfiable. The fix is to find the commit that added `guard_commit.py` and treat it as the boundary — only what came after it can be a violation.
+
+**Reusable in:** any rule that forbids an agent action the agent controls — pushing, deleting, publishing. The shape is the same: a protected-path list, an approval marker, a local fast check, and a CI check over pushed history.
+
+**Sentiment:** 8 - reviewer sẽ hỏi "agent có tự lách được không?" và câu trả lời là có, nhưng việc lách phải để lại dấu vết trong lịch sử.
+
+**Tags:** commit-guard, rules, auto-commit
