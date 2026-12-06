@@ -5,12 +5,20 @@ Tài liệu của dự án, chia theo **miền** (domain) chứ không theo th�
 ```
 Docs/
 ├── platform/    # sự thật về BRAIN: API contract, operator, catalog
+│   └── external/   # tài liệu BRAIN từ nguồn ngoài, chưa kiểm chứng trên account
 ├── system/      # cách hệ thống đang chạy: notify, login, trigger
-└── research/
-    ├── methodology/  # cách làm đã chốt, có thể lặp lại
-    ├── results/      # số đo thật, có con số và ngày đo
-    └── concept/      # ý tưởng, đề xuất, quyết định chưa chốt
+├── research/
+│   ├── methodology/  # cách làm đã chốt, có thể lặp lại
+│   ├── results/      # số đo thật, có con số và ngày đo
+│   └── concept/      # ý tưởng, đề xuất, quyết định chưa chốt
+├── ACE_API__Gold_/   # code tham khảo read-only (API contract của platform)
+├── LLM_example/      # script mẫu đọc FASTEXPR, bản tham khảo cho readable.py
+├── Tool-Install.md   # cài đặt môi trường, dependency, MCP
+├── matrix_head100.csv  # ảnh chụp catalog thô, 100 dòng
+└── test_email.py     # script kiểm tra SMTP
 ```
+
+`Docs/` là nơi chứa **mọi** tài liệu tham khảo, kể cả code tham khảo và script — không chỉ tài liệu viết bằng chữ.
 
 ## platform/ — sự thật về nền tảng
 
@@ -19,11 +27,22 @@ Tài liệu **mô tả BRAIN**, không mô tả dự án. Nội dung ở đây l
 | File | Nội dung |
 |---|---|
 | [ace-simulation.md](platform/ace-simulation.md) | endpoint simulation, payload, 429, cách đo một alpha |
+| [BRAIN_Consultant_Alpha_Validity.md](platform/BRAIN_Consultant_Alpha_Validity.md) | điều kiện submission theo route (Regular, Power Pool), ngoại lệ region/universe, phân loại metric eligibility vs submit |
 | [all-operators.md](platform/all-operators.md) | bảng operator của platform |
 | [categoryid.md](platform/categoryid.md) | categoryid và cách lọc theo theme field |
 | [taxonomy.md](platform/taxonomy.md) | 3 tầng categoryid → subcategoryid → datasetid, độ phủ theo scope |
 | [data-description.md](platform/data-description.md) | cấu trúc dữ liệu, scope, catalog |
 | [Brain-Instruction-Code.md](platform/Brain-Instruction-Code.md) | đặc tả gốc của hệ thống tham khảo |
+
+### platform/external/ — tài liệu từ nguồn ngoài
+
+Tài liệu do người khác viết về BRAIN (handoff API, nghiên cứu cộng đồng). **Chưa được kiểm chứng trên account của project** — mỗi file tự nêu mức độ tin cậy của từng phép đo. Đọc cùng `platform/` để biết phần nào đã được project kiểm chứng lại.
+
+| File | Nội dung |
+|---|---|
+| [WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md](platform/external/WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md) | đặc tả `POST /alphas/{id}/submit`, `/check`, `/correlations/self`; trạng thái submit và cách poll |
+| [WQ_BRAIN_API_2026_LATEST_TIPS_ADDENDUM.md](platform/external/WQ_BRAIN_API_2026_LATEST_TIPS_ADDENDUM.md) | phát hiện API (schema, `Retry-After`, filter token) kèm hành động đề xuất cho agent |
+| [WQ_BRAIN_REGULAR_ALPHA_MINING_COMMUNITY_RESEARCH_2026.md](platform/external/WQ_BRAIN_REGULAR_ALPHA_MINING_COMMUNITY_RESEARCH_2026.md) | cách các miner cộng đồng khai thác alpha, và chỗ workflow đó hỏng |
 
 ## system/ — cách hệ thống đang chạy
 
@@ -35,12 +54,6 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [Login.md](system/Login.md) | đăng nhập BRAIN, persona, cache session, ngưỡng re-login |
 | [email-template.md](system/email-template.md) | mẫu mail và các lỗi mà operator gặp |
 | [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, và mọi nhánh bỏ rơi một simulation |
-
-Ngoài `system/`, có một tài liệu ở gốc `Docs/`:
-
-| File | Nội dung |
-|---|---|
-| [Tool-Install.md](Tool-Install.md) | cài đặt môi trường, dependency, systemd unit, trigger |
 
 ## research/ — nghiên cứu
 
@@ -82,6 +95,38 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 | [multi-simulation-open-questions.md](research/concept/multi-simulation-open-questions.md) | có dùng multi-simulation không, và đổi thiết kế gì |
 | [session-renewal-ladder.md](research/concept/session-renewal-ladder.md) | ý tưởng của operator về thang gia hạn session, đối chiếu với code |
 
+## Ở gốc Docs/
+
+| File | Nội dung |
+|---|---|
+| [Tool-Install.md](Tool-Install.md) | cài đặt môi trường, dependency, MCP, systemd unit, trigger |
+| [matrix_head100.csv](matrix_head100.csv) | ảnh chụp 100 dòng đầu của catalog, theo thứ tự alphabet `fieldid` — chỉ đại diện cho 5 categoryid, không phải toàn bộ |
+| [test_email.py](test_email.py) | script gửi một mail kiểm tra SMTP credential |
+
+## ACE_API__Gold_/ — code tham khảo, chỉ đọc
+
+Reference implementation của WorldQuant BRAIN Alpha Creation Engine. Là nguồn của **API contract** mà `platform/` mô tả lại.
+
+**Chỉ được đọc.** Không sửa, không chạy, không tính vào coverage hay dependency analysis. Quy tắc đầy đủ: `.cursor/rules/09-docs-reference-git.mdc` §1.
+
+| File | Nội dung |
+|---|---|
+| [ace_lib.py](ACE_API__Gold_/ace_lib.py) | client đầy đủ: login, simulate, poll, đọc alpha, submit |
+| [helpful_functions.py](ACE_API__Gold_/helpful_functions.py) | helper flatten/parse response |
+| [how_to_use.py](ACE_API__Gold_/how_to_use.py) | ví dụ dùng thư viện, endpoint nào trả gì |
+| [requirements.txt](ACE_API__Gold_/requirements.txt) | dependency gốc của reference code |
+| [README.md](ACE_API__Gold_/README.md) | hướng dẫn cài đặt gốc |
+
+## LLM_example/ — script mẫu
+
+Bản tham khảo của cơ chế dựng bản đọc được của FASTEXPR. Code **production** của cơ chế đó nằm ở `Functions/generation/llm/readable.py`; các file ở đây là ví dụ tham khảo, không được import bởi project.
+
+| File | Nội dung |
+|---|---|
+| [readable_alpha_agent_v2.py](LLM_example/readable_alpha_agent_v2.py) | bản đầy đủ nhất: parse AST, chọn node, đặt tên, kiểm tra tương đương |
+| [readable_alpha_ollama.py](LLM_example/readable_alpha_ollama.py) | bản chạy với Ollama |
+| [example.py](LLM_example/example.py) | ví dụ tối thiểu |
+
 ## Quy tắc khi viết
 
 > Quy tắc đầy đủ: `.cursor/rules/10-docs.mdc`.
@@ -93,5 +138,8 @@ Một tài liệu thuộc loại nào được quyết định bởi **mức ch�
 - Còn đang suy nghĩ, chưa có đo → `concept/`.
 - Mô tả BRAIN, không mô tả dự án → `platform/`.
 - Mô tả dự án lúc này → `system/`.
+- Tài liệu do người ngoài viết, chưa kiểm chứng trên account → `platform/external/`.
 
 Tài liệu nào vừa có phần đã đo vừa có phần chưa chốt thì **tách**, không trộn: xem `data-field-sampling.md` và `notify.md` làm ví dụ.
+
+Một file mới phải có **một dòng trong index này** — index không có entry là tài liệu bị quên.

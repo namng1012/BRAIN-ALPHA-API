@@ -32,7 +32,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-# Only the tests of THIS project. The reference folder (`ACE_API__Gold_/`)
+# Only the tests of THIS project. The reference folder (`Docs/ACE_API__Gold_/`)
 # holds other people's code with its own test suite and its own
 # dependencies (scipy, ...); collecting it pulls foreign modules into the
 # run of this project.

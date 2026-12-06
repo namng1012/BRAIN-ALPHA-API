@@ -1,6 +1,6 @@
 ## 2026-10-21T15:53:16Z | chat-summary | score: 6
 
-**Request:** Tạo `.env` chứa `[email, password]`; viết script login trong `main.py` theo reference `ACE_API__Gold_/ace_lib.py`; thêm hàm check đã login chưa để tránh bị hệ thống khóa khi phát triển.
+**Request:** Tạo `.env` chứa `[email, password]`; viết script login trong `main.py` theo reference `Docs/ACE_API__Gold_/ace_lib.py`; thêm hàm check đã login chưa để tránh bị hệ thống khóa khi phát triển.
 
 **Outcome:** Tạo `.env` + `.gitignore` (`.env`, `.brain_session.json`), thêm `python-dotenv`. Viết `main.py` với `get_credentials` / `start_session` (Basic auth + persona biometric) / `check_login` / `save_session` / `load_session` / `get_session`. Xác minh runtime: credentials đúng, persona flow thành công, JWT in ra được, và lần chạy thứ hai tái dùng cache (valid 14390s) mà không gọi lại `POST /authentication`.
 
@@ -39,10 +39,10 @@
 
 **Request:** "hãy thêm 1 markdown tên data-description.md vào Docs trong đó thêm [bảng Region/Delay/Universe] + @terminals/1.txt:97-154" — tạo tài liệu mô tả dữ liệu trong `Docs/`.
 
-**Outcome:** Tạo `Docs/data-description.md` gồm 5 phần: (1) scope space 12 region / 44 scope với cây nesting của `OPTIONS /simulations`; (2) snapshot catalog scope `EQUITY/USA/1/TOP3000` — 286 dataset, 75 926 field, breakdown theo `type` và `categoryname`, cột trả về của 2 endpoint; (3) nhận xét cấu trúc dữ liệu (Model chiếm ~25 % field; VECTOR/MATRIX ≈ 22 %; `Fundamental` là nhóm "sạch" nhất cho baseline); (4) ràng buộc kỹ thuật (rate limit 1 req/s, `_get` chưa retry non-JSON, cảnh báo cộng dồn scope-field); (5) cách tái lập. Bảng scope đã verify lại từ `OPTIONS` — khớp 12 region, 44 scope, 30/21 universe names.
+**Outcome:** Tạo `Docs/platform/data-description.md` gồm 5 phần: (1) scope space 12 region / 44 scope với cây nesting của `OPTIONS /simulations`; (2) snapshot catalog scope `EQUITY/USA/1/TOP3000` — 286 dataset, 75 926 field, breakdown theo `type` và `categoryname`, cột trả về của 2 endpoint; (3) nhận xét cấu trúc dữ liệu (Model chiếm ~25 % field; VECTOR/MATRIX ≈ 22 %; `Fundamental` là nhóm "sạch" nhất cho baseline); (4) ràng buộc kỹ thuật (rate limit 1 req/s, `_get` chưa retry non-JSON, cảnh báo cộng dồn scope-field); (5) cách tái lập. Bảng scope đã verify lại từ `OPTIONS` — khớp 12 region, 44 scope, 30/21 universe names.
 
 **Files touched:**
-- `Docs/data-description.md` (new)
+- `Docs/platform/data-description.md` (new)
 
 **Open questions:** Chưa quyết định có dùng `VECTOR` field hay bỏ (chiếm ~22 % catalog, cần định nghĩa cách aggregate); chưa quyết định dedup theo `id` để có kích thước catalog thật thay vì tổng scope-field; `BrainData._get` vẫn chưa retry.
 
@@ -52,11 +52,11 @@
 
 **Request:** "Hãy thêm idea này vào Docs NHƯNG NÓI RÕ ĐÂY LÀ ĐỀ XUẤT VẪN CHƯA CHẮC CHẮN VÀ ĐỂ ĐỂ RIÊNG RA 1 md" — sau khi thảo luận pipeline lấy mẫu random data field trên giấy (chỉ về data, không đụng FASTEXPR).
 
-**Outcome:** Tạo `Docs/random-field-pipeline-proposal.md` — 12 phần, mở đầu bằng banner "TRẠNG THÁI: ĐỀ XUẤT — CHƯA ĐƯỢC CHỐT", phân biệt rõ phần **số đo đã verify** (§1–§4, §8, §9) với phần **đề xuất còn mở** (§5–§7, §10). §10 liệt kê 8 quyết định còn mở dạng bảng trạng thái "chưa chốt"; §11 liệt kê 5 việc cần kiểm tra thêm. Đồng thời đính chính một nhận định sai trong `Docs/data-description.md` (mục "Không cộng dồn số field giữa các scope") bằng phụ lục trỏ sang §2 của tài liệu mới.
+**Outcome:** Tạo `Docs/random-field-pipeline-proposal.md` — 12 phần, mở đầu bằng banner "TRẠNG THÁI: ĐỀ XUẤT — CHƯA ĐƯỢC CHỐT", phân biệt rõ phần **số đo đã verify** (§1–§4, §8, §9) với phần **đề xuất còn mở** (§5–§7, §10). §10 liệt kê 8 quyết định còn mở dạng bảng trạng thái "chưa chốt"; §11 liệt kê 5 việc cần kiểm tra thêm. Đồng thời đính chính một nhận định sai trong `Docs/platform/data-description.md` (mục "Không cộng dồn số field giữa các scope") bằng phụ lục trỏ sang §2 của tài liệu mới.
 
 **Files touched:**
 - `Docs/random-field-pipeline-proposal.md` (new)
-- `Docs/data-description.md` (thêm phụ lục đính chính §4)
+- `Docs/platform/data-description.md` (thêm phụ lục đính chính §4)
 - `Diary/code-technique.md` (2 code-technique + 2 methodology)
 - `Diary/conversation-log.md` (entry này)
 
@@ -68,7 +68,7 @@
 
 **Request:** "bây giờ bạn đọc toàn bộ script trong project này để hiểu context, sau đó đọc rule".
 
-**Outcome:** Đọc toàn bộ code + tài liệu của project: `main.py`, `Functions/login.py`, `Functions/data.py`, `pyproject.toml`, `.env.example`, `ACE_API__Gold_/{ace_lib,helpful_functions,how_to_use}.py`, `Docs/{Login,data-description,random-field-pipeline-proposal}.md`, `Diary/*`, `.cursor/rules/RULES-INDEX.md` + rule 11 (auto-attach khi mở `main.py`). Không sửa file nào.
+**Outcome:** Đọc toàn bộ code + tài liệu của project: `main.py`, `Functions/login.py`, `Functions/data.py`, `pyproject.toml`, `.env.example`, `Docs/ACE_API__Gold_/{ace_lib,helpful_functions,how_to_use}.py`, `Docs/system/Login.md`, `Docs/platform/data-description.md`, `Docs/random-field-pipeline-proposal.md`, `Diary/*`, `.cursor/rules/RULES-INDEX.md` + rule 11 (auto-attach khi mở `main.py`). Không sửa file nào.
 
 **Files touched:**
 - `Diary/conversation-log.md` (entry này)
@@ -123,7 +123,7 @@
 
 **Request:** "chi có 286 trường dữ liệu?" — làm rõ con số 286 là gì.
 
-**Outcome:** Xác minh bằng 3 kiểm tra chéo: `GET /data-sets` → `count=286` = `len(results)` = `next=None` (không pagination ẩn); `GET /data-fields` → 75 926 record; `sum(datasets.fieldCount)` = 75 926 khớp. Kết luận: **286 là số dataset, 75 926 là số data field** (TB 265 field/dataset). Đồng thời tái hiện bug `BrainData._get` không retry body non-JSON (`JSONDecodeError` tại `Functions/data.py:48`) khi gọi `/data-fields` — đúng bug đã ghi ở `Docs/data-description.md` §4, chưa sửa. Bug này không ảnh hưởng `main.py` hiện tại (mỗi endpoint chỉ gọi 1 lần) nhưng chặn mọi fan-out nhiều scope.
+**Outcome:** Xác minh bằng 3 kiểm tra chéo: `GET /data-sets` → `count=286` = `len(results)` = `next=None` (không pagination ẩn); `GET /data-fields` → 75 926 record; `sum(datasets.fieldCount)` = 75 926 khớp. Kết luận: **286 là số dataset, 75 926 là số data field** (TB 265 field/dataset). Đồng thời tái hiện bug `BrainData._get` không retry body non-JSON (`JSONDecodeError` tại `Functions/data.py:48`) khi gọi `/data-fields` — đúng bug đã ghi ở `Docs/platform/data-description.md` §4, chưa sửa. Bug này không ảnh hưởng `main.py` hiện tại (mỗi endpoint chỉ gọi 1 lần) nhưng chặn mọi fan-out nhiều scope.
 
 **Files touched:**
 - `Diary/conversation-log.md` (entry này)
@@ -247,7 +247,7 @@
 - `datafields_matrix.csv`, `datafields_vector.csv`, `datafields_group.csv` (new, 100 rows × 19 cols mỗi file)
 - `Diary/conversation-log.md` (entry này)
 
-**Open questions:** `datafields.csv` cũ vẫn nằm trên đĩa và giờ **không còn được `main.py` ghi lại** — artifact stale, cần xóa. Vì sao còn 14 field không vào file nào: 8 `SYMBOL` + 7 `UNIVERSE` (theo `Docs/data-description.md`) — nếu cần thì phải quyết định có giữ 2 type này thành file thứ 4 hay bỏ hẳn (chúng không dùng được làm input của expression backtest).
+**Open questions:** `datafields.csv` cũ vẫn nằm trên đĩa và giờ **không còn được `main.py` ghi lại** — artifact stale, cần xóa. Vì sao còn 14 field không vào file nào: 8 `SYMBOL` + 7 `UNIVERSE` (theo `Docs/platform/data-description.md`) — nếu cần thì phải quyết định có giữ 2 type này thành file thứ 4 hay bỏ hẳn (chúng không dùng được làm input của expression backtest).
 
 **Sentiment:** 6 — tách file theo `type` là đúng về semantics, nhưng nêu rõ frame trong paper và xử lý 2 type bị bỏ sót.
 
@@ -255,11 +255,11 @@
 
 **Request:** "cập nhật cái này" `Functions/login.py` (12-14) — hạ `RELOGIN_THRESHOLD_SECONDS` từ 2000 xuống 1000.
 
-**Outcome:** Giữ nguyên giá trị 1000 (user đã tự sửa trong worktree, chỉ là comment còn nói "Same guard as ace_lib" — sai vì `ace_lib` dùng 2000). Viết lại comment giải thích **vì sao lệch**: cùng pattern, nhưng hằng số thấp hơn để giảm số lần persona flow (giới hạn 5 lần/phút, 25 lần/ngày) trong khi vẫn giữ ~17 phút đệm. Đồng bộ `Docs/Login.md` §4.4 (2000 → 1000) và thêm entry methodology.
+**Outcome:** Giữ nguyên giá trị 1000 (user đã tự sửa trong worktree, chỉ là comment còn nói "Same guard as ace_lib" — sai vì `ace_lib` dùng 2000). Viết lại comment giải thích **vì sao lệch**: cùng pattern, nhưng hằng số thấp hơn để giảm số lần persona flow (giới hạn 5 lần/phút, 25 lần/ngày) trong khi vẫn giữ ~17 phút đệm. Đồng bộ `Docs/system/Login.md` §4.4 (2000 → 1000) và thêm entry methodology.
 
 **Files touched:**
 - `Functions/login.py` (comment 12-18)
-- `Docs/Login.md` (§4.4)
+- `Docs/system/Login.md` (§4.4)
 - `Diary/methodology.md` (entry mới, score 7)
 - `Diary/conversation-log.md` (entry này)
 
@@ -336,14 +336,14 @@
 - `Functions/data.py`: thêm `INSTRUMENT_TYPE = "EQUITY"`; `_scope_query` chèn hằng số này thay vì đọc từ scope; `combinations()` yield scope 3 khoá (`region`, `delay`, `universe`) thay vì 4; `summary()` bỏ cột `instrumentType`.
 - `Functions/cache.py`: `scope_key` chỉ dùng `("region", "delay", "universe")` → tên file cache đổi `EQUITY_USA_1_TOP3000_*` → `USA_1_TOP3000_*`.
 - `main.py`: `scope = {"region": "USA", "delay": 1, "universe": "TOP3000"}`.
-- `Docs/data-description.md`: cập nhật snippet scope + giải thích vì sao `instrumentType` không nằm trong scope.
+- `Docs/platform/data-description.md`: cập nhật snippet scope + giải thích vì sao `instrumentType` không nằm trong scope.
 - Xóa 3 file cache cũ theo tên key cũ.
 
 **Files touched:**
 - `Functions/data.py` (`INSTRUMENT_TYPE`, `_scope_query`, `combinations`, `summary`)
 - `Functions/cache.py` (`scope_key`)
 - `main.py` (scope 3 khoá)
-- `Docs/data-description.md` (§5 snippet)
+- `Docs/platform/data-description.md` (§5 snippet)
 - `Diary/conversation-log.md` (entry này)
 
 **Verify:** `uv run main.py` chạy sạch, cùng số liệu (47 692 / 75 926 eligible, `catalog_frame_id=ddd38149`); `combinations()` vẫn yield **44** scope, key = `['delay', 'region', 'universe']`, không còn `instrumentType`.
@@ -456,7 +456,7 @@
 
 ## 2026-10-22T15:46:39Z | chat-summary | score: 8
 
-**Request:** "cập nhật lại Diary và các script tôi mới git pull" — sau `git pull`, commit mới nhất là `5e42078 "minor fix"` (16:39 22-10) sửa `main.py` (117 dòng đổi) + `Docs/data-description.md`. Task: đọc code mới và cập nhật Diary cho khớp.
+**Request:** "cập nhật lại Diary và các script tôi mới git pull" — sau `git pull`, commit mới nhất là `5e42078 "minor fix"` (16:39 22-10) sửa `main.py` (117 dòng đổi) + `Docs/platform/data-description.md`. Task: đọc code mới và cập nhật Diary cho khớp.
 
 **Outcome:** Đọc toàn bộ code mới (`main.py` 200 dòng, `Functions/cache.py`, `Functions/data.py`, `config/scopes.yaml`, rule 11/16 mới) và đối chiếu cache thật trên đĩa (`cache/` đang có **16/41 scope**, 14 MB). Ghi 4 entry Diary mới (2 code-technique + 2 methodology) và đính chính 1 entry cũ. Phát hiện quan trọng nhất: nhận định "frame = `(region, delay)`" ghi ở entry `17:21:58` là **chưa đủ** — `coverage` là tỉ lệ phủ *theo universe*, nên `ASI_1_TOP500` và `ASI_1_MINVOL1M` có cùng tập id nhưng tập eligible khác nhau (7 541 vs 8 161, lệch 626 vị trí). Ngoài ra phát hiện 2 lỗi trong code mới: `grand_total` cộng dồn 41 scope nên đếm trùng field 5–6×, và `rng` không seed nên draw không tái lập được dù snapshot đã pin rất chặt.
 
@@ -466,7 +466,7 @@
 
 **Verify:** Đếm `catalog_frame_id` distinct từ `meta` của 16 folder cache = **7** (khớp 16 scope → 16 folder nhưng 7 catalog). So `coverage` giữa các universe cùng `(region, delay)`: `EUR/0` (5 universe) khác 0 dòng, `EUR/1` (4 universe) khác 0 dòng, `ASI/1` khác **1 274 / 15 755 dòng** (999 dòng là `TOP500=0 → MINVOL1M>0`, tập trung `pv37` 622 / `analyst14` 147 / `analyst4` 104). Tỷ trọng draw từ `scopes.yaml`: EUR+USA = 22/41 = 53.7 % trong khi chỉ chiếm 4/16 = 25 % catalog.
 
-**Open questions:** 25 scope chưa cache (giữa `EUR_1_TOP800` và `GBR_0_TOP700` theo thứ tự YAML); `main.py:147` `rng` chưa seed; `grand_total` chưa dedup theo `catalog_frame_id`; `Docs/data-description.md` §5 còn hướng dẫn "sửa biến `scope` trong `main.py`" nhưng `main.py` giờ đã không còn biến đó (đọc từ YAML); `Docs/random-field-pipeline-proposal.md` §2 cần đính chính theo phát hiện mới về `coverage`.
+**Open questions:** 25 scope chưa cache (giữa `EUR_1_TOP800` và `GBR_0_TOP700` theo thứ tự YAML); `main.py:147` `rng` chưa seed; `grand_total` chưa dedup theo `catalog_frame_id`; `Docs/platform/data-description.md` §5 còn hướng dẫn "sửa biến `scope` trong `main.py`" nhưng `main.py` giờ đã không còn biến đó (đọc từ YAML); `Docs/random-field-pipeline-proposal.md` §2 cần đính chính theo phát hiện mới về `coverage`.
 
 **Sentiment:** 8 — git pull đã biến giả thuyết thành code chạy thật, và kiểm tra cache đã lộ 2 lỗi đo sai + 1 đính chính mà không code thì sẽ bỏ sót.
 
@@ -494,14 +494,14 @@
 
 **Request:** "tôi vừa cập nhật git bằng lệnh pull bạn hãy scan lại toàn project để hiểu context" — scan lại toàn bộ repo sau `git pull`, không sửa code.
 
-**Outcome:** Đọc lại toàn bộ repo ở commit `2effd18 "finish random get fieldid"` (namduy1012, 2026-10-23 01:56). Code đã tái cấu trúc mạnh so với turn trước: `Functions/data.py` chia 3 tầng class (`BrainAPI` transport → `BrainData` catalog → `CatalogBuilder` pipeline), `Functions/cache.py` chia 2 tầng (`CatalogCache` folder-level → `ScopeCache` archive-level), và `main.py` rút còn 93 dòng. `Docs/random-field-pipeline-proposal.md` bị xoá, thay bằng `Docs/data-field-sampling.md` (402 dòng, trạng thái "ĐÃ TRIỂN KHAI"). Cache giờ đầy đủ **41/41 scope, 51.7 MB**.
+**Outcome:** Đọc lại toàn bộ repo ở commit `2effd18 "finish random get fieldid"` (namduy1012, 2026-10-23 01:56). Code đã tái cấu trúc mạnh so với turn trước: `Functions/data.py` chia 3 tầng class (`BrainAPI` transport → `BrainData` catalog → `CatalogBuilder` pipeline), `Functions/cache.py` chia 2 tầng (`CatalogCache` folder-level → `ScopeCache` archive-level), và `main.py` rút còn 93 dòng. `Docs/random-field-pipeline-proposal.md` bị xoá, thay bằng `Docs/research/methodology/data-field-sampling.md` (402 dòng, trạng thái "ĐÃ TRIỂN KHAI"). Cache giờ đầy đủ **41/41 scope, 51.7 MB**.
 
 **Files touched:**
 - `Diary/conversation-log.md` (entry này)
 
 **Verify:** `uv run main.py` exit 0, in `LOGIN_ALLOW = False`, session còn 12 592 s, cache hết hạn sớm nhất `ASI_1_MINVOL10M` sau 14.98 d, và 2 field id mỗi type. Đối chiếu `config/scopes.yaml` (41 scope) với `cache/` (41 folder) → trùng khớp hoàn toàn, không có scope nào thiếu hay thừa.
 
-**Open questions:** (1) `main.py` vẫn chưa in **seed** thực tế dù `sample_field_ids` sinh seed từ `os.urandom(8)` và docstring nói "seed actually used is returned with the draw (see `main`)" — nhưng `main.py` chỉ in list field id ⇒ **draw không tái lập được**, đúng như cảnh báo ở entry `15:46:39Z` (code-technique score 7). (2) `main.py` sample trên `builder.scopes[-1]` — scope cuối cùng của YAML (`USA_1_TOPSP500`), không phải scope random. (3) `Docs/data-description.md` §5 còn hướng dẫn sửa biến `scope` trong `main.py` — biến đó không còn tồn tại.
+**Open questions:** (1) `main.py` vẫn chưa in **seed** thực tế dù `sample_field_ids` sinh seed từ `os.urandom(8)` và docstring nói "seed actually used is returned with the draw (see `main`)" — nhưng `main.py` chỉ in list field id ⇒ **draw không tái lập được**, đúng như cảnh báo ở entry `15:46:39Z` (code-technique score 7). (2) `main.py` sample trên `builder.scopes[-1]` — scope cuối cùng của YAML (`USA_1_TOPSP500`), không phải scope random. (3) `Docs/platform/data-description.md` §5 còn hướng dẫn sửa biến `scope` trong `main.py` — biến đó không còn tồn tại.
 
 **Sentiment:** 6 — turn scan/re-orientation, không có thay đổi code; giá trị nằm ở việc xác định được khoảng cách giữa docstring và hành vi thực tế về seed.
 
@@ -509,10 +509,10 @@
 
 **Request:** "phần 3. là gì" rồi "sửa lại" — hỏi nghĩa mục 3 trong danh sách 3 điểm (doc §5 còn mô tả `main.py` cũ), rồi yêu cầu sửa.
 
-**Outcome:** Viết lại `Docs/data-description.md` §5 cho khớp `main.py` hiện tại: scope đến từ `config/scopes.yaml` (41 scope) không phải biến `scope` trong `main.py`; thêm bảng hành vi 2 nhánh của cờ `LOGIN_ALLOW`; mô tả đúng output thực tế (countdown session, scope hết hạn sớm nhất, 2 field id mỗi type). Sửa luôn 2 chỗ khác trong cùng file: link chết `random-field-pipeline-proposal.md` → `data-field-sampling.md`, và thêm đính chính `TOPSP500` (ngoại lệ universe) trỏ về §2.2. Sửa câu "đây là scope dùng mặc định trong `main.py`" ở §2.
+**Outcome:** Viết lại `Docs/platform/data-description.md` §5 cho khớp `main.py` hiện tại: scope đến từ `config/scopes.yaml` (41 scope) không phải biến `scope` trong `main.py`; thêm bảng hành vi 2 nhánh của cờ `LOGIN_ALLOW`; mô tả đúng output thực tế (countdown session, scope hết hạn sớm nhất, 2 field id mỗi type). Sửa luôn 2 chỗ khác trong cùng file: link chết `random-field-pipeline-proposal.md` → `data-field-sampling.md`, và thêm đính chính `TOPSP500` (ngoại lệ universe) trỏ về §2.2. Sửa câu "đây là scope dùng mặc định trong `main.py`" ở §2.
 
 **Files touched:**
-- `Docs/data-description.md` (§5 viết lại, 2 link/đính chính, §2 header)
+- `Docs/platform/data-description.md` (§5 viết lại, 2 link/đính chính, §2 header)
 - `Diary/conversation-log.md` (entry này)
 
 **Verify:** `git diff --check` sạch. Quét link `.md` trong `Docs/` → không còn link chết.
@@ -537,7 +537,7 @@
 
 ## 2026-10-23T07:12:00Z | chat-summary | score: 6
 
-**Request:** "kiểm tra ACE_API__Gold_ về việc đề cập đến số lượng fast language expression mà brain API cung cấp cho user để tạo alpha. sau đó edit ở main.py và xuất ra bảng các FASTEXPR Functions, lưu ý chỉ REGULAR alphas."
+**Request:** "kiểm tra Docs/ACE_API__Gold_ về việc đề cập đến số lượng fast language expression mà brain API cung cấp cho user để tạo alpha. sau đó edit ở main.py và xuất ra bảng các FASTEXPR Functions, lưu ý chỉ REGULAR alphas."
 
 **Outcome:** Thêm `BrainData.operators()` vào `Functions/data.py` (`GET /operators`, explode `scope` list) và khối in bảng operator cuối `main()`, lọc `scope == "REGULAR"`. Đo live: 103 operator publish, 84 REGULAR trong 7 category (Time Series 30, Arithmetic 16, Logical 11, Group 10, Cross Sectional 7, Vector 7, Transformational 3). Bảng in `name`, `definition`, `level` theo category, `definition` collapse whitespace (vì `bucket` nhiều dòng), `level` null → `-`.
 
@@ -840,14 +840,14 @@
 
 ## 2026-10-23T17:31:00Z | chat-summary | score: 7
 
-**Request:** Ba lượt liên tiếp trên `Docs/all-operators.md` + `Functions/operators.py`: (1) "MATRIX_CONSTANT còn sai, tôi nghĩ cũng nên đổi tên"; (2) "hãy biến đổi các def trong `Functions/operators.py` thành 1 class"; (3) "kết hợp khối login và khối `/operators` trong `main.py` — sau khi login thì check CSV đã có chưa, chưa thì get còn không thì load; nếu `LOGIN_ALLOW = False` thì chỉ load, không có thì báo lỗi".
+**Request:** Ba lượt liên tiếp trên `Docs/platform/all-operators.md` + `Functions/operators.py`: (1) "MATRIX_CONSTANT còn sai, tôi nghĩ cũng nên đổi tên"; (2) "hãy biến đổi các def trong `Functions/operators.py` thành 1 class"; (3) "kết hợp khối login và khối `/operators` trong `main.py` — sau khi login thì check CSV đã có chưa, chưa thì get còn không thì load; nếu `LOGIN_ALLOW = False` thì chỉ load, không có thì báo lỗi".
 
 **Outcome:** Đổi `MATRIX_CONSTANT` → `MATRIX_GENERATED` (6 chỗ trong code + doc). Gộp 3 hàm module-level thành class `OperatorTable` với `arg_names`/`bucket_of` là `staticmethod`, `save()` → `fetch()` trả `DataFrame`, thêm `load()` (staticmethod) đọc CSV từ đĩa. Trong `main.py`, khối `/operators` chuyển lên **ngay sau login**, xử lý 3 nhánh (CSV có → load; CSV không + session → fetch; CSV không + không session → báo lỗi và dừng), tái dùng `data` đã tạo thay vì dựng `BrainData` thứ hai.
 
 **Files touched:**
 - `Functions/operators.py` (`BUCKETS`, `bucket_of()`, class `OperatorTable` gồm `load`/`fetch`/`arg_names`/`bucket_of`)
 - `main.py` (import, khối `/operators` dời lên sau login, check `needs_download()` chuyển xuống sau khối `/operators`)
-- `Docs/all-operators.md` (4 chỗ tên bucket, 3 tham chiếu hàm, thêm §7.1 API + §7.2 thứ tự xử lý)
+- `Docs/platform/all-operators.md` (4 chỗ tên bucket, 3 tham chiếu hàm, thêm §7.1 API + §7.2 thứ tự xử lý)
 - `cache/operators.csv` (sinh lại)
 
 **Quyết định:** `MATRIX_GENERATED` vì `MATRIX_CONSTANT` mô tả sai — `ts_step(1)` sinh chuỗi 1, 2, 3, 4… (đổi mỗi ngày), không phải hằng số.
@@ -869,7 +869,7 @@
 **Files touched:**
 - `Functions/operators.py` (`OperatorProfile` TypedDict, `_BUCKET_FRACTIONS`, `_balanced_buckets`, `sample_int`, `class MatrixBinary` → trả profile)
 - `main.py` (bỏ numpy/os/itertools/Literal, import `MatrixBinary`, in `profile["expression"]`)
-- `Docs/all-operators.md` (thêm §8 "Sinh expression từ operator", đổi §8 → §9, cập nhật §7.1, bảng giới hạn)
+- `Docs/platform/all-operators.md` (thêm §8 "Sinh expression từ operator", đổi §8 → §9, cập nhật §7.1, bảng giới hạn)
 - `Diary/*.md` (entry này + 2 entry kỹ thuật + 1 entry methodology)
 
 **Quyết định:** bucket chia theo **tỉ lệ** của kích thước khoảng, không theo số ngày. Lý do: kích thước khoảng không cố định (window 252 ngày, lag 5), nên bản đầu dùng `_REFERENCE_RANGE_SIZE = 252` + `_REFERENCE_CUTS = (5,22,66,126)` vẫn là hard-code 252 — chỉ là ẩn đi. 252 giờ chỉ là tham chiếu để **định nghĩa tỉ lệ**, không phải giả định về range.
@@ -890,10 +890,10 @@
 
 **Request:** "bây giờ hãy cập nhật Diary và Docs".
 
-**Outcome:** `Docs/all-operators.md` thêm §8 mới ("Sinh expression từ operator: `MatrixBinary`") gồm 5 tiểu mục: profile + bảng key, `config` từng operator, thứ tự field `x, y` vs `y, x`, cơ chế rút tham số uniform/balanced, bit-exact/replay. §8 cũ ("Giới hạn đã biết") thành §9 và thêm 4 giới hạn mới. §7.1 bổ sung dòng trỏ sang §8. Diary ghi 4 entry: 2 chat-summary, 1 code-technique, 1 methodology.
+**Outcome:** `Docs/platform/all-operators.md` thêm §8 mới ("Sinh expression từ operator: `MatrixBinary`") gồm 5 tiểu mục: profile + bảng key, `config` từng operator, thứ tự field `x, y` vs `y, x`, cơ chế rút tham số uniform/balanced, bit-exact/replay. §8 cũ ("Giới hạn đã biết") thành §9 và thêm 4 giới hạn mới. §7.1 bổ sung dòng trỏ sang §8. Diary ghi 4 entry: 2 chat-summary, 1 code-technique, 1 methodology.
 
 **Files touched:**
-- `Docs/all-operators.md`
+- `Docs/platform/all-operators.md`
 - `Diary/conversation-log.md` (entry này)
 - `Diary/code-technique.md`
 - `Diary/methodology.md`
@@ -914,7 +914,7 @@
 
 **Files touched:**
 - `Functions/operators.py` (`class IntegerSampler`, 6 call site trong `MatrixBinary`)
-- `Docs/all-operators.md` (bảng 2 class ở §8, 4 chỗ nhắc `sample_int` → `IntegerSampler.sample`, dòng giới hạn §9, dòng giới thiệu đầu file)
+- `Docs/platform/all-operators.md` (bảng 2 class ở §8, 4 chỗ nhắc `sample_int` → `IntegerSampler.sample`, dòng giới hạn §9, dòng giới thiệu đầu file)
 - `Diary/conversation-log.md` (entry này)
 - `Diary/code-technique.md`
 
@@ -954,7 +954,7 @@
 **Files touched:**
 - `main.py` (chỉ trong đó, theo yêu cầu)
 
-**Kiểm chứng:** 5 nhóm check trên code thật: (1) cả 40 builder trả về `str` (0 sai); (2) khớp 40/40 tên trong `operators.csv`; (3) **hình dạng** expression khớp 40/40 platform definition (positional + keyword, đúng thứ tự); (4) cùng seed → cùng expression (0 sai); (5) không còn `UnaryProfile`/`_unary_profile`, không shadow builtin. `ruff format` + `ruff check` sạch, `py_compile` OK, chạy thật in đủ 40 dòng. `Docs/all-operators.md` grep không ra tham chiếu profile nào → không cần sửa doc.
+**Kiểm chứng:** 5 nhóm check trên code thật: (1) cả 40 builder trả về `str` (0 sai); (2) khớp 40/40 tên trong `operators.csv`; (3) **hình dạng** expression khớp 40/40 platform definition (positional + keyword, đúng thứ tự); (4) cùng seed → cùng expression (0 sai); (5) không còn `UnaryProfile`/`_unary_profile`, không shadow builtin. `ruff format` + `ruff check` sạch, `py_compile` OK, chạy thật in đủ 40 dòng. `Docs/platform/all-operators.md` grep không ra tham chiếu profile nào → không cần sửa doc.
 
 **Bài học (về refactor hàng loạt):** lần đầu dùng script parse-string để đổi 40 chỗ `return _unary_profile(...)` → `return <expr>`. Script **làm hỏng 6 hàm** có f-string chứa quote lồng nhau (`ignore = "NaN"`, `driver = "{driver}"`, `dense = {'true' if dense else 'false'}`) — parser string-aware không phân biệt quote của f-string với quote biểu thức, nên 6 hàm thành `return` rỗng. **Ruff không bắt** (`return` rỗng hợp lệ về cú pháp) và `py_compile` cũng không bắt; chỉ đến bước assert "return type là `str`" mới lộ 6/40 hỏng. Refactor bằng script **phải** kèm assert hậu kiểm về *kiểu trả về*, không chỉ lint + compile.
 
@@ -1155,7 +1155,7 @@
 **Files touched:**
 - `main.py`
 
-**Open questions:** `ts_zscore(x, t2)` nhận `d` là window (int) theo `Docs/all-operators.md`; t2 float trong [0, 0.1] có thể bị platform từ chối.
+**Open questions:** `ts_zscore(x, t2)` nhận `d` là window (int) theo `Docs/platform/all-operators.md`; t2 float trong [0, 0.1] có thể bị platform từ chối.
 
 **Sentiment:** 5 — breadcrumb, nhưng có open question về kiểu của `d`.
 
@@ -1268,7 +1268,7 @@
 - `main.py`
 - `Functions/operators.py`
 
-**Open questions:** `Docs/all-operators.md` chưa cập nhật; `OperatorProfile.config` khai báo `int | bool` nhưng đã chứa float (như `tail`).
+**Open questions:** `Docs/platform/all-operators.md` chưa cập nhật; `OperatorProfile.config` khai báo `int | bool` nhưng đã chứa float (như `tail`).
 
 **Sentiment:** 4 — wiring theo pattern có sẵn.
 
@@ -1293,13 +1293,13 @@
 **Request:** Cập nhật diary và Docs: các expression cơ bản đã xong ở giai đoạn 1, chuẩn bị sang giai đoạn 2.
 
 **Outcome:**
-- `Docs/all-operators.md`: thêm §10 chốt giai đoạn 1 (68/84 operator có builder, 16 chưa có), cập nhật §8 cho `Vector`, `Group`, `if_else`, `trade_when` (cả `dx`/`dy` và `d1`/`d2`), sửa mục "Giới hạn đã biết".
+- `Docs/platform/all-operators.md`: thêm §10 chốt giai đoạn 1 (68/84 operator có builder, 16 chưa có), cập nhật §8 cho `Vector`, `Group`, `if_else`, `trade_when` (cả `dx`/`dy` và `d1`/`d2`), sửa mục "Giới hạn đã biết".
 - Kiểm trực tiếp: chạy từng tên trong CSV qua `get()` của class tương ứng; 68 pass, 16 thuộc `MATRIX_GENERATED`, `VARIADIC`, `BOOLEAN`, `GROUPING` chưa có builder.
 - Phát hiện khi đọc `Group`: mode 4 và mode 5 sinh cùng một chuỗi expression; chưa sửa, ghi vào §10.3.
 - §10.4 (phạm vi giai đoạn 2) để trống: không tìm thấy định nghĩa giai đoạn 2 trong repo.
 
 **Files touched:**
-- `Docs/all-operators.md`
+- `Docs/platform/all-operators.md`
 - `Diary/conversation-log.md`
 - `Diary/methodology.md`
 
@@ -1330,11 +1330,11 @@
 **Request:** Lưu các categoryid vào Docs với tên file `categoryid.md`.
 
 **Outcome:**
-- Tạo `Docs/categoryid.md`: bảng 16 categoryid x (MATRIX, VECTOR, GROUP, dataset, subcategory) từ snapshot `USA_1_TOP3000`, độ lệch phân phối (3 category lớn chiếm 72,4% MATRIX), và đoạn code sinh lại bảng.
+- Tạo `Docs/platform/categoryid.md`: bảng 16 categoryid x (MATRIX, VECTOR, GROUP, dataset, subcategory) từ snapshot `USA_1_TOP3000`, độ lệch phân phối (3 category lớn chiếm 72,4% MATRIX), và đoạn code sinh lại bảng.
 - Đo thêm trên 41 scope đã cache: hợp 16 categoryid, nhưng chỉ 4 có mặt ở mọi scope (analyst, model, news, other). Đã ghi vào mục 3 của doc.
 
 **Files touched:**
-- `Docs/categoryid.md`
+- `Docs/platform/categoryid.md`
 
 **Open questions:** Vẫn chờ user chốt trọng số theme (theo dòng hay đều theo theme) và chỗ đặt biến Theme. Theme bỏ qua category vắng sẽ có thể ra rỗng ở scope không có category đó.
 
@@ -1407,7 +1407,7 @@
 **Request:** "đọc lại toàn bộ project thật chi tiết trước khi tôi yêu cầu bạn làm bất thứ gì"
 
 **Outcome:**
-- Đọc hết: `main.py`, `main_v0.py`, `Functions/{login,data,cache,operators,random}.py`, `config/scopes.yaml`, `Docs/{all-operators,data-field-sampling,data-description,categoryid,Login}.md`, `.cursor/rules/*`, `pyproject.toml`, `.gitignore`, `ACE_API__Gold_/` (read-only, 2196 dòng), `Diary/*`.
+- Đọc hết: `main.py`, `main_v0.py`, `Functions/{login,data,cache,operators,random}.py`, `config/scopes.yaml`, `Docs/platform/{all-operators,data-description,categoryid}.md`, `Docs/research/methodology/data-field-sampling.md`, `Docs/system/Login.md`, `.cursor/rules/*`, `pyproject.toml`, `.gitignore`, `Docs/ACE_API__Gold_/` (read-only, 2196 dòng), `Diary/*`.
 - Xác nhận trạng thái: cache đủ 41 scope (3 archive/scope), `cache/operators.csv` có 84 operator đúng 9 bucket; git working tree đang sửa `main.py` (xoá khối in expression example, giữ lại 3 lời gọi sample_field_ids) + `Diary/conversation-log.md`.
 - Không sửa code.
 
@@ -1473,7 +1473,7 @@
 **Request:** "TÔI CẦN BẠN BRAINSTORM và test tất cả các khả năng có thể sai trước khi đưa vào main.py" — thiết kế expression builder nhiều layer (L1 = bọc hàm quanh mỗi field, L2+ = ghép cặp bằng MatrixBinary) rồi test toàn bộ failure mode.
 
 **Outcome:**
-- Đọc `Docs/all-operators.md` + `Docs/categoryid.md` + `Docs/data-field-sampling.md` để nắm contract của 4 builder class và phân bố pool.
+- Đọc `Docs/platform/all-operators.md` + `Docs/platform/categoryid.md` + `Docs/research/methodology/data-field-sampling.md` để nắm contract của 4 builder class và phân bố pool.
 - Dựng prototype builder ở `/tmp/proto/expr.py` + 8 script test, chạy 3000–4000 draw mỗi script. **Chưa đụng `main.py`.**
 - Tìm ra 4 blocker thật: (1) builder **không tái lập được** — 5/5 lần chạy cùng seed cho 5 expression khác nhau, vì mọi operator có tham số đều sample với `seed=None` bên trong `Functions/operators.py`; (2) `get()` không forward `**kwargs` ⇒ `get(name, *args, **config)` raise TypeError cho 42/68 builder ⇒ tài liệu §8.2 hứa sai; (3) `Group` bucket range có 9.06% draw cho `step >= (max-min)`; (4) 61% expression có cùng field id lặp lại vì draw field không chống trùng.
 - Một claim ban đầu về sai slot operand của `ts_covariance`/`ts_regression` đã bị **bác sau khi đo lại**: `get()` gọi builder theo vị trí nên arg đầu của caller luôn vào slot đầu. Hệ quả có ích: đảo operand hợp lệ cho cả 8 operator không giao hoán.
@@ -1609,7 +1609,7 @@
 
 **Outcome:** Tạo research note về expression search trong điều kiện BRAIN là black box; ghi rõ giới hạn không có local reward/loss oracle, tách kiểm chứng generator/rewrite khỏi chất lượng alpha, và giữ các hướng cấu trúc, simplification, dedupe, black-box evaluation ở trạng thái giả thuyết. Không triển khai code hay khẳng định các rewrite đã được BRAIN xác minh.
 
-**Files touched:** Docs/expression-search-experimental.md; Diary/conversation-log.md
+**Files touched:** Docs/research/concept/expression-search-experimental.md; Diary/conversation-log.md
 
 **Open questions:** Cần bàn rõ “phong phú” đo theo cú pháp/cấu trúc hay output alpha, và xác định loại kết quả platform có thể thu thập để đánh giá black-box.
 
@@ -1697,7 +1697,7 @@
 **Files touched:**
 - `Functions/data.py` — `sample_field_ids` trả DataFrame
 - `main.py` — `_sample`, `draw_fields`, `__init__` (`group_id`), `main()` (in profile)
-- `Docs/data-field-sampling.md` — thêm §7.3
+- `Docs/research/methodology/data-field-sampling.md` — thêm §7.3
 - `Diary/conversation-log.md`, `Diary/code-technique.md`
 
 **Open questions:** tầng heuristic sau sẽ dùng cột nào — `field_description` là text tự nhiên (khó định lượng), `categoryid`/`subcategoryid`/`datasetid` là phân loại, `coverage`/`dateCoverage`/`dataset_valueScore`/`pyramidMultiplier` là số. Chưa chốt.
@@ -1749,7 +1749,7 @@
 - Diary/code-technique.md
 - Diary/methodology.md
 
-**Open questions:** Docs/all-operators.md §8.5 chưa cập nhật mô tả replay; chờ user quyết định.
+**Open questions:** Docs/platform/all-operators.md §8.5 chưa cập nhật mô tả replay; chờ user quyết định.
 
 **Sentiment:** 7 — thay đổi hình dạng profile, các bước sau sẽ dựa vào nó.
 
@@ -1761,7 +1761,7 @@
 
 **Files touched:** Diary/conversation-log.md
 
-**Open questions:** Docs/all-operators.md §8.5 chưa cập nhật.
+**Open questions:** Docs/platform/all-operators.md §8.5 chưa cập nhật.
 
 **Sentiment:** 4 — breadcrumb xác nhận kết luận.
 
@@ -1775,7 +1775,7 @@
 - main.py
 - Diary/conversation-log.md
 
-**Open questions:** Docs/all-operators.md §8.5 chưa cập nhật.
+**Open questions:** Docs/platform/all-operators.md §8.5 chưa cập nhật.
 
 **Sentiment:** 3 — demo ngắn, không đổi logic.
 
@@ -1823,12 +1823,12 @@
 
 **Request:** Cập nhật Docs thật chi tiết và tường minh, và cả Diary.
 
-**Outcome:** Tạo `Docs/expression-builder.md` (9 mục): API, `draw_fields`, các tầng (leaf, join, scale-fix, variadic, post-wrap), ngân sách operator và level pool, profile (`data`, `levels`, `counts`, `tree`), replicate, tính ngẫu nhiên, hằng số, việc còn mở. Cập nhật `Docs/all-operators.md` (key `tree`, `rank` scale-fix chỉ nằm trong `tree`, bảng `replicate` theo class, `bucket_range`, `CONFIG_PARAMETER`) và trỏ từ `Docs/expression-search-experimental.md`. Đo lại trước khi ghi: 480 expression (n = 1..22) 0 mismatch replicate, kể cả JSON round-trip; n=22 vượt 64 operator ở 2/60 mẫu ở lần đo đầu nhưng 0/150 ở lần đo lại.
+**Outcome:** Tạo `Docs/research/methodology/expression-builder.md` (9 mục): API, `draw_fields`, các tầng (leaf, join, scale-fix, variadic, post-wrap), ngân sách operator và level pool, profile (`data`, `levels`, `counts`, `tree`), replicate, tính ngẫu nhiên, hằng số, việc còn mở. Cập nhật `Docs/platform/all-operators.md` (key `tree`, `rank` scale-fix chỉ nằm trong `tree`, bảng `replicate` theo class, `bucket_range`, `CONFIG_PARAMETER`) và trỏ từ `Docs/research/concept/expression-search-experimental.md`. Đo lại trước khi ghi: 480 expression (n = 1..22) 0 mismatch replicate, kể cả JSON round-trip; n=22 vượt 64 operator ở 2/60 mẫu ở lần đo đầu nhưng 0/150 ở lần đo lại.
 
 **Files touched:**
-- Docs/expression-builder.md (mới)
-- Docs/all-operators.md
-- Docs/expression-search-experimental.md
+- Docs/research/methodology/expression-builder.md (mới)
+- Docs/platform/all-operators.md
+- Docs/research/concept/expression-search-experimental.md
 - Diary/conversation-log.md
 - Diary/code-technique.md
 - Diary/methodology.md
@@ -1836,7 +1836,7 @@
 **Open questions:**
 - Nguyên nhân n=22 vượt limit chưa xác minh; giả thuyết là kiểm tra khả thi không tính `vec_*` của lá VECTOR.
 - `_field_metadata` docstring nói giữ id và type, code chỉ giữ type khi không có metadata.
-- Docs/all-operators.md §10.4 và §10.5 chưa đổi ngoài các mục đã nêu; §10.5 (giai đoạn 2) vẫn để trống chờ user.
+- Docs/platform/all-operators.md §10.4 và §10.5 chưa đổi ngoài các mục đã nêu; §10.5 (giai đoạn 2) vẫn để trống chờ user.
 - Chưa sửa code nào; chỉ đọc, đo và ghi tài liệu.
 
 **Sentiment:** 7 — tài liệu là nguồn đọc lại cho mọi bước sau, nên chênh lệch docstring/code và số đo n=22 được ghi tường minh thay vì làm tròn.
@@ -1875,7 +1875,7 @@
 
 **Open questions:**
 - Theme áp cho GROUP làm group_* tắt ở 39/41 scope với THEME = ['fundamental', 'model']; user chọn giữ.
-- Docs/expression-builder.md chưa nhắc REGION.
+- Docs/research/methodology/expression-builder.md chưa nhắc REGION.
 - _probe_main.py chưa theo dõi trong repo, không phải của lượt này.
 
 **Sentiment:** 8 — đổi không gian scope mà generator thấy, từ 1 scope cố định sang rút theo region.
@@ -1913,7 +1913,7 @@
 
 ## 2026-10-29T15:27:07Z | chat-summary | score: 3
 
-**Request:** Đọc kỹ ACE_API__Gold_/ace_lib.py và cho biết có bao nhiêu def.
+**Request:** Đọc kỹ Docs/ACE_API__Gold_/ace_lib.py và cho biết có bao nhiêu def.
 
 **Outcome:** 36 def: 31 top-level function, 3 method của class SingleSession (__new__, __init__, get_relogin_lock), 2 nested func(x) cục bộ trong simulate_alpha_list và simulate_alpha_list_multi. 1 class, 0 async def.
 
@@ -1928,12 +1928,12 @@
 
 **Tags:** ace-lib-docs
 
-**Request:** Tạo Docs/Brain-Instruction-Code.md ghi lại toàn bộ hiểu biết về ACE_API__Gold_/ace_lib.py, mỗi def có mục đích.
+**Request:** Tạo Docs/platform/Brain-Instruction-Code.md ghi lại toàn bộ hiểu biết về Docs/ACE_API__Gold_/ace_lib.py, mỗi def có mục đích.
 
 **Outcome:** Tạo file mới 12 mục: tổng quan và hằng số, SingleSession, xác thực và session, mô tả alpha, chạy simulation, đánh giá alpha, truy vấn catalog, tiện ích HTTP, bảng tóm tắt 36 def, điểm cần biết trước khi dùng (15 bất đối xứng đã ghi nhận + so sánh với dự án hiện tại), cách dùng. Chỉ đọc reference code, không sửa.
 
 **Files touched:**
-- Docs/Brain-Instruction-Code.md (mới)
+- Docs/platform/Brain-Instruction-Code.md (mới)
 - Diary/conversation-log.md
 - Diary/code-technique.md
 - Diary/methodology.md
@@ -1946,11 +1946,11 @@
 
 **Request:** Thêm biến `mode` (0/1, random như `dx`) vào `if_else`: 0 giữ `if_else(cond, _x, _y)`, 1 dùng `if_else(cond, 1, 0)`. Sau đó: bản `1, 0` đơn điệu, bọc `ts_sum` với `dz` random 10 đến 52.
 
-**Outcome:** `MatrixBinary.if_else` có thêm `mode` và `dz`. Mode 1 render `ts_sum(if_else(cond, 1, 0), dz)`, ghi `mode`, `dz` vào `config` và `ts_sum` vào `implicit`. Test 3000 lần: mode 50/50, `dz` phủ 10..52, `replicate` khớp từng lần. Docs/all-operators.md đã cập nhật.
+**Outcome:** `MatrixBinary.if_else` có thêm `mode` và `dz`. Mode 1 render `ts_sum(if_else(cond, 1, 0), dz)`, ghi `mode`, `dz` vào `config` và `ts_sum` vào `implicit`. Test 3000 lần: mode 50/50, `dz` phủ 10..52, `replicate` khớp từng lần. Docs/platform/all-operators.md đã cập nhật.
 
 **Files touched:**
 - Functions/operators.py
-- Docs/all-operators.md
+- Docs/platform/all-operators.md
 - Diary/conversation-log.md
 - Diary/code-technique.md
 - Diary/methodology.md
@@ -1968,7 +1968,7 @@
 **Files touched:**
 - main.py
 - Functions/data.py
-- Docs/data-field-sampling.md
+- Docs/research/methodology/data-field-sampling.md
 - Diary/conversation-log.md
 - Diary/code-technique.md
 - Diary/methodology.md
@@ -1985,7 +1985,7 @@
 
 **Files touched:**
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 - Diary/code-technique.md
 - Diary/methodology.md
@@ -2002,7 +2002,7 @@
 
 **Files touched:**
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 
 **Open questions:** none
@@ -2073,7 +2073,7 @@
 
 **Open questions:** user chưa xác nhận kế hoạch còn lại (data.group, rendered, main() in theo profile, invariant).
 
-**Sentiment:** 6 — ràng buộc từ user, đúng với Docs/expression-builder.md §5.5.
+**Sentiment:** 6 — ràng buộc từ user, đúng với Docs/research/methodology/expression-builder.md §5.5.
 
 ## 2026-10-29T16:22:33Z | chat-summary | score: 3
 
@@ -2096,7 +2096,7 @@
 
 **Files touched:**
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 - Diary/methodology.md
 
@@ -2112,7 +2112,7 @@
 
 **Files touched:**
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 - Diary/methodology.md
 
@@ -2128,7 +2128,7 @@
 
 **Files touched:**
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 
 **Open questions:** `OPERATOR_LIMIT` trong main() vẫn 14 trong khi n = 5 cần 17; data.group ghi thừa và main() in theo draw chưa sửa.
@@ -2184,7 +2184,7 @@
 
 **Files touched:**
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 
 **Open questions:** OPERATOR_LIMIT trong main() là 14, n = 5 cần 17 nên vẫn raise; data.group ghi thừa và main() in theo draw chưa sửa.
@@ -2200,7 +2200,7 @@
 **Files touched:**
 - Functions/operators.py
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 - Diary/methodology.md
 
@@ -2217,7 +2217,7 @@
 **Files touched:**
 - Functions/operators.py
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 - Diary/methodology.md
 
@@ -2234,7 +2234,7 @@
 **Files touched:**
 - Functions/operators.py
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 - Diary/methodology.md
 
@@ -2251,7 +2251,7 @@
 **Files touched:**
 - main.py
 - Functions/operators.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 
 **Open questions:** none
@@ -2267,7 +2267,7 @@
 **Files touched:**
 - main.py
 - Functions/operators.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 - Diary/methodology.md
 - Diary/code-technique.md
@@ -2284,7 +2284,7 @@
 
 **Tags:** reform alpha with LLM
 
-**Request:** Đọc LLM_example/example.py trước để hiểu context.
+**Request:** Đọc Docs/LLM_example/example.py trước để hiểu context.
 
 **Outcome:** Đã đọc file, không sửa gì. File gọi LLM local qua ChatOllama (model lfm2.5-thinking, localhost:11434, temperature 0.7), prompt system "quantitative research assistant", chạy 5 câu hỏi song song bằng asyncio.as_completed và in theo thứ tự hoàn thành. Chưa có yêu cầu tiếp theo về file này.
 
@@ -2383,7 +2383,7 @@
 
 **Open questions:**
 - Chưa profile nên chưa biết chỗ nào chậm; ứng viên cần đo: __init__ mở snapshot 4 lần, IntegerSampler.sample tạo default_rng mỗi draw, regex operator_count.
-- Docs/expression-builder.md ghi VARIADIC_MAX_OPERANDS = 4 còn main.py đang là 3 (chưa sửa, chưa rõ cái nào đúng ý user).
+- Docs/research/methodology/expression-builder.md ghi VARIADIC_MAX_OPERANDS = 4 còn main.py đang là 3 (chưa sửa, chưa rõ cái nào đúng ý user).
 
 **Sentiment:** 5 — phân tích có ích để tránh "tối ưu" làm lệch phân phối, chưa có thay đổi.
 
@@ -2537,7 +2537,7 @@
 
 **Tags:** reform alpha with LLM
 
-**Request:** Đọc lại LLM_example/example.py để hiểu code reference.
+**Request:** Đọc lại Docs/LLM_example/example.py để hiểu code reference.
 
 **Outcome:** Đọc file (49 dòng), không sửa. Mẫu: ChatOllama (lfm2.5-thinking, localhost:11434, temperature 0.7) nối sau ChatPromptTemplate (system: quantitative research assistant, distinguish facts from hypotheses; human: {question}); chain.ainvoke chạy trong asyncio, asyncio.as_completed in kết quả theo thứ tự hoàn thành. Xác nhận langchain-ollama>=1.1.0 đã có trong pyproject.toml (đóng một điểm chưa xác nhận của tag). Ghi nhận: đây là chỗ asyncio hợp, vì chờ HTTP tới Ollama, khác với bước sinh alpha là CPU-bound dùng process pool.
 
@@ -2621,7 +2621,7 @@
 - Diary/code-technique.md
 - Diary/methodology.md
 
-**Open questions:** văn bản của model 1.2B kém: IMPLEMENTATION chỉ là "compute_quantile_rank" / "compute", HINT chép lại câu trong prompt; main() dừng ở ValueError nếu LLM chọn alias không hợp lệ (chưa quyết xử lý); platform có nhận "name = ...;" và comment đầu chuỗi hay không (chưa kiểm); file tham chiếu không bị sửa, vẫn nằm trong LLM_example/.
+**Open questions:** văn bản của model 1.2B kém: IMPLEMENTATION chỉ là "compute_quantile_rank" / "compute", HINT chép lại câu trong prompt; main() dừng ở ValueError nếu LLM chọn alias không hợp lệ (chưa quyết xử lý); platform có nhận "name = ...;" và comment đầu chuỗi hay không (chưa kiểm); file tham chiếu không bị sửa, vẫn nằm trong Docs/LLM_example/.
 
 **Sentiment:** 10 — thay đổi bảo đảm bằng cấu trúc rằng LLM không thể đổi chuỗi alpha, có đo 3000 expression thật.
 
@@ -2848,7 +2848,7 @@
 
 **Tags:** reform alpha with LLM
 
-**Request:** Thay khối 616-1082 của main.py bằng code của LLM_example/readable_alpha_agent_v2.py, đọc kỹ tinh thần trước khi sửa. User chọn: hybrid (giữ prose của LLM) + pretty-print.
+**Request:** Thay khối 616-1082 của main.py bằng code của Docs/LLM_example/readable_alpha_agent_v2.py, đọc kỹ tinh thần trước khi sửa. User chọn: hybrid (giữ prose của LLM) + pretty-print.
 
 **Outcome:** Tạo Functions/readable.py chứa máy của v2 (Pratt parser, AST verify, deterministic_choices, pretty_expression, factual_implementation). main.py đổi từ 57971 xuống 47119 ký tự; khối cũ bị thay bằng adapter dùng máy v2. Nguyên tắc mới: Python chọn node, LLM chỉ đổi tên, không được bỏ bớt; verify theo AST; output pretty-print nhiều dòng; prose của LLM vẫn dùng, fallback về mô tả tất định khi rỗng hoặc sai thể loại.
 
@@ -2866,12 +2866,12 @@
 
 **Request:** Thêm một ngưỡng "min" cho dataset_valueScore cạnh MAX_VALUE_SCORE (main.py 883-886).
 
-**Outcome:** Thêm MIN_VALUE_SCORE = 2 ở main.py; CatalogBuilder nhận min_value_score; drawable_positions lọc dataset_valueScore >= min_value_score (NaN fail, mất field). Docs/data-field-sampling.md 7.4 cập nhật, đồng thời sửa con số MAX_VALUE_SCORE mà docs ghi là 4 trong khi code đặt 3.
+**Outcome:** Thêm MIN_VALUE_SCORE = 2 ở main.py; CatalogBuilder nhận min_value_score; drawable_positions lọc dataset_valueScore >= min_value_score (NaN fail, mất field). Docs/research/methodology/data-field-sampling.md 7.4 cập nhật, đồng thời sửa con số MAX_VALUE_SCORE mà docs ghi là 4 trong khi code đặt 3.
 
 **Files touched:**
 - main.py
 - Functions/data.py
-- Docs/data-field-sampling.md
+- Docs/research/methodology/data-field-sampling.md
 
 **Open questions:** Chưa đo trên toàn bộ 41 scope, chỉ đo GLB_1_MINVOL10M: MATRIX 9113 -> 6370, VECTOR 1267 -> 458, GROUP 141 -> 113. VECTOR còn 458 dòng nên vẫn trên MIN_POOL_SIZE, nhưng scope nhỏ có thể rơi dưới ngưỡng.
 
@@ -2943,12 +2943,12 @@
 
 **Request:** Comment và docstring cho Functions/readable.py, cập nhật diary.
 
-**Outcome:** Thêm docstring cho toàn bộ class/hàm còn thiếu trong Functions/readable.py (ParseError, AliasChoice, Assignment, ReadableAlpha, Token, Node, FastExprParser và 6 method của nó, cùng 20 hàm module-level). Thêm comment giải thích 6 chỗ logic không hiển nhiên: postorder trong deterministic_choices, vòng while tránh trùng tên, copy verbatim trong render_node, ngưỡng 60 ký tự của call lồng call, tách keyword khỏi span, chỉ trích literal parameter trong factual_implementation, và chiều rộng hẹp hơn cho assignment. Xóa tham số indent không dùng của describe_arguments. Viết Docs/readable-alpha.md mới (8 mục) và thêm liên kết chéo từ Docs/expression-builder.md.
+**Outcome:** Thêm docstring cho toàn bộ class/hàm còn thiếu trong Functions/readable.py (ParseError, AliasChoice, Assignment, ReadableAlpha, Token, Node, FastExprParser và 6 method của nó, cùng 20 hàm module-level). Thêm comment giải thích 6 chỗ logic không hiển nhiên: postorder trong deterministic_choices, vòng while tránh trùng tên, copy verbatim trong render_node, ngưỡng 60 ký tự của call lồng call, tách keyword khỏi span, chỉ trích literal parameter trong factual_implementation, và chiều rộng hẹp hơn cho assignment. Xóa tham số indent không dùng của describe_arguments. Viết Docs/research/methodology/readable-alpha.md mới (8 mục) và thêm liên kết chéo từ Docs/research/methodology/expression-builder.md.
 
 **Files touched:**
 - Functions/readable.py
-- Docs/readable-alpha.md
-- Docs/expression-builder.md
+- Docs/research/methodology/readable-alpha.md
+- Docs/research/methodology/expression-builder.md
 
 **Open questions:** none
 
@@ -2960,15 +2960,15 @@
 
 **Request:** Đưa class ReadableAlphaBuilder ra khỏi main.py. Vì readable.py và class này cùng họ, tạo folder LLM_Explain chứa cả hai. Folder này phải nằm bên trong Functions/.
 
-**Outcome:** Tạo package Functions/LLM_Explain/ với readable.py (move từ Functions/readable.py, dùng git mv không được vì file chưa được track) và builder.py (mới, chứa READABLE_PROMPT + class ReadableAlphaBuilder). builder.py import `from . import readable` nên relative import đúng dù package nằm ở đâu. main.py xóa khối 635-891, import đổi thành `from Functions.LLM_Explain.builder import ReadableAlphaBuilder`. Bốn import không còn dùng ở main.py bị xóa: json, numpy, pydantic (BaseModel/ConfigDict/Field). Docs/readable-alpha.md cập nhật đường dẫn và bảng ranh giới; Docs/expression-builder.md sửa link. Kiểm 80 expression qua explain: output đúng. main() exit 0.
+**Outcome:** Tạo package Functions/LLM_Explain/ với readable.py (move từ Functions/readable.py, dùng git mv không được vì file chưa được track) và builder.py (mới, chứa READABLE_PROMPT + class ReadableAlphaBuilder). builder.py import `from . import readable` nên relative import đúng dù package nằm ở đâu. main.py xóa khối 635-891, import đổi thành `from Functions.LLM_Explain.builder import ReadableAlphaBuilder`. Bốn import không còn dùng ở main.py bị xóa: json, numpy, pydantic (BaseModel/ConfigDict/Field). Docs/research/methodology/readable-alpha.md cập nhật đường dẫn và bảng ranh giới; Docs/research/methodology/expression-builder.md sửa link. Kiểm 80 expression qua explain: output đúng. main() exit 0.
 
 **Files touched:**
 - Functions/LLM_Explain/__init__.py (mới)
 - Functions/LLM_Explain/readable.py (move từ Functions/readable.py)
 - Functions/LLM_Explain/builder.py (mới)
 - main.py
-- Docs/readable-alpha.md
-- Docs/expression-builder.md
+- Docs/research/methodology/readable-alpha.md
+- Docs/research/methodology/expression-builder.md
 
 **Open questions:** none
 
@@ -2995,12 +2995,12 @@
 
 **Request:** Đưa class AlphaWorker (main.py 601-649) vào folder Functions với tên file alpha_worker.py.
 
-**Outcome:** Tạo Functions/alpha_worker.py (63 dòng) chứa class AlphaWorker; import ChatOllama chuyển sang file này. main.py (còn 792 dòng) chỉ giữ `from Functions.alpha_worker import AlphaWorker`. Hai import không còn dùng ở main.py bị xóa: ChatOllama và OperatorProfile. Docs/expression-builder.md thêm mục 1.1 về ràng buộc multiprocessing: state nằm trên class vì pool pickle hàm submit, và model phải tạo trong worker vì httpx cookie jar chứa RLock.
+**Outcome:** Tạo Functions/alpha_worker.py (63 dòng) chứa class AlphaWorker; import ChatOllama chuyển sang file này. main.py (còn 792 dòng) chỉ giữ `from Functions.alpha_worker import AlphaWorker`. Hai import không còn dùng ở main.py bị xóa: ChatOllama và OperatorProfile. Docs/research/methodology/expression-builder.md thêm mục 1.1 về ràng buộc multiprocessing: state nằm trên class vì pool pickle hàm submit, và model phải tạo trong worker vì httpx cookie jar chứa RLock.
 
 **Files touched:**
 - Functions/alpha_worker.py (mới)
 - main.py
-- Docs/expression-builder.md
+- Docs/research/methodology/expression-builder.md
 
 **Open questions:** none
 
@@ -3025,7 +3025,7 @@
 
 **Tags:** reform alpha with LLM
 
-**Request:** Đọc ACE_API__Gold_ để tìm hiểu về Multi-Simulation và Single-Simulation.
+**Request:** Đọc Docs/ACE_API__Gold_ để tìm hiểu về Multi-Simulation và Single-Simulation.
 
 **Outcome:** Đọc ace_lib.py: start_simulation, simulation_progress (single), multisimulation_progress (multi), simulate_single_alpha, simulate_multi_alpha, simulate_alpha_list, simulate_alpha_list_multi, generate_alpha. Cơ chế: cả hai đều POST /simulations với body là dict (single) hoặc list các dict (multi). Location header trỏ tới URL progress; poll tới khi Retry-After header bằng 0. Multi có thêm khái niệm children: mỗi child là một simulation con, lấy alpha id từ /simulations/{child}. simulate_multi_alpha tự rơi về single khi list chỉ có 1 phần tử. SuperAlpha không dùng được multi. how_to_use.py ghi: các alpha trong một list multi phải cùng region và delay.
 
@@ -3040,13 +3040,13 @@
 
 **Tags:** multi vs single simulation
 
-**Request:** Đọc ACE_API__Gold_ để tìm hiểu về Multi-Simulation và Single-Simulation; ghi diary với tag "multi vs single simulation".
+**Request:** Đọc Docs/ACE_API__Gold_ để tìm hiểu về Multi-Simulation và Single-Simulation; ghi diary với tag "multi vs single simulation".
 
-**Outcome:** Đọc ace_lib.py (start_simulation, simulation_progress, multisimulation_progress, simulate_single_alpha, simulate_multi_alpha, simulate_alpha_list, simulate_alpha_list_multi, generate_alpha, _delete_duplicates_from_result) và how_to_use.py §3. Tóm tắt cơ chế ở Docs/ace-simulation.md. Chưa sửa code dự án; project hiện chỉ sinh expression, chưa gọi POST /simulations.
+**Outcome:** Đọc ace_lib.py (start_simulation, simulation_progress, multisimulation_progress, simulate_single_alpha, simulate_multi_alpha, simulate_alpha_list, simulate_alpha_list_multi, generate_alpha, _delete_duplicates_from_result) và how_to_use.py §3. Tóm tắt cơ chế ở Docs/platform/ace-simulation.md. Chưa sửa code dự án; project hiện chỉ sinh expression, chưa gọi POST /simulations.
 
 **Files touched:**
 - Diary/conversation-log.md
-- Docs/ace-simulation.md
+- Docs/platform/ace-simulation.md
 - Diary/README.md
 
 **Open questions:** Dự án chưa có lớp gọi simulation. Khi nối, cần quyết định dùng multi hay single cho batch, và quy tắc gom các alpha cùng region/delay vào một list multi.
@@ -3059,12 +3059,12 @@
 
 **Request:** Mỗi lần submit alpha cần một description theo template ba dòng "Idea / Rationale for data used / Rationale for operators used". Suy trước rồi code trong main.py để dễ kiểm soát.
 
-**Outcome:** Tạo Functions/LLM_Explain/description.py. Template dùng làm cả wire format lẫn output format: model trả về ba dòng đúng label, parse lại bằng chính các marker đó, nên main.py không cần import lại pydantic. Payload cho model chứa sẵn field_description và description của operator (trích nguyên văn từ catalog và cache/operators.csv) cùng level của operator trong cây. Ba lỗi parser đã sửa: label lowercase, label viết inline giữa dòng (bị render hai lần), markdown sót. Caveat "operators drawn at random" do code tự thêm vào Idea vì model 0.8b không nói đáng tin cậy. Ba phần fallback tất định khi không có LLM. PART_LIMIT 400 ký tự mỗi phần. main.py gọi explain_description sau ReadableAlphaBuilder.explain, gắn vào profile["description"]. Docs/alpha-description.md mới.
+**Outcome:** Tạo Functions/LLM_Explain/description.py. Template dùng làm cả wire format lẫn output format: model trả về ba dòng đúng label, parse lại bằng chính các marker đó, nên main.py không cần import lại pydantic. Payload cho model chứa sẵn field_description và description của operator (trích nguyên văn từ catalog và cache/operators.csv) cùng level của operator trong cây. Ba lỗi parser đã sửa: label lowercase, label viết inline giữa dòng (bị render hai lần), markdown sót. Caveat "operators drawn at random" do code tự thêm vào Idea vì model 0.8b không nói đáng tin cậy. Ba phần fallback tất định khi không có LLM. PART_LIMIT 400 ký tự mỗi phần. main.py gọi explain_description sau ReadableAlphaBuilder.explain, gắn vào profile["description"]. Docs/research/methodology/alpha-description.md mới.
 
 **Files touched:**
 - Functions/LLM_Explain/description.py (mới)
 - main.py
-- Docs/alpha-description.md
+- Docs/research/methodology/alpha-description.md
 
 **Open questions:** Chưa nối với platform. Khi nối dùng set_alpha_properties(regular_desc=profile["description"]).
 
@@ -3076,12 +3076,12 @@
 
 **Request:** Dùng hai LLM chạy song song thay vì một LLM tuần tự cho readable và description; dùng lfm3:latest với reasoning=False cho description. Sau đó đổi ý: quay lại tuần tự để không hư hao GPU.
 
-**Outcome:** Thêm model thứ hai (lfm3:latest) vào AlphaWorker và thêm description_llm vào build(). Đã thử song song bằng ThreadPoolExecutor(2) trong worker, đo lại rồi bỏ. Lý do bỏ (có số đo): Ollama serialize hai request khác model — request đầu chậm 0.89s thành 1.91s khi chạy đồng thời, chỉ tiết kiệm 0.08s; speedup đo được 1.13x nằm trong nhiễu; throughput pool 8 worker / 24 alpha là 0.43/s (song song) và 0.42/s (tuần tự), không đổi. Cả hai model nằm trên một GPU RTX 3060 nên chạy đồng thời không tăng throughput. Code cuối cùng chạy tuần tự trong _explain, có ghi lý do trong docstring. Docs/alpha-description.md thêm mục 8.1 với bảng phép đo.
+**Outcome:** Thêm model thứ hai (lfm3:latest) vào AlphaWorker và thêm description_llm vào build(). Đã thử song song bằng ThreadPoolExecutor(2) trong worker, đo lại rồi bỏ. Lý do bỏ (có số đo): Ollama serialize hai request khác model — request đầu chậm 0.89s thành 1.91s khi chạy đồng thời, chỉ tiết kiệm 0.08s; speedup đo được 1.13x nằm trong nhiễu; throughput pool 8 worker / 24 alpha là 0.43/s (song song) và 0.42/s (tuần tự), không đổi. Cả hai model nằm trên một GPU RTX 3060 nên chạy đồng thời không tăng throughput. Code cuối cùng chạy tuần tự trong _explain, có ghi lý do trong docstring. Docs/research/methodology/alpha-description.md thêm mục 8.1 với bảng phép đo.
 
 **Files touched:**
 - main.py
 - Functions/alpha_worker.py
-- Docs/alpha-description.md
+- Docs/research/methodology/alpha-description.md
 
 **Open questions:** Trên máy có hai GPU và hai instance Ollama, chạy song song sẽ có lợi. Chưa kiểm tra trong dự án này.
 
@@ -3129,8 +3129,8 @@
 - config/scopes.yaml
 - Functions/data.py
 - main.py
-- Docs/data-field-sampling.md
-- Docs/Brain-Instruction-Code.md
+- Docs/research/methodology/data-field-sampling.md
+- Docs/platform/Brain-Instruction-Code.md
 
 **Verify:** YAML mới bung ra đúng 41 scope, set BẰNG bản cũ (git show HEAD:config/scopes.yaml, diff = 0). counts tự nhất quán: 16 pair, 11 region, 18 tên universe, region_delay_pairs_by_region khớp Counter. Draw 3 tầng 4000 lần: 0 scope illegal, đạt đủ 41/41 scope, region phân bố đều ~9% mỗi region (đều hơn hẳn cách cũ uniform trên 41 scope: USA 29%). main() exit 0, in "Cache (41 scopes...)", pool 11743 MATRIX.
 
@@ -3144,11 +3144,11 @@
 
 **Request:** "trong profile của def build của class ExpressionBuilder cần có cả thông tin của region delay universe"
 
-**Outcome:** Thêm key "scope" vào profile trong ExpressionBuilder._profile, đặt ngay sau operator_count, chứa {region, delay, universe} lấy từ self.scope mà builder đã giữ sẵn. Docstring _profile đổi "four parts" -> "five parts" và thêm mô tả key scope. Docs/all-operators.md §10.4 thêm scope vào ví dụ profile kèm giải thích: đây là scope field được rút từ, đồng thời là settings.region/delay/universe lấy thẳng khi submit.
+**Outcome:** Thêm key "scope" vào profile trong ExpressionBuilder._profile, đặt ngay sau operator_count, chứa {region, delay, universe} lấy từ self.scope mà builder đã giữ sẵn. Docstring _profile đổi "four parts" -> "five parts" và thêm mô tả key scope. Docs/platform/all-operators.md §10.4 thêm scope vào ví dụ profile kèm giải thích: đây là scope field được rút từ, đồng thời là settings.region/delay/universe lấy thẳng khi submit.
 
 **Files touched:**
 - main.py
-- Docs/all-operators.md
+- Docs/platform/all-operators.md
 
 **Verify:** profile["scope"] == scope truyền vào, đúng 3 key region/delay/universe. replicate(profile) vẫn trả expression giống từng ký tự (thêm key không đụng cây). profile vẫn JSON-serializable. main() exit 0.
 
@@ -3177,11 +3177,11 @@
 
 **Request:** Fixed thêm language=FASTEXPR, testPeriod=P1Y, visualization=False (sau turn trước đã fixed pasteurization, unitHandling, instrumentType, type, nanHandling, simulationMode).
 
-**Outcome:** Tạo Functions/simulation.py mới với FIXED_SETTINGS (9 setting cố định) + ALPHA_TYPE + hàm simulation_payload(expression, scope, decay, neutralization, truncation). Ba setting còn lại để tham số vì chúng đổi cách platform đo. Verify trên API sống: schema có 21 setting, 16 required=True; selectionHandling/selectionLimit tuy required nhưng thuộc loại SUPER, payload REGULAR không có vẫn được chấp nhận (POST /simulations -> 201). Poll thật -> alpha qML00YaV, sharpe -1.6, fitness -0.7, turnover 0.5883. Docs/ace-simulation.md thêm §9 (payload builder của dự án, bảng setting, kết quả đo).
+**Outcome:** Tạo Functions/simulation.py mới với FIXED_SETTINGS (9 setting cố định) + ALPHA_TYPE + hàm simulation_payload(expression, scope, decay, neutralization, truncation). Ba setting còn lại để tham số vì chúng đổi cách platform đo. Verify trên API sống: schema có 21 setting, 16 required=True; selectionHandling/selectionLimit tuy required nhưng thuộc loại SUPER, payload REGULAR không có vẫn được chấp nhận (POST /simulations -> 201). Poll thật -> alpha qML00YaV, sharpe -1.6, fitness -0.7, turnover 0.5883. Docs/platform/ace-simulation.md thêm §9 (payload builder của dự án, bảng setting, kết quả đo).
 
 **Files touched:**
 - Functions/simulation.py (file moi)
-- Docs/ace-simulation.md
+- Docs/platform/ace-simulation.md
 - Diary/conversation-log.md
 
 **Verify:** (1) Payload hợp lệ theo schema sống: mọi setting required đều có mặt, mọi giá trị nằm trong choices/range, không có key lạ. (2) POST /simulations -> 201 Created. (3) Poll tới alpha id, đọc is metrics thật. (4) testPeriod P0Y0M0D vs P1Y vs P2Y: metrics VA checks GION HET NHAT (sharpe -1.6, fitness -0.7, cung bo fail LOW_2Y_SHARPE) — testPeriod khong anh huong do. (5) nanHandling ON vs OFF: metrics giong het tren expression nay (close coverage day du); khac biet chi hien voi field thua. (6) main.py exit 0, khong doi.
@@ -3196,11 +3196,11 @@
 
 **Request:** "chốt lại các attribute fixed và những cái có thể thay đổi"
 
-**Outcome:** Chốt lại trong Functions/simulation.py (FIXED_SETTINGS 9 setting, ALPHA_TYPE, 3 tham so) + Docs/ace-simulation.md §9.1/9.1.1/9.1.2. Phat hien moi quan trong: componentActivation bi platform TU CHOI voi type REGULAR (HTTP 400: "Component activation mode IS is not allowed for simulation type REGULAR") — schema danh dau optional default IS nhung REGULAR khong duoc phep. maxPosition va lookback deu duoc chap nhan (201) nhung khong can cho REGULAR. Da them doan nay vao docstring cua simulation_payload.
+**Outcome:** Chốt lại trong Functions/simulation.py (FIXED_SETTINGS 9 setting, ALPHA_TYPE, 3 tham so) + Docs/platform/ace-simulation.md §9.1/9.1.1/9.1.2. Phat hien moi quan trong: componentActivation bi platform TU CHOI voi type REGULAR (HTTP 400: "Component activation mode IS is not allowed for simulation type REGULAR") — schema danh dau optional default IS nhung REGULAR khong duoc phep. maxPosition va lookback deu duoc chap nhan (201) nhung khong can cho REGULAR. Da them doan nay vao docstring cua simulation_payload.
 
 **Files touched:**
 - Functions/simulation.py
-- Docs/ace-simulation.md
+- Docs/platform/ace-simulation.md
 - Diary/conversation-log.md
 
 **Verify:** Payload 15 setting (9 fixed + region/universe/delay + decay/neutralization/truncation), top-level chi co type/settings/regular. Moi required setting co mat (tru selectionHandling/selectionLimit thuoc SUPER), moi key ton tai trong schema, moi value hop le -> POST /simulations 201. main.py exit 0.
@@ -3215,11 +3215,11 @@
 
 **Request:** maxTrade khong fixed chung, ma doi theo region: CHN luon OFF, ASI luon ON.
 
-**Outcome:** maxTrade chuyen tu FIXED_SETTINGS sang bang rule theo region: MAX_TRADE_BY_REGION = {ASI: ON, CHN: OFF}, MAX_TRADE_DEFAULT = OFF cho 9 region con lai. simulation_payload lay maxTrade tu bang rule theo scope["region"]. Docs/ace-simulation.md them §9.1.1 va doi so §9.1.2/9.1.3.
+**Outcome:** maxTrade chuyen tu FIXED_SETTINGS sang bang rule theo region: MAX_TRADE_BY_REGION = {ASI: ON, CHN: OFF}, MAX_TRADE_DEFAULT = OFF cho 9 region con lai. simulation_payload lay maxTrade tu bang rule theo scope["region"]. Docs/platform/ace-simulation.md them §9.1.1 va doi so §9.1.2/9.1.3.
 
 **Files touched:**
 - Functions/simulation.py
-- Docs/ace-simulation.md
+- Docs/platform/ace-simulation.md
 - Diary/conversation-log.md
 
 **Verify:** (1) Platform chap nhan ca ON va OFF o moi region — kiem o ASI/1/TOP500, CHN/0/TOP2000U, USA/1/TOP3000: 201 cho ca hai gia tri. (2) Rule dung tren TAT CA 41 scope: moi region chi ra mot gia tri, khop voi mong doi (ASI=ON, 10 region con lai=OFF). (3) POST that cho 3 region dac biet: 201/201/201 (lan USA bi 429 do rate limit tu loat truoc, cho lai sau 45s ra 201). (4) Moi required setting van co mat. (5) main.py exit 0.
@@ -3234,12 +3234,12 @@
 
 **Request:** Them vao profile cua build() 3 setting con lai, random: decay (IntegerSampler 0..20 unique), neutralization, truncation (FloatSampler 0.01..0.15 balanced, 4f). Note user: nen them cac def _*() trong class ExpressionBuilder truoc khi edit build().
 
-**Outcome:** Them 3 method _draw_decay / _draw_neutralization / _draw_truncation vao ExpressionBuilder truoc build(), kem 3 constant (DECAY_RANGE, TRUNCATION_RANGE, NEUTRALIZATIONS) va 3 entropy stream rieng (1,2,3). build() rut 3 setting moi expression va truyen vao _profile(), ghi vao profile["settings"]. Docs/all-operators.md §10.4 va Docs/ace-simulation.md §9.1.2 cap nhat.
+**Outcome:** Them 3 method _draw_decay / _draw_neutralization / _draw_truncation vao ExpressionBuilder truoc build(), kem 3 constant (DECAY_RANGE, TRUNCATION_RANGE, NEUTRALIZATIONS) va 3 entropy stream rieng (1,2,3). build() rut 3 setting moi expression va truyen vao _profile(), ghi vao profile["settings"]. Docs/platform/all-operators.md §10.4 va Docs/platform/ace-simulation.md §9.1.2 cap nhat.
 
 **Files touched:**
 - main.py
-- Docs/all-operators.md
-- Docs/ace-simulation.md
+- Docs/platform/all-operators.md
+- Docs/platform/ace-simulation.md
 - Diary/conversation-log.md
 
 **Verify:** (1) settings trong profile dung 3 key, decay int, truncation float 4 chu so thap phan. (2) replicate(profile) == expression, profile JSON-serializable. (3) Moi gia tri setting hop le theo schema song (decay 0..512, truncation 0..1, neutralization trong 11 gia tri chung cua 11 region). (4) Phan bo do bang: decay 21 gia tri deu ~280 lan/6000 (uniform), neutralization 11 muc deu ~545 (uniform), truncation 4 chu so thap phan. (5) Tương quan giua 3 draw ~0 (doc lap). (6) END-TO-END THAT tren platform: build -> profile -> simulation_payload(**profile["settings"]) -> POST /simulations 201 -> GET /alphas/{id} echo lai decay=6, neutralization=SUBINDUSTRY, truncation=0.0685 GION HET profile. (7) main.py exit 0.
@@ -3254,13 +3254,13 @@
 
 **Request:** "trong main.py (278-370) toi nghi khong can return ra expression vi profile da co gan nhu moi thu hay dieu chinh trong main.py"
 
-**Outcome:** ExpressionBuilder.build() doi tu tra tuple (expression, profile) sang tra profile. Expression van nam trong profile duoi key "expression" nen khong mat thong tin. Cap nhat 3 call site: main.py (future.result() tra (n, profile), lay expression = profile["expression"]), Functions/alpha_worker.py (generate() tra (n, profile)), va docstring cua build(). Docs/expression-builder.md §1 bang method + §5 profile, Docs/all-operators.md §10.4.
+**Outcome:** ExpressionBuilder.build() doi tu tra tuple (expression, profile) sang tra profile. Expression van nam trong profile duoi key "expression" nen khong mat thong tin. Cap nhat 3 call site: main.py (future.result() tra (n, profile), lay expression = profile["expression"]), Functions/alpha_worker.py (generate() tra (n, profile)), va docstring cua build(). Docs/research/methodology/expression-builder.md §1 bang method + §5 profile, Docs/platform/all-operators.md §10.4.
 
 **Files touched:**
 - main.py
 - Functions/alpha_worker.py
-- Docs/expression-builder.md
-- Docs/all-operators.md
+- Docs/research/methodology/expression-builder.md
+- Docs/platform/all-operators.md
 - Diary/conversation-log.md
 
 **Verify:** build() tra dict (profile) co 8 key: expression, operator_count, scope, settings, data, levels, counts, tree. replicate(profile) == profile["expression"] True. Profile JSON-serializable. Profile doc lap du de submit: simulation_payload(profile["expression"], profile["scope"], **profile["settings"]) ra payload REGULAR hop le. main.py exit 0, in [1] va [2] deu identical=True.
@@ -3311,13 +3311,13 @@
 
 **Request:** Trong def build() cua ExpressionBuilder, them "reverse-readable-expression" vao profile cung voi "readable-expression". Neu readable_expression ket thuc bang vector_neut(...) thi boc no voi reverse trong Functions/operators.py, va them ban do vao profile.
 
-**Outcome:** Them ReadableAlphaBuilder.explain_reversed(llm, expression, profile, operators) trong Functions/LLM_Explain/builder.py — parse reverse(<expression>), chon node, doi ten, verify, format, giong het explain(). _explain() trong main.py tra 3 gia tri (readable, reversed, description); build() gan profile["reverse_readable_expression"]. main() in ban dao sau ban readable. Docs/readable-alpha.md them §1.1, Docs/alpha-description.md §8.1 them task moi.
+**Outcome:** Them ReadableAlphaBuilder.explain_reversed(llm, expression, profile, operators) trong Functions/LLM_Explain/builder.py — parse reverse(<expression>), chon node, doi ten, verify, format, giong het explain(). _explain() trong main.py tra 3 gia tri (readable, reversed, description); build() gan profile["reverse_readable_expression"]. main() in ban dao sau ban readable. Docs/research/methodology/readable-alpha.md them §1.1, Docs/research/methodology/alpha-description.md §8.1 them task moi.
 
 **Files touched:**
 - Functions/LLM_Explain/builder.py
 - main.py
-- Docs/readable-alpha.md
-- Docs/alpha-description.md
+- Docs/research/methodology/readable-alpha.md
+- Docs/research/methodology/alpha-description.md
 - Diary/conversation-log.md
 
 **Verify:** (1) explain_reversed voi llm=None: verify_expansion PASSED cho ca hai ban — ban dao mo rong ve dung AST cua reverse(<expression>), ban thuong ve dung AST cua <expression>. (2) Final alpha cua ban dao bat dau bang "reverse(" va khac ban thuong. (3) main.py chay that voi LLM: in ca hai ban, ban dao ket thuc bang reverse(intermediate_component_2). (4) PLATFORM THAT: POST ban dao readable lam "regular" -> 201, poll -> alpha 9qxlW3dd status COMPLETE.
@@ -3337,7 +3337,7 @@
 **Files touched:**
 - Functions/LLM_Explain/description.py
 - main.py
-- Docs/alpha-description.md
+- Docs/research/methodology/alpha-description.md
 - Diary/conversation-log.md
 
 **Verify:** (1) reverse_description (deterministic) khac description thuong, co nho "reverse". (2) main.py chay that voi LLM: in 2 payload JSON + 2 readable + 2 description, ban dao ket thuc bang reverse(...). (3) PLATFORM THAT: POST payload ban dao -> 201, poll -> alpha 9qxlxq8e COMPLETE; PATCH /alphas/{id} voi {"regular": {"description": desc}} -> 200, GET alpha echo lai description DUNG Y HET. (4) Key PATCH dung la "regular": {"description": ...}, KHONG phai "regular_desc" — ban "regular_desc" bi platform tu choi 400 "Unexpected property".
@@ -3364,10 +3364,10 @@
 - Functions/alpha_worker.py
 - Functions/LLM_Explain/builder.py
 - Functions/LLM_Explain/description.py
-- Docs/expression-builder.md
-- Docs/all-operators.md
-- Docs/readable-alpha.md
-- Docs/alpha-description.md
+- Docs/research/methodology/expression-builder.md
+- Docs/platform/all-operators.md
+- Docs/research/methodology/readable-alpha.md
+- Docs/research/methodology/alpha-description.md
 - Diary/conversation-log.md
 - Diary/code-technique.md
 - Diary/methodology.md
@@ -3384,14 +3384,14 @@
 
 **Request:** Di chuyen class ExpressionBuilder trong main.py vao folder Functions, tao file Functions/expression_builder.py chua no.
 
-**Outcome:** Tach class (main.py dong 19-747) sang Functions/expression_builder.py, them module docstring mo ta lop ghép. main.py giam tu 1039 xuong 309 dong, giu nguyen MAX_TRADE_BY_REGION/MAX_TRADE_DEFAULT/simulation_payload/main(). Import cua main.py rut gon con 9 dong (bo re, Counter, pandas, MatrixBinary/MatrixUnary/Vector/Group/Variadic, FloatSampler, ReadableAlphaBuilder, 2 ham description) — chi con IntegerSampler va OperatorTable la thuc su dung trong main(). Module moi import dung nhu can: re, Counter, pandas, ReadableAlphaBuilder, 2 ham description, Group/MatrixBinary/MatrixUnary/Variadic/Vector, FloatSampler/IntegerSampler. Docs/expression-builder.md §1, Docs/readable-alpha.md §1, Docs/all-operators.md §10.3 tro ve duong dan moi.
+**Outcome:** Tach class (main.py dong 19-747) sang Functions/expression_builder.py, them module docstring mo ta lop ghép. main.py giam tu 1039 xuong 309 dong, giu nguyen MAX_TRADE_BY_REGION/MAX_TRADE_DEFAULT/simulation_payload/main(). Import cua main.py rut gon con 9 dong (bo re, Counter, pandas, MatrixBinary/MatrixUnary/Vector/Group/Variadic, FloatSampler, ReadableAlphaBuilder, 2 ham description) — chi con IntegerSampler va OperatorTable la thuc su dung trong main(). Module moi import dung nhu can: re, Counter, pandas, ReadableAlphaBuilder, 2 ham description, Group/MatrixBinary/MatrixUnary/Variadic/Vector, FloatSampler/IntegerSampler. Docs/research/methodology/expression-builder.md §1, Docs/research/methodology/readable-alpha.md §1, Docs/platform/all-operators.md §10.3 tro ve duong dan moi.
 
 **Files touched:**
 - Functions/expression_builder.py (moi)
 - main.py
-- Docs/expression-builder.md
-- Docs/readable-alpha.md
-- Docs/all-operators.md
+- Docs/research/methodology/expression-builder.md
+- Docs/research/methodology/readable-alpha.md
+- Docs/platform/all-operators.md
 - Diary/conversation-log.md
 
 **Verify:** (1) py_compile ca 3 file OK; import Functions.expression_builder.ExpressionBuilder OK; import main OK — khong circular import. (2) AST check ca 2 file: khong con import thua. (3) main.py chay that exit 0: 109 dong output, 2 payload JSON, 2 description, "identical=True".
@@ -3406,14 +3406,14 @@
 
 **Request:** Can nhac dua MAX_TRADE_BY_REGION/MAX_TRADE_DEFAULT/simulation_payload (main.py 16-71) vao thanh method cua class ExpressionBuilder.
 
-**Outcome:** Chuyen MAX_TRADE_BY_REGION va MAX_TRADE_DEFAULT thanh class attribute cua ExpressionBuilder (dat cung cac setting khac). simulation_payload thanh static method `ExpressionBuilder.simulation_payload(profile, expression=None)` — doi chu ky tu (expression, scope, **settings) sang (profile, expression=None): doc scope va settings tu profile nen payload KHONG THE lech voi alpha ma no dung. `expression` la tu chon: bo trong thi dung profile["expression"], truyen vao thi chi thay expression va giu nguyen settings — dung de submit ban readable va ban reverse cua cung mot alpha ma khong rut setting moi. main.py giam tu 304 xuong 244 dong, het import cua simulation_payload. Docs/ace-simulation.md §9.1.2, Docs/all-operators.md §10.3, Docs/expression-builder.md §1 cap nhat.
+**Outcome:** Chuyen MAX_TRADE_BY_REGION va MAX_TRADE_DEFAULT thanh class attribute cua ExpressionBuilder (dat cung cac setting khac). simulation_payload thanh static method `ExpressionBuilder.simulation_payload(profile, expression=None)` — doi chu ky tu (expression, scope, **settings) sang (profile, expression=None): doc scope va settings tu profile nen payload KHONG THE lech voi alpha ma no dung. `expression` la tu chon: bo trong thi dung profile["expression"], truyen vao thi chi thay expression va giu nguyen settings — dung de submit ban readable va ban reverse cua cung mot alpha ma khong rut setting moi. main.py giam tu 304 xuong 244 dong, het import cua simulation_payload. Docs/platform/ace-simulation.md §9.1.2, Docs/platform/all-operators.md §10.3, Docs/research/methodology/expression-builder.md §1 cap nhat.
 
 **Files touched:**
 - Functions/expression_builder.py
 - main.py
-- Docs/ace-simulation.md
-- Docs/all-operators.md
-- Docs/expression-builder.md
+- Docs/platform/ace-simulation.md
+- Docs/platform/all-operators.md
+- Docs/research/methodology/expression-builder.md
 - Diary/conversation-log.md
 
 **Verify:** (1) Payload moi BANG Y HET payload cu (so sanh dict va thu tu key) -> True. (2) `expression` override chi doi "regular", khong doi settings -> True. (3) main.py chay that exit 0: 2 payload JSON + 2 description. (4) PLATFORM THAT: POST payload tu method moi -> 201 (Location 3XHfms3um4tqbkt8DzoqyIS).
@@ -3428,16 +3428,16 @@
 
 **Request:** Tai cau truc main() (main.py 14-238) vi no lon xon. Dat constant o cho rieng va tach tung khoi comment rieng de hieu chuc nang tung khoi.
 
-**Outcome:** Chuyen 12 constant (MIN_COVERAGE, MAX_VALUE_SCORE, MIN_VALUE_SCORE, OPERATOR_LIMIT, JOIN_COST, POST_WRAPPERS, THEME, REGION, LOGIN_ALLOW, FIELD_COUNTS, ALPHA_COUNT, WORKERS) tu trong main() len module level, tren main(), duoi header comment "The knobs of one run". main() chia thanh 7 khoi, moi khoi co header comment danh so: (1) catalog, (2) session, (3) bang operator, (4) catalog tren dia, (5) scope cua run, (6) builder, (7) cac alpha. print(f"LOGIN_ALLOW = ...") chuyen len dau main() (truoc day nam canh constant). Docs/data-description.md them mo ta cau truc 7 khoi.
+**Outcome:** Chuyen 12 constant (MIN_COVERAGE, MAX_VALUE_SCORE, MIN_VALUE_SCORE, OPERATOR_LIMIT, JOIN_COST, POST_WRAPPERS, THEME, REGION, LOGIN_ALLOW, FIELD_COUNTS, ALPHA_COUNT, WORKERS) tu trong main() len module level, tren main(), duoi header comment "The knobs of one run". main() chia thanh 7 khoi, moi khoi co header comment danh so: (1) catalog, (2) session, (3) bang operator, (4) catalog tren dia, (5) scope cua run, (6) builder, (7) cac alpha. print(f"LOGIN_ALLOW = ...") chuyen len dau main() (truoc day nam canh constant). Docs/platform/data-description.md them mo ta cau truc 7 khoi.
 
 **Files touched:**
 - main.py
-- Docs/data-description.md
+- Docs/platform/data-description.md
 - Diary/conversation-log.md
 
 **Verify:** (1) py_compile OK. (2) main.py chay that exit 0: 2 payload JSON + 2 description, "identical=True". (3) Doc 12 constant tu module: gia tri giong het truoc (MIN_COVERAGE=0.8, OPERATOR_LIMIT=14, JOIN_COST=2, POST_WRAPPERS=1, THEME=[], REGION=['GLB'], FIELD_COUNTS=(2,), ALPHA_COUNT=1, WORKERS=16). (4) Khong module nao import main nen khong vo khong bien const ra ngoai.
 
-**Open questions:** (1) Docs/data-field-sampling.md §7 ghi "MIN_COVERAGE = 0.7" va "MAX_VALUE_SCORE = 3, MIN_VALUE_SCORE = 2" — dang cu, khong sua vi khong thuoc pham vi task nay. (2) Docs/all-operators.md §10.1 van noi "main.py in mot vi du cho moi builder" — cau noi do cung cu.
+**Open questions:** (1) Docs/research/methodology/data-field-sampling.md §7 ghi "MIN_COVERAGE = 0.7" va "MAX_VALUE_SCORE = 3, MIN_VALUE_SCORE = 2" — dang cu, khong sua vi khong thuoc pham vi task nay. (2) Docs/platform/all-operators.md §10.1 van noi "main.py in mot vi du cho moi builder" — cau noi do cung cu.
 
 **Sentiment:** 6 — lai to chuc, khong doi hanh vi, verify bang chay that.
 
@@ -3447,19 +3447,19 @@
 
 **Request:** Sua ca docs va cap nhat diary.
 
-**Outcome:** Docs/data-field-sampling.md: MIN_COVERAGE 0.7 -> 0.8 (bang §4, §5.1, §9, §11); MAX_VALUE_SCORE 3 -> 4 va MIN_VALUE_SCORE 2 -> 1 (§7.4); §5.1 do lai so eligible tren cache 41 scope (0.7 -> 0.8: MATRIX 460153 -> 400772, VECTOR 139925 -> 90299, GROUP 39274 -> 36732) bang cach doc cot coverage/dateCoverage trong npz; §9 #6 doi "sample 2 field moi type" -> "FIELD_COUNTS = (2,)"; them ghi chu MIN_VALUE_SCORE = 1 khong cat gi (score thap nhat la 1.0). Docs/expression-builder.md: bang §8 constant sua theo code that (OPERATOR_LIMIT 64->14, JOIN_COST 3->2, VARIADIC_MAX_OPERANDS 4->3, VARIADIC_PROBABILITY 0.35->0.3, POST_WRAPPERS 2->1); §3.2 VARIADIC_PROBABILITY 0.35->0.3; §3.4 VARIADIC_MAX_OPERANDS 4->3; §3.5 POST_WRAPPERS 2->1; pool count §8 (BINARY 9->10, UNARY 40->41); them REPEATING 11 operator; them §4.2 moi. Docs/all-operators.md §10.1 bo cau "main.py in mot vi du cho moi builder". Docs/data-description.md §2: cau "cua LOGIN_ALLOW o dau main()" -> "module level" + mo ta 7 khoi; dong "in ra" sua theo output hien tai.
+**Outcome:** Docs/research/methodology/data-field-sampling.md: MIN_COVERAGE 0.7 -> 0.8 (bang §4, §5.1, §9, §11); MAX_VALUE_SCORE 3 -> 4 va MIN_VALUE_SCORE 2 -> 1 (§7.4); §5.1 do lai so eligible tren cache 41 scope (0.7 -> 0.8: MATRIX 460153 -> 400772, VECTOR 139925 -> 90299, GROUP 39274 -> 36732) bang cach doc cot coverage/dateCoverage trong npz; §9 #6 doi "sample 2 field moi type" -> "FIELD_COUNTS = (2,)"; them ghi chu MIN_VALUE_SCORE = 1 khong cat gi (score thap nhat la 1.0). Docs/research/methodology/expression-builder.md: bang §8 constant sua theo code that (OPERATOR_LIMIT 64->14, JOIN_COST 3->2, VARIADIC_MAX_OPERANDS 4->3, VARIADIC_PROBABILITY 0.35->0.3, POST_WRAPPERS 2->1); §3.2 VARIADIC_PROBABILITY 0.35->0.3; §3.4 VARIADIC_MAX_OPERANDS 4->3; §3.5 POST_WRAPPERS 2->1; pool count §8 (BINARY 9->10, UNARY 40->41); them REPEATING 11 operator; them §4.2 moi. Docs/platform/all-operators.md §10.1 bo cau "main.py in mot vi du cho moi builder". Docs/platform/data-description.md §2: cau "cua LOGIN_ALLOW o dau main()" -> "module level" + mo ta 7 khoi; dong "in ra" sua theo output hien tai.
 
 **Files touched:**
-- Docs/data-field-sampling.md
-- Docs/expression-builder.md
-- Docs/all-operators.md
-- Docs/data-description.md
+- Docs/research/methodology/data-field-sampling.md
+- Docs/research/methodology/expression-builder.md
+- Docs/platform/all-operators.md
+- Docs/platform/data-description.md
 - Diary/conversation-log.md
 - Diary/methodology.md
 
 **Verify:** (1) Do lai eligible tren 123 archive: total MATRIX 460153 / VECTOR 139925 / GROUP 39274 khop bang §5.1 cu. (2) Do valueScore: cut 1 <= score < 4 giu DUNG BANG cut score < 4 (329085 / 85594 / 27006) -> xac nhan MIN_VALUE_SCORE = 1 khong cat gi. (3) Do builder that: 70/84 co builder (MATRIX_BINARY 10, MATRIX_UNARY 40, VARIADIC 2, SELECT 2, VECTOR 7, GROUP 9) -> §10.1 dung. (4) Do pool that: BINARY 10, UNARY 41, VECTOR 7, GROUP 9, VARIADIC 4, REPEATING 11 -> §8 dung.
 
-**Open questions:** (1) PHAT HIEN: JOIN_COST = 2 trong main.py nho hon chi phi that cua mot join (3 = 1 binary + 2 rank). Comment canh no noi "1 binary + 2 rank()" nen KHONG KHOP gia tri. Da ghi vao Docs/expression-builder.md §4.2 va §9, CHUA sua code vi doi sang 3 se lam build raise o n=5 limit 14 (do: JOIN_COST=2 build 60/60, JOIN_COST=3 raise 60/60) -> thu hep khong gian draw, can user quyet. (2) Expression khong bao gio vuot OPERATOR_LIMIT (do 30 lan moi cau hinh limit 14/20/30 x n 2/3/5/8: 0 vuot) vi build do lai operator_count sau khi dung cay, floor chi la cong chan som.
+**Open questions:** (1) PHAT HIEN: JOIN_COST = 2 trong main.py nho hon chi phi that cua mot join (3 = 1 binary + 2 rank). Comment canh no noi "1 binary + 2 rank()" nen KHONG KHOP gia tri. Da ghi vao Docs/research/methodology/expression-builder.md §4.2 va §9, CHUA sua code vi doi sang 3 se lam build raise o n=5 limit 14 (do: JOIN_COST=2 build 60/60, JOIN_COST=3 raise 60/60) -> thu hep khong gian draw, can user quyet. (2) Expression khong bao gio vuot OPERATOR_LIMIT (do 30 lan moi cau hinh limit 14/20/30 x n 2/3/5/8: 0 vuot) vi build do lai operator_count sau khi dung cay, floor chi la cong chan som.
 
 **Sentiment:** 8 — sua docs phai the do luong that chu khong the so trong, va phat hien mot mau thuan that giua comment va gia tri.
 
@@ -3467,13 +3467,13 @@
 
 **Tags:** platform busy
 
-**Request:** Co cach nao kiem tra platform dang busy voi simulation khong, trong ACE_API__Gold_ co de cap khong. Sau do quy uoc: chi dung single simulation, KHONG multi.
+**Request:** Co cach nao kiem tra platform dang busy voi simulation khong, trong Docs/ACE_API__Gold_ co de cap khong. Sau do quy uoc: chi dung single simulation, KHONG multi.
 
-**Outcome:** (1) Kiem tra trong reference: khong co gi dung de do busy. Reference chi co `_check_rate_limit` (ace_lib.py:1166) doc 4 header x-ratelimit-{limit,remaining}-{minute,second} — do la RATE LIMIT THEO REQUEST, khong phai concurrency. (2) Do tren platform that: KHONG co endpoint nao bao busy — GET /status, /health, /queue, /options/simulations, /users/self/status, /users/self/simulations deu 404; GET /simulations 405; GET /users/self/alphas 200 nhung chi liet ke alpha DA TAO (UNSUBMITTED), khong phai simulation dang chay. (3) Tin hieu duy nhat: HTTP 429 body {"detail":"CONCURRENT_SIMULATION_LIMIT_EXCEEDED"}. Do that: POST 12 lien tiep (0.4s) cho 7 lan 201 roi 5 lan 429. Gioi han tinh tren SO SIMULATION DANG CHAY, khong phai request/phut — chay lai ngay sau do thi 12/12 deu 429 vi 7 simulation cu chua xong. Response 429 KHONG co header Retry-After. (4) Reference KHONG xu ly 429: no chi gioi han concurrency o phia client (limit_of_concurrent_simulations 1..8, mac dinh 3) — tuc la gioi han concurrency cua platform la thu reference khong biet. (5) Quy uoc: them Docs/ace-simulation.md §0 "Quy uoc cua du an: chi single simulation", ly do chinh la trong multi mot child loi lam ca batch hong; Docs/all-operators.md them ghi chu chi dung scope REGULAR.
+**Outcome:** (1) Kiem tra trong reference: khong co gi dung de do busy. Reference chi co `_check_rate_limit` (ace_lib.py:1166) doc 4 header x-ratelimit-{limit,remaining}-{minute,second} — do la RATE LIMIT THEO REQUEST, khong phai concurrency. (2) Do tren platform that: KHONG co endpoint nao bao busy — GET /status, /health, /queue, /options/simulations, /users/self/status, /users/self/simulations deu 404; GET /simulations 405; GET /users/self/alphas 200 nhung chi liet ke alpha DA TAO (UNSUBMITTED), khong phai simulation dang chay. (3) Tin hieu duy nhat: HTTP 429 body {"detail":"CONCURRENT_SIMULATION_LIMIT_EXCEEDED"}. Do that: POST 12 lien tiep (0.4s) cho 7 lan 201 roi 5 lan 429. Gioi han tinh tren SO SIMULATION DANG CHAY, khong phai request/phut — chay lai ngay sau do thi 12/12 deu 429 vi 7 simulation cu chua xong. Response 429 KHONG co header Retry-After. (4) Reference KHONG xu ly 429: no chi gioi han concurrency o phia client (limit_of_concurrent_simulations 1..8, mac dinh 3) — tuc la gioi han concurrency cua platform la thu reference khong biet. (5) Quy uoc: them Docs/platform/ace-simulation.md §0 "Quy uoc cua du an: chi single simulation", ly do chinh la trong multi mot child loi lam ca batch hong; Docs/platform/all-operators.md them ghi chu chi dung scope REGULAR.
 
 **Files touched:**
-- Docs/ace-simulation.md
-- Docs/all-operators.md
+- Docs/platform/ace-simulation.md
+- Docs/platform/all-operators.md
 - Diary/conversation-log.md
 - Diary/methodology.md
 
@@ -3515,7 +3515,7 @@
 - Diary/methodology.md (2 entry)
 - Diary/code-technique.md (1 entry)
 
-**Verify:** (1) Đọc lại `ACE_API__Gold_/ace_lib.py` `simulation_progress` (L359–419) và `multisimulation_progress` (L452–511): xác nhận `alpha` chỉ xuất hiện khi `Retry-After == 0`, còn lúc đang chạy body không có field `alpha` ⇒ poll lại URL là cách duy nhất lấy được `alpha_id` khi xong. (2) Đọc `Functions/login.py`: `PERSONA_TIMEOUT_SECONDS = 600`, `RELOGIN_THRESHOLD_SECONDS = 1000` — xác nhận `get_session()` có thể block 600s ⇒ không được giữ lock trong lúc gọi. (3) Grep `ace_lib.py` toàn repo: không có endpoint liệt kê simulation đang chạy ⇒ registry phải tự giữ progress_url. (4) Sửa 2 lỗi thật phát hiện khi viết plan: `refresh()` trả `False` ngay khi `relogin_used` ⇒ 3 slot cùng gặp 401 sẽ **dừng cả run** dù re-login thành công (đổi sang `threading.Event` + `refresh_count`); và `poll_queue.put()` sai với `deque` (đổi sang `append`).
+**Verify:** (1) Đọc lại `Docs/ACE_API__Gold_/ace_lib.py` `simulation_progress` (L359–419) và `multisimulation_progress` (L452–511): xác nhận `alpha` chỉ xuất hiện khi `Retry-After == 0`, còn lúc đang chạy body không có field `alpha` ⇒ poll lại URL là cách duy nhất lấy được `alpha_id` khi xong. (2) Đọc `Functions/login.py`: `PERSONA_TIMEOUT_SECONDS = 600`, `RELOGIN_THRESHOLD_SECONDS = 1000` — xác nhận `get_session()` có thể block 600s ⇒ không được giữ lock trong lúc gọi. (3) Grep `ace_lib.py` toàn repo: không có endpoint liệt kê simulation đang chạy ⇒ registry phải tự giữ progress_url. (4) Sửa 2 lỗi thật phát hiện khi viết plan: `refresh()` trả `False` ngay khi `relogin_used` ⇒ 3 slot cùng gặp 401 sẽ **dừng cả run** dù re-login thành công (đổi sang `threading.Event` + `refresh_count`); và `poll_queue.put()` sai với `deque` (đổi sang `append`).
 
 **Open questions:** (1) Nếu slot bị giết giữa POST và `registry.track()`, progress_url mất dấu vết ⇒ alpha vẫn tồn tại trong account nhưng không lấy được metrics. Cửa sổ hẹp nhưng không triệt tiêu được; đã ghi §7.2 với cách phục hồi bằng cách đối chiếu `/users/self/alphas` với `submitted_alphas.jsonl`. (2) Nhánh "session chết **trước** POST → simulate mới" vẫn chưa có đường đi trong code (vì `_post_simulation` trả 401 ⇒ `dead` ⇒ run dừng). Đã để biến `posted` làm chỗ gắn, chờ smoke test mới quyết.
 
@@ -3525,15 +3525,15 @@
 
 **Tags:** submit triage, daily quota, three-way split
 
-**Request:** "vẽ lại mermaid trong section Kiến trúc vì nó sai theo ý định của tôi" — kiến trúc cũ PATCH description mọi alpha rồi ghi một CSV chung, không khớp ý định. Yêu cầu mới: (1) sharpe > 1.25 → check submit được không, nếu được thì gắn description và submit luôn rồi lưu vào `success_submit.csv`, nếu không được thì lưu vào `potential_submit.csv`; 1 ngày (UTC+7, 15h hôm nay → 11h ngày mai) chỉ submit được 4. (2) sharpe < -1.25 → lưu `failed_submit.csv` nhưng lượt simulate kế tiếp ưu tiên bản `reverse_` của nó. (3) còn lại → `failed_submit.csv`. Tham chiếu `ACE_API__Gold_` để hiểu cách submit.
+**Request:** "vẽ lại mermaid trong section Kiến trúc vì nó sai theo ý định của tôi" — kiến trúc cũ PATCH description mọi alpha rồi ghi một CSV chung, không khớp ý định. Yêu cầu mới: (1) sharpe > 1.25 → check submit được không, nếu được thì gắn description và submit luôn rồi lưu vào `success_submit.csv`, nếu không được thì lưu vào `potential_submit.csv`; 1 ngày (UTC+7, 15h hôm nay → 11h ngày mai) chỉ submit được 4. (2) sharpe < -1.25 → lưu `failed_submit.csv` nhưng lượt simulate kế tiếp ưu tiên bản `reverse_` của nó. (3) còn lại → `failed_submit.csv`. Tham chiếu `Docs/ACE_API__Gold_` để hiểu cách submit.
 
-**Outcome:** Vẽ lại mermaid §2 theo nhánh 3 tầng. Tra cứu `ACE_API__Gold_` → **không có hàm submit** (grep `submit` trong `ace_lib.py` không có match); endpoint chuẩn lấy từ web: `POST /alphas/{id}/submit` (không body) rồi poll `GET` cùng URL theo `Retry-After`; 503 = acceptance chứ không phải lỗi, 303 = đang xử lý, 403 = từ chối, 429 `THROTTLED` = hệ thống nghẽn. Bổ sung §3.6.1 lớp `SubmitQuota` (cửa sổ 24h neo 15:00 UTC+7, lưu `results/submit_quota.log`, trừ dưới lock, ghi file **trước** khi POST), §3.6.2 `_submit_alpha`, và viết lại `_process_completed` theo thứ tự bước bắt buộc. Ba CSV dùng chung header, thêm cột `outcome` để giữ lý do cụ thể.
+**Outcome:** Vẽ lại mermaid §2 theo nhánh 3 tầng. Tra cứu `Docs/ACE_API__Gold_` → **không có hàm submit** (grep `submit` trong `ace_lib.py` không có match); endpoint chuẩn lấy từ web: `POST /alphas/{id}/submit` (không body) rồi poll `GET` cùng URL theo `Retry-After`; 503 = acceptance chứ không phải lỗi, 303 = đang xử lý, 403 = từ chối, 429 `THROTTLED` = hệ thống nghẽn. Bổ sung §3.6.1 lớp `SubmitQuota` (cửa sổ 24h neo 15:00 UTC+7, lưu `results/submit_quota.log`, trừ dưới lock, ghi file **trước** khi POST), §3.6.2 `_submit_alpha`, và viết lại `_process_completed` theo thứ tự bước bắt buộc. Ba CSV dùng chung header, thêm cột `outcome` để giữ lý do cụ thể.
 
 **Files touched:**
 - /home/namduy1012/.cursor/plans/auto-submit-pipeline_2207a657.plan.md
 - Diary/conversation-log.md (entry này)
 
-**Verify:** (1) Grep `ACE_API__Gold_/ace_lib.py` và `how_to_use.py`: xác nhận reference chỉ có `GET /alphas/{id}/check` (`get_check_submission`, L666–694) và **không** có hàm submit ⇒ phải tra cứu ngoài. (2) Tra `brainapi-go-sdk` (README) + `worldquant-brain` (GitHub): xác nhận `POST /alphas/{id}/submit` không body, poll `GET` cùng URL, 503=queued, 303=poll-again với `Location` scheme `http://` (requests từ chối redirect ⇒ phải poll trực tiếp), 429 body `{"detail":"THROTTLED"}`. (3) SDK xác nhận BRAIN reset ngày lúc **3 AM US/Eastern = 15:00 UTC+7** ⇒ mốc neo quota chọn 15:00 UTC+7 hợp lý. (4) Đọc `Docs/alpha-description.md` §9: shape `PATCH` là `{"regular": {"description": ...}}`, đã verify 200 trên alpha thật.
+**Verify:** (1) Grep `Docs/ACE_API__Gold_/ace_lib.py` và `how_to_use.py`: xác nhận reference chỉ có `GET /alphas/{id}/check` (`get_check_submission`, L666–694) và **không** có hàm submit ⇒ phải tra cứu ngoài. (2) Tra `brainapi-go-sdk` (README) + `worldquant-brain` (GitHub): xác nhận `POST /alphas/{id}/submit` không body, poll `GET` cùng URL, 503=queued, 303=poll-again với `Location` scheme `http://` (requests từ chối redirect ⇒ phải poll trực tiếp), 429 body `{"detail":"THROTTLED"}`. (3) SDK xác nhận BRAIN reset ngày lúc **3 AM US/Eastern = 15:00 UTC+7** ⇒ mốc neo quota chọn 15:00 UTC+7 hợp lý. (4) Đọc `Docs/research/methodology/alpha-description.md` §9: shape `PATCH` là `{"regular": {"description": ...}}`, đã verify 200 trên alpha thật.
 
 **Open questions:** (1) Cửa sổ quota chọn **24h cố định neo 15:00** thay vì 20h theo mô tả ban đầu của người dùng — vì 15:00 UTC+7 khớp giờ BRAIN reset ngày, còn cửa sổ trượt 20h sẽ cho 4.8 slot/ngày, vượt hạn mức thật. Đã hỏi và được xác nhận. (2) Khi hết quota: **không dừng run**, vẫn simulate + đo, alpha tốt ghi vào `potential_submit.csv` để submit ngày mai. Đã hỏi và được xác nhận. (3) `SELF_CORRELATION` chỉ có verdict trong long-poll của `/submit`, không phải `GET /alphas/{id}` (giữ `PENDING` vĩnh viễn) ⇒ `/check` chỉ là pre-check, không đủ để biết chắc — ghi rõ trong plan.
 
@@ -3702,7 +3702,7 @@
 - tests/test_submit_smoke.py (mới)
 - pyproject.toml, uv.lock (pytest dev dependency)
 - Diary/methodology.md, Diary/code-technique.md, Diary/conversation-log.md (entry này)
-- Docs/ace-simulation.md, Docs/all-operators.md (khôi phục từ HEAD)
+- Docs/platform/ace-simulation.md, Docs/platform/all-operators.md (khôi phục từ HEAD)
 
 **Verify:** (1) `uv run pytest tests/test_submit_smoke.py -v` → 13 passed, 0 failed. (2) Verify không đổi behavior: chạy `main.py` cũ (stash) vs `main.py` mới với `SUBMIT_ALLOW=False` → header `[1] N=2 ops=… identical=True` giống hệt, **cấu trúc payload JSON giống hệt** (cùng key ở `type`/`settings`/`regular`), khác nhau chỉ ở nội dung expression vì `AlphaWorker` dùng `ChatOllama` temperature=0.3 (không tất định — plan §7.0 đã ghi). (3) `git diff --stat Functions/` rỗng ⇒ **không sửa 1 dòng nào** trong `Functions/` ngoài file mock mới. (4) `LOGIN_ALLOW=False` chạy bình thường, `identical=True`. (5) 13 kịch bản khớp cả 5 invariant: số dòng 5 CSV = số alpha; mọi dòng có `simulated_at` + `reason`; `outcome` nhất quán với file; số dòng `submit_quota.log` = số dòng `submitted`; không alpha nào POST `/submit` hai lần.
 
@@ -3876,7 +3876,7 @@
 
 **Open questions:**
 - Giai đoạn B (smoke test 10 payload trên platform thật) bị block: platform chặn login tới 2026-11-08 UTC. Đây là **điều kiện bắt buộc**, không được coi là đã xong nếu chưa có số liệu thật.
-- `Docs/ace-simulation.md` §10 và `Docs/alpha-description.md` §9 chưa cập nhật số liệu thật — sẽ làm sau giai đoạn B.
+- `Docs/platform/ace-simulation.md` §10 và `Docs/research/methodology/alpha-description.md` §9 chưa cập nhật số liệu thật — sẽ làm sau giai đoạn B.
 
 **Files touched:**
 - Diary/methodology.md (+1 entry, score 9)
@@ -4119,9 +4119,9 @@
 
 **Request:** Ghi Docs cho phương pháp refill.
 
-**Outcome:** Thêm §10 vào Docs/ace-simulation.md: 3 slot, backpressure bằng pending_count, thứ tự reverse > normal > poll, bài học deadlock khi giữ lock trong vòng chờ. Nội dung đối chiếu với main.py (_take, _slot_loop, drain, vòng refill trong main()).
+**Outcome:** Thêm §10 vào Docs/platform/ace-simulation.md: 3 slot, backpressure bằng pending_count, thứ tự reverse > normal > poll, bài học deadlock khi giữ lock trong vòng chờ. Nội dung đối chiếu với main.py (_take, _slot_loop, drain, vòng refill trong main()).
 
-**Files touched:** Docs/ace-simulation.md
+**Files touched:** Docs/platform/ace-simulation.md
 
 **Open questions:** số simulation đồng thời thực tế trên platform chưa được đo.
 
@@ -4145,7 +4145,7 @@
 
 **Outcome:** main.py còn 409 dòng (knob + main + _print_run_summary). 8 module mới trong Functions/: submit_config (hằng số + 5 đường dẫn CSV), session_guard (SessionGuard), submit_quota (SubmitQuota), simulation_registry (SimulationRegistry), brain_api (BrainAPI — gom 7 hàm gọi platform), result_store (ResultStore — gom _save_results/_save_failure), display (display_lines/display_reverse_line/ProgressTracker), submit_dispatcher (SubmitDispatcher). Hằng số đọc lúc gọi qua cfg.NAME. 73/73 test pass sau khi đổi import của 6 file test. Đối chiếu thân hàm cũ/mới bằng AST diff: chỉ khác ở tên gọi (self.api.*, self.store.*, cfg.*) — thân logic giữ nguyên.
 
-**Files touched:** main.py, Functions/{submit_config,session_guard,submit_quota,simulation_registry,brain_api,result_store,display,submit_dispatcher}.py, tests/*.py, Docs/ace-simulation.md
+**Files touched:** main.py, Functions/{submit_config,session_guard,submit_quota,simulation_registry,brain_api,result_store,display,submit_dispatcher}.py, tests/*.py, Docs/platform/ace-simulation.md
 
 **Open questions:** Chưa chạy online sau refactor (cần login mới, giới hạn 25 login/ngày). Run offline end-to-end bằng ProcessPoolExecutor không chạy được trên máy này (ConnectionResetError của forkserver) — lỗi có sẵn ở main.py cũ, không phải do refactor.
 
@@ -4181,7 +4181,7 @@
 
 **Outcome:** Tạo `Functions/constants.py` (85 hằng số module-level, chia 8 nhóm: Platform / Filesystem / Login / Catalog / Operator taxonomy / Description / Submit / Prompts + grammar). Xoá `Functions/submit/config.py`; mọi nơi đọc hằng số giờ qua `const.NAME` (`from Functions import constants as const`) thay vì `cfg.NAME` — giữ nguyên cơ chế monkeypatch của test. 8 module trong `Functions/` + `main.py` + 2 file test được sửa. Còn lại trong `main.py`: knob của một run (MIN_COVERAGE, ALPHA_COUNT…) và hằng số class-level (`ExpressionBuilder.*`, `MatrixBinary.*`) — không gom vì chúng là tham số của một class / của một lần chạy, không phải hằng số dự án.
 
-**Files touched:** Functions/constants.py (mới), Functions/submit/config.py (xoá), Functions/auth/login.py, Functions/catalog/cache.py, Functions/catalog/data.py, Functions/catalog/operator_table.py, Functions/generation/operator_builders.py, Functions/generation/llm/{builder,description,readable}.py, Functions/submit/{brain_api,dispatcher,quota,result_store}.py, main.py, tests/conftest.py, tests/test_submit_smoke.py, Docs/{ace-simulation,all-operators,alpha-description,categoryid,data-description,data-field-sampling}.md
+**Files touched:** Functions/constants.py (mới), Functions/submit/config.py (xoá), Functions/auth/login.py, Functions/catalog/cache.py, Functions/catalog/data.py, Functions/catalog/operator_table.py, Functions/generation/operator_builders.py, Functions/generation/llm/{builder,description,readable}.py, Functions/submit/{brain_api,dispatcher,quota,result_store}.py, main.py, tests/conftest.py, tests/test_submit_smoke.py, Docs/platform/{ace-simulation,all-operators,categoryid,data-description}.md, Docs/research/methodology/{alpha-description,data-field-sampling}.md
 
 **Open questions:** `main_v0.py` vẫn hỏng import từ trước (nằm ngoài phạm vi). Chưa chạy submit online sau thay đổi (giới hạn 25 login/ngày).
 
@@ -4760,16 +4760,16 @@
 
 **Request:** "cập nhật diary và đảm bảo test patch, cái này là đúng `FIELD_COUNTS=(2,3)` / Đặc biệt cập nhật Docs đảm bảo phải có đầy đủ dữ kiện. tôi quên yêu cầu bạn cập nhật khá lâu rồi"
 
-**Outcome:** (1) **Sửa test** — `tests/test_main_run.py`: 2 test (`test_every_generated_alpha_reaches_the_dispatcher`, `test_the_batch_size_of_the_run_is_the_number_of_alphas`) trước đây đếm alpha **không** pin `FIELD_COUNTS`, nên đọc config toàn cục `(2,3)` ⇒ assert 4 == 2. Pin `FIELD_COUNTS: (2,)` trong `overrides` ⇒ test đo **đúng một batch** thay vì phụ thuộc config của run. Suite: **236 passed, 0 failed** (trước: 235 passed, 1 failed). (2) **Tạo `Docs/notify.md`** (file mới, ~230 dòng) — tài liệu đầy đủ cho feature notify (cổng `BRAIN_NOTIFY`, `LoginCounter`, `Mailer`, `PersonaWatcher`, `SessionWatchdog`, `RunState`) **và** server trigger (`RunTrigger`, route, quyết định spawn subprocess, bind loopback, ràng buộc CGNAT). (3) **Sửa 5 file `Docs/` cũ** vì sai so với code: `PERSONA_TIMEOUT_SECONDS` 600→240 (kèm lý do đo), cây `Functions/` thiếu `notify/`, `main.py` không còn "bảy khối" mà là **mười** khối + 2 hàm, `OPERATOR_LIMIT`/`JOIN_COST`/`POST_WRAPPERS` là **knob của run** chứ không phải hằng class, `allowance` dùng `operator_limit`/`join_cost` chứ không phải hằng 64/3, `FIELD_COUNTS` (2,)→(2,3). (4) **Viết `README.md`** (trước đó rỗng): câu hỏi nghiên cứu, cách chạy, cấu trúc, bảng knob, bảng ngân sách, mục lục Docs, biến môi trường.
+**Outcome:** (1) **Sửa test** — `tests/test_main_run.py`: 2 test (`test_every_generated_alpha_reaches_the_dispatcher`, `test_the_batch_size_of_the_run_is_the_number_of_alphas`) trước đây đếm alpha **không** pin `FIELD_COUNTS`, nên đọc config toàn cục `(2,3)` ⇒ assert 4 == 2. Pin `FIELD_COUNTS: (2,)` trong `overrides` ⇒ test đo **đúng một batch** thay vì phụ thuộc config của run. Suite: **236 passed, 0 failed** (trước: 235 passed, 1 failed). (2) **Tạo `Docs/system/notify.md`** (file mới, ~230 dòng) — tài liệu đầy đủ cho feature notify (cổng `BRAIN_NOTIFY`, `LoginCounter`, `Mailer`, `PersonaWatcher`, `SessionWatchdog`, `RunState`) **và** server trigger (`RunTrigger`, route, quyết định spawn subprocess, bind loopback, ràng buộc CGNAT). (3) **Sửa 5 file `Docs/` cũ** vì sai so với code: `PERSONA_TIMEOUT_SECONDS` 600→240 (kèm lý do đo), cây `Functions/` thiếu `notify/`, `main.py` không còn "bảy khối" mà là **mười** khối + 2 hàm, `OPERATOR_LIMIT`/`JOIN_COST`/`POST_WRAPPERS` là **knob của run** chứ không phải hằng class, `allowance` dùng `operator_limit`/`join_cost` chứ không phải hằng 64/3, `FIELD_COUNTS` (2,)→(2,3). (4) **Viết `README.md`** (trước đó rỗng): câu hỏi nghiên cứu, cách chạy, cấu trúc, bảng knob, bảng ngân sách, mục lục Docs, biến môi trường.
 
 **Files touched:**
 - `tests/test_main_run.py` (2 test pin `FIELD_COUNTS`)
-- `Docs/notify.md` (new)
+- `Docs/system/notify.md` (new)
 - `README.md` (new — trước rỗng)
-- `Docs/Login.md`, `Docs/ace-simulation.md`, `Docs/all-operators.md`, `Docs/data-description.md`, `Docs/data-field-sampling.md`, `Docs/expression-builder.md`
+- `Docs/system/Login.md`, `Docs/platform/ace-simulation.md`, `Docs/platform/all-operators.md`, `Docs/platform/data-description.md`, `Docs/research/methodology/data-field-sampling.md`, `Docs/research/methodology/expression-builder.md`
 - `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/methodology.md`
 
-**Open questions:** (1) `POST /run` **chưa** được test end-to-end với run thật — có run pipeline cũ (PID 73205) đang chạy nên chưa spawn thêm. (2) `Docs/notify.md` §10 liệt kê 6 việc chưa làm (token auth, lock file bền, exit code trong `/health`, `POST /run` nhận tham số, Cloudflare Tunnel, systemd unit, trigger qua email). (3) Nhánh submit **chưa** được chứng minh end-to-end trên platform — đã ghi rõ vào `Docs/ace-simulation.md` §10.7 là ranh giới giữa "thiết kế theo API" và "hành vi quan sát".
+**Open questions:** (1) `POST /run` **chưa** được test end-to-end với run thật — có run pipeline cũ (PID 73205) đang chạy nên chưa spawn thêm. (2) `Docs/system/notify.md` §10 liệt kê 6 việc chưa làm (token auth, lock file bền, exit code trong `/health`, `POST /run` nhận tham số, Cloudflare Tunnel, systemd unit, trigger qua email). (3) Nhánh submit **chưa** được chứng minh end-to-end trên platform — đã ghi rõ vào `Docs/platform/ace-simulation.md` §10.7 là ranh giới giữa "thiết kế theo API" và "hành vi quan sát".
 
 **Sentiment:** 8 — sửa test theo hướng "pin cái mà test đang đo" thay vì nới lỏng assert; Docs lệch code ở 6 chỗ đều là chỗ reviewer sẽ đọc và thấy sai.
 
@@ -4777,13 +4777,13 @@
 
 **Request:** "còn 1 vấn đề nữa trước khi test bước đầu tiên. results mỗi 1 ngày resutls nên lưu vào 1 subfolder khác nhau trong folder results. Bạn hiểu ý tôi chứ ?? hãy kiểm tra scripts liên quan đến việc lưu các file csv này"
 
-**Outcome:** (1) **Khảo sát** toàn bộ chỗ ghi/đọc `results/`: `Functions/constants.py` (13 hằng đường dẫn), `Functions/submit/result_store.py`, `Functions/submit/dispatcher.py` (trace + submit log), `Functions/submit/quota.py`, `Functions/notify/session_report.py`, `main.py` (đọc lại CSV theo offset, ghi `session_alphas.csv`, `triggered_run.log`). (2) **Sửa `Functions/constants.py`**: thêm `RESULTS_ROOT` (gốc cây) + hàm `daily_results_dir(now=None)`; `RESULTS_DIR` nay là `results/<YYYY-MM-DD>/` (ngày UTC+7, lấy lúc import); `ALPHA_DIR` và 5 CSV outcome + `SUBMIT_TRACE_LOG_PATH` + `SUBMIT_LOG_PATH` theo ngày. **`SUBMIT_QUOTA_LOG_PATH` giữ ở gốc** — cửa sổ quota 24h neo 15:00 UTC+7 cắt qua nửa đêm, chia theo ngày sẽ cho 8 submit/ngày thay vì 4. (3) **Sửa `main.py`**: `RunTrigger.start()` gọi `const.daily_results_dir()` **tại lúc trigger** (server có thể sống qua nửa đêm) thay vì dùng hằng đã import. (4) **Thêm `tests/test_results_layout.py`** (6 test): tên folder theo ngày, ngày là UTC+7 kể cả khi moment ở zone khác, mọi thứ trong folder ngày trừ quota log. (5) **Docs**: `README.md` (cây `results/` mới), `Docs/ace-simulation.md` §11.0 (cây kết quả + lý do ngoại lệ quota), `Docs/notify.md` (log trigger theo ngày). Suite: **242 passed, 0 failed**.
+**Outcome:** (1) **Khảo sát** toàn bộ chỗ ghi/đọc `results/`: `Functions/constants.py` (13 hằng đường dẫn), `Functions/submit/result_store.py`, `Functions/submit/dispatcher.py` (trace + submit log), `Functions/submit/quota.py`, `Functions/notify/session_report.py`, `main.py` (đọc lại CSV theo offset, ghi `session_alphas.csv`, `triggered_run.log`). (2) **Sửa `Functions/constants.py`**: thêm `RESULTS_ROOT` (gốc cây) + hàm `daily_results_dir(now=None)`; `RESULTS_DIR` nay là `results/<YYYY-MM-DD>/` (ngày UTC+7, lấy lúc import); `ALPHA_DIR` và 5 CSV outcome + `SUBMIT_TRACE_LOG_PATH` + `SUBMIT_LOG_PATH` theo ngày. **`SUBMIT_QUOTA_LOG_PATH` giữ ở gốc** — cửa sổ quota 24h neo 15:00 UTC+7 cắt qua nửa đêm, chia theo ngày sẽ cho 8 submit/ngày thay vì 4. (3) **Sửa `main.py`**: `RunTrigger.start()` gọi `const.daily_results_dir()` **tại lúc trigger** (server có thể sống qua nửa đêm) thay vì dùng hằng đã import. (4) **Thêm `tests/test_results_layout.py`** (6 test): tên folder theo ngày, ngày là UTC+7 kể cả khi moment ở zone khác, mọi thứ trong folder ngày trừ quota log. (5) **Docs**: `README.md` (cây `results/` mới), `Docs/platform/ace-simulation.md` §11.0 (cây kết quả + lý do ngoại lệ quota), `Docs/system/notify.md` (log trigger theo ngày). Suite: **242 passed, 0 failed**.
 
 **Files touched:**
 - `Functions/constants.py`
 - `main.py`
 - `tests/test_results_layout.py` (new)
-- `README.md`, `Docs/ace-simulation.md`, `Docs/notify.md`
+- `README.md`, `Docs/platform/ace-simulation.md`, `Docs/system/notify.md`
 - `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/methodology.md`
 
 **Open questions:** (1) Dữ liệu cũ ở `results/*.csv` phẳng **chưa** migrate vào `results/<ngày>/` — user có muốn script chia lại theo `simulated_at` không? (2) `main_v1.py` (file untracked, bản copy của `main.py` trước khi thêm trigger server) vẫn dùng `const.RESULTS_DIR` ⇒ nó sẽ tự động theo layout mới, không cần sửa.
@@ -4794,10 +4794,10 @@
 
 **Request:** "bây giờ ghi 5 bước thêm server khi nãy đã bàn luận vào Docs"
 
-**Outcome:** Ghi kế hoạch 5 bước của server trigger vào `Docs/notify.md` §7.4 (mới), chi tiết từng bước: bước 2 (trạng thái thật — `pid`/`started_at`/`exit_code`/tail log, 3 trạng thái `idle`/`running`/`finished`, và cảnh báo `poll()` trả `None` hay exit code nên phải so với `None` chứ không dùng truthiness), bước 3 (token auth + `.brain/run.lock`, `hmac.compare_digest`, token đọc từ `os.environ` chứ không từ `.env`), bước 4 (systemd unit + hardening, `ProtectSystem=strict` cần `ReadWritePaths` cho `results/` và `.brain/`), bước 5 (Cloudflare Tunnel bắt buộc do CGNAT; hai cách URL cố định vs webhook dịch vụ email; `imaplib` stdlib cho trigger mail; ràng buộc 240 s của link persona). §10 "Điều chưa làm" cập nhật lại theo đúng 5 bước (gắn số bước cho từng việc). `README.md` thêm dòng tóm tắt kế hoạch 5 bước ngay dưới khối lệnh chạy.
+**Outcome:** Ghi kế hoạch 5 bước của server trigger vào `Docs/system/notify.md` §7.4 (mới), chi tiết từng bước: bước 2 (trạng thái thật — `pid`/`started_at`/`exit_code`/tail log, 3 trạng thái `idle`/`running`/`finished`, và cảnh báo `poll()` trả `None` hay exit code nên phải so với `None` chứ không dùng truthiness), bước 3 (token auth + `.brain/run.lock`, `hmac.compare_digest`, token đọc từ `os.environ` chứ không từ `.env`), bước 4 (systemd unit + hardening, `ProtectSystem=strict` cần `ReadWritePaths` cho `results/` và `.brain/`), bước 5 (Cloudflare Tunnel bắt buộc do CGNAT; hai cách URL cố định vs webhook dịch vụ email; `imaplib` stdlib cho trigger mail; ràng buộc 240 s của link persona). §10 "Điều chưa làm" cập nhật lại theo đúng 5 bước (gắn số bước cho từng việc). `README.md` thêm dòng tóm tắt kế hoạch 5 bước ngay dưới khối lệnh chạy.
 
 **Files touched:**
-- `Docs/notify.md`
+- `Docs/system/notify.md`
 - `README.md`
 - `Diary/conversation-log.md`, `Diary/methodology.md`
 
@@ -4811,7 +4811,7 @@
 
 **Outcome:** Cài xong Bước 2–5, tất cả trong `main.py`: (2) `/health` trả `state`/`pid`/`started_at`/`finished_at`/`exit_code`/`log_path`/`tail`; (3) token auth constant-time + lock file JSON giữ **PGID**; (4) systemd unit sinh từ `main.py --install-service`, `ProtectSystem=strict` + `ReadWritePaths`; (5) `cloudflared` 2026.11.0 + `MailTrigger` (IMAP stdlib). Diff của `main.py` chỉ có 2 hunk (import + khối server từ dòng 771) — `Functions/` và pipeline không đổi dòng nào. Suite: **310 passed, 0 failed** (242 → 310, thêm 68 test ở 3 file mới).
 
-**Files touched:** `main.py` · `tests/test_trigger_server.py` (mới) · `tests/test_mail_trigger.py` (mới) · `tests/test_tunnel_and_service.py` (mới) · `Docs/notify.md` §7.4/§10/§11 · `README.md` · `Diary/{methodology,code-technique,conversation-log}.md` · `~/.config/systemd/user/brain-trigger.service` (mới, 0600) · `~/.local/bin/cloudflared` (mới)
+**Files touched:** `main.py` · `tests/test_trigger_server.py` (mới) · `tests/test_mail_trigger.py` (mới) · `tests/test_tunnel_and_service.py` (mới) · `Docs/system/notify.md` §7.4/§10/§11 · `README.md` · `Diary/{methodology,code-technique,conversation-log}.md` · `~/.config/systemd/user/brain-trigger.service` (mới, 0600) · `~/.local/bin/cloudflared` (mới)
 
 **Open questions:** `POST /run` chưa nhận tham số (`alpha_count`) — còn nằm trong "điều chưa làm" của Docs §10. Subject trigger mail hiện là `BRAIN RUN` chính xác (`Re:`/`Fwd:` không kích hoạt) — có thể đổi nếu user muốn reply từ điện thoại. Token đang nằm trong unit file dạng rõ (0600); chưa có `EnvironmentFile=` riêng.
 
@@ -4826,7 +4826,7 @@
 - `main.py` — `MAIL_KNOBS`, `parse_mail_knobs()`, `run_overrides_from_env()`, `valid_regions()`, `valid_themes()`, `RunTrigger.start(overrides=)`, `MailTrigger._body_of()`, `MailTrigger._find_trigger_mail()` (fetch full body thay vì subject)
 - `scripts/send_trigger.py`
 - `tests/test_mail_knobs.py` (mới), `tests/test_mail_trigger.py`
-- `Docs/notify.md` §13
+- `Docs/system/notify.md` §13
 
 **Open questions:** không.
 
@@ -4836,11 +4836,11 @@
 
 **Request:** "1 lệnh terminal có theme … lấy đây làm mẫu" — dùng lệnh `send_trigger.py` có `--theme` làm ví dụ mẫu.
 
-**Outcome:** Cập nhật docstring `scripts/send_trigger.py` và `Docs/notify.md` §13 dùng mẫu `--region USA --theme model --field-counts 2,3 --alpha-count 20`. Thêm ghi chú cặp `THEME` × `REGION` phải khớp (`option` chỉ USA, `macro` chỉ GLB).
+**Outcome:** Cập nhật docstring `scripts/send_trigger.py` và `Docs/system/notify.md` §13 dùng mẫu `--region USA --theme model --field-counts 2,3 --alpha-count 20`. Thêm ghi chú cặp `THEME` × `REGION` phải khớp (`option` chỉ USA, `macro` chỉ GLB).
 
 **Files touched:**
 - `scripts/send_trigger.py` (docstring)
-- `Docs/notify.md` §13
+- `Docs/system/notify.md` §13
 
 **Open questions:** chưa quyết định có validate cặp region×theme trước khi chạy hay không.
 
@@ -4875,7 +4875,7 @@
 - `tests/test_scenario_offline.py` (new)
 - `tests/test_run_signals.py` (new)
 - `tests/fixtures/fake_smtp_cert.pem`, `tests/fixtures/fake_smtp_key.pem` (new)
-- `Docs/notify.md` (§14, §15, §16)
+- `Docs/system/notify.md` (§14, §15, §16)
 - `Diary/code-technique.md`, `Diary/methodology.md`, `Diary/conversation-log.md`
 
 **Open questions:** Có nên thêm `NOTIFY_EMAIL` cùng giá trị `SMTP_USER` vào `.env` không (mặc định đã đúng, nhưng `.env` đang ghi `namduytw2020@gmail.com` ⇒ vẫn ghi đè mặc định).
@@ -5010,7 +5010,7 @@
 
 **Request:** "quan sát kĩ các vẫn đề email. TÔi không muốn bị spam email gửi nhé ý tôi là mọi thứ phải được thực hiện trong 1 in-text mail cùng title, reply và answer đều phải cùng 1 1 lò đi ra. trừ khi là run mới"
 
-**Outcome:** (1) **Subject thống nhất theo thread**: `Mailer` nhận `thread_subject`; `_reply_subject()` trả `Re: {subject của mail trigger}` cho MỌI mail của run (persona / notice / summary). `_MailDraft` bỏ field `subject` — model chỉ viết `intro`; loại mail nói ở dòng đầu body (`PERSONA_TAG`/`SUMMARY_TAG`/`NOTICE_TAG`). (2) **Hand-over thread qua env**: `RunTrigger.start()` đặt `env[BRAIN_MAIL_THREAD]`; `build_notify()` đọc env trước, file `.brain/mail_thread.json` chỉ là fallback — file đã bị xoá giữa chừng trong lúc run online, khiến mail có nguy cơ rơi thành mail rời. (3) Test offline: 403 passed. Docs `Docs/notify.md` §3 cập nhật.
+**Outcome:** (1) **Subject thống nhất theo thread**: `Mailer` nhận `thread_subject`; `_reply_subject()` trả `Re: {subject của mail trigger}` cho MỌI mail của run (persona / notice / summary). `_MailDraft` bỏ field `subject` — model chỉ viết `intro`; loại mail nói ở dòng đầu body (`PERSONA_TAG`/`SUMMARY_TAG`/`NOTICE_TAG`). (2) **Hand-over thread qua env**: `RunTrigger.start()` đặt `env[BRAIN_MAIL_THREAD]`; `build_notify()` đọc env trước, file `.brain/mail_thread.json` chỉ là fallback — file đã bị xoá giữa chừng trong lúc run online, khiến mail có nguy cơ rơi thành mail rời. (3) Test offline: 403 passed. Docs `Docs/system/notify.md` §3 cập nhật.
 
 **Files touched:**
 - `Functions/notify/mailer.py`
@@ -5020,7 +5020,7 @@
 - `tests/test_notify_offline.py`
 - `tests/test_scenario_offline.py`
 - `scripts/send_thread_probe.py`
-- `Docs/notify.md`
+- `Docs/system/notify.md`
 
 **Open questions:** Run online (PID 219173, ALPHA_COUNT=45, FIELD_COUNTS=(2,3), REGION=GLB) đang chạy với **code cũ** — nó đã nạp thread vào memory nên mail của run vẫn đúng thread, nhưng subject của mail tổng kết sẽ là `Re: [BRAIN] Tổng kết run` (code cũ), không phải `Re: BRAIN RUN`. Cần quan sát mail tổng kết của run này để xác nhận; các run sau sẽ dùng code mới.
 
@@ -5075,7 +5075,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Files touched:**
 - `tests/test_mail_thread.py`
 - `tests/test_notify_offline.py`
-- `Docs/notify.md`
+- `Docs/system/notify.md`
 
 **Open questions:** Không còn. Trigger bị từ chối (đã có run) hiện **không** gửi mail báo lại — operator phải tự đoán. Nếu muốn, có thể reply trong thread của run đang chạy ("đã có run").
 
@@ -5125,7 +5125,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `tests/test_scenario_offline.py`
 - `tests/test_trigger_server.py`
 - `tests/test_notify_offline.py`
-- `Docs/notify.md`
+- `Docs/system/notify.md`
 
 **Open questions:** (1) Operator chưa gửi mail test lại với code mới — cần xác nhận thực tế phản hồi trong thread. (2) `main_v1.py` vẫn là bản copy untracked; đã dọn import chết nhưng chưa xoá file (thuộc quyền quyết định của user).
 
@@ -5199,7 +5199,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `tests/test_run_lifecycle_mail.py` (mới)
 - `tests/test_notify_offline.py` (2 test tracker)
 
-**Open questions:** (1) Chưa kiểm chứng trực quan: sau khi operator gửi `BRAIN RUN` thật, hộp thư phải có **một** luồng chứa đủ các reply — cần operator xác nhận. (2) Nhánh "session mới" chưa có test end-to-end với persona thật (watcher gửi link) — có sẵn test cũ cho watcher. (3) `Docs/notify.md` chưa cập nhật vòng đời mới.
+**Open questions:** (1) Chưa kiểm chứng trực quan: sau khi operator gửi `BRAIN RUN` thật, hộp thư phải có **một** luồng chứa đủ các reply — cần operator xác nhận. (2) Nhánh "session mới" chưa có test end-to-end với persona thật (watcher gửi link) — có sẵn test cũ cho watcher. (3) `Docs/system/notify.md` chưa cập nhật vòng đời mới.
 
 **Sentiment:** 8 — hoàn thiện phần còn thiếu của hợp đồng vận hành, và bắt được một lỗi âm thầm (header fold) làm server chết ngầm mỗi lần operator gửi mail dài.
 
@@ -5257,7 +5257,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - Functions/display/display.py
 - Functions/notify/status_report.py
 - main.py
-- Docs/notify.md
+- Docs/system/notify.md
 - tests/test_progress_bar.py (mới)
 - tests/test_mail_status_reply.py
 - Diary/code-technique.md
@@ -5279,7 +5279,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - Diary/code-technique.md
 - Diary/conversation-log.md
 
-**Open questions:** (1) **Chưa sửa gì** — cần operator chọn hành vi mong muốn khi drain không bao giờ xong: (a) đặt trần cho `join()` và viết CSV thiếu + gửi summary, (b) coi một simulation quá hạn là **đã chết** ⇒ bỏ nó và ghi `submit_error`, (c) giữ nguyên và chờ platform. (2) 2 sim kẹt vẫn đang chạy trên platform — có thể hỏi platform về chúng. (3) `POST /run` nhận tham số (việc còn lại của `Docs/notify.md` §10) chưa làm vì bị kéo sang việc này.
+**Open questions:** (1) **Chưa sửa gì** — cần operator chọn hành vi mong muốn khi drain không bao giờ xong: (a) đặt trần cho `join()` và viết CSV thiếu + gửi summary, (b) coi một simulation quá hạn là **đã chết** ⇒ bỏ nó và ghi `submit_error`, (c) giữ nguyên và chờ platform. (2) 2 sim kẹt vẫn đang chạy trên platform — có thể hỏi platform về chúng. (3) `POST /run` nhận tham số (việc còn lại của `Docs/system/notify.md` §10) chưa làm vì bị kéo sang việc này.
 
 **Sentiment:** 9 — câu hỏi của operator bắt được một lỗi thật có thể lặp lại ở mọi run; bài học cho tôi: **đọc nguồn thật (mailbox) thay vì suy từ artefact của state** — chẩn đoán đầu tiên của tôi đã sai vì chỉ nhìn mtime.
 
@@ -5287,18 +5287,18 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "sẵn kiểm tra luôn có tiến trình nào đang chạy không?? tại sao stop run nửa tiếng rồi chưa trả kết quả csv" + chọn cách sửa: **join-timeout** và **fix-and-kill**.
 
-**Outcome:** Đã sửa xong. (1) **Sửa code**: `Functions/constants.py` thêm `SUBMIT_DRAIN_TIMEOUT_SECONDS = 900`; `main.py::RunLogic.drain_dispatcher` dùng **một deadline tuyệt đối** cho cả `dispatcher.drain(timeout=…)` **và** `dispatcher_thread.join(timeout=…)` (trước: `drain(timeout=3600)` + `join()` không timeout ⇒ **deadlock logic**: SIGTERM → `except SystemExit` → `drain_dispatcher` → chờ đúng slot bị kẹt ⇒ tín hiệu dừng không thoát được khỏi chỗ đang chờ). Test cũ `test_drain_dispatcher_waits_for_the_queue_and_stops_the_thread` cập nhật cho hành vi mới + thêm `test_drain_dispatcher_gives_up_when_the_slots_do_not_finish`. **492 test pass** (3m15s). (2) **Kill run kẹt**: `kill -9 -508689` (SIGTERM không dùng được vì handler đã "acted" một lần nên lần hai bị bỏ qua — chính là hành vi được thiết kế để lần hai không cắt ngang lúc summary đang viết, nhưng ở đây run không bao giờ tới bước summary). Trace **không** mất dòng nào (538 dòng trước và sau). Lock `.brain/run.lock` được nhả khi server hỏi lại `/health` ⇒ `state: idle`. (3) **Restart server** để nạp code mới: `scripts/start_server.sh stop` + `start` ⇒ PID 545248/545254, `state: idle`, sẵn sàng nhận trigger. (4) **`Docs/notify.md` §15.1** mới: giải thích vì sao drain phải có trần, bảng "trước / sau" của 3 tầng, và **đo trên run thật** (STOP 20:44:23 → server trả lời 20:44:55 → generation dừng → 3 giờ sau vẫn chưa có CSV vì 2 sim kẹt ở `progress: 0.1`).
+**Outcome:** Đã sửa xong. (1) **Sửa code**: `Functions/constants.py` thêm `SUBMIT_DRAIN_TIMEOUT_SECONDS = 900`; `main.py::RunLogic.drain_dispatcher` dùng **một deadline tuyệt đối** cho cả `dispatcher.drain(timeout=…)` **và** `dispatcher_thread.join(timeout=…)` (trước: `drain(timeout=3600)` + `join()` không timeout ⇒ **deadlock logic**: SIGTERM → `except SystemExit` → `drain_dispatcher` → chờ đúng slot bị kẹt ⇒ tín hiệu dừng không thoát được khỏi chỗ đang chờ). Test cũ `test_drain_dispatcher_waits_for_the_queue_and_stops_the_thread` cập nhật cho hành vi mới + thêm `test_drain_dispatcher_gives_up_when_the_slots_do_not_finish`. **492 test pass** (3m15s). (2) **Kill run kẹt**: `kill -9 -508689` (SIGTERM không dùng được vì handler đã "acted" một lần nên lần hai bị bỏ qua — chính là hành vi được thiết kế để lần hai không cắt ngang lúc summary đang viết, nhưng ở đây run không bao giờ tới bước summary). Trace **không** mất dòng nào (538 dòng trước và sau). Lock `.brain/run.lock` được nhả khi server hỏi lại `/health` ⇒ `state: idle`. (3) **Restart server** để nạp code mới: `scripts/start_server.sh stop` + `start` ⇒ PID 545248/545254, `state: idle`, sẵn sàng nhận trigger. (4) **`Docs/system/notify.md` §15.1** mới: giải thích vì sao drain phải có trần, bảng "trước / sau" của 3 tầng, và **đo trên run thật** (STOP 20:44:23 → server trả lời 20:44:55 → generation dừng → 3 giờ sau vẫn chưa có CSV vì 2 sim kẹt ở `progress: 0.1`).
 
 **Files touched:**
 - Functions/constants.py (+`SUBMIT_DRAIN_TIMEOUT_SECONDS`)
 - main.py (`RunLogic.drain_dispatcher`)
 - tests/test_main_logic.py (1 test cập nhật + 1 test mới)
-- Docs/notify.md (§15.1 mới)
+- Docs/system/notify.md (§15.1 mới)
 - Diary/methodology.md
 - Diary/code-technique.md
 - Diary/conversation-log.md
 
-**Open questions:** (1) 2 simulation treo (`1kbGSa3DX584bi5jdmc4xGA`, `1nNTGA2oe50ta5tZ1K0idBS`) vẫn ở `progress: 0.1` trên platform — chúng có thể tự hết hạn, nhưng nếu không thì chúng **vẫn ở đó**. (2) **Chưa kiểm chứng bằng mail thật**: chưa gửi `BRAIN RUN` mới để xác nhận chuỗi "STOP → CSV + mail tổng kết về trong 15 phút" chạy đúng với code mới. (3) `POST /run` nhận tham số (`Docs/notify.md` §10) vẫn chưa làm.
+**Open questions:** (1) 2 simulation treo (`1kbGSa3DX584bi5jdmc4xGA`, `1nNTGA2oe50ta5tZ1K0idBS`) vẫn ở `progress: 0.1` trên platform — chúng có thể tự hết hạn, nhưng nếu không thì chúng **vẫn ở đó**. (2) **Chưa kiểm chứng bằng mail thật**: chưa gửi `BRAIN RUN` mới để xác nhận chuỗi "STOP → CSV + mail tổng kết về trong 15 phút" chạy đúng với code mới. (3) `POST /run` nhận tham số (`Docs/system/notify.md` §10) vẫn chưa làm.
 
 **Sentiment:** 9 — sửa xong một deadlock logic thật, đo được trên run thật, và server đã sẵn sàng nhận trigger với code mới.
 
@@ -5314,11 +5314,11 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - Functions/submit/dispatcher.py (truyền budget; nhánh `poll budget exceeded` → huỷ + `submit_error`)
 - Functions/testing/mock_brain.py (`do_DELETE`, mode `stuck`)
 - tests/test_anti_hang.py (mới, 3 test)
-- Docs/notify.md (§15.2 mới)
-- Docs/ace-simulation.md (§7.1 mới — huỷ simulation)
+- Docs/system/notify.md (§15.2 mới)
+- Docs/platform/ace-simulation.md (§7.1 mới — huỷ simulation)
 - Diary/methodology.md, Diary/code-technique.md, Diary/conversation-log.md
 
-**Open questions:** (1) Chưa kiểm chứng bằng run thật: một simulation thật bị đẩy vào `progress: 0.1` sẽ bị huỷ đúng sau 90 phút — con số này chỉ mới được chứng minh bằng mock. (2) `POST /run` nhận tham số (`Docs/notify.md` §10) vẫn chưa làm.
+**Open questions:** (1) Chưa kiểm chứng bằng run thật: một simulation thật bị đẩy vào `progress: 0.1` sẽ bị huỷ đúng sau 90 phút — con số này chỉ mới được chứng minh bằng mock. (2) `POST /run` nhận tham số (`Docs/system/notify.md` §10) vẫn chưa làm.
 
 **Sentiment:** 9 — câu hỏi của operator chỉ ra đúng tầng còn thiếu: tôi đã sửa hậu quả (lúc dừng) mà chưa sửa nguyên nhân (vòng poll không trần); và tôi đã **sai** khi tin rằng platform không huỷ được simulation.
 
@@ -5326,9 +5326,9 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "lên kết hoạch xóa khỏi @main.py coi như là deathcode vì không cần tới" — lên kế hoạch và thực hiện việc xóa code Cloudflare Tunnel vì không còn dùng.
 
-**Outcome:** Lên kế hoạch 5 file rồi thực hiện: `main.py` xóa `import re` + `CLOUDFLARED` + 3 hàm tunnel + tham số `tunnel=` của `serve()` + cờ `--tunnel`; `tests/test_tunnel_and_service.py` → `tests/test_service.py` (chỉ còn 11 test systemd unit); `tests/test_trigger_server.py` xóa 3 test tunnel; `Docs/notify.md` §7.4/§8/§10 ghi Cloudflare Tunnel là "đã gỡ". Suite: **485 passed, 0 failed** (495 → 485, đúng 10 test tunnel bị xóa).
+**Outcome:** Lên kế hoạch 5 file rồi thực hiện: `main.py` xóa `import re` + `CLOUDFLARED` + 3 hàm tunnel + tham số `tunnel=` của `serve()` + cờ `--tunnel`; `tests/test_tunnel_and_service.py` → `tests/test_service.py` (chỉ còn 11 test systemd unit); `tests/test_trigger_server.py` xóa 3 test tunnel; `Docs/system/notify.md` §7.4/§8/§10 ghi Cloudflare Tunnel là "đã gỡ". Suite: **485 passed, 0 failed** (495 → 485, đúng 10 test tunnel bị xóa).
 
-**Files touched:** `main.py` · `tests/test_service.py` (mới, thay `tests/test_tunnel_and_service.py`) · `tests/test_trigger_server.py` · `Docs/notify.md` · `Diary/{methodology,code-technique,conversation-log}.md`
+**Files touched:** `main.py` · `tests/test_service.py` (mới, thay `tests/test_tunnel_and_service.py`) · `tests/test_trigger_server.py` · `Docs/system/notify.md` · `Diary/{methodology,code-technique,conversation-log}.md`
 
 **Open questions:** (1) `~/.local/bin/cloudflared` vẫn còn trên máy — có nên gỡ binary không (user chưa yêu cầu). (2) Mất khả năng gọi `POST /run` từ ngoài bằng `curl`; nếu cần thì phải dựng lại từ đầu.
 
@@ -5408,7 +5408,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Functions/notify/watchers.py`
 - `Functions/notify/bundle.py`
 - `main.py`
-- `Docs/notify.md`
+- `Docs/system/notify.md`
 - `tests/test_notify_offline.py`
 - `tests/test_run_endings_offline.py`
 - `tests/test_mail_thread.py`
@@ -5450,12 +5450,12 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "có hãy thực hiện rà soát lại" — rà soát toàn bộ diff chưa commit (refactor `main.py` → `Functions/pipeline`, `Functions/trigger`, `Functions/notify`; thêm `cancel_simulation` + poll budget + drain trần; thêm `status_report.py`, `summary.py`).
 
-**Outcome:** Rà soát toàn diện, **492/492 test pass**. Tìm được 1 lỗi hành vi thật (không phải style): `SUBMIT_DRAIN_TIMEOUT_SECONDS` (900 s) **ngắn hơn** `SUBMIT_POLL_BUDGET_SECONDS` (5400 s) ⇒ khi run kết thúc trong lúc một simulation đang bị platform đẩy vào `progress: 0.1`, `drain_dispatcher` hết trần **trước khi** poll budget kịp hết hạn ⇒ `DELETE /simulations/{id}` **không bao giờ được gọi** ⇒ simulation vẫn nằm trên platform, giữ 1 trong 7 slot đồng thời của platform. Đã **chứng minh bằng script chạy thật** (`/tmp/drain_vs_budget.py`, mock platform): `drain finished cleanly: False`, `DELETE /simulations calls: 0`, `simulations still alive on the platform: 1`. Ngoài ra: 5 re-export chết trong `main.py`, hằng `MAIL_THREAD_ENV` bị định nghĩa 2 nơi, comment "poll_simulation has no budget of its own" đã lỗi thời, `RUN_LOCK_PATH` đóng băng lúc import, `SessionWatchdog.threshold` đóng băng lúc import, `Docs/notify.md` còn mô tả trạng thái trước refactor, `results_V0/` (3.3 MB) không được gitignore.
+**Outcome:** Rà soát toàn diện, **492/492 test pass**. Tìm được 1 lỗi hành vi thật (không phải style): `SUBMIT_DRAIN_TIMEOUT_SECONDS` (900 s) **ngắn hơn** `SUBMIT_POLL_BUDGET_SECONDS` (5400 s) ⇒ khi run kết thúc trong lúc một simulation đang bị platform đẩy vào `progress: 0.1`, `drain_dispatcher` hết trần **trước khi** poll budget kịp hết hạn ⇒ `DELETE /simulations/{id}` **không bao giờ được gọi** ⇒ simulation vẫn nằm trên platform, giữ 1 trong 7 slot đồng thời của platform. Đã **chứng minh bằng script chạy thật** (`/tmp/drain_vs_budget.py`, mock platform): `drain finished cleanly: False`, `DELETE /simulations calls: 0`, `simulations still alive on the platform: 1`. Ngoài ra: 5 re-export chết trong `main.py`, hằng `MAIL_THREAD_ENV` bị định nghĩa 2 nơi, comment "poll_simulation has no budget of its own" đã lỗi thời, `RUN_LOCK_PATH` đóng băng lúc import, `SessionWatchdog.threshold` đóng băng lúc import, `Docs/system/notify.md` còn mô tả trạng thái trước refactor, `results_V0/` (3.3 MB) không được gitignore.
 
 **Files touched:**
 - `Diary/conversation-log.md` (chỉ)
 
-**Open questions:** (1) Có sửa lớp bảo vệ tầng drain (drain phải huỷ simulation còn treo trước khi hết trần) hay để nguyên và ghi nhận? (2) `results_V0/` có được commit hay thêm vào `.gitignore`? (3) `smtp_down` được mô tả trong `Docs/notify.md` + `RunState` nhưng không nơi nào raise — bỏ hay implement?
+**Open questions:** (1) Có sửa lớp bảo vệ tầng drain (drain phải huỷ simulation còn treo trước khi hết trần) hay để nguyên và ghi nhận? (2) `results_V0/` có được commit hay thêm vào `.gitignore`? (3) `smtp_down` được mô tả trong `Docs/system/notify.md` + `RunState` nhưng không nơi nào raise — bỏ hay implement?
 
 **Sentiment:** 7 — lỗi tầng drain là lỗi thật, có bằng chứng chạy được, không phải suy đoán.
 
@@ -5463,7 +5463,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "xử lý tất cả" — thực hiện toàn bộ 8 việc đã nêu ở lượt rà soát trước (lỗi tầng drain, comment lỗi thời, hằng trùng, re-export chết, đường dẫn đóng băng lúc import, tài liệu, gitignore, test).
 
-**Outcome:** Đã sửa xong tất cả, **494/494 test pass** (trước: 492; thêm 2 test mới). (1) `SubmitDispatcher.cancel_pending()` mới: khi drain hết trần mà slot vẫn kẹt, run **chủ động huỷ** các simulation còn treo trên platform (`DELETE /simulations/{id}`) và viết một row `submit_error` cho mỗi cái; claim của `registry` được gọi **trước** nên mỗi simulation chỉ có **một** row. (2) `poll_simulation` trả về ngay khi gặp HTTP 404 (simulation đã bị huỷ ⇒ GET sau đó là 404) thay vì quay vòng tới hết budget. (3) Comment "poll_simulation has no budget of its own" ở `main.py` + `constants.py` đã sửa thành mô tả đúng quan hệ 900 s < 5400 s. (4) `MAIL_THREAD_ENV` nay định nghĩa **một lần** ở `Functions/notify/state.py`; `bundle.py` và `trigger/process.py` import từ đó. (5) 5 re-export chết (`mark_mail_handled`, `read_handled_mails`, `restore_mail_thread`, `thread_of`, `write_mail_thread`) đã gỡ khỏi `main.py`; `main.os`/`main.subprocess` được ghi chú là seam của test. (6) `RUN_LOCK_PATH` (đóng băng lúc import) thay bằng `default_lock_path()` giải ở call time; `SessionWatchdog.threshold` cũng chuyển từ default-arg sang đọc `const` ở call time. (7) `Docs/notify.md` + `README.md` cập nhật bản đồ code, bỏ lý do `smtp_down` (không nơi nào raise — mailer nuốt lỗi SMTP), thêm §15.1.1 mô tả cơ chế huỷ khi drain hết trần. (8) `.gitignore` thêm `results*/` ⇒ `results_V0/` (3.3 MB) không còn lọt vào git.
+**Outcome:** Đã sửa xong tất cả, **494/494 test pass** (trước: 492; thêm 2 test mới). (1) `SubmitDispatcher.cancel_pending()` mới: khi drain hết trần mà slot vẫn kẹt, run **chủ động huỷ** các simulation còn treo trên platform (`DELETE /simulations/{id}`) và viết một row `submit_error` cho mỗi cái; claim của `registry` được gọi **trước** nên mỗi simulation chỉ có **một** row. (2) `poll_simulation` trả về ngay khi gặp HTTP 404 (simulation đã bị huỷ ⇒ GET sau đó là 404) thay vì quay vòng tới hết budget. (3) Comment "poll_simulation has no budget of its own" ở `main.py` + `constants.py` đã sửa thành mô tả đúng quan hệ 900 s < 5400 s. (4) `MAIL_THREAD_ENV` nay định nghĩa **một lần** ở `Functions/notify/state.py`; `bundle.py` và `trigger/process.py` import từ đó. (5) 5 re-export chết (`mark_mail_handled`, `read_handled_mails`, `restore_mail_thread`, `thread_of`, `write_mail_thread`) đã gỡ khỏi `main.py`; `main.os`/`main.subprocess` được ghi chú là seam của test. (6) `RUN_LOCK_PATH` (đóng băng lúc import) thay bằng `default_lock_path()` giải ở call time; `SessionWatchdog.threshold` cũng chuyển từ default-arg sang đọc `const` ở call time. (7) `Docs/system/notify.md` + `README.md` cập nhật bản đồ code, bỏ lý do `smtp_down` (không nơi nào raise — mailer nuốt lỗi SMTP), thêm §15.1.1 mô tả cơ chế huỷ khi drain hết trần. (8) `.gitignore` thêm `results*/` ⇒ `results_V0/` (3.3 MB) không còn lọt vào git.
 
 **Files touched:**
 - `main.py`
@@ -5478,7 +5478,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `tests/test_anti_hang.py`
 - `tests/test_main_logic.py`
 - `tests/test_main_run.py`
-- `Docs/notify.md`
+- `Docs/system/notify.md`
 - `README.md`
 - `.gitignore`
 
@@ -5510,7 +5510,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Functions/submit/dispatcher.py` (3 nhánh → `simulation_cancelled`, reason mới)
 - `tests/conftest.py`, `tests/test_submit_smoke.py`, `tests/test_scenario_offline.py` (map outcome)
 - `tests/test_anti_hang.py` (3 test: file đích + outcome + `alpha_id` rỗng + `submitable.csv` rỗng)
-- `Docs/notify.md` (§15.1.1, §15.2, §15.3 mới)
+- `Docs/system/notify.md` (§15.1.1, §15.2, §15.3 mới)
 - `results/2026-11-19/failed_submit.csv`, `session_failed_submit.csv`, `session_alphas.csv` (2 dòng chuyển nhánh; `submitable.csv` + `session_submitable.csv` xoá)
 - `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
 
@@ -5530,7 +5530,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Functions/submit/brain_api.py` (`poll_simulation`: trần kiểm sau poll "đang chạy")
 - `main.py` (docstring `drain_dispatcher` mô tả 2 tầng deadline)
 - `tests/test_anti_hang.py` (3 test mới + cập nhật 2 test cũ)
-- `Docs/notify.md` (§15.1, §15.1.1, §15.2 bảng "bốn tầng", §15.3 phần "Sửa tầng 2")
+- `Docs/system/notify.md` (§15.1, §15.1.1, §15.2 bảng "bốn tầng", §15.3 phần "Sửa tầng 2")
 - `Diary/methodology.md` (2 entry), `Diary/code-technique.md` (2 entry), `Diary/conversation-log.md`
 
 **Open questions:** (1) Chưa chạy lại online để xác nhận deadline 45 phút không cắt ngang alpha nào — cần một run thật có alpha > 20 phút. (2) `results/` có được commit hay `.gitignore`?
@@ -5539,7 +5539,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 ## 2026-11-19T17:26:30Z | chat-summary | score: 8
 
-**Request:** "đọc toàn bộ file này, đây do 1 agent tổng tức các nguồn ngoài không phải chính thức từ Brain NHƯNG TÔI MUỐN BẠN THAM KHẢO ĐỂ CẢI THIỆN HỆ THỐNG" — `Ex_Docs/WQ_BRAIN_API_2026_LATEST_TIPS_ADDENDUM.md` + `Ex_Docs/WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md`
+**Request:** "đọc toàn bộ file này, đây do 1 agent tổng tức các nguồn ngoài không phải chính thức từ Brain NHƯNG TÔI MUỐN BẠN THAM KHẢO ĐỂ CẢI THIỆN HỆ THỐNG" — `Ex_Docs/platform/external/WQ_BRAIN_API_2026_LATEST_TIPS_ADDENDUM.md` + `Ex_Docs/platform/external/WQ_BRAIN_SUBMISSION_API_AGENT_HANDOFF.md`
 
 **Outcome:** Audit 2 tài liệu (chúng là **tổng hợp từ nguồn ngoài, không phải spec chính thức**) đối chiếu code thật. 6/6 claim quan trọng đã được hệ thống làm đúng (submit endpoint, GET /check, 503=queued, 429 THROTTLED, quota reset 3AM US/Eastern, PENDING≠PASS). Phát hiện và sửa **5 khoảng trống**, mỗi cái đều **đo được** chứ không chỉ đọc tài liệu: (F1) `requests` tự follow 303 của POST /submit ⇒ nhánh xử lý 303 là dead code, redirect mang cookie đi khác host; (F2) 403 `permission_denied` bị đọc thành policy drift ⇒ alpha tốt bị ghi vào file không ai mở; (F3) `float(Retry-After)` ném ValueError với dạng HTTP-date ⇒ slot chết giữa run; (F4) mọi HTTP call không có timeout ⇒ socket treo giữ slot vô hạn; (F5) HTTP 200 của submit **không phải verdict** ⇒ quota bị commit oan. Thêm outcome `submit_indeterminate` ⇒ `submitable.csv` (giữ `alpha_id`, không tốn quota). Sửa kèm theo: `GET /submit` trả `202` (đang xử lý) bị coi là thành công ⇒ nay phải poll tiếp.
 
@@ -5550,7 +5550,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Functions/constants.py` — `SESSION_REQUEST_TIMEOUT_SECONDS`, `submit_indeterminate`, `OUTCOME_REASON`, `OUTCOME_CSV_PATH`
 - `Functions/testing/mock_brain.py` — mode `permission_403`, `no_verification`; `_mark_submitted()` (ACTIVE/OS/dateSubmitted); Location của 303 trỏ sang host khác
 - `tests/test_submit_contract.py` (mới, 11 test), `tests/conftest.py`, `tests/test_submit_smoke.py`, `tests/test_scenario_offline.py`
-- `Docs/notify.md` — §17
+- `Docs/system/notify.md` — §17
 
 **Open questions:** (1) Chưa chạy online để xác nhận platform thật trả `status=ACTIVE`/`stage=OS` sau submit — ngày 2026-11-19 **chưa có alpha nào submit thành công** trong toàn bộ lịch sử, nên nhánh `submitted` chưa từng chạy trên platform thật; cần một alpha thật pass check để xác nhận shape 3 field. (2) `GET /alphas/{id}/correlations/self` làm pre-submit gate: chưa làm vì `/check` đã gộp correlation. (3) Multi-Simulation batch ≤10: đổi kiến trúc, cần operator quyết.
 
@@ -5582,7 +5582,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Diary/code-technique.md`
 - `Diary/conversation-log.md`
 
-**Open questions:** (1) `Docs/expression-builder.md` còn mô tả cách rút GROUP field cũ (một lần ở `__init__`) và bộ đếm operator cũ — nằm ngoài phạm vi edit user cho phép, cần user đồng ý để cập nhật. (2) `divide` chưa có ratio idiom thật (`divide(a, b + eps)`) — user đã khoá giữ nguyên, ghi nhận trong diary để dùng khi viết paper. (3) Chưa chạy online để đo tỷ lệ pass sau hiệu chỉnh settings. (4) Chưa có test tự động khoá hành vi "không sinh hai lá giống hệt" — nên thêm vào `tests/` nếu user muốn.
+**Open questions:** (1) `Docs/research/methodology/expression-builder.md` còn mô tả cách rút GROUP field cũ (một lần ở `__init__`) và bộ đếm operator cũ — nằm ngoài phạm vi edit user cho phép, cần user đồng ý để cập nhật. (2) `divide` chưa có ratio idiom thật (`divide(a, b + eps)`) — user đã khoá giữ nguyên, ghi nhận trong diary để dùng khi viết paper. (3) Chưa chạy online để đo tỷ lệ pass sau hiệu chỉnh settings. (4) Chưa có test tự động khoá hành vi "không sinh hai lá giống hệt" — nên thêm vào `tests/` nếu user muốn.
 
 **Sentiment:** 8 — mọi thay đổi đều có bằng chứng đo trên corpus thật; phần chưa làm là phần ngoài phạm vi user khoá.
 
@@ -5600,7 +5600,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Diary/code-technique.md`
 - `Diary/conversation-log.md`
 
-**Open questions:** (1) `Docs/expression-builder.md` còn mô tả GROUP field rút một lần ở `__init__` và bộ đếm operator cũ — ngoài phạm vi edit user cho phép, cần user đồng ý để cập nhật. (2) Chưa có test khoá hành vi "không sinh hai lá render giống hệt" trong `tests/`. (3) Chưa chạy online để đo tỷ lệ pass sau hiệu chỉnh settings.
+**Open questions:** (1) `Docs/research/methodology/expression-builder.md` còn mô tả GROUP field rút một lần ở `__init__` và bộ đếm operator cũ — ngoài phạm vi edit user cho phép, cần user đồng ý để cập nhật. (2) Chưa có test khoá hành vi "không sinh hai lá render giống hệt" trong `tests/`. (3) Chưa chạy online để đo tỷ lệ pass sau hiệu chỉnh settings.
 
 **Sentiment:** 8 — bản thân cơ chế mới đã phải sửa một lần trong phiên vì lỗi âm thầm; may là đã kiểm bằng cây chứ không bằng regex trên text.
 
@@ -5613,7 +5613,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Files touched:**
 - `Diary/conversation-log.md`
 
-**Open questions:** Không đổi so với lượt trước (docs `Docs/expression-builder.md` chưa cập nhật; chưa có test khoá hành vi "không hai lá giống nhau"; chưa chạy online).
+**Open questions:** Không đổi so với lượt trước (docs `Docs/research/methodology/expression-builder.md` chưa cập nhật; chưa có test khoá hành vi "không hai lá giống nhau"; chưa chạy online).
 
 **Sentiment:** 4 — breadcrumb thường, không có phát hiện mới.
 
@@ -5701,7 +5701,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - **The CSV is correct.** Cross-checked `universe` in the CSV against the platform payload (`settings.universe`) of every alpha of all six archived days: **zero mismatches**. The 2026-11-20 run drew `TOP3000` once and every alpha of that run shares it, because `RunLogic.draw_scope` draws one scope per run at step 5 of the pipeline and every worker builds against it. The run logs show it directly: `Pool in GLB_1_TOP3000` appears once per run, and the other days show `MINVOL1M`, `MINVOL10M`, `TOPDIV3000` in their own runs.
 - **The sampler is not broken.** 20 000 draws of `draw_scope` over GLB: MINVOL1M 25.3 %, TOPDIV3000 25.1 %, MINVOL10M 24.9 %, TOP3000 24.7 %.
 - **Defect 1 (docstring) fixed — the behaviour was right, the description was wrong.** The "balanced" draw is flat over the five horizon quintiles, which cover 2.0 / 6.7 / 17.5 / 23.8 / 50.0 % of the range, so it leans towards the low end of a narrow band. Measured on the archive, that lean is what the data rewards: inside MOD a truncation of 0.01-0.011 carries `gsf` 0.125 against 0.071 (permutation p = 0.015), and a balanced draw on the new band reproduces the archive's own prior more closely than a uniform draw (max ECDF difference 0.125 against 0.310). So `_draw_truncation` keeps `balanced`; every docstring that claimed "each bucket covers a fifth of the range" was corrected, and the costs of the lean (turnover and concentration failures rise inside MOD) are now written down instead of being implied away.
-- **Defect 3 (stream collisions) fixed.** A stream is the second coordinate of the entropy, so two draws sharing a stream and a seed replay the same number. Every draw in the module now names a globally unique stream: `MatrixBinary` 1-9, `MatrixUnary` 10-35, `Group` 40-57, `ExpressionBuilder` 60-77, `RunLogic` 80-82. Thirteen builder draws that sat on the sampler's default stream 0 were given their own. `Docs/all-operators.md` had already flagged one instance of this as a trap; it is now closed.
+- **Defect 3 (stream collisions) fixed.** A stream is the second coordinate of the entropy, so two draws sharing a stream and a seed replay the same number. Every draw in the module now names a globally unique stream: `MatrixBinary` 1-9, `MatrixUnary` 10-35, `Group` 40-57, `ExpressionBuilder` 60-77, `RunLogic` 80-82. Thirteen builder draws that sat on the sampler's default stream 0 were given their own. `Docs/platform/all-operators.md` had already flagged one instance of this as a trap; it is now closed.
 - **Two new test files**: `tests/test_random_samplers.py` (11 tests: the bucket contract, the mass of each bucket, the lean, the replay guarantee) and `tests/test_entropy_streams.py` (6 tests: no two streams share a number, no draw is left on the default stream).
 
 **Files touched:**
@@ -5821,7 +5821,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Outcome:** The scope draw was moved from the run level to the alpha level: `RunLogic.draw_scope` now returns the (region, delay) pair plus its legal universes, and `ExpressionBuilder.draw_fields(n)` draws one universe per alpha (uniform, stream 83). The universe now threads into `build(..., universe=...)` → `profile["scope"]["universe"]` → payload / result store / display line. `self.pools` became `{universe: pools}`; the GROUP field moved from `__init__` to `build` for the same reason. The display line now names the scope (`[7] N=2 ops=6 identical=True GLB_1_MINVOL10M ...`). All 532 tests pass; a live run confirmed mixed universes (TOP3000 ×5, MINVOL10M ×3, MINVOL1M ×1 over 9 measured alphas).
 
-**Files touched:** `Functions/generation/expression_builder.py`, `Functions/generation/alpha_worker.py`, `Functions/display/display.py`, `Functions/pipeline/pipeline.py`, `main.py`, `tests/test_main_logic.py`, `tests/test_main_run.py`, `tests/test_main_display.py`, `tests/test_display_lines.py`, `Docs/expression-builder.md`, `Docs/ace-simulation.md`, `Docs/all-operators.md`, `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+**Files touched:** `Functions/generation/expression_builder.py`, `Functions/generation/alpha_worker.py`, `Functions/display/display.py`, `Functions/pipeline/pipeline.py`, `main.py`, `tests/test_main_logic.py`, `tests/test_main_run.py`, `tests/test_main_display.py`, `tests/test_display_lines.py`, `Docs/research/methodology/expression-builder.md`, `Docs/platform/ace-simulation.md`, `Docs/platform/all-operators.md`, `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
 
 **Open questions:** the live run is heavily throttled by the platform (`CONCURRENT_SIMULATION_LIMIT_EXCEEDED`, retry every 60 s), so the per-universe sample in the first hours of 2026-11-21 is small and slow to grow; TOPDIV3000 has not yet appeared in the measured alphas. The run process was left alive (PID 1043728).
 
@@ -5844,7 +5844,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "chúng ta bây giờ tìm và ra soát các thành phần 'auto-submit' và XÓA TRIỆT ĐỂ. ĐỊNH HÌNH PLATFORM NÀY CHỈ SIMULATION ALPHA THÔI" — sau khi user cố ý `git reset --hard 477b3bd` và tự xoá các test của phiên bản cao hơn trong `tests/`.
 
-**Outcome:** Đã xoá triệt để toàn bộ đường auto-submit và biến platform thành **simulation-only**: (1) `Functions/submit/quota.py` bị `git rm` (`SubmitQuota`); (2) `BrainAPI` mất `submit_alpha()`, `verify_submitted()`, `failed_checks()`, `is_permission_denied()`, `is_quota_rejection()`; (3) `SubmitDispatcher` mất toàn bộ logic quota (reserve/commit/release) và bước "submit + poll", thay bằng ghi thẳng `passed_check` vào `ResultStore` khi `check_submission()` trả PASS; (4) hằng quota (`SUBMIT_DAILY_QUOTA`, `SUBMIT_QUOTA_HOUR_UTC7`, `SUBMIT_QUOTA_LOG_PATH`, `SUBMIT_VERDICT_TIMEOUT_SECONDS`) bị xoá, `SUBMIT_LOG_PATH` → `MEASURED_LOG_PATH`; (5) taxonomy outcome mới: `passed_check` → `success_submit.csv`, `check_failed` → `potential_submit.csv`, `sharpe_below_threshold`/`sharpe_negative`/`simulation_error`/`simulation_cancelled` → `failed_submit.csv`, `measurement_error`/`check_error` → `submitable.csv`; `passcheck_unsubmitable.csv` giữ trong schema nhưng không còn ai ghi; (6) `MockBrain` mất route `/submit`; (7) `ProgressTracker` chỉ còn `simulated_count`. Đổi tên `submit_trace.log` → `measured_trace.log` (`SUBMIT_TRACE_LOG_PATH` → `MEASURED_TRACE_LOG_PATH`) cho khớp ngữ nghĩa simulation-only. `Docs/notify.md` được đánh dấu ở từng mục là "lịch sử" thay vì hành vi hiện hành. **509 test pass.**
+**Outcome:** Đã xoá triệt để toàn bộ đường auto-submit và biến platform thành **simulation-only**: (1) `Functions/submit/quota.py` bị `git rm` (`SubmitQuota`); (2) `BrainAPI` mất `submit_alpha()`, `verify_submitted()`, `failed_checks()`, `is_permission_denied()`, `is_quota_rejection()`; (3) `SubmitDispatcher` mất toàn bộ logic quota (reserve/commit/release) và bước "submit + poll", thay bằng ghi thẳng `passed_check` vào `ResultStore` khi `check_submission()` trả PASS; (4) hằng quota (`SUBMIT_DAILY_QUOTA`, `SUBMIT_QUOTA_HOUR_UTC7`, `SUBMIT_QUOTA_LOG_PATH`, `SUBMIT_VERDICT_TIMEOUT_SECONDS`) bị xoá, `SUBMIT_LOG_PATH` → `MEASURED_LOG_PATH`; (5) taxonomy outcome mới: `passed_check` → `success_submit.csv`, `check_failed` → `potential_submit.csv`, `sharpe_below_threshold`/`sharpe_negative`/`simulation_error`/`simulation_cancelled` → `failed_submit.csv`, `measurement_error`/`check_error` → `submitable.csv`; `passcheck_unsubmitable.csv` giữ trong schema nhưng không còn ai ghi; (6) `MockBrain` mất route `/submit`; (7) `ProgressTracker` chỉ còn `simulated_count`. Đổi tên `submit_trace.log` → `measured_trace.log` (`SUBMIT_TRACE_LOG_PATH` → `MEASURED_TRACE_LOG_PATH`) cho khớp ngữ nghĩa simulation-only. `Docs/system/notify.md` được đánh dấu ở từng mục là "lịch sử" thay vì hành vi hiện hành. **509 test pass.**
 
 **Files touched:**
 - `Functions/constants.py`
@@ -5857,7 +5857,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Functions/testing/mock_brain.py`
 - `main.py`
 - `tests/conftest.py` + 12 file test khác
-- `README.md`, `Docs/ace-simulation.md`, `Docs/notify.md`
+- `README.md`, `Docs/platform/ace-simulation.md`, `Docs/system/notify.md`
 
 **Open questions:** tên file 5 CSV outcome vẫn mang chữ "submit" (`success_submit.csv`, `submitable.csv`, `passcheck_unsubmitable.csv`, `potential_submit.csv`, `failed_submit.csv`) — user đã chọn giữ nguyên 5 file này để tương thích archive; `submitable.csv` giờ mang nghĩa "chưa có verdict" thay vì "chờ quota".
 
@@ -5931,9 +5931,9 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Files touched:**
 - `main.py`, `Functions/pipeline/pipeline.py`, `Functions/trigger/knobs.py`, `Functions/catalog/data.py`, `Functions/generation/expression_builder.py`, `scripts/send_trigger.py`
 - `tests/test_main_display.py`, `tests/test_main_logic.py`, `tests/test_mail_knobs.py`, `tests/test_run_lifecycle_mail.py`
-- `Docs/notify.md`, `Docs/expression-builder.md`, `Docs/categoryid.md`, `Docs/Brain-Instruction-Code.md`, `README.md`
+- `Docs/system/notify.md`, `Docs/research/methodology/expression-builder.md`, `Docs/platform/categoryid.md`, `Docs/platform/Brain-Instruction-Code.md`, `README.md`
 
-**Open questions:** (1) `main_v0.py` da chet tu truoc (import `Functions.data` khong ton tai - da tach thanh `Functions/catalog/`); van doi ten cho grep sach nhung khong chay duoc. (2) `Docs/Brain-Instruction-Code.md` §8.1 (`get_datasets(theme=True/False)` cua `ACE_API__Gold_`) **khong** doi - do la tham so bool cua platform, khac nghia voi knob cua project. (3) **Mail trigger cu trong hop thu van ghi `THEME=`** => parser bo qua im lang (khong nam trong `MAIL_KNOBS`) => run di voi mac dinh. Operator phai dung `THEME_FIELD=` cho mail moi, hoac them alias `THEME` -> `THEME_FIELD` trong `parse()`. (4) Commit `614eb6d` (bi rollback) cung da lam doi nay + sua them "pool rule" (mode `theme` luon vao `theme_potential.csv`) - phan pool rule **khong** dua sang vi pham vi khong phai rename.
+**Open questions:** (1) `main_v0.py` da chet tu truoc (import `Functions.data` khong ton tai - da tach thanh `Functions/catalog/`); van doi ten cho grep sach nhung khong chay duoc. (2) `Docs/platform/Brain-Instruction-Code.md` §8.1 (`get_datasets(theme=True/False)` cua `Docs/ACE_API__Gold_`) **khong** doi - do la tham so bool cua platform, khac nghia voi knob cua project. (3) **Mail trigger cu trong hop thu van ghi `THEME=`** => parser bo qua im lang (khong nam trong `MAIL_KNOBS`) => run di voi mac dinh. Operator phai dung `THEME_FIELD=` cho mail moi, hoac them alias `THEME` -> `THEME_FIELD` trong `parse()`. (4) Commit `614eb6d` (bi rollback) cung da lam doi nay + sua them "pool rule" (mode `theme` luon vao `theme_potential.csv`) - phan pool rule **khong** dua sang vi pham vi khong phai rename.
 
 **Sentiment:** 7 - rename thuan tuy nhung phat hien 3 thu khong ai noi: mot file chet, mot tham so platform cung ten, va mot tu khoa mail cu dang chay tren hop thu.
 ## 2026-11-24T06:36:00Z | chat-summary | score: 2
@@ -5958,7 +5958,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Functions/trigger/knobs.py` (`KNOB_ALIASES`, `canonical_knob()`, `parse()`, `from_env()`)
 - `Functions/trigger/__init__.py` (export `KNOB_ALIASES`, `canonical_knob`)
 - `tests/test_mail_knobs.py` (4 test mới)
-- `Docs/notify.md` §13, `README.md`
+- `Docs/system/notify.md` §13, `README.md`
 - `Diary/conversation-log.md`, `Diary/methodology.md`, `Diary/code-technique.md`
 
 **Open questions:** full suite `uv run pytest tests -q` → `1 failed, 512 passed` (fail là `tests/test_two_runs_integration.py::test_the_server_survives_a_stopped_run_and_a_second_run`); chạy lại riêng file đó → `2 passed` ⇒ test flaky theo thời gian/fork, không liên quan thay đổi knob.
@@ -5968,7 +5968,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** (1) "BÂY GIỜ NẾU TÔI MUỐN GỬI MAIL TỪ WEBMAIL THÌ THEO TEMPLATE NÀO" — (2) "con bóng dáng nào của theme chưa chuyển sang thême_field không ?" — (3) chọn **xoá** `main_v0.py` khi được hỏi xử lý chỗ sót cuối.
 
-**Outcome:** (1) Đã trả lời template mail trigger từ webmail: gửi tới `SMTP_USER` (`namduy1012@gmail.com`), subject **chính xác** `BRAIN RUN`, body mỗi dòng một `KEY=VALUE`; mail phải **mới** (không phải reply — mail có `In-Reply-To` bị bỏ qua); liệt kê giá trị hợp lệ của 5 knob (11 region, 16 categoryid, trần số) và các phrase STOP/STATUS theo `STOP_PHRASES`/`STATUS_PHRASES`. (2) Rà toàn repo: chỉ còn `main_v0.py` dùng keyword `theme=` cũ (3 call site, dòng 115/197/206) — file chết vì `import Functions.data` không tồn tại. (3) Đã xoá `main_v0.py` (`git status` → `D main_v0.py`, chưa commit). Sau khi xoá, grep `theme=` trong `*.py` của dự án: **0 hit** (chỉ còn trong `Reference-System/` và `ACE_API__Gold_/` — read-only theo Rule 16). `import main` vẫn OK.
+**Outcome:** (1) Đã trả lời template mail trigger từ webmail: gửi tới `SMTP_USER` (`namduy1012@gmail.com`), subject **chính xác** `BRAIN RUN`, body mỗi dòng một `KEY=VALUE`; mail phải **mới** (không phải reply — mail có `In-Reply-To` bị bỏ qua); liệt kê giá trị hợp lệ của 5 knob (11 region, 16 categoryid, trần số) và các phrase STOP/STATUS theo `STOP_PHRASES`/`STATUS_PHRASES`. (2) Rà toàn repo: chỉ còn `main_v0.py` dùng keyword `theme=` cũ (3 call site, dòng 115/197/206) — file chết vì `import Functions.data` không tồn tại. (3) Đã xoá `main_v0.py` (`git status` → `D main_v0.py`, chưa commit). Sau khi xoá, grep `theme=` trong `*.py` của dự án: **0 hit** (chỉ còn trong `Reference-System/` và `Docs/ACE_API__Gold_/` — read-only theo Rule 16). `import main` vẫn OK.
 
 **Files touched:**
 - `main_v0.py` (xoá)
@@ -5986,10 +5986,10 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 **Files touched:**
 - `Functions/trigger/knobs.py` (`parse()` — nhánh list rỗng; docstring)
 - `tests/test_mail_knobs.py` (1 test cũ → 4 test mới)
-- `Docs/notify.md` §13, `README.md`
+- `Docs/system/notify.md` §13, `README.md`
 - `Diary/conversation-log.md` (entry này)
 
-**Open questions:** Khác biệt giữa "rỗng" và "bỏ dòng" phải nói rõ với operator: bỏ dòng ⇒ dùng mặc định của config (`REGION=['GLB']` — chỉ GLB), `REGION=` rỗng ⇒ **mọi** region. Đã ghi trong `Docs/notify.md` §13 và `README.md`.
+**Open questions:** Khác biệt giữa "rỗng" và "bỏ dòng" phải nói rõ với operator: bỏ dòng ⇒ dùng mặc định của config (`REGION=['GLB']` — chỉ GLB), `REGION=` rỗng ⇒ **mọi** region. Đã ghi trong `Docs/system/notify.md` §13 và `README.md`.
 
 **Sentiment:** 7 — thay đổi nhỏ về code nhưng chạm một câu hỏi thiết kế thật: "rỗng" có nghĩa "tất cả" hay "không set", và hai câu trả lời đó cho hai hành vi khác nhau với operator.
 ## 2026-11-24T07:26:00Z | chat-summary | score: 7
@@ -6004,17 +6004,17 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Functions/trigger/__init__.py` (export `MODES`, `MODE_REGULAR`, `MODE_THEME`)
 - `scripts/send_trigger.py` (cờ `--mode`)
 - `tests/test_mail_knobs.py` (4 test), `tests/test_main_logic.py` (4 test)
-- `Docs/notify.md` §13, `README.md`
+- `Docs/system/notify.md` §13, `README.md`
 - `Diary/conversation-log.md` (entry này)
 
-**Open questions:** `MODE` chưa có trong `Docs/Brain-Instruction-Code.md` (tài liệu API platform) — không cần, vì `MODE` là knob của dự án chứ không phải của platform. Mail báo "Bắt đầu simulate" (`pipeline.py:272`) vẫn in `REGION=…` nhưng **không** in `MODE` — có thể thêm nếu operator muốn thấy mode trong mail.
+**Open questions:** `MODE` chưa có trong `Docs/platform/Brain-Instruction-Code.md` (tài liệu API platform) — không cần, vì `MODE` là knob của dự án chứ không phải của platform. Mail báo "Bắt đầu simulate" (`pipeline.py:272`) vẫn in `REGION=…` nhưng **không** in `MODE` — có thể thêm nếu operator muốn thấy mode trong mail.
 
 **Sentiment:** 7 — mode là một knob *quyết định* chứ không phải một bộ lọc thêm, nên nó phải được áp ở một chỗ duy nhất sau khi mọi override đã đổ; nếu áp ở hai nơi thì scope và field có thể rút từ hai tập khác nhau — đó là lý do `apply_mode` là hàm riêng thay vì một nhánh rải trong pipeline.
 ## 2026-11-24T09:00:53Z | chat-summary | score: 6
 
 **Request:** "bây giờ bạn tìm hiểu cơ chế check alpha và cơ chế ưu tiên reverse alpha được ưu tiên ở slot simulation. Chưa code vội"
 
-**Outcome:** Đọc `brain_api.py`, `dispatcher.py`, `main.py`, `expression_builder.py`, `mock_brain.py`, `simulation_registry.py` và reference `ACE_API__Gold_/ace_lib.py` + `how_to_use.py`. Báo cáo 2 phần: (A) cơ chế check — hai nguồn check (`is.checks` trong `GET /alphas/{id}` **không ai đọc**, và `GET /alphas/{id}/check` là nguồn quyết định duy nhất), rule chỉ `FAIL` chặn, lỗ hổng `ERROR` bị coi là pass, 3 nhánh `submittable=None`; (B) cơ chế reverse — reverse được LLM viết và payload compile **trước khi đo**, gắn vào item dưới key `"reverse"` cùng scope của bản gốc, đẩy lên `queue_reverse` khi `sharpe < -1.0`, và `_take()` phục vụ theo thứ tự reverse > normal > poll. Hai hệ quả đáng chú ý: reverse không đẻ ra reverse (chuỗi dừng ở bậc 1), và `enqueue(reverse=True)` bypass backpressure nên hàng đợi có thể tạm vượt 3.
+**Outcome:** Đọc `brain_api.py`, `dispatcher.py`, `main.py`, `expression_builder.py`, `mock_brain.py`, `simulation_registry.py` và reference `Docs/ACE_API__Gold_/ace_lib.py` + `how_to_use.py`. Báo cáo 2 phần: (A) cơ chế check — hai nguồn check (`is.checks` trong `GET /alphas/{id}` **không ai đọc**, và `GET /alphas/{id}/check` là nguồn quyết định duy nhất), rule chỉ `FAIL` chặn, lỗ hổng `ERROR` bị coi là pass, 3 nhánh `submittable=None`; (B) cơ chế reverse — reverse được LLM viết và payload compile **trước khi đo**, gắn vào item dưới key `"reverse"` cùng scope của bản gốc, đẩy lên `queue_reverse` khi `sharpe < -1.0`, và `_take()` phục vụ theo thứ tự reverse > normal > poll. Hai hệ quả đáng chú ý: reverse không đẻ ra reverse (chuỗi dừng ở bậc 1), và `enqueue(reverse=True)` bypass backpressure nên hàng đợi có thể tạm vượt 3.
 
 **Files touched:**
 - `Diary/code-technique.md` (2 entry mới)
@@ -6028,7 +6028,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "1) tìm cách an toàn để loại việc check alpha sau khi simulation, toàn bộ remove hết. 2) tìm cách để loại bỏ cơ chế ưu tiên reverse alpha có slot trong lượt simulation tới. Chúng ta không cần phí tài nguyên để sim thêm 1 lần nào nữa. Từ bây giờ chỉ cần quan sát abs(sharpe) xem có vượt ngưỡng hay không thôi. Bạn redteam và đề xuất phương án remove an toàn tận gốc rễ. Khoang code vội"
 
-**Outcome:** Redteam (chưa code) toàn bộ call-site của hai hệ thống. Phát hiện 6 điểm: (R1) `/check` là nguồn **đắt** trong khi `is.checks` (kèm `limit`) đã nằm sẵn trong `GET /alphas/{id}` — reference `ACE_API__Gold_/how_to_use.py:495` nói thẳng là không cần `get_check_submission` khi đã có test status; (R2) `abs(sharpe)` đưa alpha **âm** vào file "submit tay" là sai về mặt khoa học (operator sẽ submit alpha đang thua); (R3) `NaN` sharpe sẽ rơi sai nhánh khi đảo sang `abs()` — `is_broken_metrics()` phải kiểm trước; (R4) `mock_brain._sharpe_for()` đảo dấu khi code chứa chuỗi `"reverse"` — nhưng `reverse` cũng là operator ngẫu nhiên trong `UNARY_POOL`, nên expression thật `reverse(close)` bị đảo oan; (R5) cột `submittable`/`failed_checks` sẽ thành cột chết; (R6) `REVERSE_SHARPE_THRESHOLD` sẽ thành hằng chết. Đề xuất 5 nhóm gỡ (G1 `/check`, G2 reverse, G3 taxonomy, G4 test/mock, G5 docs) + ưu tiên đặc lượng tiết kiệm (mỗi alpha bỏ 1–13 HTTP request + tối đa ~60 s giữ slot; bỏ 1 POST `/simulations` + poll + measure cho mỗi alpha sai dấu; bỏ 2 call LLM/alpha). User chốt 3 quyết định: (1) `abs(sharpe) >= ngưỡng`, giữ nguyên dấu trong cột `sharpe`; (2) giữ cấu trúc file hiện có, chỉ đổi những gì bắt buộc vì hai hệ thống biến mất (**không** đụng PLAN A — user nhắc rõ "PLAN A chưa được yêu cầu, chỉ có 1 số thứ giống thôi"); (3) **xoá** cả cột `submittable` và `failed_checks`.
+**Outcome:** Redteam (chưa code) toàn bộ call-site của hai hệ thống. Phát hiện 6 điểm: (R1) `/check` là nguồn **đắt** trong khi `is.checks` (kèm `limit`) đã nằm sẵn trong `GET /alphas/{id}` — reference `Docs/ACE_API__Gold_/how_to_use.py:495` nói thẳng là không cần `get_check_submission` khi đã có test status; (R2) `abs(sharpe)` đưa alpha **âm** vào file "submit tay" là sai về mặt khoa học (operator sẽ submit alpha đang thua); (R3) `NaN` sharpe sẽ rơi sai nhánh khi đảo sang `abs()` — `is_broken_metrics()` phải kiểm trước; (R4) `mock_brain._sharpe_for()` đảo dấu khi code chứa chuỗi `"reverse"` — nhưng `reverse` cũng là operator ngẫu nhiên trong `UNARY_POOL`, nên expression thật `reverse(close)` bị đảo oan; (R5) cột `submittable`/`failed_checks` sẽ thành cột chết; (R6) `REVERSE_SHARPE_THRESHOLD` sẽ thành hằng chết. Đề xuất 5 nhóm gỡ (G1 `/check`, G2 reverse, G3 taxonomy, G4 test/mock, G5 docs) + ưu tiên đặc lượng tiết kiệm (mỗi alpha bỏ 1–13 HTTP request + tối đa ~60 s giữ slot; bỏ 1 POST `/simulations` + poll + measure cho mỗi alpha sai dấu; bỏ 2 call LLM/alpha). User chốt 3 quyết định: (1) `abs(sharpe) >= ngưỡng`, giữ nguyên dấu trong cột `sharpe`; (2) giữ cấu trúc file hiện có, chỉ đổi những gì bắt buộc vì hai hệ thống biến mất (**không** đụng PLAN A — user nhắc rõ "PLAN A chưa được yêu cầu, chỉ có 1 số thứ giống thôi"); (3) **xoá** cả cột `submittable` và `failed_checks`.
 
 **Files touched:**
 - `Diary/conversation-log.md` (entry này)
@@ -6056,14 +6056,14 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "nhớ rõ không để plan A lấn vào đây. CHỈ CÓ 1 SỐ THỨ GIÒNG THÔI. TÔI CHƯA YÊU CẦU BẠN LÀM GÌ PLAN A CẢ" — nhắc lại ràng buộc trong khi hoàn tất phần code + test + docs của lượt gỡ `/check` và reverse.
 
-**Outcome:** Hoàn tất gỡ hai hệ thống. **Code:** xoá `BrainAPI.check_submission`, 3 hằng retry/threshold/reverse, route `/check` trong `MockBrain`, `queue_reverse`, `enqueue(reverse=)`, `display_reverse_line`, `ReadableAlphaBuilder.explain_reversed`, `description.explain_reversed`/`build_reversed_payload`, cột `submittable`/`failed_checks`. Quyết định duy nhất còn lại: `is_broken_metrics` kiểm trước, rồi `abs(sharpe) <= 1.0` → `sharpe_below_threshold`, ngược lại → `potential`. **Test:** sửa 12 file test, xoá `test_reverse_display.py` + `test_three_rounds_display.py` (17 test + 2 file thuần về reverse/check đã bị xoá khỏi hệ thống); **full suite 484 passed in 176 s** (baseline cũ 522, chênh 38 = 17 test xoá trong file bị xoá + 21 test check/reverse bị xoá trong các file còn lại). **Docs:** cập nhật `README.md`, `Docs/ace-simulation.md` (§10.1, §10.2, §10.3, §10.7, §11), `Docs/readable-alpha.md` (§1.1 xoá), `Docs/alpha-description.md` (§8.1), `Docs/data-description.md`, `Docs/notify.md`.
+**Outcome:** Hoàn tất gỡ hai hệ thống. **Code:** xoá `BrainAPI.check_submission`, 3 hằng retry/threshold/reverse, route `/check` trong `MockBrain`, `queue_reverse`, `enqueue(reverse=)`, `display_reverse_line`, `ReadableAlphaBuilder.explain_reversed`, `description.explain_reversed`/`build_reversed_payload`, cột `submittable`/`failed_checks`. Quyết định duy nhất còn lại: `is_broken_metrics` kiểm trước, rồi `abs(sharpe) <= 1.0` → `sharpe_below_threshold`, ngược lại → `potential`. **Test:** sửa 12 file test, xoá `test_reverse_display.py` + `test_three_rounds_display.py` (17 test + 2 file thuần về reverse/check đã bị xoá khỏi hệ thống); **full suite 484 passed in 176 s** (baseline cũ 522, chênh 38 = 17 test xoá trong file bị xoá + 21 test check/reverse bị xoá trong các file còn lại). **Docs:** cập nhật `README.md`, `Docs/platform/ace-simulation.md` (§10.1, §10.2, §10.3, §10.7, §11), `Docs/research/methodology/readable-alpha.md` (§1.1 xoá), `Docs/research/methodology/alpha-description.md` (§8.1), `Docs/platform/data-description.md`, `Docs/system/notify.md`.
 
 **Files touched:**
 - `Functions/constants.py`, `Functions/submit/brain_api.py`, `Functions/submit/dispatcher.py`, `Functions/submit/result_store.py`
 - `Functions/generation/expression_builder.py`, `Functions/generation/llm/builder.py`, `Functions/generation/llm/description.py`
 - `Functions/display/display.py`, `Functions/testing/mock_brain.py`, `main.py`
 - `tests/` (12 file sửa, 2 file xoá)
-- `README.md`, `Docs/ace-simulation.md`, `Docs/readable-alpha.md`, `Docs/alpha-description.md`, `Docs/data-description.md`, `Docs/notify.md`
+- `README.md`, `Docs/platform/ace-simulation.md`, `Docs/research/methodology/readable-alpha.md`, `Docs/research/methodology/alpha-description.md`, `Docs/platform/data-description.md`, `Docs/system/notify.md`
 - `Diary/code-technique.md`, `Diary/methodology.md`, `Diary/conversation-log.md`
 
 **Open questions:** (1) PLAN A (taxonomy `session_*`/`total_*` + `fail_alphas.csv`, mode-specific threshold theo theme/regular-D0/D1) **chưa** được yêu cầu và **chưa** làm — user nhắc lại rõ ràng lần này. (2) `potential_submit.csv` và `passcheck_unsubmitable.csv` còn trong `OUTCOME_CSV_NAMES` nhưng không outcome nào ghi vào; giữ để archive cũ đọc được.
@@ -6088,14 +6088,14 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "đã verigy xong sau khi edit xong hãy test online với 20 alpha mode regular"
 
-**Outcome:** Persona verify xong (session sống 14379 s ~4h; lần đầu timeout 240 s vì không ai bấm link, lần hai xác minh trong ~30 s). Sửa nốt các lỗi test còn lại: `const.alpha_dir()` thiếu tham số `root` (45 ERROR), `pipeline.py` thiếu import `const` + `config["MODE"]` hard-code (11 FAILED), `FakeDispatcher`/`FakeSubmitDispatcher` thiếu tham số `mode`, biên `>=` làm alpha sharpe `-1.0` thành potential nên đổi test sang `-0.9`, và `SessionReport.attachments()` phải lọc dòng session theo timestamp của run (session file bị truncate lúc đầu run nhưng file cũ vẫn có dòng cũ). Full suite: **489 passed**. Docs cập nhật taxonomy mới (`Docs/ace-simulation.md` §10.7 + §11.0, `README.md`, `Docs/notify.md` §15.2/§15.3). Test online: `MODE=regular ALPHA_COUNT=20 FIELD_COUNTS=[2] WORKERS=8` ⇒ 20/20 alpha vào `session_fail_alphas.csv` + `total_fail_alphas.csv` với `outcome=sharpe_below_threshold`, 0 ứng viên (sharpe thực tế -0.60 … 0.82, ngưỡng D0=2.0 / D1=1.58).
+**Outcome:** Persona verify xong (session sống 14379 s ~4h; lần đầu timeout 240 s vì không ai bấm link, lần hai xác minh trong ~30 s). Sửa nốt các lỗi test còn lại: `const.alpha_dir()` thiếu tham số `root` (45 ERROR), `pipeline.py` thiếu import `const` + `config["MODE"]` hard-code (11 FAILED), `FakeDispatcher`/`FakeSubmitDispatcher` thiếu tham số `mode`, biên `>=` làm alpha sharpe `-1.0` thành potential nên đổi test sang `-0.9`, và `SessionReport.attachments()` phải lọc dòng session theo timestamp của run (session file bị truncate lúc đầu run nhưng file cũ vẫn có dòng cũ). Full suite: **489 passed**. Docs cập nhật taxonomy mới (`Docs/platform/ace-simulation.md` §10.7 + §11.0, `README.md`, `Docs/system/notify.md` §15.2/§15.3). Test online: `MODE=regular ALPHA_COUNT=20 FIELD_COUNTS=[2] WORKERS=8` ⇒ 20/20 alpha vào `session_fail_alphas.csv` + `total_fail_alphas.csv` với `outcome=sharpe_below_threshold`, 0 ứng viên (sharpe thực tế -0.60 … 0.82, ngưỡng D0=2.0 / D1=1.58).
 
 **Files touched:**
 - `Functions/constants.py` (`alpha_dir` nhận `root`)
 - `Functions/pipeline/pipeline.py` (import `const`, `config.get("MODE", "theme")`)
 - `Functions/notify/session_report.py` (`_session_text` lọc dòng theo thời điểm run)
 - `main.py`, `tests/test_main_run.py`, `tests/test_main_logic.py`, `tests/test_notify_offline.py`, `tests/test_submit_smoke.py`
-- `README.md`, `Docs/ace-simulation.md`, `Docs/notify.md`
+- `README.md`, `Docs/platform/ace-simulation.md`, `Docs/system/notify.md`
 - `Diary/conversation-log.md`, `Diary/code-technique.md`, `Diary/methodology.md`
 
 **Open questions:** Không có. Điểm đáng chú ý cho lần sau: `session_regular_potential_D1.csv` được tạo rỗng lúc đầu run (vì scope của run là delay 1) nhưng `session_theme_potential.csv` của run trước vẫn còn trong folder — `clear_session_files` chỉ xoá 2 nhánh của mode/delay hiện tại, không xoá 6 nhánh còn lại.
@@ -6189,7 +6189,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 2. **Xoá `cache/TWN_1_TOP100/`, `cache/TWN_1_TOP500/`** (mỗi scope 28K). Cache 39 scope; đã tải thêm `AMR_0_TOP600` + `AMR_1_TOP600` (2 scope × 2 endpoint) ⇒ cache 41 scope.
 3. **Refresh (B)**: `Functions/catalog/data.py` thêm `scopes_yaml_text()` + `refresh_scopes_file()` + `CatalogBuilder.refresh()` + `reload_scopes()`. `CatalogBuilder.run()` gọi `refresh(data)` **trước** khi duyệt scope.
 4. **Test**: `tests/test_scope_refresh.py` mới (11 test). Full suite **511 passed, 1 skipped** (baseline 501 ⇒ +11, 0 fail).
-5. **Docs**: `Docs/data-description.md`, `Docs/data-field-sampling.md`, `Docs/notify.md`, `Docs/Brain-Instruction-Code.md`, `README.md`.
+5. **Docs**: `Docs/platform/data-description.md`, `Docs/research/methodology/data-field-sampling.md`, `Docs/system/notify.md`, `Docs/platform/Brain-Instruction-Code.md`, `README.md`.
 6. **Diary**: `methodology.md` + `code-technique.md` + entry này.
 
 **Quyết định thiết kế quan trọng (đã đổi giữa chừng):** refresh **không** đặt ở pipeline (`RunLogic.refresh_scopes`) — thử rồi, **phá 15 test** vì mọi test end-to-end phải cô lập một request mạng. Chuyển vào `CatalogBuilder` ⇒ `FakeBuilder` thay thế hoàn toàn ⇒ test cũ pass không cần sửa. `mock_brain` thêm `do_OPTIONS` + `settings_payload()` (dựng cây settings từ `config/scopes.yaml`).
@@ -6201,7 +6201,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `Functions/catalog/data.py` (refresh machinery)
 - `Functions/testing/mock_brain.py` (`OPTIONS /simulations`)
 - `tests/test_scope_refresh.py` (mới)
-- `Docs/data-description.md`, `Docs/data-field-sampling.md`, `Docs/notify.md`, `Docs/Brain-Instruction-Code.md`, `README.md`
+- `Docs/platform/data-description.md`, `Docs/research/methodology/data-field-sampling.md`, `Docs/system/notify.md`, `Docs/platform/Brain-Instruction-Code.md`, `README.md`
 - `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
 
 **Open questions:** (1) `akRr791v` sharpe -2.39 lọt vào `potential` do biên `abs(sharpe)` — có đúng ý không? (2) Chưa chạy lại run online 20 alpha để xác nhận 20/20.
@@ -6226,7 +6226,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** Áp dụng ngưỡng platform thật (`D0 2.69 / D1 1.58`, CHN `3.49 / 2.07`) cho **cả** mode `regular` lẫn mode mới `theme-regular`; `theme` giữ nguyên. Yêu cầu kiểm chứng kĩ trước khi code, không tốn thời gian chạy thêm.
 
-**Outcome:** Đã kiểm chứng ngưỡng từ payload platform (38 alpha: `is.checks[].limit`, ba check độc lập cùng limit) + tài liệu consultant ("outside CHN"). Đã code: `theme-regular` (+ alias `theme_regular`), ngưỡng region-aware cho `regular`/`theme-regular`, branch CSV riêng `theme_regular_potential_D0/_D1`, dispatcher truyền `region`, summary đọc thêm branch mới. Sửa 2 bug phát hiện khi audit: `sharpe_threshold` rơi vào fallback delay 0 khi `delay` là string (summary tính sai ngưỡng cho mọi alpha delay 1), và `main.py` không đọc branch của mode mới. Full suite: **533 passed, 1 skipped** (baseline 522). Cập nhật `README.md`, `Docs/ace-simulation.md` §10.7, `Docs/notify.md` §13.
+**Outcome:** Đã kiểm chứng ngưỡng từ payload platform (38 alpha: `is.checks[].limit`, ba check độc lập cùng limit) + tài liệu consultant ("outside CHN"). Đã code: `theme-regular` (+ alias `theme_regular`), ngưỡng region-aware cho `regular`/`theme-regular`, branch CSV riêng `theme_regular_potential_D0/_D1`, dispatcher truyền `region`, summary đọc thêm branch mới. Sửa 2 bug phát hiện khi audit: `sharpe_threshold` rơi vào fallback delay 0 khi `delay` là string (summary tính sai ngưỡng cho mọi alpha delay 1), và `main.py` không đọc branch của mode mới. Full suite: **533 passed, 1 skipped** (baseline 522). Cập nhật `README.md`, `Docs/platform/ace-simulation.md` §10.7, `Docs/system/notify.md` §13.
 
 **Files touched:**
 - `Functions/constants.py`
@@ -6237,7 +6237,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 - `scripts/send_trigger.py`
 - `tests/test_sharpe_thresholds.py` (mới, 17 test)
 - `tests/test_main_display.py`
-- `Docs/ace-simulation.md`, `Docs/notify.md`, `README.md`
+- `Docs/platform/ace-simulation.md`, `Docs/system/notify.md`, `README.md`
 - `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
 
 **Open questions:** Chưa chạy run online với `MODE=theme-regular` (chưa có alpha nào vượt ngưỡng để kiểm chứng đường ghi file của mode mới). `EUR D0` và `GBR D1` chưa có mẫu alpha nào ⇒ ngưỡng của hai scope đó là suy ra từ quy tắc "trừ CHN", chưa đo trực tiếp.
@@ -6262,11 +6262,11 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "cho tôi template email để gửi trên webmail yêu cầu phải đầy đủ các config name".
 
-**Outcome:** Tạo `Docs/email-template.md` — template mail đầy đủ 6 knob (`MODE`, `REGION`, `THEME_FIELD`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS`), kèm subject `BRAIN RUN`, địa chỉ gửi/nhận, bảng giá trị hợp lệ, bảng 3 mode, 3 mẫu tham chiếu và bảng lỗi thường gặp. Đã **kiểm chứng bằng chính parser** (`TriggerKnobs.parse`): cả template chính và template mở rộng đều parse với `err=None`, đúng giá trị.
+**Outcome:** Tạo `Docs/system/email-template.md` — template mail đầy đủ 6 knob (`MODE`, `REGION`, `THEME_FIELD`, `FIELD_COUNTS`, `ALPHA_COUNT`, `WORKERS`), kèm subject `BRAIN RUN`, địa chỉ gửi/nhận, bảng giá trị hợp lệ, bảng 3 mode, 3 mẫu tham chiếu và bảng lỗi thường gặp. Đã **kiểm chứng bằng chính parser** (`TriggerKnobs.parse`): cả template chính và template mở rộng đều parse với `err=None`, đúng giá trị.
 
 **Điểm dễ sai nhất được nêu rõ trong template:** `ALPHA_COUNT` là số alpha **mỗi entry** của `FIELD_COUNTS` (đo từ `generate_alphas`: `total_futures = len(field_counts) * alpha_count`), nên `FIELD_COUNTS=2,3` + `ALPHA_COUNT=20` ⇒ **40 alpha**, không phải 20. Bỏ dòng `ALPHA_COUNT` ⇒ mặc định 45 ⇒ 90 alpha.
 
-**Files touched:** `Docs/email-template.md` (mới), `Diary/conversation-log.md`
+**Files touched:** `Docs/system/email-template.md` (mới), `Diary/conversation-log.md`
 
 **Open questions:** mail gửi **từ chính** `namduy1012@gmail.com` sẽ tạo reply loop (watcher đọc hộp thư đó) — template đã ghi rõ phải gửi từ địa chỉ khác. Chưa kiểm chứng end-to-end bằng mail thật trong lượt này.
 
@@ -6276,7 +6276,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "TẬP TRUNG VÀO IDEA LẤY TỪ `Reference-System` `Reference-System-md`" + "BẠN PHẢI NHỚ RẰNG BẠN ĐANG LÀM NGƯỜI THAM KHẢO HỆ THỐNG CỦA NGƯỜI KHÁC, CÁI NÀO HAY THÌ HỌC HỎI KHÔNG THÌ PHẢI ĐÁNH GIÁ LOẠI BỎ. DỪNG BIAS" + "khi xong viết 1 file để xuất hướng đi trong folder Docs". Ngoài ra operator yêu cầu đăng nhập lại để có toàn quyền test.
 
-**Outcome:** Viết `Docs/next-direction.md` (~380 dòng, 9 mục). Đăng nhập lại thành công (persona flow, token hạn 14399s, đã lưu). Đo được trên API thật: `alphaCount`/`userCount` bị bỏ rơi khi ghi cache; ACTIVE set của account = 133 alpha với `cat_share` (pv 0.727, analyst 0.005); draw hiện tại lệch 5.8–51× so với ACTIVE set; 14 520 field (25.3%) chưa ai dùng.
+**Outcome:** Viết `Docs/research/concept/next-direction.md` (~380 dòng, 9 mục). Đăng nhập lại thành công (persona flow, token hạn 14399s, đã lưu). Đo được trên API thật: `alphaCount`/`userCount` bị bỏ rơi khi ghi cache; ACTIVE set của account = 133 alpha với `cat_share` (pv 0.727, analyst 0.005); draw hiện tại lệch 5.8–51× so với ACTIVE set; 14 520 field (25.3%) chưa ai dùng.
 
 **Quyết định loại bỏ (có căn cứ, không mặc định học):**
 - **SQL** — không có nguồn SQL nào; `alphaCount` đã có sẵn trong payload.
@@ -6289,7 +6289,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Phát hiện thêm (chưa sửa, cần operator quyết):** `log` đang được sinh trần (`operator_builders.py:829-831`, `f"log({x})"`) trong khi `sqrt` đã bọc đúng (`if_else(x>=0, sqrt(x), sign(x)*sqrt(abs(x)))`). Mô tả của platform (`cache/operators.csv`) xác nhận `log` cần đầu vào dương. `ts_min`/`ts_max` thì **không có** trong `operators.csv` ⇒ dự án ta đã loại đúng.
 
-**Files touched:** `Docs/next-direction.md` (mới), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+**Files touched:** `Docs/research/concept/next-direction.md` (mới), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
 
 **Open questions:** (1) `log` — bỏ khỏi `UNARY_POOL` hay giữ và chấp nhận rủi ro domain error? (2) β cho `w = 1 + β·novelty` (đề xuất 1.0). (3) `alphaCount` cập nhật bao lâu một lần trên platform. (4) Chưa đo được liệu novelty-aware draw có làm **tăng** share ACTIVE ở category novelty-cao hay không — cần ≥2 đợt chạy sau khi triển khai.
 
@@ -6300,7 +6300,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "TẬP TRUNG VÀO IDEA LẤY TỪ `Reference-System` `Reference-System-md`" + "BẠN PHẢI NHỚ RẰNG BẠN ĐANG LÀM NGƯỜI THAM KHẢO HỆ THỐNG CỦA NGƯỜI KHÁC, CÁI NÀO HAY THÌ HỌC HỎI KHÔNG THÌ PHẢI ĐÁNH GIÁ LOẠI BỎ. DỪNG BIAS" + "khi xong viết 1 file để xuất hướng đi trong folder Docs". Ngoài ra operator yêu cầu đăng nhập lại để có toàn quyền test.
 
-**Outcome:** Viết `Docs/next-direction.md` (~380 dòng, 9 mục). Đăng nhập lại thành công (persona flow, token hạn 14399s, đã lưu). Đo được trên API thật: `alphaCount`/`userCount` bị bỏ rơi khi ghi cache; ACTIVE set của account = 133 alpha với `cat_share` (pv 0.727, analyst 0.005); draw hiện tại lệch 5.8–51× so với ACTIVE set; 14 520 field (25.3%) chưa ai dùng.
+**Outcome:** Viết `Docs/research/concept/next-direction.md` (~380 dòng, 9 mục). Đăng nhập lại thành công (persona flow, token hạn 14399s, đã lưu). Đo được trên API thật: `alphaCount`/`userCount` bị bỏ rơi khi ghi cache; ACTIVE set của account = 133 alpha với `cat_share` (pv 0.727, analyst 0.005); draw hiện tại lệch 5.8–51× so với ACTIVE set; 14 520 field (25.3%) chưa ai dùng.
 
 **Quyết định loại bỏ (có căn cứ, không mặc định học):**
 - **SQL** — không có nguồn SQL nào; `alphaCount` đã có sẵn trong payload.
@@ -6313,7 +6313,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Phát hiện thêm (chưa sửa, cần operator quyết):** `log` đang được sinh trần (`operator_builders.py:829-831`, `f"log({x})"`) trong khi `sqrt` đã bọc đúng (`if_else(x>=0, sqrt(x), sign(x)*sqrt(abs(x)))`). Mô tả của platform (`cache/operators.csv`) xác nhận `log` cần đầu vào dương. `ts_min`/`ts_max` thì **không có** trong `operators.csv` ⇒ dự án ta đã loại đúng.
 
-**Files touched:** `Docs/next-direction.md` (mới), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+**Files touched:** `Docs/research/concept/next-direction.md` (mới), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
 
 **Open questions:** (1) `log` — bỏ khỏi `UNARY_POOL` hay giữ và chấp nhận rủi ro domain error? (2) β cho `w = 1 + β·novelty` (đề xuất 1.0). (3) `alphaCount` cập nhật bao lâu một lần trên platform. (4) Chưa đo được liệu novelty-aware draw có làm **tăng** share ACTIVE ở category novelty-cao hay không — cần ≥2 đợt chạy sau khi triển khai.
 
@@ -6322,9 +6322,9 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 ## 2026-11-25T00:17:43Z | chat-summary | score: 8
 
-**Request:** "ELI5 đề xuất @Docs/next-direction.md hướng 'tiến hóa' là gì ? bạn viết loãng quá" → chọn: (1) viết cả 2 hướng, novelty-weighted draw **và** tiến hóa, kèm phần tiến hóa giải thích ELI5; (2) "Tập trung vào mô tả proposed method và vẽ mermaid thật chi tiết, citation các code script. Chúng ta làm vậy để lúc code có cở sở không bịa. TÔI NGHĨA CẦN SEARCH THÊM IDEA ONLINE ĐỂ TÌM KIẾM THÊM IDEA TRÁNH CHO SYSTEM ĐI THEO HƯỚNG HEURISTIC NGÕ CỤT".
+**Request:** "ELI5 đề xuất @Docs/research/concept/next-direction.md hướng 'tiến hóa' là gì ? bạn viết loãng quá" → chọn: (1) viết cả 2 hướng, novelty-weighted draw **và** tiến hóa, kèm phần tiến hóa giải thích ELI5; (2) "Tập trung vào mô tả proposed method và vẽ mermaid thật chi tiết, citation các code script. Chúng ta làm vậy để lúc code có cở sở không bịa. TÔI NGHĨA CẦN SEARCH THÊM IDEA ONLINE ĐỂ TÌM KIẾM THÊM IDEA TRÁNH CHO SYSTEM ĐI THEO HƯỚNG HEURISTIC NGÕ CỤT".
 
-**Outcome:** Viết lại `Docs/next-direction.md` (370 → 371 dòng, cấu trúc mới 8 mục). Ba việc đã làm:
+**Outcome:** Viết lại `Docs/research/concept/next-direction.md` (370 → 371 dòng, cấu trúc mới 8 mục). Ba việc đã làm:
 1. **Tách 2 đề xuất** thành §3 (draw theo novelty) và §4 (tiến hóa) — bảng so sánh ở §0. Trước đó tài liệu gộp chúng vào một bảng verdict 12 dòng, đọc như 1 hướng duy nhất, trong khi §5 cũ **không nói gì** về feedback loop ⇒ chỗ tự mâu thuẫn đã sửa.
 2. **§4.1 giải thích tiến hóa ELI5**: "bốc → simulate → ghi điểm → lưu 'cái này thắng' → lần sau ưu tiên nó hơn". Không DNA, không lai ghép.
 3. **Mermaid** cho vòng lặp tiến hóa (§4.6.2) + **citation `file:line`** ở mọi khẳng định về code.
@@ -6335,7 +6335,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Một lưu ý về quy trình:** `rg` trong repo này **mangle output** (bỏ chữ `n`: `skeleton` → `n`, `normalize_exec` → `n`) nên các lần xác nhận phải dùng `grep -E`. Ghi vào diary code-technique.
 
-**Files touched:** `Docs/next-direction.md` (viết lại toàn bộ), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+**Files touched:** `Docs/research/concept/next-direction.md` (viết lại toàn bộ), `Diary/methodology.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
 
 **Open questions:** (1) `/data-fields` có nhận filter `alpha_count` không — **chưa kiểm chứng được** vì dính 429 rate limit (đã thử 3 lần); nếu có thì S1 rẻ hơn nhiều. (2) `log` — bỏ khỏi pool hay giữ (§5.1). (3) β cho trọng số novelty. (4) Chưa đo được hiệu quả thực tế của cả 2 đề xuất.
 
@@ -6344,7 +6344,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 ## 2026-11-25T00:41:12Z | chat-summary | score: 7
 
-**Request:** "@Docs/next-direction.md CHƯA THẤY MERMAID CHO PROPOSED PIPELINE NHỈ"
+**Request:** "@Docs/research/concept/next-direction.md CHƯA THẤY MERMAID CHO PROPOSED PIPELINE NHỈ"
 
 **Outcome:** Đúng — trước đó chỉ có mermaid cho **vòng lặp tiến hóa** (§4.6.2), **không** có diagram cho pipeline tổng thể. Đã thêm 4 diagram (tổng 5), tài liệu 418 → 610 dòng:
 - **§0.1** pipeline hiện tại 10 bước, lấy từ `Functions/pipeline/pipeline.py:131-305` (`RunPipeline.run`) — **thứ tự thật**, không phải sơ đồ lý thuyết. Đánh dấu 2 chỗ cắm: 🟠 `draw_fields` (Đề xuất 1) và 🔴 `sharpe_below_threshold` (Đề xuất 2).
@@ -6354,7 +6354,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Kiểm chứng:** cả 5 diagram **render thành công** bằng `mermaid-cli` + Chromium của puppeteer (cần `pc.json` với `--no-sandbox`, không có thì lỗi *"Failed to launch the browser process"*). Đã xem PNG của d1 (pipeline), d2 (so sánh), d4 (ledger) để xác nhận nội dung hiển thị đúng.
 
-**Files touched:** `Docs/next-direction.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
+**Files touched:** `Docs/research/concept/next-direction.md`, `Diary/code-technique.md`, `Diary/conversation-log.md`
 
 **Open questions:** không đóng thêm — các câu hỏi mở (§7) giữ nguyên, trong đó `alpha_count` filter vẫn **chưa kiểm chứng được** vì 429.
 
@@ -6371,7 +6371,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Open questions:** (1) `check_login` trả **0** khi `GET /authentication` lỗi (timeout/429) ⇒ watchdog coi đó là "hết hạn" và renew — cần tách "hết hạn" khỏi "không đọc được". (2) `SessionWatchdog.renewals`/`failures` **không được ghi ra** summary mail ⇒ không thấy được số lần renew từ phía operator. (3) Ngưỡng 3600 s có nên là phần trăm tuổi thọ session thay vì hằng số tuyệt đối. (4) Chưa quyết định có nên bỏ `force_login` khỏi nhánh renew (chỉ renew khi token thực sự sắp chết, dùng `RELOGIN_THRESHOLD_SECONDS`).
 
-**Bổ sung sau turn kế tiếp:** câu hỏi mở của `Docs/next-direction.md` về filter `alpha_count` của `/data-fields` **đã đóng**: `GET /data-fields?instrumentType=EQUITY&region=USA&delay=1&universe=TOP3000&limit=5&alpha_count=0,100` → **HTTP 400 `["Invalid query"]`**, trong khi cùng query **không** có filter → 200 (`count=10000`). ⇒ Endpoint này **không** hỗ trợ filter `alpha_count`/`user_count` ⇒ phải tải unfiltered rồi lọc local (đúng như `Docs/data-field-sampling.md` §1.3 đã kết luận). S1 (giữ cột `alphaCount`/`userCount` khi ghi cache) **là đủ**, không cần server-side filter.
+**Bổ sung sau turn kế tiếp:** câu hỏi mở của `Docs/research/concept/next-direction.md` về filter `alpha_count` của `/data-fields` **đã đóng**: `GET /data-fields?instrumentType=EQUITY&region=USA&delay=1&universe=TOP3000&limit=5&alpha_count=0,100` → **HTTP 400 `["Invalid query"]`**, trong khi cùng query **không** có filter → 200 (`count=10000`). ⇒ Endpoint này **không** hỗ trợ filter `alpha_count`/`user_count` ⇒ phải tải unfiltered rồi lọc local (đúng như `Docs/research/methodology/data-field-sampling.md` §1.3 đã kết luận). S1 (giữ cột `alphaCount`/`userCount` khi ghi cache) **là đủ**, không cần server-side filter.
 
 **Sentiment:** 8 — bug là thật và đo được (410 trên 3/3 link), nhưng nằm ở **ngân sách login** chứ không phải ở logic mail; không sửa gì theo đúng yêu cầu.
 
@@ -6463,9 +6463,9 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "1. đồng ý 2. đồng ý 3 hạ xuống 500 4. 2 lần" (xac nhan 4 muc: bo 2 hang so, cua so 480, `RELOGIN_THRESHOLD_SECONDS = 500`, 2 lan nhac lai moi link).
 
-**Outcome:** Da xoa `WATCHDOG_RENEW_THRESHOLD_SECONDS` va `PROACTIVE_REFRESH_COOLDOWN`; them `SESSION_RENEW_WINDOW_SECONDS = 480`, `SESSION_RENEW_POLL_SECONDS = 30`, `PERSONA_REMIND_SECONDS = (100, 200)`; `RELOGIN_THRESHOLD_SECONDS = 500`. `SessionWatchdog` chay thang 2 link, `PersonaWatcher` nhac lai cung link kem dem nguoc. Cap nhat `Docs/notify.md` §5 va `Docs/Login.md` §4.4. Full suite: **540 passed, 1 skipped**.
+**Outcome:** Da xoa `WATCHDOG_RENEW_THRESHOLD_SECONDS` va `PROACTIVE_REFRESH_COOLDOWN`; them `SESSION_RENEW_WINDOW_SECONDS = 480`, `SESSION_RENEW_POLL_SECONDS = 30`, `PERSONA_REMIND_SECONDS = (100, 200)`; `RELOGIN_THRESHOLD_SECONDS = 500`. `SessionWatchdog` chay thang 2 link, `PersonaWatcher` nhac lai cung link kem dem nguoc. Cap nhat `Docs/system/notify.md` §5 va `Docs/system/Login.md` §4.4. Full suite: **540 passed, 1 skipped**.
 
-**Files touched:** `Functions/constants.py`, `Functions/notify/watchers.py`, `Functions/notify/mailer.py`, `Functions/notify/bundle.py`, `main.py`, `tests/test_notify_offline.py`, `tests/test_watchdog_regression.py`, `tests/test_run_endings_offline.py`, `tests/test_scenario_offline.py`, `tests/test_mail_thread.py`, `Docs/notify.md`, `Docs/Login.md`, `Diary/*.md`
+**Files touched:** `Functions/constants.py`, `Functions/notify/watchers.py`, `Functions/notify/mailer.py`, `Functions/notify/bundle.py`, `main.py`, `tests/test_notify_offline.py`, `tests/test_watchdog_regression.py`, `tests/test_run_endings_offline.py`, `tests/test_scenario_offline.py`, `tests/test_mail_thread.py`, `Docs/system/notify.md`, `Docs/system/Login.md`, `Diary/*.md`
 
 **Open questions:** Chua do duoc ty le bam trong 240 s sau khi doi kien; so renew/ngay 6,2 la **uoc luong** tu 14399 − 480, chua xac nhan tren run that.
 
@@ -6499,9 +6499,9 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 **Request:** "VAY DE XUAT CUA BAN DE FIX LA GI ?? CHAUW CODE" — sau khi xac nhan run 25/11 chay sai mode (`theme` thay vi `theme-regular`) do `THEME_MODE` bi parser bo qua im lang.
 
-**Outcome:** User chot 2 quyet dinh: (Q1) knob la **tu choi** thay vi im lang; (Q2) CSV 25/11 **giu nguyen**, sinh file audit rieng. Da implement: alias `THEME_MODE` -> `MODE` trong `KNOB_ALIASES`; mail "Bắt đầu simulate." echo them `MODE` va `THEME_FIELD`; `parse` tu choi dong `KEY=VALUE` co ten la (chi khi ten co hinh dang knob: HOA hoac co gach duoi, prose co `=` van bi bo qua). Test: 6 test moi trong `test_mail_knobs.py` (alias 2 cua vao + tu choi ten la + prose) va 1 test moi trong `test_run_lifecycle_mail.py` (mail mo dau run co `MODE=`). Docs: `Docs/notify.md` §13 va `Docs/email-template.md` cap nhat. Audit: `results/2026-11-25/audit_mode_mismatch.csv` (10 dong potential sai theo nguong platform). Suite: **546 passed, 1 skipped** (baseline 546/1 — khong test nao bi phá, 1 test cu bi doi tu im-lang sang tu-choi).
+**Outcome:** User chot 2 quyet dinh: (Q1) knob la **tu choi** thay vi im lang; (Q2) CSV 25/11 **giu nguyen**, sinh file audit rieng. Da implement: alias `THEME_MODE` -> `MODE` trong `KNOB_ALIASES`; mail "Bắt đầu simulate." echo them `MODE` va `THEME_FIELD`; `parse` tu choi dong `KEY=VALUE` co ten la (chi khi ten co hinh dang knob: HOA hoac co gach duoi, prose co `=` van bi bo qua). Test: 6 test moi trong `test_mail_knobs.py` (alias 2 cua vao + tu choi ten la + prose) va 1 test moi trong `test_run_lifecycle_mail.py` (mail mo dau run co `MODE=`). Docs: `Docs/system/notify.md` §13 va `Docs/system/email-template.md` cap nhat. Audit: `results/2026-11-25/audit_mode_mismatch.csv` (10 dong potential sai theo nguong platform). Suite: **546 passed, 1 skipped** (baseline 546/1 — khong test nao bi phá, 1 test cu bi doi tu im-lang sang tu-choi).
 
-**Files touched:** `Functions/trigger/knobs.py`, `Functions/pipeline/pipeline.py`, `tests/test_mail_knobs.py`, `tests/test_run_lifecycle_mail.py`, `Docs/notify.md`, `Docs/email-template.md`, `results/2026-11-25/audit_mode_mismatch.csv`, `Diary/*.md`
+**Files touched:** `Functions/trigger/knobs.py`, `Functions/pipeline/pipeline.py`, `tests/test_mail_knobs.py`, `tests/test_run_lifecycle_mail.py`, `Docs/system/notify.md`, `Docs/system/email-template.md`, `results/2026-11-25/audit_mode_mismatch.csv`, `Diary/*.md`
 
 **Open questions:** Server dang chay (systemd) van dung code cu — can restart de alias + tu choi co hien luc. Chua gui mail that de xac nhan end-to-end.
 
@@ -6629,7 +6629,7 @@ Test: 413 pass offline (2m31s). Server restart sạch.
 
 ## 2026-11-26T19:05:00Z | chat-summary | score: 8
 
-**Request:** "QUAN TRỌNG: @ACE_API__Gold_ ĐIỀU TRA VỀ KHẢ NĂNG THAY THẾ SINGLE SIMULATE với MULTI SIMULATE... nhớ test HOẶC TÌM HIỂU ONLINE limit của từng region + delay. KHÔNG CODE CHỈ PHÂN TÍCH" (user cho toàn quyền, đi ngủ).
+**Request:** "QUAN TRỌNG: @Docs/ACE_API__Gold_ ĐIỀU TRA VỀ KHẢ NĂNG THAY THẾ SINGLE SIMULATE với MULTI SIMULATE... nhớ test HOẶC TÌM HIỂU ONLINE limit của từng region + delay. KHÔNG CODE CHỈ PHÂN TÍCH" (user cho toàn quyền, đi ngủ).
 
 **Outcome:** Đo trên platform thật (session còn sống, permission `MULTI_SIMULATION` có). Kết quả: (1) giới hạn đồng thời thực tế là **8** chứ không phải 7 — đo 3 lần, lần 9 luôn 429; (2) **1 multi = 1 slot**, 8 multi(10) cùng lúc = 80 alpha in flight; (3) giới hạn **toàn cục**, không có limit riêng theo region+delay (multi của AMR/ASI/GBR/GLB/KOR/USA-D1 đều 429 khi slot đầy bằng USA-D0); (4) chỉ `region`+`delay` phải khớp, universe và mọi setting khác tự do; (5) 1 child lỗi ⇒ cả batch ERROR, 3 child tốt CANCELLED (xác nhận cảnh báo cũ); (6) throughput **70 alpha/337 s** với 7 multi(10) so với 3 alpha/177 s với 3 single ⇒ ~12×; (7) đo lường không phải nút cổ chai (0,36 s/alpha, 20 GET đều 200). Đã viết `Docs/research/results/multi-simulation-measurements.md` (số đo) + `Docs/research/concept/multi-simulation-open-questions.md` (quyết định mở) + sửa `Docs/platform/ace-simulation.md` (7→8, bổ sung điều kiện). Sửa `.gitignore`: `results*/` → `/results*/` vì pattern cũ nuốt im lặng cả `Docs/research/results/` (3 file chưa từng được commit).
 
@@ -7533,7 +7533,7 @@ Functions/constants.py, Functions/submit/brain_api.py, Functions/submit/dispatch
 
 **Request:** "Perform a comprehensive code audit of the current Python project using both installed MCP servers: analyzer and python-checkup" — 5 bước: verify MCP connectivity, chạy python-checkup, chạy analyzer, cross-check, sinh `CODE_AUDIT.md`. Không sửa code, không fix tự động, không cài dependency, không bịa kết quả.
 
-**Outcome:** Cả hai MCP server `ready`, mọi tool đều chạy được (chỉ `python_checkup_explain_rule` từ chối rule id `mypy-import-not-found` — server không có rule đó trong DB). Điểm health score: **55/100 toàn repo** (213 file / 70.175 dòng, gồm reference + `.probe/` + `LLM_example/`) và **48/100 riêng `Functions/`** (45 file / 15.315 dòng). Đã tách sạch phần reference (168/181 "security issue" thuộc `ACE_API__Gold_/` + `Reference-System/`, Rule 16 cấm sửa) — chỉ còn **9 issue thật** trong source dự án. Kết luận: **0 lỗ hổng bảo mật**, **0 undefined variable**, **0 unreachable code** trong code dự án. Vấn đề thật tập trung ở 3 trục: (1) **mypy 34 lỗi type thật** — nổi bật là `catalog/data.py:45` thiếu `return` trong `_get()`, `data.py:672` truyền `BrainData | None` vào `fetch_scope`, `operator_table.py:70` `.group()` trên `re.match` có thể `None`, `operator_builders.py:1683` `Group.get(**config)` với `bucket_range` là list chứ không phải tuple; (2) **độ phức tạp**: `knobs.py:457 TriggerKnobs.parse` = **67 (grade F)**, `pipeline.py:131 RunPipeline.run` = **39 (grade E)**; (3) **dependency**: `numpy` được import trực tiếp ở 4 file nhưng **không khai báo trong `pyproject.toml`** (chỉ tồn tại nhờ `pandas` kéo theo), và `matplotlib`/`plotly`/`seaborn`/`networkx` khai báo mà không dùng. Phát hiện thêm: `patch_description` có **docstring nói "status is traced … has to be visible, not silent"** nhưng code bỏ `status` không dùng → stale docstring (Rule 18 §1b).
+**Outcome:** Cả hai MCP server `ready`, mọi tool đều chạy được (chỉ `python_checkup_explain_rule` từ chối rule id `mypy-import-not-found` — server không có rule đó trong DB). Điểm health score: **55/100 toàn repo** (213 file / 70.175 dòng, gồm reference + `.probe/` + `Docs/LLM_example/`) và **48/100 riêng `Functions/`** (45 file / 15.315 dòng). Đã tách sạch phần reference (168/181 "security issue" thuộc `Docs/ACE_API__Gold_/` + `Reference-System/`, Rule 16 cấm sửa) — chỉ còn **9 issue thật** trong source dự án. Kết luận: **0 lỗ hổng bảo mật**, **0 undefined variable**, **0 unreachable code** trong code dự án. Vấn đề thật tập trung ở 3 trục: (1) **mypy 34 lỗi type thật** — nổi bật là `catalog/data.py:45` thiếu `return` trong `_get()`, `data.py:672` truyền `BrainData | None` vào `fetch_scope`, `operator_table.py:70` `.group()` trên `re.match` có thể `None`, `operator_builders.py:1683` `Group.get(**config)` với `bucket_range` là list chứ không phải tuple; (2) **độ phức tạp**: `knobs.py:457 TriggerKnobs.parse` = **67 (grade F)**, `pipeline.py:131 RunPipeline.run` = **39 (grade E)**; (3) **dependency**: `numpy` được import trực tiếp ở 4 file nhưng **không khai báo trong `pyproject.toml`** (chỉ tồn tại nhờ `pandas` kéo theo), và `matplotlib`/`plotly`/`seaborn`/`networkx` khai báo mà không dùng. Phát hiện thêm: `patch_description` có **docstring nói "status is traced … has to be visible, not silent"** nhưng code bỏ `status` không dùng → stale docstring (Rule 18 §1b).
 
 **Files touched:** CODE_AUDIT.md (tạo mới), Diary/conversation-log.md (entry nay)
 
@@ -8200,7 +8200,7 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 
 ## 2026-12-05T17:07:20Z | chat-summary | score: 7
 
-**Request:** "ACE_API__Gold_ bây giờ điều tra về multi-simulation tôi dự định sẽ dùng cho mode theme và theme-regular (KHÔNG CÓ REGULAR) — 1) giới hạn tối đã cho từng region có đồng thời MULTI-Simulation (bao nhiêu single simulation cho 1 batch); 2) đánh giá rủi ro liên quan đến Evolve, quan trọng nhất là cập nhật weights.csv và dùng nó để tạo alpha; 3) liệt kê rủi ro khác. KHÔNG CODE."
+**Request:** "Docs/ACE_API__Gold_ bây giờ điều tra về multi-simulation tôi dự định sẽ dùng cho mode theme và theme-regular (KHÔNG CÓ REGULAR) — 1) giới hạn tối đã cho từng region có đồng thời MULTI-Simulation (bao nhiêu single simulation cho 1 batch); 2) đánh giá rủi ro liên quan đến Evolve, quan trọng nhất là cập nhật weights.csv và dùng nó để tạo alpha; 3) liệt kê rủi ro khác. KHÔNG CODE."
 
 **Outcome:** Báo cáo điều tra (không viết code). Kết luận: (1) platform giới hạn **8 slot toàn cục** cho mọi region, **1 multi = 1 slot**, batch **2..10** alpha, cùng `region`+`delay` — **không có limit riêng theo region**; (2) bảng trọng số hiện xếp hạng theo **ngưỡng** chứ không theo chất lượng dữ liệu (Spearman p-vs-mean|s| = 0,091; p-vs-reward = 0,90) và được học từ ngưỡng của `regular` trong khi `theme` dùng ngưỡng 1,0; (3) yield đo được `theme` 6,17 % (bảng) vs 3,95 % (uniform), `theme-regular` 1,21 % vs 0,70 %; (4) multi bị loại cho `theme` vì P(batch 10 có ≥1 child fatal) = 4,58 % (tỉ lệ fatal 0,47 %/alpha đo từ 2 131 dòng kết quả).
 
@@ -8243,3 +8243,23 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 **Open questions:** (1) Cả 6 potential đều FAIL ít nhất một check của platform ngoài `LOW_SHARPE` (nổi bật `LOW_ASI_JPN_SHARPE` limit 1.0 và `CLUSTER_TEST` limit 1.58) — ngưỡng nội bộ của mode `theme` (|Sharpe| ≥ 1.0) không đồng nghĩa "đủ điều kiện submit"; chưa rõ nên có báo cáo riêng. (2) Run còn chạy (~97/1000 sau 66 phút) ⇒ ước tính thời gian hoàn tất còn sơ bộ.
 
 **Sentiment:** 7 — số liệu thật của một run live đầu tiên qua kênh webmail, có yield và phân phối lỗi đo được.
+
+## 2026-12-06T15:44:25Z | chat-summary | score: 6
+
+**Request:** Sắp xếp lại `Docs/` cho gọn. Sau đó bổ sung `Google Stitch MCP` và `shrink-anything MCP` vào `Docs/Tool-Install.md` (lượt trước).
+
+**Outcome:**
+- **`Docs/` gom về một taxonomy**: `Docs/ACE_API__Gold_/` (reference code, chỉ đọc), `Docs/LLM_example/` (script mẫu đọc FASTEXPR), `Docs/platform/external/` (3 tài liệu BRAIN từ nguồn ngoài), `Docs/platform/BRAIN_Consultant_Alpha_Validity.md` (điều kiện submission theo route), `Docs/matrix_head100.csv` (ảnh chụp catalog), `Docs/test_email.py` (script SMTP). Quyết định của operator: `Docs/` là nơi chứa **mọi** tài liệu tham khảo, **kể cả code**.
+- **`Docs/README.md` viết lại** thành index đầy đủ: 40 file, 0 link chết, 0 file ngoài index, index khớp cây thật (Rule 10 §6).
+- **283 đường dẫn `Docs/...` trong Diary** trỏ tới file đã đổi chỗ → trỏ lại đúng path hiện tại. `Docs/random-field-pipeline-proposal.md` là ngoại lệ: file đã bị xoá có chủ đích ở commit `2effd18`, giữ nguyên làm ghi chú lịch sử.
+- **Path reference folder** trong 5 file `.cursor/rules/` đổi `ACE_API__Gold_/` → `Docs/ACE_API__Gold_/` (Rule 09 §1 là danh sách path, không chỉ tên).
+- **`pyproject.toml`**: comment về `testpaths` nhắc lại path mới.
+- **Test bị fail do commit trước, không phải do sắp xếp**: `tests/test_main_run.py` còn pin `max_value_score == 4` trong khi `MAX_VALUE_SCORE` đã đổi 4→6 ở commit `67cb885`. Sửa thành `6`.
+
+**Files touched:** `Docs/README.md`, `Docs/platform/{BRAIN_Consultant_Alpha_Validity,Brain-Instruction-Code,ace-simulation}.md`, `Docs/platform/external/*` (3, move), `Docs/research/methodology/alpha-description.md`, `Docs/system/Login.md`, `Docs/ACE_API__Gold_/*` (5, move), `Docs/LLM_example/*` (3, move), `Docs/matrix_head100.csv` (move), `Docs/test_email.py` (move), `Diary/{code-technique,conversation-log,methodology}.md`, `.cursor/rules/{05,06,09,14}-*.mdc` + `RULES-INDEX.md`, `README.md`, `pyproject.toml`, `Functions/generation/llm/{builder,readable}.py`, `tests/test_main_run.py`.
+
+**Open questions:** commit chưa chạy — working tree dirty, chờ operator quyết định.
+
+**Sentiment:** 6 - không có khoa học mới, nhưng có một quyết định cấu trúc mà người sau sẽ dựa vào: `Docs/` chứa cả code tham khảo, và index là bắt buộc.
+
+**Tags:** docs-structure, docs-index, reference-folders, path-refactor

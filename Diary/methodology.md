@@ -7,7 +7,7 @@
 - Persist the JWT with an absolute expiry timestamp read from the token payload — rejected, the `exp` claim is not the same clock as the server-side session expiry, and a stale-but-unexpired JWT would still 401 mid-run.
 - Trust the cached cookie without probing — rejected, a dead session would surface as a confusing 401 on the first real API call instead of at the login gate.
 
-**Rationale:** The 2000-second threshold is the same constant used by `ace_lib.check_session_and_relogin` in `ACE_API__Gold_/ace_lib.py`, so re-auth happens while the session is still alive rather than after it dies. The probe itself is a cheap `GET /authentication` and does not count against the login rate limit.
+**Rationale:** The 2000-second threshold is the same constant used by `ace_lib.check_session_and_relogin` in `Docs/ACE_API__Gold_/ace_lib.py`, so re-auth happens while the session is still alive rather than after it dies. The probe itself is a cheap `GET /authentication` and does not count against the login rate limit.
 
 **Impact on reported results:** None — this affects only session lifecycle, not any simulation or metric. It does mean a run started more than ~4 hours after the last login will trigger one persona flow, which is the intended behaviour.
 
@@ -65,7 +65,7 @@
 
 **Impact on reported results:** Mọi figure "số field trong scope" phải gắn `(region, delay)`; gắn thêm `universe` thì vẫn đúng nhưng gây hiểu nhầm rằng universe đóng vai trò lọc. Entry `16:51` giữ nguyên phần "per-scope, không cộng dồn" — phần đó vẫn đúng; chỉ cần hiểu là dedup theo `id` **trong từng cặp `(region, delay)`**, không phải trong 44 scope.
 
-**Sentiment:** 8 — corrects a claim already written into `Docs/data-description.md`; a wrong unit of analysis propagates into every count downstream.
+**Sentiment:** 8 — corrects a claim already written into `Docs/platform/data-description.md`; a wrong unit of analysis propagates into every count downstream.
 
 ## 2026-10-21T17:21:58Z | methodology | score: 7
 
@@ -241,7 +241,7 @@ Nói cách khác: **`EUR` + `USA` chiếm 22/41 = 53.7 % draw nhưng chỉ 4/16 
 
 **Rationale:** `MATRIX_GENERATED` mô tả đúng cả hai vế: không tiêu thụ field nào (khác với `MATRIX_UNARY`) **và** vẫn trả về một MATRIX (khác với `GROUPING` vốn không có matrix nào đi ra). Bucket này có đúng 1 thành viên, nên tên của nó chính là định nghĩa của nhóm — một tên sai sẽ lan ra mọi nơi nó được nhắc tới.
 
-**Impact on reported results:** Không đổi con số nào, không đổi phân loại của operator nào (CSV regenerate ra **byte-identical**, md5 `85b986a9...`). Nhưng tên bucket xuất hiện trong tài liệu (`Docs/all-operators.md`), trong cột `category` của CSV và trong entry diary cũ — nếu để sai, người đọc tài liệu sẽ hiểu `ts_step` trả về hằng số, tức là không dùng được làm trục thời gian cho `ts_regression`.
+**Impact on reported results:** Không đổi con số nào, không đổi phân loại của operator nào (CSV regenerate ra **byte-identical**, md5 `85b986a9...`). Nhưng tên bucket xuất hiện trong tài liệu (`Docs/platform/all-operators.md`), trong cột `category` của CSV và trong entry diary cũ — nếu để sai, người đọc tài liệu sẽ hiểu `ts_step` trả về hằng số, tức là không dùng được làm trục thời gian cho `ts_regression`.
 
 **Sentiment:** 7 — tên bucket là thứ reviewer đọc đầu tiên khi tra cứu operator; một tên sai về ngữ nghĩa là lỗi tài liệu, không chỉ là lỗi thẩm mỹ.
 
@@ -261,7 +261,7 @@ Nói cách khác: **`EUR` + `USA` chiếm 22/41 = 53.7 % draw nhưng chỉ 4/16 
 
 **Impact on reported results:** Hiện **chưa có con số nào được báo cáo** bị ảnh hưởng — đây là bước sinh expression, chưa phải bước backtest. Nhưng nó quyết định **phân phối không gian alpha**: dưới `uniform`, khoảng thử nghiệm window tập trung ở ngắn hạn, nên alpha sinh ra chủ yếu là momentum/reversal ngắn hạn; dưới `balanced`, 20% mẫu rơi vào window ≥ 127 ngày, nên có alpha trung-dài hạn. Đây là bias **có hệ thống** trong kết quả, không phải nhiễu — reviewer sẽ hỏi "window của các alpha bạn là bao nhiêu" và câu trả lời phải nói rõ phân phối đã dùng.
 
-Lưu ý phát hiện được, **chưa sửa**: default `distribution` không nhất quán giữa các tầng — `sample_int` và `MatrixBinary.get` mặc định `"uniform"`, còn `ts_corr`/`ts_covariance`/`ts_regression` mặc định `"balanced"`. Hệ quả: gọi trực tiếp hàm `ts_*` ra window balanced, còn gọi qua `get()` (đường mà `main.py` dùng) ra uniform. Cần một quyết định chung — hoặc mặc định `"uniform"` ở mọi tầng (giữ hành vi hiện tại của pipeline), hoặc `"balanced"` ở mọi tầng (giữ hành vi hiện tại của hàm `ts_*`). Đã ghi vào bảng giới hạn §9 của `Docs/all-operators.md`, chưa tự quyết.
+Lưu ý phát hiện được, **chưa sửa**: default `distribution` không nhất quán giữa các tầng — `sample_int` và `MatrixBinary.get` mặc định `"uniform"`, còn `ts_corr`/`ts_covariance`/`ts_regression` mặc định `"balanced"`. Hệ quả: gọi trực tiếp hàm `ts_*` ra window balanced, còn gọi qua `get()` (đường mà `main.py` dùng) ra uniform. Cần một quyết định chung — hoặc mặc định `"uniform"` ở mọi tầng (giữ hành vi hiện tại của pipeline), hoặc `"balanced"` ở mọi tầng (giữ hành vi hiện tại của hàm `ts_*`). Đã ghi vào bảng giới hạn §9 của `Docs/platform/all-operators.md`, chưa tự quyết.
 
 **Sentiment:** 8 — quyết định này quyết định **bias của toàn bộ không gian alpha** sinh ra; reviewer chắc chắn hỏi về nó, và mặc định lệch giữa các tầng là loại lỗi âm thầm mà phải nói ra.
 
@@ -603,7 +603,7 @@ ts_rank(x, 252): per-stock time-series rank, loses cross-sectional level informa
 zscore(x): keeps distribution shape, sensitive to outliers.
 No normalization: the larger-scale operand dominates (e.g. ts_arg_max(cap,15) in 0..14 vs ts_delta(returns,4) near 0.0x).
 
-**Rationale:** rank is scale-free, needs no window, costs 1 operator per operand. ts_corr is scale-free and if_else already rank-wraps (Docs/all-operators.md line 491), so both are excluded.
+**Rationale:** rank is scale-free, needs no window, costs 1 operator per operand. ts_corr is scale-free and if_else already rank-wraps (Docs/platform/all-operators.md line 491), so both are excluded.
 
 **Impact on reported results:** every add/subtract/multiply/signed_power join changes meaning and the operator budget shrinks by 2 per join; flipping this restores raw-scale joins. ts_covariance and ts_regression remain unnormalized.
 
@@ -954,15 +954,15 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 - Chỉ gắn giải thích vào alpha qua ace_lib.set_alpha_properties(regular_desc=...): an toàn tuyệt đối nhưng không giải quyết vấn đề lặp.
 - Chuyển call sang infix như template mẫu: loại, filter=true của add, subtract, multiply biến NaN thành 0 còn infix thì NaN lan truyền, behavior đổi.
 
-**Rationale:** biến gán một lần giải quyết vấn đề lặp. Phần Implementation sinh được bằng template từ tree, chính xác tuyệt đối. HYPOTHESIS và HINT cần LLM và phải gắn nhãn giả thuyết, vì chọn operator và field là ngẫu nhiên nên lời giải thích chỉ là hậu nghiệm, khác với template của người viết nơi hypothesis có trước. Khớp với system prompt trong LLM_example/example.py ("Distinguish facts from hypotheses"). Cách kiểm: expand dạng đọc được (bỏ comment, thay biến bằng subtree) rồi so từng ký tự với chuỗi gốc; cách này chỉ chứng minh renderer nhất quán, không chứng minh platform đánh giá biến giống hệt.
+**Rationale:** biến gán một lần giải quyết vấn đề lặp. Phần Implementation sinh được bằng template từ tree, chính xác tuyệt đối. HYPOTHESIS và HINT cần LLM và phải gắn nhãn giả thuyết, vì chọn operator và field là ngẫu nhiên nên lời giải thích chỉ là hậu nghiệm, khác với template của người viết nơi hypothesis có trước. Khớp với system prompt trong Docs/LLM_example/example.py ("Distinguish facts from hypotheses"). Cách kiểm: expand dạng đọc được (bỏ comment, thay biến bằng subtree) rồi so từng ký tự với chuỗi gốc; cách này chỉ chứng minh renderer nhất quán, không chứng minh platform đánh giá biến giống hệt.
 
 **Impact on reported results:** none nếu platform chấp nhận cú pháp. Rủi ro còn lại: LLM mô tả sai thứ tự y/x, rettype, tác dụng filter=true sau rank.
 
 **Chưa xác nhận trong repo:**
 - Platform có nhận comment block, nhiều câu lệnh, biến và ; không. ace_lib.generate_alpha đưa chuỗi regular vào payload nguyên văn nên gửi được, nhưng chấp nhận hay không thì chưa biết; chuỗi sai là simulation không chạy.
-- Platform đếm operator theo lượt dùng biến hay lượt gán; OPERATOR_CALL đếm theo text nên dạng biến có thể bị đếm thiếu, giống vấn đề infix đã ghi trong Docs/all-operators.md.
+- Platform đếm operator theo lượt dùng biến hay lượt gán; OPERATOR_CALL đếm theo text nên dạng biến có thể bị đếm thiếu, giống vấn đề infix đã ghi trong Docs/platform/all-operators.md.
 - time_window_labels và anl11_2tic là field gì (không có trong text repo); cột nào trong 19 cột metadata chứa mô tả field.
-- LLM_example/example.py dùng ChatOllama (lfm2.5-thinking, localhost:11434, temperature 0.7) nên cùng alpha có thể ra văn bản khác nhau; cần hạ temperature và cache theo hash profile; langchain_ollama có trong pyproject.toml hay chưa chưa kiểm.
+- Docs/LLM_example/example.py dùng ChatOllama (lfm2.5-thinking, localhost:11434, temperature 0.7) nên cùng alpha có thể ra văn bản khác nhau; cần hạ temperature và cache theo hash profile; langchain_ollama có trong pyproject.toml hay chưa chưa kiểm.
 
 **Trạng thái:** user yêu cầu dừng, chưa code, chưa chọn dạng đầu ra hay nơi lưu. Câu hỏi chờ trả lời: dạng đọc được được nộp thay chuỗi dày đặc, hay chỉ làm mô tả đi kèm.
 
@@ -1167,7 +1167,7 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 
 **Rationale:** ranh giới "model đổi tên, Python đổi cấu trúc" biến một bài toán không kiểm chứng được (LLM viết code) thành bài toán kiểm chứng được (so AST). Vì vậy verify_expansion kiểm 4 điều kiện và raise khi lỗi, thay vì sửa: một alpha sai phải bị loại chứ không được sửa âm thầm.
 
-**Impact on reported results:** không có con số nào bị ảnh hưởng, nhưng nó quyết định alpha nào được nộp. Nếu reviewer hỏi "alpha nộp lên có đúng bằng alpha sinh ra không", câu trả lời là có, vì đẳng thức AST được kiểm mỗi lần build, và bằng chứng là trong Docs/readable-alpha.md §5.
+**Impact on reported results:** không có con số nào bị ảnh hưởng, nhưng nó quyết định alpha nào được nộp. Nếu reviewer hỏi "alpha nộp lên có đúng bằng alpha sinh ra không", câu trả lời là có, vì đẳng thức AST được kiểm mỗi lần build, và bằng chứng là trong Docs/research/methodology/readable-alpha.md §5.
 
 **Sentiment:** 8 — ảnh hưởng trực tiếp tính hợp lệ của mọi alpha được nộp.
 
@@ -1364,11 +1364,11 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 **Decision:** Dung single simulation (`POST /simulations` voi mot `dict`, `"type": "REGULAR"`). KHONG dung multi-simulation (`POST /simulations` voi mot `list`).
 
 **Alternatives considered:**
-- Multi-simulation: rejected — trong multi, mot child loi (`alpha == 0`) lam CA batch bi coi la that bai (`ACE_API__Gold_/ace_lib.py` doc `multisimulation_progress`). Voi batch nho, mat ca batch vi mot alpha loi la doi doi xau. Multi chi duoc loi khi so alpha lon.
+- Multi-simulation: rejected — trong multi, mot child loi (`alpha == 0`) lam CA batch bi coi la that bai (`Docs/ACE_API__Gold_/ace_lib.py` doc `multisimulation_progress`). Voi batch nho, mat ca batch vi mot alpha loi la doi doi xau. Multi chi duoc loi khi so alpha lon.
 - SUPER / `selection` + `combo`: rejected — thuoc loai alpha khac, khong phai alpha expression thuong ma du an sinh ra. Project cung khong sinh `COMBO`/`SELECTION` operator.
 - Giu ca hai va chon theo so luong: rejected — ton mot nhanh code va mot tap quy tac mau cho moi duong; du an can mot duong duy nhat de tai lieu va verify khong phai tach hai.
 
-**Rationale:** Endpoint giong nhau (`POST /simulations`) nhung hinh dang body khac nhau: single tra progress co field `alpha`, multi tra field `children`. Nham hai loai la mat alpha id. Single co mot duong duy nhat de doc va verify. Phan con lai cua Docs/ace-simulation.md van mo ta ca hai, vi do la ban do day du cua endpoint, nhung khi noi phan simulation chi dung duong single.
+**Rationale:** Endpoint giong nhau (`POST /simulations`) nhung hinh dang body khac nhau: single tra progress co field `alpha`, multi tra field `children`. Nham hai loai la mat alpha id. Single co mot duong duy nhat de doc va verify. Phan con lai cua Docs/platform/ace-simulation.md van mo ta ca hai, vi do la ban do day du cua endpoint, nhung khi noi phan simulation chi dung duong single.
 
 **Impact on reported results:** Khong doi con so hien tai. Anh huong o kien truc: lop simulation se co mot duong duy nhat, va phai tu xu ly 429 `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` — reference khong cover case nay.
 
@@ -1376,7 +1376,7 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 
 ## 2026-11-07T02:05:00Z | methodology | score: 8 | tag: multi vs single simulation
 
-**Decision:** Documented BRAIN simulation API workflow and `alpha_id` lifecycle management based on `ACE_API__Gold_/ace_lib.py` and `how_to_use.py`.
+**Decision:** Documented BRAIN simulation API workflow and `alpha_id` lifecycle management based on `Docs/ACE_API__Gold_/ace_lib.py` and `how_to_use.py`.
 
 **Key findings:**
 
@@ -1931,7 +1931,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 2. Checklist §5.2 của plan đạt: tổng số dòng 5 CSV = số alpha; `outcome` khớp file; `submit_quota.log` ≤ 4 dòng; không alpha nào submit 2 lần.
 3. Smoke test lần 2 xác nhận vấn đề đã sửa.
 4. Đối chiếu metrics CSV với `GET /alphas/{id}` trực tiếp.
-5. Ghi số liệu thật vào `Docs/ace-simulation.md` §10 và diary.
+5. Ghi số liệu thật vào `Docs/platform/ace-simulation.md` §10 và diary.
 
 **Sentiment:** 9 — thông tin này quyết định liệu hệ thống có được báo cáo như đã kiểm chứng hay không. Việc ghi rõ "0 test online" ngay bây giờ rẻ hơn nhiều so với phát hiện sai sót sau khi paper đi review.
 
@@ -2144,7 +2144,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 
 **Alternatives considered:**
 - Xóa mọi thứ không có call site trực tiếp — bỏ, vì 84 operator builder method được tra cứu động qua `builders={...}` trong chính file đó; AST scanner báo "unused" là false positive.
-- Xóa luôn `BrainAPI.settings()`, `BrainAPI.combinations()`, `BrainData.summary()` — bỏ, vì chúng đọc `OPTIONS /simulations` còn sống và đã được `Docs/data-description.md` tài liệu hoá; xóa sẽ mất capability, không phải dead code.
+- Xóa luôn `BrainAPI.settings()`, `BrainAPI.combinations()`, `BrainData.summary()` — bỏ, vì chúng đọc `OPTIONS /simulations` còn sống và đã được `Docs/platform/data-description.md` tài liệu hoá; xóa sẽ mất capability, không phải dead code.
 - Xóa `SubmitQuota.has_quota()` vì `reserve()` là gate duy nhất — chấp nhận, vì nó chỉ là read-only convenience trùng logic, còn `settings`/`combinations`/`summary` là capability.
 
 **Rationale:** Một lượt refactor "tổ chức lại" không nên lấy đi khả năng. Tiêu chí phân biệt: *dead* = không ai gọi **và** không mang capability mới; *live API* = không ai gọi **nhưng** là đường truy cập platform còn sống. Phần tử "không ai gọi" cho `get_token` (đọc cookie `t` — `requests` tự gửi cookie) và `eligible_positions` (lọc trùng lúc fetch, xem `Diary/methodology.md` về `fetch_scope` lọc trước).
@@ -2288,7 +2288,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 - **Thêm `alpha_id` vào dòng `[POST]`** — không làm được: POST chưa biết alpha_id (chỉ có progress_url). Dùng `sim=<simulation_id>` thay thế, lấy từ segment cuối của progress_url.
 - **Thêm timestamp vào trace** — làm, vì 3 slot ghi đồng thời và thứ tự dòng KHÔNG phải thứ tự alpha.
 
-**Rationale:** Mỗi sửa đổi đều dựa trên **đo đạc thật trên platform**, không phải suy đoán: body rỗng + `Retry-After` đo bằng `curl` trực tiếp; `PENDING` vẫn còn sau hàng giờ đo bằng cách quét 31 alpha; hành vi reference đọc trực tiếp từ `ACE_API__Gold_/ace_lib.py:681-693`.
+**Rationale:** Mỗi sửa đổi đều dựa trên **đo đạc thật trên platform**, không phải suy đoán: body rỗng + `Retry-After` đo bằng `curl` trực tiếp; `PENDING` vẫn còn sau hàng giờ đo bằng cách quét 31 alpha; hành vi reference đọc trực tiếp từ `Docs/ACE_API__Gold_/ace_lib.py:681-693`.
 
 **Impact on reported results:**
 - Run trước: alpha `LLMv3vp2` (reverse, sharpe **+1.70**) bị ghi vào `submitable.csv` với `sharpe` **rỗng** → báo cáo nói alpha đó không có số nào, trong khi đó là alpha **tốt nhất của cả run**. Sau sửa: giữ sharpe + phân loại đúng.
@@ -2661,7 +2661,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 
 **Rationale:** `FIELD_COUNTS = (2,3)` được đặt sau khi đo thấy `n=3` cho expression **phức tạp hơn** (thêm 2 join), đổi lại chất lượng alpha **giảm** — ở run 2026-11-14, 89/91 alpha có sharpe < 1.0, chỉ 2 alpha vượt ngưỡng và cả hai đều fail check của platform. Đây là một đánh đổi **đã đo**, không phải lựa chọn mặc định.
 
-**Impact on reported results:** Mọi số liệu "90 alpha" trong diary đều là của cấu hình này. Đổi `FIELD_COUNTS` là đổi **tập alpha** ⇒ so sánh giữa hai lần chạy chỉ hợp lệ khi `FIELD_COUNTS` và `ALPHA_COUNT` giống nhau. Bảng `Docs/data-field-sampling.md` §10 (câu hỏi mở #6) đã cập nhật theo.
+**Impact on reported results:** Mọi số liệu "90 alpha" trong diary đều là của cấu hình này. Đổi `FIELD_COUNTS` là đổi **tập alpha** ⇒ so sánh giữa hai lần chạy chỉ hợp lệ khi `FIELD_COUNTS` và `ALPHA_COUNT` giống nhau. Bảng `Docs/research/methodology/data-field-sampling.md` §10 (câu hỏi mở #6) đã cập nhật theo.
 
 **Sentiment:** 8 — phân biệt "cấu hình của run" với "mặc định của repo" là thứ reviewer cần thấy rõ; test đỏ vì đọc config toàn cục là một lớp lỗi mà repo này còn nhiều chỗ khác dễ mắc.
 
@@ -2669,13 +2669,13 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 
 **Tags:** reference-bug-not-fixed
 
-**Decision:** Ghi lại, **không sửa**, các lỗi đã phát hiện trong reference code `ACE_API__Gold_/` và trong `Docs/` cũ.
+**Decision:** Ghi lại, **không sửa**, các lỗi đã phát hiện trong reference code `Docs/ACE_API__Gold_/` và trong `Docs/` cũ.
 
 **Alternatives considered:**
-- Vá reference code: bị cấm theo rule 16 (`ACE_API__Gold_/` thuộc danh mục reference, chỉ đọc).
+- Vá reference code: bị cấm theo rule 16 (`Docs/ACE_API__Gold_/` thuộc danh mục reference, chỉ đọc).
 - Sửa `Docs/` cho khớp code: **đã làm** — `Docs/` là tài liệu của dự án, không phải reference.
 
-**Rationale:** Reference code (`ace_lib.py`) có hành vi khác dự án ở những chỗ đã ghi ở `Docs/Brain-Instruction-Code.md` (ví dụ: `start_session()` đệ quy không giới hạn khi sai password; `check_session_timeout()` trả **expiry của platform** chứ không phải số giây còn lại). Code dự án mới phải viết đúng từ đầu dựa trên paper/docs, không vá reference.
+**Rationale:** Reference code (`ace_lib.py`) có hành vi khác dự án ở những chỗ đã ghi ở `Docs/platform/Brain-Instruction-Code.md` (ví dụ: `start_session()` đệ quy không giới hạn khi sai password; `check_session_timeout()` trả **expiry của platform** chứ không phải số giây còn lại). Code dự án mới phải viết đúng từ đầu dựa trên paper/docs, không vá reference.
 
 **Impact on reported results:** không có — reference code không chạy trong pipeline.
 
@@ -2782,7 +2782,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 - Không validate, để run tự lộ lỗi: rejected — lỗi sẽ nổ ra hàng giờ sau bên trong platform, ở chỗ không ai đọc log; validate ở server là lỗi rẻ và rõ.
 - Validate bằng try/except im lặng rồi bỏ qua giá trị: rejected — mail nhìn thành chạy nhưng chạy sai; im lặng là loại lỗi tệ nhất ở đây.
 
-**Rationale:** Nguồn giá trị hợp lệ lấy từ chính repo, không hard-code: region từ `config/scopes.yaml` (11 region), theme từ `Docs/categoryid.md` (16 categoryid). Trần của `ALPHA_COUNT` (60) và `FIELD_COUNTS` (3) có lý do đo: mỗi alpha tốn 1 slot simulate của platform, và n lá cần n-1 join trong budget operator 14.
+**Rationale:** Nguồn giá trị hợp lệ lấy từ chính repo, không hard-code: region từ `config/scopes.yaml` (11 region), theme từ `Docs/platform/categoryid.md` (16 categoryid). Trần của `ALPHA_COUNT` (60) và `FIELD_COUNTS` (3) có lý do đo: mỗi alpha tốn 1 slot simulate của platform, và n lá cần n-1 join trong budget operator 14.
 
 **Impact on reported results:** không có — `config` mặc định không đổi. Một mail không set knob nào thì run y hệt lần chạy tay.
 
@@ -3291,7 +3291,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Decision:** Khi drain của run hết trần mà vẫn còn simulation treo trên platform, run **huỷ chúng** (`DELETE /simulations/{id}`) và ghi mỗi cái thành một row `outcome=submit_error` (⇒ `submitable.csv`, "thử lại ngày mai").
 
 **Alternatives considered:**
-- Nâng `SUBMIT_DRAIN_TIMEOUT_SECONDS` lên ≥ 5400 s để poll budget kịp hết hạn trước — bị loại: đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
+- Nâng `SUBMIT_DRAIN_TIMEOUT_SECONDS` lên ≥ 5400 s để poll budget kịp hết hạn trước — bị loại: đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/system/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
 - Để nguyên, chỉ ghi nhận — bị loại: cơ chế "chống treo" (`cancel_simulation`) tồn tại nhưng **không bao giờ được gọi** trong đúng kịch bản nó sinh ra; simulation treo giữ 1 trong 7 slot đồng thời của platform ⇒ mọi simulation mới của run sau trả giá bằng 429.
 - Huỷ nhưng **không** viết row — bị loại: bất định (slot có thể hoặc không viết row trước lúc tiến trình thoài) ⇒ CSV của run không tái lập được. Viết row trong `cancel_pending()` làm kết quả **tất định**.
 - Huỷ và ghi row vào `failed_submit.csv` — bị loại: đây là lỗi **hệ thống** (biểu thức của alpha không sai), cùng phân loại với nhánh "poll budget hết hạn".
@@ -3323,7 +3323,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 
 **Alternatives considered:**
 - Trừ riêng thời gian đã chạy của từng simulation (deadline cá nhân = POST time + 900 s): đúng hơn về mặt mất alpha, nhưng làm trần drain **không còn là trần** — một simulation được POST sau khi drain bắt đầu sẽ có deadline riêng chưa tới, nên `drain()` không bao giờ hết trần ⇒ mất chính cái cơ chế chống treo của §15.1.
-- Nâng trần drain lên ≥ trần poll (5400 s): rejected — đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
+- Nâng trần drain lên ≥ trần poll (5400 s): rejected — đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/system/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
 - Giữ nguyên 900 s: giữ được cơ chế chống treo, nhưng vẫn giết simulation đang chạy bình thường ⇒ **mất alpha thật** (2 alpha ngày 2026-11-19).
 
 **Rationale:** Đo trên 394 simulation đã hoàn tất (2026-11-15..17): p50 = 7 phút, p90 = 16, p99 = 34, max = 67. Run 2026-11-19: deadline chung của drain = 10:31:47; alpha #4 bị huỷ ở 9.5 phút, alpha #5 ở 6.6 phút — cả hai **dưới p90**, tức là cả hai còn đang chạy bình thường và bị giết oan. Một trần chung theo thời điểm drain bắt đầu là trần **tương đối** với từng simulation: càng được POST muộn thì càng bị cắt sớm.
@@ -3659,7 +3659,7 @@ The costs are real and are recorded rather than hidden: inside MOD the low band 
 - Namespace the stream by class (e.g. `MatrixUnary` gets 1..22, `Group` gets 23..39) — rejected: it still leaves room for the next class to collide, and the collision is invisible in review because the numbers look local.
 - Give every draw its own number across the module — adopted.
 
-**Rationale:** A stream is the second coordinate of the entropy: `np.random.default_rng([seed, stream])`. Two draws that share a stream and a seed replay the same random sequence, so they return the same number even when drawn from different ranges. Before this change the module had three overlapping namespaces: `MatrixBinary` used 1-9, `MatrixUnary` 1-35, `Group` 1-18 and 13-17, and `ExpressionBuilder` 1-3, with 13 draw sites in the builder sitting on the sampler's default stream 0. `Docs/all-operators.md` had already flagged the `if_else` case as a known trap waiting for "if a fixed seed is passed later"; this change closes that and the cases nobody had noticed.
+**Rationale:** A stream is the second coordinate of the entropy: `np.random.default_rng([seed, stream])`. Two draws that share a stream and a seed replay the same random sequence, so they return the same number even when drawn from different ranges. Before this change the module had three overlapping namespaces: `MatrixBinary` used 1-9, `MatrixUnary` 1-35, `Group` 1-18 and 13-17, and `ExpressionBuilder` 1-3, with 13 draw sites in the builder sitting on the sampler's default stream 0. `Docs/platform/all-operators.md` had already flagged the `if_else` case as a known trap waiting for "if a fixed seed is passed later"; this change closes that and the cases nobody had noticed.
 
 The numbering is now: `MatrixBinary` 1-9, `MatrixUnary` 10-35, `Group` 40-57, `ExpressionBuilder` 60-77, `RunLogic` (main.py) 80-82. The gaps are deliberate: a new draw takes a number in its class's range, and the range itself is checked for collisions.
 
@@ -3815,7 +3815,7 @@ The weights that come out: MINVOL10M 41.6 %, MINVOL1M 25.0 %, TOP3000 8.4 %, TOP
 **Alternatives considered:**
 - Keep `THEME` and document the difference - rejected: the two senses were already being confused. The knob and the tournament share a word and nothing else; a name that carries two meanings is how a pool rule gets written wrong without anyone seeing it (this is exactly the defect that commit `614eb6d`, later rolled back, had to fix alongside the rename).
 - Name it `CATEGORY` - rejected: it would be accurate about the *value* (`categoryid`) but would lose the fact that the knob filters the **draw**; `THEME_FIELD` keeps the "theme" ancestry while marking the layer.
-- Rename the platform concept instead - rejected: the platform's "theme" is not ours to rename, and `ACE_API__Gold_/ace_lib.py` uses `theme` as a bool parameter of `get_datasets`.
+- Rename the platform concept instead - rejected: the platform's "theme" is not ours to rename, and `Docs/ACE_API__Gold_/ace_lib.py` uses `theme` as a bool parameter of `get_datasets`.
 
 **Rationale:** The name of a knob is a claim about what the knob does. When the name can be read two ways, the code that reads it can be written two ways. Putting the layer in the name (`_FIELD`) makes the disagreement impossible to hide: every reader sees immediately that this is about the fields, not about a tournament. The rename itself changes no behaviour - it is a pure disambiguation - which is what makes it safe to apply across the whole tree at once.
 
@@ -3847,7 +3847,7 @@ The weights that come out: MINVOL10M 41.6 %, MINVOL1M 25.0 %, TOP3000 8.4 %, TOP
 - Giữ reverse nhưng không ưu tiên slot - rejected: user chốt "không cần phí tài nguyên để sim thêm 1 lần nào nữa" — bản thân việc POST `/simulations` + poll + measure cho alpha thứ hai là tài nguyên, không phải thứ tự ưu tiên.
 - Dùng `abs(sharpe)` nhưng đưa alpha âm vào cùng file với alpha dương - **accepted, có điều kiện**: cột `sharpe` giữ **nguyên dấu**, nên người đọc vẫn thấy alpha nào đang thua; file "potential" được định nghĩa là "alpha có tiềm năng về độ lớn của |sharpe|", không phải "alpha sẽ submit".
 
-**Rationale:** `/check` là thang retry riêng (12 lần × 5 s ⇒ tối đa ~60 s giữ slot) để hỏi thông tin mà body đã tải (`GET /alphas/{id}`) đã chứa; reference `ACE_API__Gold_/how_to_use.py:495` nói rõ không cần `get_check_submission` khi đã có test status. Reverse thì tốn **3** nguồn: 2 call LLM mỗi alpha (đọc `qwen3.5:0.8b` + `lfm3`, thời gian sinh alpha tăng ~1/3 khi thêm task thứ ba), 1 POST `/simulations` + poll + measure cho mỗi alpha sai dấu (lịch sử: run 93 alpha → 4 reverse), và một queue ưu tiên riêng. Bỏ cả hai biến một run thành: **sinh → simulate → đo → so `abs(sharpe)` với ngưỡng → ghi dòng**.
+**Rationale:** `/check` là thang retry riêng (12 lần × 5 s ⇒ tối đa ~60 s giữ slot) để hỏi thông tin mà body đã tải (`GET /alphas/{id}`) đã chứa; reference `Docs/ACE_API__Gold_/how_to_use.py:495` nói rõ không cần `get_check_submission` khi đã có test status. Reverse thì tốn **3** nguồn: 2 call LLM mỗi alpha (đọc `qwen3.5:0.8b` + `lfm3`, thời gian sinh alpha tăng ~1/3 khi thêm task thứ ba), 1 POST `/simulations` + poll + measure cho mỗi alpha sai dấu (lịch sử: run 93 alpha → 4 reverse), và một queue ưu tiên riêng. Bỏ cả hai biến một run thành: **sinh → simulate → đo → so `abs(sharpe)` với ngưỡng → ghi dòng**.
 
 **Impact on reported results:** (1) Outcome cũ `passed_check`, `check_failed`, `check_error`, `sharpe_negative` mất nghĩa vì không còn nguồn check và không còn reverse; file/taxonomy giữ **cấu trúc hiện có**, chỉ thay những outcome bắt buộc. (2) Cột `submittable` và `failed_checks` bị **xoá** ⇒ mọi script đọc CSV theo **chỉ số cột** phải đọc theo **tên** (đã khuyến nghị sẵn trong `Diary/methodology.md` về `stt`). (3) Chặn `NaN`/turnover-null phải được kiểm **trước** phép so `abs(sharpe)`, vì `abs(NaN) <= thr` là False và sẽ ghi một alpha hỏng metric vào file "fail" như một alpha hỏng bản chất. (4) Số alpha **đạt** trong các run tương lai không còn đồng nghĩa với "submit được": nó là "|sharpe| vượt ngưỡng" — phải đổi cách diễn đạt trong báo cáo.
 
@@ -4915,7 +4915,7 @@ Ba phát hiện có tác động đến con số báo cáo:
 3. **Không alpha nào sạch hoàn toàn**: chỉ **1/704** alpha (`9qGZddM1`, USA delay 1) không FAIL bất kỳ check cứng nào (`CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `IS_LADDER_SHARPE`, `LOW_2Y_SHARPE`). Ở `regular`, số này là **0**.
 
 **Rủi ro đo đạc (cần user chốt trước khi code):**
-- **Điều kiện 1 không kiểm được trong pipeline hiện tại.** `PROD_CORRELATION` PENDING ở **704/704** alpha ⇒ `prod_correlation` không có trong `GET /alphas/{id}`. Muốn có nó phải gọi thêm `GET /alphas/{id}/correlations/prod` (reference `ACE_API__Gold_/ace_lib.py:530`), tức **+1 request/alpha** và một payload khác (bin theo correlation, lấy `max` của bin `alphas > 0`). Ước lượng: 704 alpha × 1 request ≈ 704 request, cộng vào 704 `POST /simulations` + 704 `GET /alphas` hiện có.
+- **Điều kiện 1 không kiểm được trong pipeline hiện tại.** `PROD_CORRELATION` PENDING ở **704/704** alpha ⇒ `prod_correlation` không có trong `GET /alphas/{id}`. Muốn có nó phải gọi thêm `GET /alphas/{id}/correlations/prod` (reference `Docs/ACE_API__Gold_/ace_lib.py:530`), tức **+1 request/alpha** và một payload khác (bin theo correlation, lấy `max` của bin `alphas > 0`). Ước lượng: 704 alpha × 1 request ≈ 704 request, cộng vào 704 `POST /simulations` + 704 `GET /alphas` hiện có.
 - **Nghĩa của điều kiện 1 phải chốt.** Đọc theo nghĩa đen (`operator > 8` **OR** `prod_corr < 0.7`) thì alpha có `operatorCount ≤ 8` — tức **đúng** hình dạng Power Pool — lại **không** thoát điều kiện 1 (trừ khi prod_corr < 0.7). Đọc theo nghĩa "điều kiện route" (`operator > 8` ⇒ không phải PP ⇒ phải qua prod_corr; `operator ≤ 8` ⇒ có thể là PP) thì điều kiện là **AND** với prod_corr cho alpha có shape PP. Hai cách đọc cho kết quả khác nhau, và cách thứ hai cũng cần prod_corr thật.
 - **Điều kiện 1 có thể vô nghĩa với mode `regular`/`theme-regular`:** trong `BRAIN_Consultant_Alpha_Validity.md` §1, route Regular có "Operator count: Không có giới hạn PP" ⇒ `operator > 8` không phải tiêu chí loại của route Regular. Nó chỉ có nghĩa như **cầu nối**: "alpha này không phải PP → phải đạt prod_corr".
 - **Ngưỡng 8 của `operator > 8` là ngưỡng Power Pool**, không phải ngưỡng Regular. Với mode `regular`, ngân sách operator thực tế của dự án là **14** (`main.py:739`), nên `operator > 8` loại alpha ở mức 9–14 — tức một ngưỡng **không có ý nghĩa** với route Regular.
@@ -5926,3 +5926,26 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 7 - đảo ngược một quyền hành vi đã có hiệu lực; reviewer (chính là operator) sẽ hỏi "agent có còn tự commit không?" và câu trả lời phải nằm ngay trong rule.
 
 **Tags:** direct-execution, auto-commit, rules, git-workflow
+
+## 2026-12-06T15:44:25Z | methodology | score: 7
+
+**Decision:** `Docs/` là **một** cây tài liệu tham khảo duy nhất, chứa **mọi** thứ tham khảo — kể cả code tham khảo và script — không chỉ tài liệu viết bằng chữ. Cụ thể: reference code của WorldQuant (`Docs/ACE_API__Gold_/`), script mẫu (`Docs/LLM_example/`, `Docs/test_email.py`), tài liệu BRAIN do người ngoài viết (`Docs/platform/external/`), và ảnh chụp dữ liệu thô (`Docs/matrix_head100.csv`) đều ở trong `Docs/`.
+
+**Alternatives considered:**
+- Đưa code tham khảo ra khỏi `Docs/` (về gốc repo, hoặc về `reference/`) — rejected: operator chốt rõ `Docs/` là nơi chứa *tất cả* tài liệu tham khảo, bao gồm code. Việc tách ra làm cây phân tán hai chỗ.
+- Bỏ `Docs/platform/external/` và để 3 file tài liệu cộng đồng nằm chung `platform/` — rejected: chúng khác `platform/` ở **mức độ chắc chắn** (chưa kiểm chứng trên account của project), đúng tiêu chí phân loại của Rule 10 §2. Tách riêng giữ được phân loại theo certainty, không theo chủ đề.
+- Xoá `Docs/matrix_head100.csv` vì là dữ liệu thô — rejected: nó là snapshot có giá trị tham chiếu, và index đã ghi rõ giới hạn của nó (100 dòng đầu alphabet `fieldid` ⇒ chỉ 5 categoryid, không đại diện cho 16).
+
+**Rationale:**
+1. **Một cây, một index.** Trước đó `Docs/` có 27 file có index đầy đủ, cộng thêm một lớp file lẻ không ai tìm thấy (`Ex_Docs/`, `BRAIN_Consultant_Alpha_Validity.md`, `matrix_head100.csv`, `test_email.py`). Rác không nằm ở chỗ file tệ — nó nằm ở chỗ **file tốt nhưng không ai biết nó ở đâu**. Index là cơ chế duy nhất chữa loại rác đó.
+2. **Phân loại theo mức chắc chắn vẫn giữ được khi code nằm chung.** `Docs/ACE_API__Gold_/` không phải tài liệu của project, nhưng nó là **nguồn của API contract** mà `platform/` mô tả lại. Đặt nó cạnh `platform/` làm đúng mối quan hệ đó trở nên thấy hơn, không phải mờ hơn — vì đường dẫn đi từ `platform/ace-simulation.md` tới nó là một lần đọc, không phải một tìm kiếm.
+3. **Index bắt buộc là điều kiện để cây lớn lên mà không hỏng.** Rule 10 §4 đã yêu cầu "file mới → cập nhật `Docs/README.md` trong cùng lượt". Lượt này áp dụng ngược lại: file cũ cũng phải có entry.
+
+**Impact on reported results:**
+- **Không** đổi số đo, không đổi thuật toán, không đổi hành vi của `main.py`.
+- Đổi **đường dẫn** của reference code và script mẫu ⇒ mọi trích dẫn path trong `Diary/` (283 chỗ) và trong `.cursor/rules/` (5 file) phải trỏ lại. Rule 09 §1 là danh sách path của folder bị loại khỏi analysis tooling; nếu không sửa, exclusion sẽ im lặng không áp dụng.
+- `Docs/platform/BRAIN_Consultant_Alpha_Validity.md` mang **điều kiện submission theo route** (Regular, Power Pool) — đây là *sự thật về platform*, không phải *cách hệ thống này chạy*, nên về `platform/`, không về `system/`.
+
+**Sentiment:** 7 - không đổi khoa học, nhưng thay đổi *bố cục* của toàn bộ tài liệu tham khảo và cách một người sau tìm thấy thứ cần đọc; reviewer sẽ hỏi "vì sao code tham khảo nằm trong Docs/?" và câu trả lời nằm ở quyết định của operator.
+
+**Tags:** docs-structure, docs-index, reference-folders

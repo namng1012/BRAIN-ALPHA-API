@@ -42,7 +42,7 @@
 
 **Why:** The BRAIN catalog endpoints return nested objects (`category: {id, name}`, `dataset: {id, name}`, `themes: [...]`) whose key names collide across records — the existing `ace_lib.expand_dict_columns` renames to `category_id` but loses the sibling `name` key entirely when the nested dicts have different shapes, and it indexes `data[x].iloc[0]` which breaks on an empty result set. `_flatten` recurses with a `prefix` accumulator so every leaf becomes `parent_child` (`categoryid`, `categoryname`, `datasetid`, `datasetname`) with no collision and no row loss.
 
-**Reusable in:** Any BRAIN endpoint returning nested JSON — simulations, alphas, `/options` settings payloads. The same helper replaces `expand_dict_columns` from `ACE_API__Gold_/helpful_functions.py` (which should then be deleted to avoid two divergent flatteners).
+**Reusable in:** Any BRAIN endpoint returning nested JSON — simulations, alphas, `/options` settings payloads. The same helper replaces `expand_dict_columns` from `Docs/ACE_API__Gold_/helpful_functions.py` (which should then be deleted to avoid two divergent flatteners).
 
 **Sentiment:** 7 — reviewer would ask "why not `json_normalize`"; the answer is that the BRAIN payload has same-named nested dicts with different inner keys, which `pd.json_normalize` leaves partly ambiguous.
 
@@ -108,7 +108,7 @@
 
 **Reusable in:** `Functions/data.py` (`_get`, `datafields`) và bất kỳ module fan-out nào sau này; mọi tính toán "kích thước catalog" phải dedup theo `id` chứ không cộng dồn theo scope.
 
-**Sentiment:** 8 — thay đổi kiến trúc pipeline (1 request thay vì 44 request × phân trang) và sửa một nhận định sai đã viết trong `Docs/data-description.md`.
+**Sentiment:** 8 — thay đổi kiến trúc pipeline (1 request thay vì 44 request × phân trang) và sửa một nhận định sai đã viết trong `Docs/platform/data-description.md`.
 
 ## 2026-10-21T17:21:58Z | methodology | score: 8
 
@@ -285,7 +285,7 @@ Bước thứ hai là bỏ member `eligible` khỏi archive: `eligible_positions
 
 Cách phát hiện lỗi loại này không cần sửa code: đếm `catalog_frame_id` distinct trong cache và so với số folder. Không khớp ⇒ đang cộng dồn scope, chưa cộng dồn catalog.
 
-**Bài học (generalise):** khi một pipeline duyệt nhiều "phiên bản" của cùng một dữ liệu và in tổng cuối, phải hỏi **"tổng này đếm cái gì, theo đơn vị nào?"**. Nếu 2 scope có cùng `content_hash`, chúng là cùng một đối tượng và mọi phép cộng phải deduplicate trước. Đây là biến thể của lỗi đã ghi ở `Docs/data-description.md` §4.
+**Bài học (generalise):** khi một pipeline duyệt nhiều "phiên bản" của cùng một dữ liệu và in tổng cuối, phải hỏi **"tổng này đếm cái gì, theo đơn vị nào?"**. Nếu 2 scope có cùng `content_hash`, chúng là cùng một đối tượng và mọi phép cộng phải deduplicate trước. Đây là biến thể của lỗi đã ghi ở `Docs/platform/data-description.md` §4.
 
 **Reusable in:** Mọi chỗ in "tổng X / tổng Y" cuối pipeline; mọi bảng tổng hợp nhiều partition có nội dung trùng nhau.
 
@@ -367,7 +367,7 @@ Một quyết định khác đáng ghi: chỉ in scope **hết hạn sớm nhấ
 
 ## 2026-10-23T17:31:00Z.1 | code-technique | score: 6
 
-**Where:** `Functions/operators.py` — `bucket_of()`; `Docs/all-operators.md`
+**Where:** `Functions/operators.py` — `bucket_of()`; `Docs/platform/all-operators.md`
 
 **Pattern:** Verify refactor bằng **byte-identical**, không bằng "trông giống": `cmp` file CSV trước và sau, cộng md5. Với bảng phân loại, byte-identical là bằng chứng mạnh hơn nhiều so với so sánh shape/dtype.
 
@@ -656,7 +656,7 @@ Giờ caller có thể:
 
 **Pattern:** để replay được `profile["config"]`, phải gọi **builder trực tiếp** (`MatrixUnary.ts_mean(x, d=...)`), không phải `get()`. `get()` có signature cứng `(name, x, y, *, distribution)` nên không forward `**kwargs` ⇒ `get(name, *args, **config)` raise TypeError. Ngược lại builder trực tiếp vẫn hỏng ở 5 chỗ vì tên key trong `config` không khớp tên tham số: `kth_element` (`ignore` không có tham số), `normalize` (`useStd` vs `use_std`), `scale` (`scale` vs `book_size`), `ts_backfill` (`lookback` vs `d`), `group_backfill` (`std` bị format thành string `"{std:.2f}"` nên replay crash với `ValueError: Unknown format code 'f'`). Ngoài ra 5 operator `group_*` có **MISMATCH** (không raise, nhưng ra expression khác): `config` không lưu 3 tham số `bucket_range` nên `min`/`max`/`step` của `bucket` được bốc lại.
 
-**Why:** `Docs/all-operators.md` §8.2 nói "bit-exact replay từ config (recommended)" — đo thực tế thì đường đó hỏng cho 41/68 builder. Đây là loại bug im lặng: expression vẫn chạy, chỉ hỏng lúc cần tái tạo.
+**Why:** `Docs/platform/all-operators.md` §8.2 nói "bit-exact replay từ config (recommended)" — đo thực tế thì đường đó hỏng cho 41/68 builder. Đây là loại bug im lặng: expression vẫn chạy, chỉ hỏng lúc cần tái tạo.
 
 **Reusable in:** bất kỳ chỗ nào `config` được dùng làm "replay key" — phải kiểm tra `inspect.signature(builder)` khớp key của `config` trước, hoặc lưu `config` theo đúng tên tham số của builder.
 
@@ -808,7 +808,7 @@ Giờ caller có thể:
 
 **Tags:** docs-expression-builder
 
-**Where:** Docs/expression-builder.md §4.1, §5.1
+**Where:** Docs/research/methodology/expression-builder.md §4.1, §5.1
 
 **Pattern:** đo lại một kết quả bất thường trước khi ghi nguyên nhân vào tài liệu
 
@@ -822,7 +822,7 @@ Giờ caller có thể:
 
 **Tags:** ace-lib-docs
 
-**Where:** ACE_API__Gold_/ace_lib.py (toàn bộ), Docs/Brain-Instruction-Code.md
+**Where:** Docs/ACE_API__Gold_/ace_lib.py (toàn bộ), Docs/platform/Brain-Instruction-Code.md
 
 **Pattern:** các quy ước API quan sát được từ reference code, gom thành một bảng
 
@@ -1074,7 +1074,7 @@ Giờ caller có thể:
 
 **Tags:** multi vs single simulation
 
-**Where:** ACE_API__Gold_/ace_lib.py — simulate_single_alpha, simulate_multi_alpha, simulation_progress, multisimulation_progress
+**Where:** Docs/ACE_API__Gold_/ace_lib.py — simulate_single_alpha, simulate_multi_alpha, simulation_progress, multisimulation_progress
 
 **Pattern:** phân biệt single và multi-simulation bằng HÌNH DẠNG BODY của POST /simulations và bằng CẤU TRÚC body progress.
 
@@ -1134,7 +1134,7 @@ Giờ caller có thể:
 
 **Pattern:** Doc reference code de hieu HAM, nhung lay shape cua API tu platform that chu khong copy tu reference.
 
-**Why:** `ACE_API__Gold_/ace_lib.py` het ham `set_alpha_properties` nhan tham so `regular_desc`, roi bien doi thanh `{"regular": {"description": ...}}` TRUOC khi PATCH. Copy nguyen `regular_desc` vao payload thi platform tra 400 `Unexpected property`. Shape that chi lay duoc tu request that.
+**Why:** `Docs/ACE_API__Gold_/ace_lib.py` het ham `set_alpha_properties` nhan tham so `regular_desc`, roi bien doi thanh `{"regular": {"description": ...}}` TRUOC khi PATCH. Copy nguyen `regular_desc` vao payload thi platform tra 400 `Unexpected property`. Shape that chi lay duoc tu request that.
 
 **Reusable in:** moi khi can biet request body cua platform, va moi khi reference code co lop bien doi ten tham so.
 
@@ -2675,11 +2675,11 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 
 ## 2026-11-18T01:42:00Z | code-technique | score: 4
 
-**Where:** `main.py` (nhánh `--install-service`), `README.md`, `Docs/notify.md`
+**Where:** `main.py` (nhánh `--install-service`), `README.md`, `Docs/system/notify.md`
 
 **Pattern:** Hướng dẫn dạng lệnh shell chỉ nên có **một nguồn sinh**; nơi khác chỉ dẫn tới nguồn đó.
 
-**Why:** `main.py --install-service` in ra 3 dòng lệnh tiếp theo, nhưng cùng 3 dòng đó lại bị chép lại trong `README.md` và `Docs/notify.md` — ba bản có thể trôi lệch nhau khi unit đổi. Giữ `print` trong `main.py` (nơi sinh ra unit) làm nguồn duy nhất; hai tài liệu chỉ còn lệnh cài và một câu "lệnh này in ra 3 dòng hướng dẫn".
+**Why:** `main.py --install-service` in ra 3 dòng lệnh tiếp theo, nhưng cùng 3 dòng đó lại bị chép lại trong `README.md` và `Docs/system/notify.md` — ba bản có thể trôi lệch nhau khi unit đổi. Giữ `print` trong `main.py` (nơi sinh ra unit) làm nguồn duy nhất; hai tài liệu chỉ còn lệnh cài và một câu "lệnh này in ra 3 dòng hướng dẫn".
 
 **Reusable in:** mọi lần một CLI tự in hướng dẫn tiếp theo (cài service, khởi tạo config, tạo token) — tài liệu không nên chép lại lệnh mà code đã in.
 
@@ -2947,7 +2947,7 @@ Two traps this creates:
 
 **Pattern:** The entropy stream is the second coordinate of the RNG: `np.random.default_rng([seed, stream])`. Two draws that share a stream and a seed replay the **same number**, even from different ranges. So a stream number is a globally unique identifier, not a local counter.
 
-**Why:** The module had three overlapping namespaces (`MatrixBinary` 1-9, `MatrixUnary` 1-35, `Group` 1-18, `ExpressionBuilder` 1-3) plus thirteen builder draws left on the sampler's default stream 0. Under `seed=None` every call draws fresh OS entropy, so nothing was wrong in production — the trap only opened the day somebody pinned a seed. `Docs/all-operators.md` had already recorded one instance of it as a known hazard.
+**Why:** The module had three overlapping namespaces (`MatrixBinary` 1-9, `MatrixUnary` 1-35, `Group` 1-18, `ExpressionBuilder` 1-3) plus thirteen builder draws left on the sampler's default stream 0. Under `seed=None` every call draws fresh OS entropy, so nothing was wrong in production — the trap only opened the day somebody pinned a seed. `Docs/platform/all-operators.md` had already recorded one instance of it as a known hazard.
 
 **Reusable in:** every module that draws from a seeded RNG. Two rules: (1) give each draw its own stream, globally unique; (2) never leave a draw on the default stream — name it, so a reviewer can see it. `tests/test_entropy_streams.py` enforces both by reading the `*_STREAM` constants off the classes and failing on a collision, and by parsing the source for a `Sampler.sample(...)` call that names no stream.
 
@@ -3282,7 +3282,7 @@ The decision procedure is the second half: a precedence *list* says which rule w
 
 ## 2026-11-25T00:41:12Z | code-technique | score: 6
 
-**Where:** `Docs/next-direction.md` — 5 khối `mermaid`
+**Where:** `Docs/research/concept/next-direction.md` — 5 khối `mermaid`
 
 **Pattern:** Validate diagram bằng `mermaid-cli` + Chromium của puppeteer, trước khi giao tài liệu cho người khác.
 
@@ -3450,7 +3450,7 @@ Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Fail
 
 **Where:** `Functions/submit/dispatcher.py`, `Functions/submit/brain_api.py`, `Functions/constants.py`, `Functions/notify/state.py`, `Functions/auth/session_guard.py`, `main.py`
 
-**Pattern:** Docstring audit — doi chieu **moi claim** trong docstring voi code hien tai, dung reference implementation (`ACE_API__Gold_/`) lam nguon API contract.
+**Pattern:** Docstring audit — doi chieu **moi claim** trong docstring voi code hien tai, dung reference implementation (`Docs/ACE_API__Gold_/`) lam nguon API contract.
 
 **Why:** Docstring la **gia thuyet** ve code, khong phai bang chung. `dispatcher.py` va `brain_api.py` van mo ta `submitable.csv` / `failed_submit.csv` / `/check` / `check_submission()` — nhung endpoint do da bi go trong code. Docstring sai la doc nho tim nguoi doc tin tuong do la "co tinh" — mot gi doc sai hon mot dong comment sai.
 
@@ -3702,7 +3702,7 @@ Bất biến đã kiểm bằng dữ liệu thật: 7 builtin grouping field **k
 **Why:** Đo trên 704 alpha: `LOW_SHARPE.limit` = 1.58 / 2.69 / 2.07 / 3.49 theo (region, delay) — **khớp đúng** bảng ngưỡng mà dự án đã hard-code trong `const.MODE_SHARPE_THRESHOLDS_BY_REGION` (đọc từ `limit` này, xem `Docs/platform/ace-simulation.md` §10). `LOW_FITNESS.limit` = 1.0 (delay 1) / 1.5 (delay 0). `HIGH_TURNOVER.limit` = 0.7, nhưng **0.4 ở IND** (cap region). `LOW_TURNOVER.limit` = 0.01 và platform so **inclusive** (FAIL khi value = 0.0; PASS nhỏ nhất quan sát = 0.0105). Nghĩa là: mọi ngưỡng route Regular đều **đọc được từ payload**, không cần hard-code lần nữa — và đọc từ đó thì tự điều chỉnh theo delay/region thay vì phải bảo trì bảng song song.
 
 Ba điểm phải biết trước khi dùng:
-- **`limit` không phải lúc nào cũng có.** `ERROR` chỉ mang `name`/`result`/`limit` (không `value`); `LOW_SUB_UNIVERSE_SHARPE` khi `ERROR` không có cả `limit`. `PROD_CORRELATION` và `SELF_CORRELATION` **luôn PENDING** và **không có `value`** ở 704/704 alpha ⇒ correlation chỉ lấy được qua endpoint riêng `GET /alphas/{id}/correlations/prod` và `/correlations/self` (reference `ACE_API__Gold_/ace_lib.py:530,603`).
+- **`limit` không phải lúc nào cũng có.** `ERROR` chỉ mang `name`/`result`/`limit` (không `value`); `LOW_SUB_UNIVERSE_SHARPE` khi `ERROR` không có cả `limit`. `PROD_CORRELATION` và `SELF_CORRELATION` **luôn PENDING** và **không có `value`** ở 704/704 alpha ⇒ correlation chỉ lấy được qua endpoint riêng `GET /alphas/{id}/correlations/prod` và `/correlations/self` (reference `Docs/ACE_API__Gold_/ace_lib.py:530,603`).
 - **`result` không phải boolean.** `WARNING` không phải `PASS` (1 alpha có `LOW_SHARPE=WARNING` với value 1.46 < limit 1.58; 1 alpha có `LOW_FITNESS=WARNING` với value 0.41 < limit 1.0). `ERROR` = platform **không đo được**, không phải alpha sai. `PENDING` = check cần bước khác (correlation, submission check).
 - **Platform so fitness CÓ DẤU.** `LOW_FITNESS` FAIL khi `fitness ≤ limit`, tức fitness âm luôn FAIL. Archive: 296/704 alpha có `fitness < 0`, và **0** alpha có `fitness` và `sharpe` trái dấu nhau ⇒ `abs(fitness)` tương đương "cùng dấu với sharpe".
 
@@ -3811,11 +3811,11 @@ Ba điểm phải biết trước khi dùng:
 
 **Where:** audit session 2026-11-29 (MCP `analyzer` + `python-checkup`)
 
-**Pattern:** Chạy `python_checkup_diagnose` ở cấp thư mục gốc để lấy điểm tổng thể, **rồi chạy lại ở cấp package** (`Functions/`) và tách riêng `security` scan cho `ACE_API__Gold_/` + `Reference-System/` + `.probe/` + `LLM_example/`.
+**Pattern:** Chạy `python_checkup_diagnose` ở cấp thư mục gốc để lấy điểm tổng thể, **rồi chạy lại ở cấp package** (`Functions/`) và tách riêng `security` scan cho `Docs/ACE_API__Gold_/` + `Reference-System/` + `.probe/` + `Docs/LLM_example/`.
 
 **Why:** `diagnose` quét theo cây thư mục, không có khái niệm "source của dự án" — repo này chứa reference code theo Rule 16, nên điểm gốc (55/100) pha trộn 168 issue của reference với 9 issue thật. Chạy scoped lại biến "1.611 vấn đề quality" thành con số có thể hành động. Tương tự, `python_checkup_security` trong thực tế chỉ chạy Ruff với rule set `S*`/`SIM*` — **không phải Bandit/CWE**; gọi nó là "security scan" mà không đọc `ruleId` sẽ ra báo cáo sai.
 
-**Reusable in:** mọi lần audit repo có `ACE_API__Gold_/`, `Reference-System/`, `.probe/` — luôn tách phần reference trước khi chấm điểm hoặc xếp severity.
+**Reusable in:** mọi lần audit repo có `Docs/ACE_API__Gold_/`, `Reference-System/`, `.probe/` — luôn tách phần reference trước khi chấm điểm hoặc xếp severity.
 
 **Sentiment:** 6 — kỹ thuật tổ chức cuộc audit, dùng lại được cho mọi repo có reference tree.
 ## 2026-11-28T17:36:00Z | code-technique | score: 7
@@ -4194,3 +4194,21 @@ Ba mảnh ghép:
 **Reusable in:** bất kỳ chỗ nào client phải suy ra giới hạn của server từ tín hiệu từ chối — rate limit, connection pool, số worker, quota.
 
 **Sentiment:** 8 - reviewer sẽ hỏi "tại sao không đếm số slot client đang giữ?"; câu trả lời nằm ở tính không-xác-định của thứ tự trả lời, và đó là điều khó thấy trong diff.
+
+## 2026-12-06T15:44:25Z | code-technique | score: 7
+
+**Where:** `Docs/README.md` (toàn bộ), `Diary/*.md`, `.cursor/rules/09-docs-reference-git.mdc` §1
+
+**Pattern:** **Đổi chỗ một thư mục ⇒ phải truy vết đường dẫn ở ba nơi, không chỉ file bên trong nó.** Khi `ACE_API__Gold_/` chuyển từ gốc repo vào `Docs/`, có ba loại tham chiếu chết theo, và mỗi loại cần cách sửa khác nhau:
+
+1. **Link tương đối trong markdown** (`](../research/...)`) — tự đúng lại khi file đứng yên ở thư mục con; chỉ hỏng nếu file bị dời sang nhánh khác. Kiểm bằng cách resolve từng link trong `Docs/`.
+2. **Đường dẫn tuyệt đối ghi trong prose** (`` `Docs/ace-simulation.md` ``) — phải sửa tay, và sửa bằng `sed` trần sẽ **ăn mất tiền tố đã sửa**: `Docs/Docs/ace-simulation.md`. Dùng lookbehind `(?<!Docs/)\bACE_API__Gold_/` để chỉ thay lần chưa có tiền tố.
+3. **Đường dẫn nằm trong rule file** — Rule 09 §1 là *danh sách path* của reference folder, nên nó phải theo khi folder đổi chỗ; nếu không, exclusion khỏi analysis tooling sẽ trỏ vào thư mục không tồn tại và im lặng bỏ sót.
+
+**Why:** Rule 10 §6 yêu cầu "mọi relative link còn sống" nhưng chỉ nói về *link*. Path ghi trong prose, path trong rule, và path trong docstring là ba thứ khác, và cả ba đều chỉ chết khi folder đổi chỗ. Một lần `git mv` để lại 283 tham chiếu chết trong Diary — Diary là log append-only nên sửa path trong đó là chấp nhận được (nó là *record* của việc đọc file, không phải bản ghi lịch sử file nào tồn tại).
+
+**Reusable in:** Mọi lần di chuyển thư mục trong repo. Quy trình: (1) `git mv` để git ghi nhận rename; (2) `git add -A` tạm rồi `git status --short` để **xem git nhận dạng rename** — `R old -> new` với 0 dòng diff nghĩa là nội dung không đổi; (3) quét path cũ bằng `grep -rn` trên toàn repo, kể cả `.cursor/rules/` và `Diary/`; (4) verify bằng script resolve từng link và từng path.
+
+**Sentiment:** 7 - reviewer sẽ hỏi "sau khi move thì đường dẫn nào còn hỏng?" và câu trả lời cần là một quy trình kiểm tra, không phải một danh sách link đã sửa tay.
+
+**Tags:** docs-structure, path-refactor, reference-folders, git-rename

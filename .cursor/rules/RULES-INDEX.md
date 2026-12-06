@@ -120,7 +120,7 @@ If the question is still open after that, the agent **names the conflict and ask
 | 14 ↔ 10 | 10 §6 requires every relative link in `Docs/` to be alive | Checking a link is a check of *document structure*, not a use of past content. Still allowed. |
 | 02 ↔ 08 | Is diary writing opt-in or mandatory? | Diary is a **research record**, not scope expansion. 08 defines its own trigger: session end + entries scoring ≥6. Only an explicit "don't write the diary" stops it. |
 | 01 ↔ 10 | Vietnamese prose vs English docstrings | **Resolved in 01**: prose outside code is Vietnamese; code — identifiers, comments, docstrings — is English. |
-| 05 ↔ 09 | Which folders are excluded from analysis | **One list, in 09 §1**: `ACE_API__Gold_/`. 05 §1 treats that folder as the platform's API contract, not this project's stale history. |
+| 05 ↔ 09 | Which folders are excluded from analysis | **One list, in 09 §1**: `Docs/ACE_API__Gold_/`. 05 §1 treats that folder as the platform's API contract, not this project's stale history. |
 | 04 ↔ 07 | Custom `raise` vs "no raise" | 04 wins: `raise ValueError` for shape/dtype mismatches is required, not forbidden. |
 | 06 ↔ 05 | Memories are context, not truth | 05 wins: verify a stored memory against the current implementation before relying on it. |
 | 03 ↔ 10 | Who owns the docstring? | 03 §1c owns the **edit** (update the docstring in the same edit as the code); 10 §5 owns the **rule** (a docstring must match the running code, and after an API-contract change the affected docstrings are re-scanned). Same requirement, two angles. |

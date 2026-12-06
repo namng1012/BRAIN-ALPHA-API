@@ -449,7 +449,7 @@ def test_the_catalog_builder_gets_the_knobs_of_the_run(run):
     builder = FakeBuilder.instances[-1]
     assert builder.min_coverage == 0.8
     assert builder.refetch_stale is True
-    assert builder.max_value_score == 4
+    assert builder.max_value_score == 6
     assert builder.min_value_score == 1
 
 

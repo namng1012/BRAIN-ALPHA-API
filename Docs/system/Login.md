@@ -251,5 +251,5 @@ print(login.check_login(s), 'seconds left')
 
 ## 9. Ghi chú lịch sử
 
-- `Functions/auth/login.py` là bản rút gọn từ `ACE_API__Gold_/ace_lib.py`: thay logic `input()` bằng poll + timeout, bổ sung cơ chế lưu link persona ra file cho môi trường SSH, và gom toàn bộ vào class `BrainLogin`.
+- `Functions/auth/login.py` là bản rút gọn từ `Docs/ACE_API__Gold_/ace_lib.py`: thay logic `input()` bằng poll + timeout, bổ sung cơ chế lưu link persona ra file cho môi trường SSH, và gom toàn bộ vào class `BrainLogin`.
 - `main.py` là entry point: knob của một run + `main()` + `_run_the_pipeline()` + `RunTrigger`/`serve()` (server trigger). Xem [notify.md](notify.md) §7.

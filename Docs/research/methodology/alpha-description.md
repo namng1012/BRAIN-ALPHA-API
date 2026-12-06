@@ -98,7 +98,7 @@ Lý do: cả hai model nằm trên **một** GPU (RTX 3060 12 GB), nên chạy �
 
 ## 9. Khi nối với platform
 
-Payload `set_alpha_properties` trong `ACE_API__Gold_/ace_lib.py` dùng `regular_desc`. Description ở đây đã đúng shape: ba dòng, không có markdown, ASCII.
+Payload `set_alpha_properties` trong `Docs/ACE_API__Gold_/ace_lib.py` dùng `regular_desc`. Description ở đây đã đúng shape: ba dòng, không có markdown, ASCII.
 
 ```python
 ace.set_alpha_properties(s, alpha_id, regular_desc=profile["description"])

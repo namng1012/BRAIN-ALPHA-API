@@ -87,7 +87,12 @@ results/                # CSV kết quả + trace, chia theo ngày (gitignored)
 │   └── 2026-11-15/       # folder của một ngày (UTC+7): 5 CSV outcome, alphas/,
 │                          # measured_trace.log, measured_alphas.jsonl, session_*.csv
 .brain/                 # session cookie, link persona, log login, run.lock (gitignored)
-Docs/                   # tài liệu kỹ thuật
+Docs/                   # tài liệu kỹ thuật + mọi tài liệu tham khảo
+│   ├── platform/        # sự thật về BRAIN (API contract, operator, catalog)
+│   ├── system/          # cách hệ thống đang chạy
+│   ├── research/        # methodology / results / concept
+│   ├── ACE_API__Gold_/  # reference code read-only của WorldQuant
+│   └── LLM_example/     # script mẫu đọc FASTEXPR
 Diary/                  # nhật ký nghiên cứu (append-only)
 ```
 
@@ -183,5 +188,5 @@ NOTIFY_EMAIL=...
 ## Quy ước
 
 - `uv` là package manager duy nhất. `uv.lock` là nguồn sự thật.
-- `ACE_API__Gold_/` là **reference code** của WorldQuant, chỉ đọc — không sửa.
+- `Docs/ACE_API__Gold_/` là **reference code** của WorldQuant, chỉ đọc — không sửa.
 - Mọi thay đổi hành vi đều ghi vào `Diary/` (3 file: `conversation-log.md`, `code-technique.md`, `methodology.md`).

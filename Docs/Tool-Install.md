@@ -2,9 +2,9 @@
 
 **Môi trường:** Ubuntu/Linux, Cursor, Python, Astral UV.  
 **Mục tiêu:** Phân tích toàn bộ dự án Python, tìm lỗi tiềm tàng, kiểm tra logic, bảo mật, chất lượng kiểm thử và thiết lập bộ nhớ Knowledge Graph riêng cho từng dự án; bổ sung nghiên cứu Computer Science, AI, toán học và Agent Skills.  
-**Cập nhật:** 29/11/2026.
+**Cập nhật:** 06/12/2026.
 
-> Fast-anything là công cụ tối ưu hiệu năng, không thuộc quy trình điều tra lỗi bên dưới. Hướng dẫn cài đặt của nó được giữ ở phụ lục để tham khảo. Không cần tạo các project demo hoặc thư mục thử nghiệm trong quá trình cài đặt.
+> Fast-anything và Shrink-anything là công cụ tối ưu hiệu năng và rút gọn codebase, không thuộc quy trình điều tra lỗi bên dưới. Hướng dẫn cài đặt của chúng được giữ ở phụ lục (Fast-anything) và Bước 18 (Shrink-anything) để tham khảo. Không cần tạo các project demo hoặc thư mục thử nghiệm trong quá trình cài đặt.
 
 ## Bước 1. Hiểu cách tổ chức công cụ
 
@@ -23,6 +23,8 @@
 | BugHunt | Điều phối các phương pháp tìm lỗi | UV project |
 | deptry | Kiểm tra dependencies | UV project (tùy chọn) |
 | Fast-anything | Tối ưu hiệu năng | Global MCP (ngoài phạm vi audit) |
+| Shrink-anything | Rút gọn codebase, kiểm chứng bằng test | Global MCP (ngoài phạm vi audit) |
+| Google Stitch | Thiết kế UI bằng AI | Global Remote MCP |
 | alphaXiv | Tìm và đọc paper AI | Global Remote MCP |
 | Scholar MCP | Literature review, citation graph | Global MCP |
 | ArxSource | Paper-to-code, PDF, semantic search | Global MCP |
@@ -342,7 +344,7 @@ Perform a comprehensive bug investigation of the entire main Python project.
 
 Use actual MCP calls from Analyzer, Python-checkup and Semgrep. If MemoryGraph is available, retrieve relevant project memories in read-only mode; do not write to the memory database during this audit. Use Origin only for read-only repository investigation if available. Combine with BugHunt, CrossHair, Hypothesis, Pytest, Pytest-cov, Mutmut and deptry (if installed).
 
-Do NOT use Fast-anything. Completely exclude Reference-System/ and all its descendants from every scan, file read, index, test, coverage calculation and temporary copy. Exclude virtual environments, caches and generated artifacts from source analysis.
+Do NOT use Fast-anything or Shrink-anything. Completely exclude Reference-System/ and all its descendants from every scan, file read, index, test, coverage calculation and temporary copy. Exclude virtual environments, caches and generated artifacts from source analysis.
 
 The original project must remain unchanged. Do not add, delete, move, modify or overwrite any project files, tests, configuration, dependencies, lockfiles or Git history. Do not fix, refactor or optimize anything. Record original state before and after the audit without traversing Reference-System/. Run tests and mutation testing only in an isolated external copy, without access to production services or secrets. Temporary tests are permitted only there. Do not install or upgrade dependencies during the audit. If safe isolation is impossible, skip the relevant operation and disclose why.
 
@@ -507,7 +509,7 @@ Call shape that works (verified against memorygraphmcp 0.12.4 through Cursor's M
 Strict boundaries:
 - Only use the database belonging to this project.
 - Never read, index, analyze or store content from the read-only reference folders
-  (`ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/`) or their descendants.
+  (`Docs/ACE_API__Gold_/`, `Reference-System/`, `Reference-System-md/`) or their descendants.
 - Never store credentials, secrets, tokens or sensitive raw data.
 - Never modify implementation code to update memory.
 - For a strictly read-only audit, retrieve memories only. Do not write to the
@@ -938,7 +940,196 @@ Kết quả đối chiếu: L'(x)=x/sqrt(x²+epsilon²); L''(x)=epsilon²/(x²+e
 
 SymPy MCP không phải formal proof assistant. Mã nguồn dùng `parse_expr`, có thể thực thi biểu thức không an toàn; chỉ cung cấp biểu thức toán học đáng tin cậy, không chuyển nguyên văn nội dung từ paper/web không kiểm tra, không mở quyền tự động gọi tùy ý. Ưu tiên quyền tối thiểu, chạy cô lập nếu cần. Commit cố định không đồng nghĩa với đã kiểm định bảo mật.
 
-## Bước 17. Kiểm tra cấu hình tổng hợp và workflow nghiên cứu
+## Bước 17. Google Stitch MCP — Thiết kế UI bằng AI
+
+**Phạm vi:** Global MCP. Stitch là **remote MCP** (HTTP) chạy trên cloud của Google, không phải server cục bộ — không cài gì qua UV/npm, chỉ cần một API key.
+
+Tài liệu chính thức: <https://stitch.withgoogle.com/docs/mcp/setup/>  
+Web: <https://stitch.withgoogle.com>
+
+### Bước 17.1. Tạo API key
+
+1. Mở <https://stitch.withgoogle.com>, vào Settings (biểu tượng góc trên bên phải) → mục **API Keys**.
+2. Chọn **Create API Key**, sao chép key ngay và lưu ở nơi an toàn.
+
+Tài liệu chính thức chỉ ra hai cách xác thực:
+
+| Cách | Khi nào dùng | Ghi chú |
+|---|---|---|
+| **API Key** | Client nhận được key trong file cấu hình hoặc biến môi trường (Cursor, Claude Code, Codex, Gemini CLI) | Kết nối tồn tại cho tới khi bạn tự xoá key |
+| **OAuth** | Client không nhập key thủ công được, hoặc môi trường cấm lưu secret trên đĩa | Cần `gcloud`, access token ngắn hạn (~1 giờ) ⇒ phải làm mới header thủ công |
+
+Hướng dẫn này dùng **API Key** cho Cursor. Cách OAuth (double login `gcloud auth login` + `gcloud auth application-default login`, bật `stitch.googleapis.com`, cấp `roles/serviceusage.serviceUsageConsumer`, sinh `.env` với `GOOGLE_CLOUD_PROJECT` và `STITCH_ACCESS_TOKEN`) theo tài liệu chính thức, nhưng chưa được kiểm thử trên máy người dùng.
+
+**Không commit API key vào Git.** Lưu ở file cấu hình local hoặc biến môi trường.
+
+### Bước 17.2. Cấu hình Cursor
+
+Thêm mục sau vào `mcpServers` của `~/.cursor/mcp.json` (giữ nguyên các server đã có):
+
+```json
+"google-stitch": {
+  "url": "https://stitch.googleapis.com/mcp",
+  "headers": {
+    "X-Goog-Api-Key": "YOUR_STITCH_API_KEY"
+  }
+}
+```
+
+Tài liệu chính thức cũng hỗ trợ biến môi trường, tránh lộ secret khi cấu hình nằm trong project:
+
+```json
+"google-stitch": {
+  "url": "https://stitch.googleapis.com/mcp",
+  "headers": {
+    "X-Goog-Api-Key": "${env:STITCH_API_KEY}"
+  }
+}
+```
+
+Kiểm tra JSON, Reload Window, rồi vào Settings → Tools & MCP và bật server. Nếu server không kết nối, kiểm tra key còn hiệu lực và header có đúng tên `X-Goog-Api-Key`.
+
+### Bước 17.3. Khả năng (tools)
+
+Bản tool đang dùng trên máy người dùng có 19 tool (18 tool chức năng + `mcp_auth` của server). Nhóm theo mục đích:
+
+| Nhóm | Tools | Việc |
+|---|---|---|
+| Quản lý project | `create_project`, `get_project`, `list_projects`, `update_project`, `delete_project` | Tạo/và duyệt các project thiết kế |
+| Quản lý screen | `list_screens`, `get_screen`, `update_screen` | Đọc và sửa một screen |
+| Sinh thiết kế bằng AI | `generate_screen_from_text`, `edit_screens`, `generate_variants` | Sinh screen từ prompt, sửa screen, sinh biến thể |
+| Design system | `create_design_system`, `update_design_system`, `list_design_systems`, `apply_design_system` | Token màu/typography/shape, áp vào screen |
+| Design từ tài liệu | `create_design_system_from_design_md`, `upload_design_md` | Sinh design system từ file `design.md` |
+| Tài nguyên | `download_file` | Tải ảnh chụp màn hình hoặc asset của screen |
+
+Một số tham số cần biết:
+
+- `generate_screen_from_text` cần `projectId` + `prompt`; `deviceType` chọn trong `MOBILE`, `DESKTOP`, `TABLET`, `AGNOSTIC`; `modelId` chọn trong `GEMINI_3_8_FLASH`, `GEMINI_3_5_FLASH_LITE`. Bỏ trống `designSystem` ở screen đầu tiên ⇒ Stitch tự sinh design system hợp với prompt.
+- `generate_variants` nhận `selectedScreenIds` và `variantOptions` (số biến thể, mức sáng tạo, các khía cạnh).
+- `apply_design_system` nhận `selectedScreenInstances` lấy từ `get_project` — đây là **screen instance id**, không phải screen id.
+- `update_screen` ghi ngược HTML/screenshot vào screen: `htmlCodeBase64`, `screenshotBase64`, `updateMask`.
+
+### Bước 17.4. Kiểm thử
+
+```text
+Use actual Google Stitch MCP calls. List my Stitch projects, then create one titled "Tool-Install Check", generate one DESKTOP screen from the prompt "a simple sign-in form with email and password fields", and report the returned project id, screen id and design system id. Do not modify any local project files.
+```
+
+### Bước 17.5. Hướng dẫn sử dụng và giới hạn
+
+- Stitch là dịch vụ **thiết kế**, không phải trình biên tập code: output là thiết kế và HTML/CSS để đưa vào project sau đó.
+- Mọi thao tác ghi (tạo project, sinh screen, áp design system, xoá project) đều đổi trạng thái trên cloud ⇒ cần được cho phép trước, và `delete_project` là không thể hoàn tác từ phía client.
+- Prompt mô tả càng cụ thể (mục đích, người dùng, dữ liệu hiển thị, số màn hình) cho kết quả ổn định hơn.
+- `update_screen` ghi đè nội dung screen — đọc `get_screen` trước khi ghi nếu cần giữ bản cũ.
+- API key là secret của Google Cloud project; không đưa vào code client-side, không commit, và xoá ngay khi không dùng nữa.
+- Stitch dùng dịch vụ của Google ⇒ dữ liệu nội bộ của project không nên gửi vào prompt sinh thiết kế nếu chưa được phép.
+
+## Bước 18. shrink-anything MCP — Rút gọn codebase và chứng minh không hỏng
+
+**Phạm vi:** Global MCP. Server stdio cục bộ, cài bằng npm, không cần API key.
+
+Repository: <https://github.com/EL4CTEO/shrink-anything>  
+npm: <https://www.npmjs.com/package/@el4cteo/shrink-anything>
+
+shrink-anything tìm **code chết, file chết, dependency không dùng, asset thừa và code trùng lặp**, xoá những gì chắc chắn chết, rồi chạy **test của chính bạn** sau mỗi lần xoá: cái nào vượt qua thì giữ, cái nào làm hỏng thì trả lại. Mọi thay đổi hoàn tác được byte-for-byte.
+
+### Bước 18.1. Cài đặt
+
+Kiểm tra Node.js và npm:
+
+```bash
+node --version
+npm --version
+```
+
+Cài toàn cục:
+
+```bash
+npm install -g @el4cteo/shrink-anything
+shrink-anything --version
+command -v shrink-anything
+```
+
+Cài từ Rust nếu không dùng npm: `cargo install shrink-anything`. Bản npm và bản crates cùng dự án, cùng tên lệnh.
+
+Nếu đã cài, bỏ qua bước này.
+
+### Bước 18.2. Cấu hình Cursor
+
+Thêm mục sau vào `mcpServers` của `~/.cursor/mcp.json`:
+
+```json
+"shrink-anything": {
+  "command": "shrink-anything",
+  "args": ["mcp"]
+}
+```
+
+Hoặc không cài global, dùng `npx` (theo hướng dẫn chính thức của npm package):
+
+```json
+"shrink-anything": {
+  "command": "npx",
+  "args": ["-y", "@el4cteo/shrink-anything", "mcp"]
+}
+```
+
+Cách `npx` không cần bước cài global nhưng tải package mỗi lần khởi động server; nên ghim phiên bản (`@el4cteo/shrink-anything@0.1.3`) nếu cần tái lập đúng. Kiểm tra JSON và Reload Window.
+
+### Bước 18.3. Khả năng (tools)
+
+Server có 8 tool stdio:
+
+| Tool | Việc | Tham số chính |
+|---|---|---|
+| `shrink_scan` | Liệt kê cái có thể xoá, **không** thay đổi gì | `path`, `library` |
+| `shrink_cut` | Xoá candidate an toàn rồi chạy check; cái vỡ thì trả lại | `check` (mảng lệnh), `aggressive`, `only`, `max_runs` |
+| `shrink_task` | Phần cần phán đoán: code trùng để gộp, candidate rủi ro để xem lại | `path`, `library` |
+| `shrink_verify` | Chạy check hiện tại; fail nếu check exit khác 0 hoặc chạy **ít test hơn** lần đầu | `check`, `path` |
+| `shrink_undo` | Hoàn tác lần cắt gần nhất (`all` cho mọi lần, `force` để bỏ qua kiểm tra file đã đổi) | `all`, `force` |
+| `shrink_report` | Báo cáo trước/sau dạng markdown + `.shrink/report.md` + `.shrink/report.svg` | `path`, `library` |
+| `shrink_weigh` | Cân trọng lượng build: byte theo loại file, file nặng nhất, file bị lưu hai lần | `paths` (ví dụ `["dist"]`) |
+| `shrink_status` | Lệnh check hiện tại, số đo trước lần cắt đầu, và lịch sử mọi lần chạy | `path` |
+
+Mặc định `library` được đoán theo từng ngôn ngữ: library giữ tên public, app thì không. Ghi đè bằng `library: true|false`.
+
+### Bước 18.4. Kiểm thử
+
+Chỉ đọc trước, không cắt gì:
+
+```text
+Use the shrink-anything MCP. Call shrink_scan on this project with no changes, then shrink_status, and report the dead code, dead files, unused dependencies and duplicated code it found, with the counts. Do not run shrink_cut.
+```
+
+### Bước 18.5. Vòng lặp cắt và kiểm chứng
+
+Đây là cách dùng đầy đủ, mỗi bước một tool:
+
+1. `shrink_scan` — xem cái gì có thể xoá.
+2. `shrink_cut` với `check` là lệnh chứng minh project chạy được (ví dụ `["uv", "run", "--locked", "--no-sync", "pytest"]`) — xoá rồi kiểm chứng.
+3. `shrink_task` — phần cần phán đoán (code trùng, candidate rủi ro): Agent tự sửa, rồi gọi `shrink_verify`.
+4. `shrink_verify` — chạy check lần nữa.
+5. `shrink_report` — xuất báo cáo trước/sau.
+6. `shrink_undo` — hoàn tác nếu cần.
+
+Một lệnh CLI duy nhất cho phần cơ bản:
+
+```bash
+shrink-anything go --agent claude -- uv run --locked --no-sync pytest
+```
+
+### Bước 18.6. Hướng dẫn sử dụng và giới hạn
+
+- **Cut chỉ đáng tin khi có check.** Không có test ⇒ `scan` cho danh sách, không phải cut để tin. Một check vốn đã fail bị từ chối ngay.
+- **Không bao giờ sửa test để cho check pass.** Đó là mất kiểm chứng, không phải rút gọn.
+- **Chạy trong bản sao cô lập** khi project có thao tác phá hủy, `.git` cần giữ nguyên, hoặc có thư mục tham khảo phải loại trừ (xem Bước 9). `undo` khôi phục byte-for-byte nhưng chỉ trong phạm vi các lần cắt của shrink-anything.
+- Công cụ đếm **tên** được nhắc tới, không dựng call graph ⇒ có thể **bỏ sót** code chết, nhưng không tạo ra code chết giả. Public method, export của library, class do framework đăng ký và file theo convention được xếp vào "cần phán đoán", chỉ xoá khi bật `aggressive`.
+- **Test không bao giờ bị đụng tới.**
+- Nhiều ngôn ngữ được hỗ trợ (Python, JS/TS, Rust, Go, Java, Kotlin, C#, C, C++, PHP, Ruby, Swift, Dart, Lua, Elixir, Shell); file text khác (HTML, Vue, Svelte, YAML, SQL, template) chỉ được đọc để tìm tên.
+- `shrink_weigh` cần thư mục build; project không có build output thì bỏ qua bước này.
+- `shrink-anything` là công cụ **rút gọn**, khác `fast-anything` (tối ưu hiệu năng). Cả hai đều nằm ngoài quy trình audit chỉ đọc của Bước 9–10.
+
+## Bước 19. Kiểm tra cấu hình tổng hợp và workflow nghiên cứu
 
 Không ghi đè file global bằng các đoạn JSON riêng lẻ. Mọi server phải là các mục ngang hàng bên trong `mcpServers`. Sau khi thêm từng công cụ:
 
@@ -947,9 +1138,9 @@ python3 -m json.tool ~/.cursor/mcp.json
 python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
 ```
 
-Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy. Origin do Cursor cung cấp nếu có. MemoryGraph chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. Skills và thư viện UV không xuất hiện như MCP server.
+Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything. Origin do Cursor cung cấp nếu có. MemoryGraph chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. Skills và thư viện UV không xuất hiện như MCP server.
 
-### Bước 17.1. Prompt nghiên cứu tổng hợp
+### Bước 19.1. Prompt nghiên cứu tổng hợp
 
 ```text
 Act as a senior Computer Science and AI research scientist. Use relevant installed Scientific Agent Skills, alphaXiv, Scholar MCP, ArxSource and SymPy MCP.
@@ -959,7 +1150,7 @@ Act as a senior Computer Science and AI research scientist. Use relevant install
 4. Verify mathematical derivations with SymPy where appropriate.
 5. Propose falsifiable hypotheses, experimental controls, ablations and statistical evaluation.
 6. Separate verified evidence, inference and unverified hypotheses. Report missing full text and failed tool calls.
-Do not modify source code, tests, settings, dependencies, Git history or memory databases. Exclude Reference-System/ entirely. Do not use Fast-anything. Do not upload private project data. Present findings in Vietnamese directly in chat.
+Do not modify source code, tests, settings, dependencies, Git history or memory databases. Exclude Reference-System/ entirely. Do not use Fast-anything or Shrink-anything. Do not upload private project data. Present findings in Vietnamese directly in chat.
 ```
 
 Trong audit chỉ đọc, các quy định cách ly và bảo vệ project ở Bước 9–11 vẫn được ưu tiên. Không tự lưu paper hoặc ghi memory trong project nếu chưa được phép. Remote research tools chỉ nhận câu truy vấn học thuật đã loại bỏ thông tin nội bộ. Việc cài các công cụ không bảo đảm Agent tự động dùng đúng: kiểm tra tool calls thực tế và bật phê duyệt khi cần.
@@ -1026,6 +1217,10 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 - BugHunt: <https://github.com/carterlasalle/bughunt>
 - deptry: <https://deptry.com/>
 - Fast-anything: <https://github.com/EL4CTEO/fast-anything>
+- Shrink-anything: <https://github.com/EL4CTEO/shrink-anything>
+- Shrink-anything (npm): <https://www.npmjs.com/package/@el4cteo/shrink-anything>
+- Google Stitch MCP: <https://stitch.withgoogle.com/docs/mcp/setup/>
+- Google Stitch Skills (tham khảo cấu hình MCP): <https://github.com/google-labs-code/stitch-skills>
 
 - alphaXiv MCP: <https://www.alphaxiv.org/docs/mcp>
 - Scholar MCP: <https://github.com/Liyux3/scholar-mcp>
@@ -1035,3 +1230,5 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 - SymPy MCP (commit cố định): <https://github.com/sdiehl/sympy-mcp/tree/59ac6f9ae03e6b2eaa31676f45239ed8a5ad3975>
 
 **Giới hạn xác minh:** Cấu hình MCP và cách xử lý lỗi được tổng hợp từ quá trình cài đặt đã trao đổi và tài liệu công khai. Các lệnh chưa được chạy lại trên một máy Ubuntu sạch trong phiên tạo tài liệu này. Phiên bản công cụ có thể thay đổi cú pháp; ưu tiên `--help` của phiên bản thực tế và kiểm tra từng công cụ trước khi tiếp tục.
+
+Bước 17 (Google Stitch) và Bước 18 (Shrink-anything) được đối chiếu với tài liệu chính thức và với server đang chạy trên máy người dùng ngày 06/12/2026: Google Stitch 18 tool chức năng trên remote `https://stitch.googleapis.com/mcp`, shrink-anything 0.1.3 với 8 tool stdio qua `shrink-anything mcp`. Cả hai server đã có trong `~/.cursor/mcp.json`. Cách xác thực OAuth của Stitch **chưa** được kiểm thử; hướng dẫn dùng API key đã được dùng thực tế.

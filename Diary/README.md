@@ -22,7 +22,7 @@ Current tags:
 | `multi vs single simulation` | Cơ chế Multi-Simulation và Single-Simulation của BRAIN API |
 | `alpha description template` | Description ba dòng BRAIN yêu cầu khi submit alpha |
 | `scope structure` | Cấu trúc `config/scopes.yaml` và cách draw scope |
-| `ace-lib-docs` | Đọc hiểu `ACE_API__Gold_/` |
+| `ace-lib-docs` | Đọc hiểu `Docs/ACE_API__Gold_/` |
 | `expression-profile` | Cấu trúc `profile` của một expression |
 | `scale-fix` | Rank-wrap operand của operator nhạy scale |
 | `scope-as-filter` | Dùng scope làm bộ lọc field |
@@ -61,6 +61,10 @@ Current tags:
 | `exploit-mode` | Mode khai thác bảng trọng số: chỉ đọc, không cập nhật |
 | `direct-execution` | Rule 15 — nghe lệnh, không phân tích khi không được yêu cầu |
 | `auto-commit` | Quyền commit tự động của agent — **đã bị gỡ** (Rule 15 §2, 2026-12-06) |
+| `docs-structure` | Bố cục cây `Docs/` và nguyên tắc phân loại tài liệu |
+| `docs-index` | `Docs/README.md` là index bắt buộc của toàn cây |
+| `reference-folders` | Folder code tham khảo chỉ đọc và cách loại khỏi analysis tooling |
+| `path-refactor` | Truy vết và sửa đường dẫn khi di chuyển file/thư mục |
 | `concurrency-limit` | Trần concurrency của platform học từ 429 |
 | `429-throttling` | Xử lý 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED |
 | `wave-estimator` | Ước lượng trần từ nhóm POST đang bay (wave) |

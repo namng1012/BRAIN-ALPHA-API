@@ -20,7 +20,7 @@ alwaysApply: true
 
 **The one-line test:** *does the current code enforce this, or does only a document claim it?* If only a document claims it, it is not a fact about the system.
 
-**Reference code is an exception** — `ACE_API__Gold_/` is the platform's **API contract**, not a stale copy of this project. A claim about platform behaviour read from them is evidence about the platform. It may be used directly; it may **not** justify editing this project's code (Rule 03 §3). Rule 09 §1 lists them.
+**Reference code is an exception** — `Docs/ACE_API__Gold_/` is the platform's **API contract**, not a stale copy of this project. A claim about platform behaviour read from them is evidence about the platform. It may be used directly; it may **not** justify editing this project's code (Rule 03 §3). Rule 09 §1 lists them.
 
 **Rule files are hypotheses too.** A quantitative claim inside a rule ("the script has three intentional prints") must be verified against the code before it is used as the basis of an action. If false, report the drift; do not act on it.
 

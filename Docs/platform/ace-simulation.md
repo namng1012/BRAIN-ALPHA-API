@@ -1,6 +1,6 @@
 # Multi-Simulation và Single-Simulation (BRAIN API)
 
-**Trạng thái: đọc hiểu code tham khảo + đo trên platform (2026-11-26).** Tài liệu này ghi lại cơ chế gọi simulation của platform, đọc từ `ACE_API__Gold_/ace_lib.py` và `ACE_API__Gold_/how_to_use.py` §3, rồi **kiểm chứng bằng số đo thật**. Theo rule 16, `ACE_API__Gold_/` là **code tham khảo read-only** — không sửa, chỉ đọc và viết lại từ đặc tả.
+**Trạng thái: đọc hiểu code tham khảo + đo trên platform (2026-11-26).** Tài liệu này ghi lại cơ chế gọi simulation của platform, đọc từ `Docs/ACE_API__Gold_/ace_lib.py` và `Docs/ACE_API__Gold_/how_to_use.py` §3, rồi **kiểm chứng bằng số đo thật**. Theo rule 16, `Docs/ACE_API__Gold_/` là **code tham khảo read-only** — không sửa, chỉ đọc và viết lại từ đặc tả.
 
 Phần **đo thật** nằm ở `../research/results/multi-simulation-measurements.md` — đó là nơi có con số, ngày đo và điều kiện. Tài liệu này giữ **cơ chế**.
 
@@ -316,7 +316,7 @@ Response 429 **không** có header `Retry-After` — client phải tự quyết 
 
 ### 9.6 Reference code không xử lý 429
 
-`ACE_API__Gold_/ace_lib.py` có `_check_rate_limit` (dòng 1166) đọc 4 header `x-ratelimit-{limit,remaining}-{minute,second}` và ngủ 1 s / 60 s khi hết. Đó là **rate limit theo request**, không phải giới hạn concurrency — và tên header trong reference **đúng** với header live (`X-RateLimit-Remaining-Second`, `X-RateLimit-Limit-Minute`, …).
+`Docs/ACE_API__Gold_/ace_lib.py` có `_check_rate_limit` (dòng 1166) đọc 4 header `x-ratelimit-{limit,remaining}-{minute,second}` và ngủ 1 s / 60 s khi hết. Đó là **rate limit theo request**, không phải giới hạn concurrency — và tên header trong reference **đúng** với header live (`X-RateLimit-Remaining-Second`, `X-RateLimit-Limit-Minute`, …).
 
 Nhưng reference **không** xử lý `429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED`: nó chỉ giới hạn concurrency ở phía client (`limit_of_concurrent_simulations` 1..8, mặc định 3). Nghĩa là giới hạn concurrency của platform là **thứ mà reference không biết** — nó chỉ chọn con số 3 vì kinh nghiệm, và nếu đặt 8 thì vẫn có thể đụng 429.
 

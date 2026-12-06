@@ -1,6 +1,6 @@
 # `ace_lib.py` — thư viện điều khiển WorldQuant BRAIN API
 
-**Nguồn:** `ACE_API__Gold_/ace_lib.py` (1422 dòng, reference code, chỉ đọc — xem `.cursor/rules/09-docs-reference-git.mdc`).
+**Nguồn:** `Docs/ACE_API__Gold_/ace_lib.py` (1422 dòng, reference code, chỉ đọc — xem `.cursor/rules/09-docs-reference-git.mdc`).
 
 Tài liệu này ghi lại **toàn bộ hiểu biết** về file: mục đích từng hàm, luồng điều khiển, hợp đồng API, và những điểm phải biết trước khi dùng làm nguồn tham khảo cho code mới.
 
@@ -578,7 +578,7 @@ Hành vi:
 
 ### 11.1 Đây là reference code, không phải code của dự án
 
-Folder `ACE_API__Gold_/` là **mẫu tham khảo** từ WorldQuant BRAIN Alpha Creation Engine. Theo rule 16 của workspace, file trong folder này **chỉ được đọc**: không sửa, không copy nguyên khối vào code dự án. Khi cần dùng, phải viết lại từ nguồn gốc (paper, docs chính thức của platform) và cite.
+Folder `Docs/ACE_API__Gold_/` là **mẫu tham khảo** từ WorldQuant BRAIN Alpha Creation Engine. Theo rule 16 của workspace, file trong folder này **chỉ được đọc**: không sửa, không copy nguyên khối vào code dự án. Khi cần dùng, phải viết lại từ nguồn gốc (paper, docs chính thức của platform) và cite.
 
 ### 11.2 Quy ước API quan sát được
 

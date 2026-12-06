@@ -1,6 +1,6 @@
 """FASTEXPR readability machinery: parse, choose nodes, name, verify.
 
-The approach is the one of LLM_example/readable_alpha_agent_v2.py, kept here
+The approach is the one of Docs/LLM_example/readable_alpha_agent_v2.py, kept here
 because it is production code rather than an example script. The rules it
 follows:
 

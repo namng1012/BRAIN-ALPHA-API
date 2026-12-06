@@ -101,7 +101,7 @@ The PyPI page and `memorygraph.dev` advertise **"Session Briefings: Yes"** for b
 ## Strict constraints
 
 - Never store information from unrelated projects.
-- **Never store** the contents of the read-only reference folders: `ACE_API__Gold_/`. Facts *about the platform* learned from them are fine; the code itself is not.
+- **Never store** the contents of the read-only reference folders: `Docs/ACE_API__Gold_/`. Facts *about the platform* learned from them are fine; the code itself is not.
 - **Never store** the contents of a past run's data as a memory unless the operator asked for it: raw ledger rows, `measured_alphas.jsonl` records, cached catalogs. Store the *fact* ("the six-level cache is keyed by the full path") with a pointer to the file, not the data (Rule 14 §3).
 - Never store credentials, API keys, passwords or secrets.
 - Do not modify source code merely to update memory.
