@@ -1,6 +1,6 @@
 ---
 description: Research diary — three append-only files in Diary/, written at session end and for entries scoring 6 or above; the score is a label, not a filter. Also applies when the entry format, the sentiment rubric or the file templates are needed
-alwaysApply: false
+alwaysApply: true
 ---
 
 # Rule 08 — Diary Logging
