@@ -104,7 +104,7 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 |---|---|---|
 | `FIELD_COUNTS` | `(2, 3)` | số field mỗi expression, theo từng batch |
 | `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy |
-| `WORKERS` | `16` | số tiến trình sinh expression |
+| `WORKERS` | `4` | số tiến trình sinh expression |
 | `OPERATOR_LIMIT` | `14` | ngân sách operator của một FASTEXPR (trần platform: 64) |
 | `JOIN_COST` | `2` | chi phí operator của một join (thực tế là 3) |
 | `POST_WRAPPERS` | `1` | số wrapper trên cây đã join |

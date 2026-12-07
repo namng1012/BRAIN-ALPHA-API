@@ -387,6 +387,15 @@ class CatalogBuilder:
             for universe in pair["universes"]
         ]
         self.cache = CatalogCache()
+        # The answers of the three level lookups, kept for the run. A draw asks
+        # for them once per leaf, over the same scope and the same filters, and
+        # each answer is a full pass over the archive's id columns. The answers
+        # depend only on the scope, the field type and the filters — and on the
+        # excluded field ids, which change from leaf to leaf. So only the
+        # answer with no exclusion is kept: that is the one the draw asks for
+        # most (the category and the pool sizes), and it is the one that does
+        # not depend on what the leaves before took.
+        self._level_cache: dict[tuple, dict[str, int]] = {}
 
     def reload_scopes(self) -> None:
         """Read the scope snapshot again, after the file was rewritten.
@@ -571,7 +580,15 @@ class CatalogBuilder:
         archive of (region, delay, universe) for one field type, so the same
         category holds different numbers of fields in different scopes, and a
         category that is absent from one scope is simply not in its list.
+
+        The answer is kept for the run: the draw asks for it once per leaf and
+        the answer does not change while the scope does.
         """
+        memo_key = ("categories", self.cache.key(scope), field_type,
+                    tuple(sub_category), tuple(dataset))
+        kept = self._level_cache.get(memo_key)
+        if kept is not None:
+            return dict(kept)
         cache = self.cache.open(scope, field_type)
         positions = self.drawable_positions(cache, (), sub_category, dataset)
         categories = cache.column("categoryid")
@@ -579,7 +596,9 @@ class CatalogBuilder:
         if positions.size == 0:
             return {}
         names, counts = np.unique(categories[positions], return_counts=True)
-        return {str(name): int(count) for name, count in zip(names, counts)}
+        answer = {str(name): int(count) for name, count in zip(names, counts)}
+        self._keep(memo_key, answer)
+        return dict(answer)
 
     def datasets_of(self, scope: dict, field_type: str,
                     category: str | None = None,
@@ -601,7 +620,16 @@ class CatalogBuilder:
         The dataset id is the key and the type is not part of it: the type
         is the archive the row was read from, and the caller knows which
         one it asked for.
+
+        The answer is kept for the run, under the excluded ids as well: the
+        exclusion is part of the answer, so two calls with the same exclusion
+        are the same question.
         """
+        memo_key = ("datasets", self.cache.key(scope), field_type, category,
+                    tuple(sub_category), tuple(dataset), frozenset(exclude))
+        kept = self._level_cache.get(memo_key)
+        if kept is not None:
+            return dict(kept)
         cache = self.cache.open(scope, field_type)
         positions = self.drawable_positions(cache, (), sub_category, dataset)
         datasets = cache.column("datasetid")
@@ -617,7 +645,9 @@ class CatalogBuilder:
             if positions.size == 0:
                 return {}
         names, counts = np.unique(datasets[positions], return_counts=True)
-        return {str(name): int(count) for name, count in zip(names, counts)}
+        answer = {str(name): int(count) for name, count in zip(names, counts)}
+        self._keep(memo_key, answer)
+        return dict(answer)
 
     def subcategories_of(self, scope: dict, field_type: str,
                          category: str | None = None,
@@ -630,7 +660,16 @@ class CatalogBuilder:
         number of rows a draw may pick, and `exclude` drops the field ids the
         leaves before this one took — a subcategory whose every field is
         excluded has nothing left to offer.
+
+        The answer is kept for the run, under the excluded ids as well: the
+        exclusion is part of the answer, so two calls with the same exclusion
+        are the same question.
         """
+        memo_key = ("subcategories", self.cache.key(scope), field_type, category,
+                    tuple(sub_category), tuple(dataset), frozenset(exclude))
+        kept = self._level_cache.get(memo_key)
+        if kept is not None:
+            return dict(kept)
         cache = self.cache.open(scope, field_type)
         positions = self.drawable_positions(cache, (), sub_category, dataset)
         subcategories = cache.column("subcategoryid")
@@ -646,7 +685,19 @@ class CatalogBuilder:
             if positions.size == 0:
                 return {}
         names, counts = np.unique(subcategories[positions], return_counts=True)
-        return {str(name): int(count) for name, count in zip(names, counts)}
+        answer = {str(name): int(count) for name, count in zip(names, counts)}
+        self._keep(memo_key, answer)
+        return dict(answer)
+
+    def _keep(self, memo_key, answer):
+        """Keep `answer` under `memo_key`, dropping the oldest when it is full.
+
+        The kept answers are the run's memory, so they are bounded. Dropping
+        the oldest costs a recomputation, not a wrong answer.
+        """
+        self._level_cache[memo_key] = answer
+        while len(self._level_cache) > const.CATALOG_MAX_KEPT_ANSWERS:
+            self._level_cache.pop(next(iter(self._level_cache)))
 
     def sample_field_ids(
         self,

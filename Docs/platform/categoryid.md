@@ -63,4 +63,6 @@ for field_type in FIELD_TYPES:
     print(field_type, frame.groupby("categoryid").size())
 ```
 
+`cache.open()` trả về **cùng một handle** cho mỗi (scope, field type), và `snapshot.close()` không đóng file: cache giữ archive mở để lần đọc sau không phải giải nén lại (`CATALOG_MAX_OPEN_ARCHIVES` archive tối đa, LRU). Đóng hẳn thì dùng `cache.close_all()`.
+
 Số liệu đổi khi snapshot được fetch lại (tối đa 15 ngày, xem `CATALOG_MAX_AGE_SECONDS` trong `Functions/constants.py`).

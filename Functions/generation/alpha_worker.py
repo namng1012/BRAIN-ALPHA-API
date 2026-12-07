@@ -39,20 +39,34 @@ class AlphaWorker:
         # reasoning=False: this model is a thinking model, and with reasoning
         # on it spends the whole token budget thinking and returns an empty
         # answer (done=length, content empty). Off, it answers in about 1 s.
+        #
+        # ONE model serves both calls. The Ollama server keeps every model on
+        # one GPU and serializes the requests, so two DIFFERENT models in one
+        # worker means one is unloaded and reloaded between the two calls.
+        # Measured on the real pool (4 workers, 48 alphas): the shipped pair
+        # (lfm3 for the description, qwen3.5 for the readable form) gives
+        # 0.39 alphas/s; one qwen3.5 for both gives 0.51 alphas/s, and the
+        # texts stay in the same shape — the description keeps the three
+        # labelled parts, the readable form keeps its comment, and neither
+        # falls back to the deterministic text.
+        #
+        # The smaller qwen3:0.6b is faster still (0.91 alphas/s) but it is
+        # rejected: it echoes the prompt back ("The economic mechanism the
+        # signal could be capturing...") and copies the deterministic text
+        # instead of writing its own.
         self.llm = ChatOllama(
             model="qwen3.5:0.8b", base_url="http://localhost:11434",
             temperature=0.3, reasoning=False,
         )
-        # A second model, for the description the platform asks for. It is a
-        # separate model because the two tasks are different: one renames
-        # nodes of a parsed expression, the other writes three lines of prose.
-        # The two are called one after the other, never at the same time: the
-        # Ollama server keeps both models on one GPU and serializes the
-        # requests anyway, so overlapping them buys no time.
-        self.description_llm = ChatOllama(
-            model="lfm3:latest", base_url="http://localhost:11434",
-            temperature=0.3, reasoning=False,
-        )
+
+    @property
+    def description_llm(self):
+        """The model that writes the description: the same one as the readable form.
+
+        It is the same object, so the server never has to swap a model between
+        the two calls of one alpha (see `__init__`).
+        """
+        return self.llm
 
     @classmethod
     def generate(cls, n):

@@ -46,6 +46,7 @@ content hash with no cache state behind it.
 
 import hashlib
 import json
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -71,6 +72,33 @@ class CatalogCache:
 
     def __init__(self, root: Path = const.CACHE_DIR):
         self.root = root
+        # The archives this instance has open, keyed by (scope key, field type).
+        # A draw reads the same archive twenty-five times over, and every read
+        # of a whole column decompresses it again — the cost of a draw was
+        # 488 `.npz` chunk decompressions per alpha. Holding the archive open
+        # makes the second read free: the decoded column stays in the handle's
+        # own memo.
+        #
+        # The handles are the cache's own memory, so they are bounded: the
+        # least recently used archive is closed when the bound is reached.
+        # The bound is a memory decision, not a correctness one — closing an
+        # archive only costs the next read of it.
+        self._open: OrderedDict[tuple[str, str], ScopeCache] = OrderedDict()
+        self._max_open = const.CATALOG_MAX_OPEN_ARCHIVES
+
+    def __getstate__(self):
+        """The state that may be pickled: the root and the bound, not the handles.
+
+        The builder is sent to the workers of the pool, so the cache travels
+        with it. An open archive holds a file handle, which cannot be
+        pickled — the worker opens its own.
+        """
+        return {"root": self.root, "_max_open": self._max_open}
+
+    def __setstate__(self, state):
+        self.root = state["root"]
+        self._max_open = state["_max_open"]
+        self._open = OrderedDict()
 
     @staticmethod
     def key(scope: dict) -> str:
@@ -129,8 +157,34 @@ class CatalogCache:
         return const.CATALOG_MAX_AGE_SECONDS - self.age_seconds(paths)
 
     def open(self, scope: dict, field_type: str) -> "ScopeCache":
-        """Open the cached archive of one (scope, field type) for reading."""
-        return ScopeCache(self.paths(scope)[field_type])
+        """Open the cached archive of one (scope, field type) for reading.
+
+        The archive stays open: the same handle is handed out every time, so
+        the columns decoded for one draw are still decoded when the next draw
+        asks for them. `close()` on the handle is therefore a no-op — the
+        archive is closed when the cache evicts it.
+        """
+        key = (self.key(scope), field_type)
+        handle = self._open.get(key)
+        if handle is None:
+            handle = ScopeCache(self.paths(scope)[field_type])
+            self._open[key] = handle
+            self._evict()
+        else:
+            self._open.move_to_end(key)
+        return handle
+
+    def _evict(self) -> None:
+        """Close the least recently used archives until the bound is met."""
+        while len(self._open) > self._max_open:
+            _, handle = self._open.popitem(last=False)
+            handle.release()
+
+    def close_all(self) -> None:
+        """Close every archive this cache holds open."""
+        for handle in self._open.values():
+            handle.release()
+        self._open.clear()
 
     def save(
         self,
@@ -193,6 +247,13 @@ class CatalogCache:
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{field_type.lower()}.npz"
         np.savez_compressed(path, **arrays)
+        # The archive this scope held is now stale: the file on disk is a
+        # different snapshot. The open handle is closed so the next read of
+        # this scope gets the new one.
+        key = (self.key(scope), field_type)
+        handle = self._open.pop(key, None)
+        if handle is not None:
+            handle.release()
         return path
 
 
@@ -223,6 +284,21 @@ class ScopeCache:
         self._memo: dict[str, np.ndarray] = {}
 
     def close(self) -> None:
+        """Release the archive.
+
+        The cache keeps the archive open across draws, so this is a no-op for
+        a handle the cache owns: closing it here would throw away the decoded
+        columns the next draw is about to ask for again. The cache closes the
+        handle itself when it evicts it (see `CatalogCache._evict`).
+
+        A handle nobody owns — one opened directly — is closed with
+        `release()`.
+        """
+        return None
+
+    def release(self) -> None:
+        """Close the archive for good, dropping the decoded columns with it."""
+        self._memo.clear()
         self._npz.close()
 
     def _numpy_dtype(self, col: str) -> np.dtype:

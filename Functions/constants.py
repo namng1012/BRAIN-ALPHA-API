@@ -778,6 +778,21 @@ FIELD_TYPES = ("MATRIX", "VECTOR", "GROUP")
 # wrong. 15 days is the platform's catalog update cadence.
 CATALOG_MAX_AGE_SECONDS = 15 * 24 * 3600
 
+# How many catalog archives one process holds open at a time. A draw reads the
+# same archive many times over, and every read of a whole column decompresses
+# it again — so the archive stays open and the decoded column is read once.
+# The bound is a memory decision: the archive of a scope is 3.8 GB once every
+# column is decoded, but only the four columns a draw needs are decoded, which
+# is 165 MB for all 41 scopes. Measured on the real archives: 41 scopes x 3
+# field types, the four draw columns, 165.2 MB per worker.
+CATALOG_MAX_OPEN_ARCHIVES = 12
+
+# How many catalog answers one process keeps. The three level lookups are asked
+# once per leaf of every alpha, and each answer is a pass over the archive's
+# id columns. The answers are small — a dict of names and counts — so a few
+# hundred of them cost nothing next to the archives themselves.
+CATALOG_MAX_KEPT_ANSWERS = 512
+
 # The per-second rate limit is shared across the whole session, so a catalog GET
 # can return an HTML error body instead of JSON. Retry a non-JSON body a few
 # times before giving up.

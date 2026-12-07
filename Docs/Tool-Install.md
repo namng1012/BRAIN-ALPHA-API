@@ -1,8 +1,8 @@
-# Hướng dẫn cài đặt Cursor — Python Audit, Knowledge Graph và AI Research (V3)
+# Hướng dẫn cài đặt Cursor — Python Audit, Knowledge Graph và AI Research (V4)
 
 **Môi trường:** Ubuntu/Linux, Cursor, Python, Astral UV.  
 **Mục tiêu:** Phân tích toàn bộ dự án Python, tìm lỗi tiềm tàng, kiểm tra logic, bảo mật, chất lượng kiểm thử và thiết lập bộ nhớ Knowledge Graph riêng cho từng dự án; bổ sung nghiên cứu Computer Science, AI, toán học và Agent Skills.  
-**Cập nhật:** 06/12/2026.
+**Cập nhật:** 07/12/2026. V4 — bổ sung quy trình Fast-anything, NVM/PATH, kiểm thử MCP và rà soát khả năng tái lập.
 
 > Fast-anything, Shrink-anything và rust-anything là công cụ tối ưu hiệu năng, rút gọn codebase và chuyển đổi ngôn ngữ, không thuộc quy trình điều tra lỗi bên dưới. Hướng dẫn cài đặt của chúng được giữ ở phụ lục (Fast-anything), Bước 18 (Shrink-anything) và Bước 19 (rust-anything) để tham khảo. Không cần tạo các project demo hoặc thư mục thử nghiệm trong quá trình cài đặt.
 >
@@ -37,7 +37,7 @@
 | SymPy MCP | Symbolic Mathematics | Global MCP (chạy module) |
 | Scientific Agent Skills | Phương pháp nghiên cứu | Project Skills |
 
-Global MCP chỉ cần cài một lần. Riêng MemoryGraph cài executable một lần nhưng chỉ đăng ký MCP và tạo database tại từng project (Bước 11). Các thư viện kiểm thử nên được cài trong môi trường của từng dự án để truy cập đúng dependencies. Không cần mua thêm gói AI để chạy các công cụ cục bộ; một số tính năng dịch vụ nâng cao có thể yêu cầu tài khoản riêng.
+Global MCP chỉ cần cài một lần. Riêng MemoryGraph cài executable một lần nhưng chỉ đăng ký MCP và tạo database tại từng project (Bước 11). Các thư viện kiểm thử nên được cài trong môi trường của từng dự án để truy cập đúng dependencies. Không cần mua thêm gói AI để chạy các công cụ cục bộ; một số tính năng dịch vụ nâng cao có thể yêu cầu tài khoản riêng. Trên máy mới, nếu dùng MCP npm, chuẩn bị Node/NVM ở Phụ lục A.1 trước Bước 15, 18–22. Với bất kỳ MCP npm nào lỗi PATH trong Cursor, dùng nguyên tắc tìm launcher và runtime thực tế ở A.4–A.8; không áp dụng mẫu JavaScript của Fast-anything cho binary native.
 
 ## Bước 2. Chuẩn bị UV
 
@@ -161,9 +161,10 @@ command -v semgrep
 ### Bước 6.2. Sao lưu và mở cấu hình
 
 ```bash
+umask 077
 mkdir -p ~/.cursor
 if [ -f ~/.cursor/mcp.json ]; then
-  cp ~/.cursor/mcp.json ~/.cursor/mcp.json.bak
+  cp ~/.cursor/mcp.json "${HOME}/.cursor/mcp.json.bak.$(date +%Y%m%d-%H%M%S-%N)"
 fi
 nano ~/.cursor/mcp.json
 ```
@@ -203,7 +204,7 @@ Lưu Nano: Ctrl+O, Enter, Ctrl+X.
 ### Bước 6.4. Kiểm tra cú pháp và cấu trúc
 
 ```bash
-python3 -m json.tool ~/.cursor/mcp.json
+python3 -m json.tool ~/.cursor/mcp.json > /dev/null
 python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
 ```
 
@@ -445,7 +446,7 @@ Thêm mục sau vào `mcpServers` của project. Nếu file đã chứa server k
 Lưu Nano: Ctrl+O → Enter → Ctrl+X. Kiểm tra:
 
 ```bash
-python3 -m json.tool .cursor/mcp.json
+python3 -m json.tool .cursor/mcp.json > /dev/null
 ```
 
 #### Kiểm tra server độc lập trước khi kết nối Cursor
@@ -588,7 +589,7 @@ Your-Project/
 │   ├── mcp.json
 │   ├── memory.db
 │   └── rules/
-│       └── project-memory.mdc
+│       └── 06-memory.mdc
 ├── Reference-System/  # Không đọc, scan hoặc ghi nhớ
 ├── pyproject.toml
 └── uv.lock
@@ -659,7 +660,7 @@ Mở `nano ~/.cursor/mcp.json`, thêm mục sau bên trong `mcpServers` (giữ n
 }
 ```
 
-Kiểm tra `python3 -m json.tool ~/.cursor/mcp.json`, sau đó Ctrl+Shift+P → Developer: Reload Window. Vào Tools & MCP, bật server và xác thực nếu được yêu cầu. Người dùng đã xác nhận hoàn thành bước cài này.
+Kiểm tra `python3 -m json.tool ~/.cursor/mcp.json > /dev/null`, sau đó Ctrl+Shift+P → Developer: Reload Window. Vào Tools & MCP, bật server và xác thực nếu được yêu cầu. Người dùng đã xác nhận hoàn thành bước cài này.
 
 ### Bước 12.2. Kiểm thử
 
@@ -690,7 +691,7 @@ command -v scholar-mcp
 ```bash
 scholar-mcp install cursor --profile research --dry-run
 scholar-mcp install cursor --profile research
-python3 -m json.tool ~/.cursor/mcp.json
+python3 -m json.tool ~/.cursor/mcp.json > /dev/null
 ```
 
 Installer có sao lưu cấu hình. Reload Cursor và kiểm tra mục `scholar`. Không cần thêm một server Scholar trùng lặp bằng tay. Người dùng đã xác nhận hoàn thành cài đặt.
@@ -1018,7 +1019,7 @@ Một số tham số cần biết:
 ### Bước 17.4. Kiểm thử
 
 ```text
-Use actual Google Stitch MCP calls. List my Stitch projects, then create one titled "Tool-Install Check", generate one DESKTOP screen from the prompt "a simple sign-in form with email and password fields", and report the returned project id, screen id and design system id. Do not modify any local project files.
+Use actual Google Stitch MCP calls to list my Stitch projects. Report whether authentication and listing work; do not create, update, generate or delete anything. If a write smoke test is needed, propose it and wait for explicit approval. Do not modify any local project files.
 ```
 
 ### Bước 17.5. Hướng dẫn sử dụng và giới hạn
@@ -1037,7 +1038,7 @@ Use actual Google Stitch MCP calls. List my Stitch projects, then create one tit
 Repository: <https://github.com/EL4CTEO/shrink-anything>  
 npm: <https://www.npmjs.com/package/@el4cteo/shrink-anything>
 
-shrink-anything tìm **code chết, file chết, dependency không dùng, asset thừa và code trùng lặp**, xoá những gì chắc chắn chết, rồi chạy **test của chính bạn** sau mỗi lần xoá: cái nào vượt qua thì giữ, cái nào làm hỏng thì trả lại. Mọi thay đổi hoàn tác được byte-for-byte.
+shrink-anything tìm **code chết, file chết, dependency không dùng, asset thừa và code trùng lặp**, xoá những gì chắc chắn chết, rồi chạy **test của chính bạn** sau mỗi lần xoá: cái nào vượt qua thì giữ, cái nào làm hỏng thì trả lại. Công cụ có cơ chế hoàn tác; không giả định hoàn tác bao phủ mọi thay đổi bên ngoài tool hoặc thay đổi đồng thời. Luôn dùng Git checkpoint và kiểm tra diff.
 
 ### Bước 18.1. Cài đặt
 
@@ -1080,7 +1081,7 @@ Hoặc không cài global, dùng `npx` (theo hướng dẫn chính thức của 
 }
 ```
 
-Cách `npx` không cần bước cài global nhưng tải package mỗi lần khởi động server; nên ghim phiên bản (`@el4cteo/shrink-anything@0.1.3`) nếu cần tái lập đúng. Kiểm tra JSON và Reload Window.
+Cách `npx` không cần bước cài global nhưng có thể tải hoặc dùng package từ cache khi khởi động server; nên ghim phiên bản (`@el4cteo/shrink-anything@0.1.3`) nếu cần tái lập đúng. Kiểm tra JSON và Reload Window.
 
 ### Bước 18.3. Khả năng (tools)
 
@@ -1157,13 +1158,13 @@ profile ──> analyze ──> bridge ──> record ──> port.rs ──> bu
 
 ### Bước 19.1. Yêu cầu môi trường
 
-Bản npm đóng gói sẵn binary, nên **không cần Rust toolchain** để dùng. Chỉ cần Rust khi bạn muốn build từ mã nguồn, cài bằng cargo, hoặc làm việc với bridge wasm.
+Bản npm đóng gói sẵn binary, nên không cần Rust toolchain để cài CLI/khởi động MCP. Khi biên dịch port Rust (kể cả bridge native) cần Rust/Cargo và công cụ build phù hợp; wasm cần thêm target và công cụ riêng.
 
 | Thành phần | Cần cho | Kiểm tra |
 |---|---|---|
 | Node.js + npm | cài đặt qua npm, và chạy workload Node | `node --version`, `npm --version` |
 | Rust + Cargo | cài đặt qua cargo, build từ mã nguồn, target wasm | `rustc --version`, `cargo --version` |
-| Rust runtime của **ngôn ngữ gốc** | `record`/`diff`/`bench` chạy code gốc trong runtime của chính nó | xem bảng bên dưới |
+| Runtime của **ngôn ngữ gốc** | `record`/`diff`/`bench` chạy code gốc trong runtime của chính nó | xem bảng bên dưới |
 
 Cài Rust toolchain (nếu chưa có): <https://rustup.rs/>
 
@@ -1260,7 +1261,7 @@ Hoặc dùng đường dẫn tuyệt đối nếu Cursor không tìm thấy exec
 Thay đường dẫn bằng kết quả `command -v rust-anything`. Kiểm tra JSON rồi Reload Window:
 
 ```bash
-python3 -m json.tool ~/.cursor/mcp.json
+python3 -m json.tool ~/.cursor/mcp.json > /dev/null
 python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
 ```
 
@@ -1383,7 +1384,8 @@ cd /path/to/your-project
 mkdir -p .cursor/mcp-tools
 git clone https://github.com/d-padmanabhan/agent-engineering-handbook.git \
   .cursor/mcp-tools/agent-engineering-handbook
-cd .cursor/mcp-tools/agent-engineering-handbook
+HANDBOOK_ROOT="$(pwd -P)/.cursor/mcp-tools/agent-engineering-handbook"
+git -C "$HANDBOOK_ROOT" rev-parse HEAD
 ```
 
 Không `npm link` và không cài global: server được gọi bằng đường dẫn tuyệt đối tới `dist/index.js`, nên không cần executable trên `PATH`.
@@ -1391,10 +1393,12 @@ Không `npm link` và không cài global: server được gọi bằng đường
 ### Bước 20.3. Cài dependency và build TypeScript
 
 ```bash
-cd .cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp
+cd "$HANDBOOK_ROOT/mcp/cursor-rules-mcp"
 npm install
 npm run build
 ```
+
+Nếu mở terminal mới, vào thư mục gốc project và đặt lại `HANDBOOK_ROOT="$(pwd -P)/.cursor/mcp-tools/agent-engineering-handbook"` trước khi chạy. Không chạy `cd .cursor/...` từ bên trong repo Handbook.
 
 `npm run build` chạy `tsc`, biên dịch `src/` → `dist/`. Kiểm tra kết quả:
 
@@ -1458,7 +1462,7 @@ Kết quả đã ghi nhận trong project này: **`{"info":0,"low":0,"moderate":
 
 **Tại sao không dùng `npm audit fix --force`.**
 
-`--force` ép cài phiên bản **mới nhất** của package để xử lý advisory, kể cả khi bản đó **phá vỡ** các ràng buộc peer dependency hoặc thay đổi API mà code đang dùng. Với MCP SDK, `^0.6.0` và `1.32.2` **không tương thích API**: server được viết cho SDK 0.6.x dùng API server cũ (`setRequestHandler`, transport stdio kiểu cũ). Nâng SDK từ 0.6.x lên 1.x đã là một thay đổi lớn, và `npm audit fix --force` có thể đưa lên bản 2.x, vốn phá vỡ API hoàn toàn.
+`--force` cho phép npm cập nhật ngoài khoảng phiên bản đã khai báo, kể cả thay đổi major hoặc xung đột peer dependency. Nâng SDK từ 0.6.x lên 1.x có nguy cơ thay đổi API; không kết luận chắc chắn không tương thích vì bản 1.32.2 đã build và smoke test được theo hồ sơ cài đặt. Không mặc định kết quả đó đúng cho mọi phiên bản upstream.
 
 Thứ tự an toàn đã dùng:
 
@@ -1468,6 +1472,25 @@ Thứ tự an toàn đã dùng:
 4. `npm run build` — build lại; build fail nghĩa là phiên bản đó không tương thích, phải chọn phiên bản khác.
 5. `npm audit` — xác nhận 0 lỗ hổng.
 6. Smoke test server (Bước 20.6) — xác nhận tool thực sự chạy.
+
+Lệnh cụ thể để tái lập bản vá **chỉ khi** bản đang cài là SDK cũ có advisory như hồ sơ này. Nếu bản mới đã vá, không hạ SDK xuống phiên bản cũ chỉ để khớp hướng dẫn:
+
+```bash
+# Đang ở mcp/cursor-rules-mcp bên trong repo Handbook
+pwd
+npm ls @modelcontextprotocol/sdk zod
+npm audit
+cp -p package.json "package.json.bak.$(date +%s)"
+cp -p package-lock.json "package-lock.json.bak.$(date +%s)"
+npm install @modelcontextprotocol/sdk@1.32.2 --save-exact
+npm audit fix
+npm ls @modelcontextprotocol/sdk zod
+npm run build
+npm audit
+npm audit --omit=dev
+```
+
+Chạy từng lệnh, dừng nếu install/build lỗi. `npm audit fix` vẫn có thể đổi nhiều dependency/lockfile dù không có `--force`; xem `git diff -- package.json package-lock.json`. Nếu còn high/critical, không bật MCP cho đến khi đánh giá và xử lý. `0 vulnerabilities` chỉ phản ánh advisory npm tại thời điểm kiểm tra, không phải chứng nhận an toàn. Giữ **cả package.json và package-lock.json đã vá**; nếu đã lưu lockfile tương thích và tin cậy, dùng `npm ci` khi tái lập, sau đó build và audit. Không copy `node_modules` giữa máy.
 
 Nếu `npm audit fix` (không có `--force`) vẫn báo lỗi, **đừng** dùng `--force`; hãy chọn phiên bản dependency cụ thể đã biết là vá và tương thích.
 
@@ -1500,16 +1523,16 @@ Dùng `${workspaceFolder}` để cấu hình **theo project**, không hard-code 
 
 | Biến | Ý nghĩa |
 |---|---|
-| `${workspaceFolder}` | Thư mục gốc project đang mở trong Cursor — cấu hình chạy được ở mọi máy và mọi project |
+| `${workspaceFolder}` | Thư mục gốc project đang mở trong Cursor — có tính di động nếu phiên bản Cursor hỗ trợ nội suy và thư mục đã được cài ở đúng vị trí |
 | `${userHome}` | Thư mục home của người dùng — dùng cho executable global như `memorygraph` |
 | `CURSOR_RULES_PATH` | Thư mục chứa file `.mdc`. **Bắt buộc** khi clone vào `.cursor/mcp-tools/`, vì mặc định server tìm `rules` theo đường dẫn tương đối so với `dist/api/` |
 
 Biến `CURSOR_RULES_PATH` là tham số của `ApiClient` constructor (`src/api/client.ts:22`): `this.rulesPath = baseUrl || join(__dirname, '../../../rules')`. Khi clone ở vị trí khác, đường dẫn tương đối mặc định **không** trỏ đúng ⇒ phải đặt `CURSOR_RULES_PATH`.
 
-**Cấu hình global (tuỳ chọn).** Nếu muốn dùng ở mọi project, cài global và đăng ký ở `~/.cursor/mcp.json`:
+**Cấu hình global (tuỳ chọn).** Nếu muốn dùng ở mọi project, cài global và đăng ký ở `~/.cursor/mcp.json`. Dùng `HANDBOOK_ROOT` từ Bước 20.2, không chạy từ một đường dẫn tương đối không rõ:
 
 ```bash
-cd .cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp
+cd "$HANDBOOK_ROOT/mcp/cursor-rules-mcp"
 npm install -g .
 ```
 
@@ -1517,23 +1540,29 @@ npm install -g .
 "agent-engineering-handbook": {
   "command": "cursor-rules-mcp",
   "env": {
-    "CURSOR_RULES_PATH": "/home/YOUR_USER/.cursor/mcp-tools/agent-engineering-handbook/rules"
+    "CURSOR_RULES_PATH": "/ABSOLUTE/PATH/TO/agent-engineering-handbook/rules"
   }
 }
 ```
 
-Kiểm tra JSON rồi Reload Window:
+Với cài global, `CURSOR_RULES_PATH` phải trỏ tới **đường dẫn tuyệt đối thực tế của repo đang chứa rules**, lấy bằng `realpath "$HANDBOOK_ROOT/rules"`, không mặc định repo nằm ngay dưới home. Nếu muốn dùng ở mọi project độc lập với repo hiện tại, clone vào thư mục công cụ riêng của user. Không đăng ký đồng thời local và global.
+
+Nếu dùng NVM và Cursor không tìm thấy `node`, thay `"command": "node"` bằng kết quả `node -p 'process.execPath'` (xem Phụ lục A.4–A.6). Giữ nguyên các args/env của Handbook. Nếu Cursor không nội suy `${workspaceFolder}`, dùng `realpath` để lấy đường dẫn tuyệt đối tới `dist/index.js` và `rules` trên máy đó.
+
+Quay về thư mục gốc project (nếu đang ở thư mục MCP local, dùng `cd "$HANDBOOK_ROOT/../../.."`), rồi kiểm tra JSON local (hoặc thay bằng `~/.cursor/mcp.json` nếu chọn global) và Reload Window:
 
 ```bash
-python3 -m json.tool .cursor/mcp.json
+python3 -m json.tool .cursor/mcp.json > /dev/null
 ```
 
 ### Bước 20.6. Kiểm tra cài đặt và xác minh server chạy
 
-Smoke test server **độc lập** với Cursor (không cần Cursor mở):
+Smoke test server **độc lập** với Cursor (không cần Cursor mở). Bắt đầu từ thư mục gốc project. Nếu đang ở thư mục khác, quay về project trước hoặc giữ `HANDBOOK_ROOT` đúng từ Bước 20.2 và bỏ dòng gán đầu tiên:
 
 ```bash
-cd .cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp
+HANDBOOK_ROOT="$(pwd -P)/.cursor/mcp-tools/agent-engineering-handbook"
+cd "$HANDBOOK_ROOT/mcp/cursor-rules-mcp"
+export CURSOR_RULES_PATH="$HANDBOOK_ROOT/rules"
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
@@ -1550,7 +1579,16 @@ TOOLS: fetch_workflow_guide, fetch_rule, list_available_rules
 
 Server ghi log khởi động ra **stderr** (`console.error`), không phải stdout — đúng chuẩn stdio MCP, nên stdout chỉ mang JSON-RPC.
 
-Trong Cursor: Reload Window → Settings → Tools & MCP → xác nhận `agent-engineering-handbook` có dấu xanh với **3 tools**.
+Pipeline JSON-RPC gửi các message liên tiếp và đóng stdin; một số phiên bản server có thể chưa kịp trả kết quả. Ưu tiên Inspector nếu smoke test không ổn định:
+
+```bash
+CURSOR_RULES_PATH="$HANDBOOK_ROOT/rules" \
+  npx -y @modelcontextprotocol/inspector --cli \
+  "$(node -p 'process.execPath')" "$HANDBOOK_ROOT/mcp/cursor-rules-mcp/dist/index.js" \
+  --method tools/list
+```
+
+Trong Cursor: Reload Window → Settings → Tools & MCP → xác nhận `agent-engineering-handbook` có dấu xanh với **3 tools**. Gọi `list_available_rules` và `fetch_workflow_guide` trong Agent Mode để kiểm tra truy cập rules thực tế; chỉ liệt kê tool chưa xác nhận thư mục rules đúng.
 
 ### Bước 20.7. Khả năng (tools)
 
@@ -1568,15 +1606,7 @@ Server **đọc file từ đĩa** và trả về nội dung `.mdc` nguyên văn 
 
 ### Bước 20.8. Cài Agent Skills mà không ghi đè skill đã có
 
-Cài skill **cục bộ trong project** (không dùng `--global`), để không ảnh hưởng project khác:
-
-```bash
-cd /path/to/your-project
-mkdir -p .cursor/skills
-cp -R .cursor/mcp-tools/agent-engineering-handbook/skills/. .cursor/skills/
-```
-
-Cách **an toàn khi đã có skill cùng tên** — chỉ copy những skill chưa tồn tại, không ghi đè bản của bạn:
+Cài skill **cục bộ trong project** (không dùng `--global`). Không dùng `cp -R skills/. .cursor/skills/` vì có thể ghi đè skill đã tồn tại. Đọc SKILL.md và scripts, chỉ chọn những skill cần thiết; vòng lặp dưới đây là lựa chọn cài toàn bộ skill còn thiếu, chỉ chạy khi đã xem xét và đồng ý. Không ghi đè:
 
 ```bash
 cd /path/to/your-project
@@ -1589,7 +1619,11 @@ for source in "${HANDBOOK_ROOT}"/skills/*; do
     continue
   fi
   destination=".cursor/skills/$(basename "${source}")"
-  test -e "${destination}" || cp -R "${source}" "${destination}"
+  if [[ -e "$destination" || -L "$destination" ]]; then
+    printf 'Skip existing: %s\n' "$destination"
+    continue
+  fi
+  cp -R -- "$source" "$destination"
 done
 ```
 
@@ -1635,18 +1669,18 @@ Quy trình đúng: **MCP tool** đọc rule từ đĩa và trả nội dung cho 
 .cursor/mcp-tools/
 ```
 
-Nếu muốn **theo dõi phiên bản** của handbook trong Git project, dùng submodule thay vì clone:
+Nếu muốn **theo dõi phiên bản** của handbook trong Git project, dùng submodule thay vì clone (lựa chọn riêng từ đầu; đường dẫn chưa tồn tại, không áp dụng ignore cả `.cursor/mcp-tools/`; không chạy lệnh này trên repo clone hiện có):
 
 ```bash
 git submodule add https://github.com/d-padmanabhan/agent-engineering-handbook.git \
   .cursor/mcp-tools/agent-engineering-handbook
 ```
 
-Submodule **không** tự chứa `node_modules/` hay `dist/` (đã bị `.gitignore` của chính repo đó loại), nên vẫn cần `.gitignore` cho các artifact build:
+Submodule chỉ theo dõi commit của repo con. Quy tắc ignore artifact build cần ở repo con, không trông chờ `.gitignore` của repo cha đi xuyên submodule. Kiểm tra các mẫu sau tại repo con (đường dẫn tương đối tương ứng):
 
 ```gitignore
-.cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp/node_modules/
-.cursor/mcp-tools/agent-engineering-handbook/mcp/cursor-rules-mcp/dist/
+mcp/cursor-rules-mcp/node_modules/
+mcp/cursor-rules-mcp/dist/
 ```
 
 Cấu trúc cuối cùng trong project này:
@@ -1697,16 +1731,19 @@ Sau khi pull, xác nhận lại phiên bản và audit:
 ```bash
 cd mcp/cursor-rules-mcp
 node -e "console.log(JSON.parse(require('fs').readFileSync('node_modules/@modelcontextprotocol/sdk/package.json','utf8')).version)"
+npm install
 npm audit
 npm run build
 ```
+
+Nếu `stash pop` có conflict, dừng lại và xử lý; không apply thêm patch lên cùng thay đổi. Patch trong `/tmp` có thể mất sau reboot; lưu một bản đã kiểm tra (không chứa secret) tại vị trí backup bền vững, gồm cả lockfile. Nếu lockfile đã được xác minh và đồng nhất manifest, dùng `npm ci` thay cho `npm install`.
 
 **Cách bền hơn:** đẩy bản vá lên nhánh riêng của **bạn** thay vì giữ nó là thay đổi cục bộ:
 
 ```bash
 cd .cursor/mcp-tools/agent-engineering-handbook
 git checkout -b local/mcp-sdk-1.32.2
-git add mcp/cursor-rules-mcp/package.json
+git add mcp/cursor-rules-mcp/package.json mcp/cursor-rules-mcp/package-lock.json
 git commit -m "fix(mcp): pin @modelcontextprotocol/sdk to 1.32.2 for security"
 ```
 
@@ -1717,13 +1754,13 @@ Rồi `git pull --rebase origin main` để rebase lên upstream. Nhánh `local/
 ```bash
 # Gỡ mục khỏi .cursor/mcp.json của project (xoá tay mục "agent-engineering-handbook")
 # Rồi:
-rm -rf .cursor/mcp-tools/agent-engineering-handbook
+rm -ri .cursor/mcp-tools/agent-engineering-handbook
 
 # Nếu đã npm link / cài global:
 npm unlink -g cursor-engineering-rules-mcp
 ```
 
-Xoá `.cursor/skills/` chỉ khi bạn đã cài skill từ handbook — nhưng **kiểm tra trước**: `.cursor/skills/` có thể chứa skill của bạn hoặc skill cài từ nguồn khác (ví dụ Scientific Agent Skills ở Bước 15). Xoá từng thư mục con thay vì xoá cả thư mục.
+Không xóa toàn bộ `.cursor/skills/`. Chỉ xóa từng skill được xác nhận thuộc Handbook và không có sửa đổi cần giữ; kiểm tra các symlink nếu có. Tắt MCP, sao lưu patch/lockfile trước khi xóa repo. Nếu dùng submodule, quy trình gỡ khác; không dùng lệnh trên cho submodule.
 
 ### Bước 20.13. Hướng dẫn sử dụng và giới hạn
 
@@ -1767,7 +1804,7 @@ Không cần Python, Rust hay API key. `TEMPLATE_REPO_URL` trỏ tới repo temp
 }
 ```
 
-`npx` tải package mỗi lần khởi động server. Ghim phiên bản (`cursor-rules-generator-mcp@3.4.0`) nếu muốn tái lập đúng và tránh nhận bản mới lúc khởi động.
+`npx` có thể tải hoặc dùng package từ cache khi khởi động server. Ghim phiên bản (`cursor-rules-generator-mcp@3.3.0`) nếu muốn tái lập bản server đã ghi nhận; 3.4.0 chỉ là phiên bản registry được báo tại thời điểm đó, chưa có bằng chứng server đó đã chạy.
 
 **Cách B — cài global:**
 
@@ -1840,7 +1877,7 @@ Use the Cursor Rules Generator MCP. Call analyze_project on this project with no
 
 - **Cần duyệt trước khi sinh.** `generate_cursor_rules` ghi đè/thêm file trong `.cursor/rules/`. Trong project đã có rule (ví dụ `.cursor/rules/01-language.mdc`…`15-direct-execution.mdc`), hãy sinh vào **thư mục riêng** rồi đọc trước khi di chuyển, hoặc copy project ra bản sao cô lập.
 - **Đây là công cụ *sinh*, không phải công cụ *quản lý*.** Sau khi sinh, dùng Rulesync (Bước 22) để quản lý, validate và đồng bộ rule giữa nhiều agent.
-- **Đừng để nó sinh đè lên rule tay.** `current_patterns` mô tả project đúng như hiện tại — đôi khi project hiện tại có anti-pattern, và rule sinh ra sẽ khẳng định anti-pattern đó là chuẩn. Đọc kỹ trước khi áp dụng.
+- **Đừng để nó sinh đè lên rule tay.** `current_patterns` mô tả project đúng như hiện tại — đôi khi project hiện tại có anti-pattern, và rule sinh ra có thể khẳng định anti-pattern đó là chuẩn. Đọc kỹ trước khi áp dụng.
 - **Cần network.** Template tải từ `TEMPLATE_REPO_URL`; project offline thì `list_templates`/`generate_cursor_rules` có thể lỗi.
 - **Không dùng trong quy trình audit chỉ đọc** của Bước 9–10, vì nó ghi file.
 
@@ -1999,20 +2036,20 @@ Ba công cụ trên làm ba việc khác nhau, theo đúng thứ tự:
 
 ```mermaid
 flowchart TD
-    A[Agent Engineering Handbook<br/>52 rule + 80 skill<br/>3 MCP tool — CHỈ ĐỌC] --> B[Cursor Rules Generator<br/>analyze_project + generate_cursor_rules<br/>GHI .cursor/rules/]
-    C[Project hiện tại<br/>code, config, test] --> B
-    B --> D[.cursor/rules/*.mdc<br/>rule sinh ra cho project]
-    D --> E[Rulesync<br/>import → .rulesync/ (nguồn chân lý)]
-    E --> F[generate → Cursor, Claude Code,<br/>Copilot, Codex...]
-    F --> G[Agent đọc rule đã đồng bộ]
-    A -.->|tra cứu chuẩn kỹ thuật<br/>khi sinh rule| B
-    G -.->|yêu cầu chỉnh rule| H{User approval}
-    H -->|duyệt| D
-    H -->|từ chối| B
-    style H fill:#ffe0b2,stroke:#e65100,stroke-width:2px
-    style A fill:#e1f5fe
-    style E fill:#e8f5e9
+    A[Handbook: tra cứu chuẩn] --> B[Phân tích project và rules hiện có]
+    C[Project hiện tại] --> B
+    B --> D[Đề xuất rules và kế hoạch merge]
+    D --> E{Duyệt trước khi ghi?}
+    E -->|Chưa duyệt| Z[STOP]
+    E -->|Đã duyệt| F[Git checkpoint và sinh rules trong bản sao]
+    F --> G[Review diff và merge phần đã duyệt]
+    G --> H[Rulesync import nếu được duyệt]
+    H --> I[Rulesync generate dry-run]
+    I --> J{Duyệt danh sách file?}
+    J -->|Chưa duyệt| Z
+    J -->|Đã duyệt| K[Generate và kiểm tra diff]
 ```
+
 
 **Cổng duyệt của người dùng** là điểm bắt buộc trong vòng lặp: `generate_cursor_rules` và `rulesync generate` đều **ghi file** vào project. Quy trình đúng:
 
@@ -2020,9 +2057,9 @@ flowchart TD
 2. `analyze_project` — hiểu project (chỉ đọc).
 3. `list_templates` / `suggest_templates` — chọn nền tảng.
 4. **Duyệt** cách sinh rule và cách merge.
-5. `generate_cursor_rules` — sinh rule (ghi file).
-6. **Đọc lại rule đã sinh**, sửa tay phần sai.
-7. `rulesync import` → `.rulesync/` — chuyển thành nguồn chân lý.
+5. Tạo Git checkpoint; `generate_cursor_rules` trong bản sao cô lập — sinh rule (ghi file).
+6. **Đọc lại rule đã sinh**, review diff và chỉ merge phần được duyệt.
+7. `rulesync import` → `.rulesync/` — chỉ khi đã duyệt thao tác ghi; chỉ định phạm vi rules để không kéo theo MCP, hooks hoặc permissions.
 8. `rulesync generate --dry-run` → xem sẽ ghi gì.
 9. **Duyệt** danh sách file sẽ ghi.
 10. `rulesync generate` — đồng bộ sang các agent khác.
@@ -2034,7 +2071,7 @@ Bước 4 và 9 là cổng duyệt. Không bỏ qua: rule sinh tự động mà 
 Không ghi đè file global bằng các đoạn JSON riêng lẻ. Mọi server phải là các mục ngang hàng bên trong `mcpServers`. Sau khi thêm từng công cụ:
 
 ```bash
-python3 -m json.tool ~/.cursor/mcp.json
+python3 -m json.tool ~/.cursor/mcp.json > /dev/null
 python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
 ```
 
@@ -2056,32 +2093,384 @@ Do not modify source code, tests, settings, dependencies, Git history or memory 
 Trong audit chỉ đọc, các quy định cách ly và bảo vệ project ở Bước 9–11 vẫn được ưu tiên. Không tự lưu paper hoặc ghi memory trong project nếu chưa được phép. Remote research tools chỉ nhận câu truy vấn học thuật đã loại bỏ thông tin nội bộ. Việc cài các công cụ không bảo đảm Agent tự động dùng đúng: kiểm tra tool calls thực tế và bật phê duyệt khi cần.
 
 
-## Phụ lục A. Fast-anything (tùy chọn, ngoài phạm vi audit)
+## Phụ lục A. Fast-anything MCP — cài đặt, khắc phục lỗi NVM/PATH và kiểm chứng
 
-Repository: <https://github.com/EL4CTEO/fast-anything>
+**Phạm vi:** tùy chọn, ngoài quy trình audit chỉ đọc ở Bước 9–10. Cài executable bằng npm trong môi trường Node.js của user; đăng ký MCP global (khuyến nghị) hoặc theo từng project, không đăng ký cả hai.
 
-Nếu đã cài và kết nối, bỏ qua. Nếu chưa cài, kiểm tra Node.js và npm:
+- Repository: <https://github.com/EL4CTEO/fast-anything>
+- npm: <https://www.npmjs.com/package/@el4cteo/fast-anything>
+- NVM: <https://github.com/nvm-sh/nvm>
+- MCP Inspector: <https://github.com/modelcontextprotocol/inspector>
+- Rust toolchain: <https://rustup.rs/>
+
+Fast-anything đo hiệu năng để tìm các hàm chậm, hỗ trợ Agent chuyển những hàm phù hợp sang Rust, chạy kiểm chứng và benchmark trước khi kích hoạt. Không phải công cụ tự động triển khai mọi kỹ thuật cache, đa luồng hay giới hạn CPU/RAM. Những kỹ thuật đó cần được đánh giá và triển khai riêng.
+
+**Bằng chứng từ máy cũ:** `realpath "$(which fast-anything)"` trả về `/home/namduy1012/.nvm/versions/node/v24.22.1/lib/node_modules/@el4cteo/fast-anything/bin/fast-anything.js`. Cursor hiển thị cấu hình User và Local — Connected nhưng người dùng chưa thấy danh sách tools. Chưa có kết quả `tools/list` hoặc xác nhận Cursor nhận đủ tool sau khi đổi đường dẫn. NVM/PATH là giả thuyết cần kiểm tra, không phải nguyên nhân đã được xác minh. Phiên bản Fast-anything thực tế trên máy đó chưa được ghi nhận bằng `--version`.
+
+### A.1. Chuẩn bị máy Ubuntu mới (chỉ làm phần còn thiếu)
+
+Mở Terminal Bash, chạy:
 
 ```bash
+uname -m
+command -v git curl python3 file
 node --version
 npm --version
-npm install -g @el4cteo/fast-anything
-fast-anything --help
-command -v fast-anything
+command -v nvm
 ```
 
-Nếu cần biên dịch Rust và chưa có Rust, xem <https://rustup.rs/> để cài Rust toolchain. Có thể cần `build-essential`, Python profiler và các công cụ khác tùy tác vụ; dùng `fast-anything doctor` nếu phiên bản hỗ trợ.
+Nếu thiếu các tiện ích hệ thống:
 
-Thêm mục sau vào bên trong `mcpServers` hiện có (điều chỉnh đường dẫn nếu Cursor không tìm thấy executable):
+```bash
+sudo apt update
+sudo apt install -y git curl ca-certificates python3 file
+```
+
+Nếu Node.js/npm hiện có đã tương thích với package và Inspector, không cần đổi. Nếu chưa có Node hoặc muốn dùng NVM như máy cũ, cài NVM theo hướng dẫn chính thức (ví dụ phiên bản 0.41.0 được nêu trong README khi rà soát):
+
+```bash
+NVM_INSTALLER="$(mktemp)"
+curl -fL https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh -o "$NVM_INSTALLER"
+```
+
+Đọc script trước khi thực thi (`less "$NVM_INSTALLER"`, nhấn `q` để thoát). Nếu tin cậy nguồn và tải thành công:
+
+```bash
+bash "$NVM_INSTALLER"
+rm -f "$NVM_INSTALLER"
+```
+
+Mở terminal mới, hoặc nạp NVM thủ công:
+
+```bash
+export NVM_DIR="${NVM_DIR:-$([ -z "${XDG_CONFIG_HOME:-}" ] && printf %s "$HOME/.nvm" || printf %s "$XDG_CONFIG_HOME/nvm")}"
+[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+command -v nvm
+```
+
+Nếu `command -v nvm` không in `nvm`, dừng và kiểm tra vị trí script / shell profile (`~/.bashrc` hoặc `~/.zshrc`). NVM là shell function nên không dùng `which nvm` để xác minh.
+
+Cài Node dòng 24, dùng phiên bản vá mới nhất trong dòng này:
+
+```bash
+nvm install 24
+nvm use 24
+node --version
+npm --version
+npx --version
+npm prefix -g
+```
+
+Nếu muốn tái lập chính xác môi trường Node đã ghi nhận, dùng `nvm install 24.22.1` và `nvm use 24.22.1` thay cho hai lệnh đầu (kiểm tra bản vá bảo mật trước khi chọn phiên bản cũ). Có thể đặt `nvm alias default 24` nếu muốn terminal mới mặc định dùng Node 24. Không dùng `sudo npm install -g` với NVM; mỗi phiên bản Node có tập package global riêng.
+
+### A.2. Cài Fast-anything bằng npm
+
+Kiểm tra metadata trước khi cài:
+
+```bash
+npm view @el4cteo/fast-anything version engines bin
+```
+
+Nếu package tồn tại và runtime đáp ứng yêu cầu:
+
+```bash
+npm install -g @el4cteo/fast-anything
+fast-anything --version
+fast-anything --help
+npm list -g @el4cteo/fast-anything --depth=0
+```
+
+Nếu muốn cố định phiên bản: chạy `npm view @el4cteo/fast-anything versions --json`, chọn phiên bản đã kiểm chứng rồi dùng `npm install -g @el4cteo/fast-anything@VERSION` (thay `VERSION` bằng số thật). Không suy ra version từ phiên bản Node hoặc số tool.
+
+Nếu đã cài, chỉ kiểm tra trước; không cần cài lại. Cách Cargo (`cargo install fast-anything`) là lựa chọn thay thế theo upstream, không bắt buộc. Hướng dẫn phía dưới tập trung vào bản npm có launcher JavaScript; nếu cài bản binary Cargo, dùng đường dẫn binary trực tiếp, không truyền binary đó cho Node.
+
+### A.3. Kiểm tra runtime và Rust (chưa chạy workload)
+
+```bash
+fast-anything doctor
+fast-anything scan --help
+```
+
+Theo README, profiling chỉ cần runtime của chương trình cần đo (Python 3.10+ đối với Python); chuyển và build hàm Rust cần Rust toolchain. Không cần cài Rust chỉ để nhận danh sách tool MCP.
+
+Khi thực sự cần build Rust, kiểm tra:
+
+```bash
+rustc --version
+cargo --version
+cc --version
+```
+
+Nếu chưa có, cài compiler/linker và Rust theo <https://rustup.rs/>:
+
+```bash
+sudo apt install -y build-essential
+RUST_INSTALLER="$(mktemp)"
+curl --proto '=https' --tlsv1.2 -fLsS https://sh.rustup.rs -o "$RUST_INSTALLER"
+```
+
+Đọc script trước (`less "$RUST_INSTALLER"`). Nếu đồng ý, chạy:
+
+```bash
+sh "$RUST_INSTALLER"
+rm -f "$RUST_INSTALLER"
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
+rustc --version
+cargo --version
+fast-anything doctor
+```
+
+Nếu thiếu runtime của ngôn ngữ không sử dụng, không cài hàng loạt chỉ để xoá mọi warning. Dùng môi trường Python/UV của project thật cho workload sau này.
+
+### A.4. Tìm đường dẫn đúng trên máy hiện tại (bước quan trọng nhất)
+
+Trong terminal đã kích hoạt đúng Node:
+
+```bash
+command -v node
+command -v fast-anything
+which fast-anything
+realpath "$(which fast-anything)"
+node -p 'process.execPath'
+npm root -g
+```
+
+Đường dẫn trên máy cũ chỉ là ví dụ; không sao chép username, thư mục `.nvm` hay phiên bản Node sang máy mới. Nếu không tìm thấy lệnh, kiểm tra `nvm current`, `npm list -g --depth=0` và cài vào đúng phiên bản Node đang dùng.
+
+Lấy hai đường dẫn tuyệt đối, kiểm tra file và thử chạy bằng đúng Node (Bash):
+
+```bash
+NODE_BIN="$(node -p 'process.execPath')"
+FAST_BIN="$(command -v fast-anything)"
+FAST_JS="$(realpath "$FAST_BIN")"
+printf 'NODE_BIN=%s\nFAST_JS=%s\n' "$NODE_BIN" "$FAST_JS"
+ls -l "$NODE_BIN" "$FAST_JS"
+file "$FAST_JS"
+```
+
+Chỉ tiếp tục với mẫu launcher JavaScript nếu kết quả đúng là file `.js` của package npm. Nếu không, xem `npm view ... bin` và xác định launcher thực tế. Không thực thi đường dẫn trống hoặc file không rõ nguồn.
+
+```bash
+"$NODE_BIN" "$FAST_JS" --version
+"$NODE_BIN" "$FAST_JS" mcp
+```
+
+Nếu lệnh thứ hai đứng chờ, nhấn Ctrl+C. Đây chỉ là kiểm tra server không thoát ngay, chưa phải MCP handshake. Nếu có lỗi, sửa lỗi đó trước khi cấu hình Cursor.
+
+### A.5. Đăng ký MCP vào Cursor (global hoặc local)
+
+**Chọn đúng một phạm vi:**
+
+| Phạm vi | File cấu hình | Khi dùng |
+|---|---|---|
+| Global (khuyến nghị) | `~/.cursor/mcp.json` | Dùng cho nhiều project |
+| Project | `<project>/.cursor/mcp.json` | Chỉ dùng trong project đang mở |
+
+Mở Terminal ở thư mục gốc project nếu chọn local. Ví dụ global:
+
+```bash
+CFG="$HOME/.cursor/mcp.json"
+```
+
+Hoặc chọn local thay thế (không chạy cả hai):
+
+```bash
+pwd
+CFG="$PWD/.cursor/mcp.json"
+```
+
+Sao lưu file hiện có bằng tên riêng theo thời điểm, giữ quyền truy cập hạn chế vì file có thể chứa secret:
+
+```bash
+umask 077
+mkdir -p "$(dirname "$CFG")"
+if [ -f "$CFG" ]; then
+  cp -- "$CFG" "$CFG.bak.$(date +%Y%m%d-%H%M%S-%N)"
+else
+  printf '%s\n' '{"mcpServers":{}}' > "$CFG"
+fi
+python3 -m json.tool "$CFG" > /dev/null
+nano "$CFG"
+```
+
+Nếu chỉ có một MCP và PATH hệ thống đã ổn, cấu hình tối giản của upstream là `"command": "fast-anything", "args": ["mcp"]`. Tuy nhiên với NVM, Cursor mở từ biểu tượng desktop có thể không nạp shell profile. Vì vậy khuyến nghị dùng **Node và launcher JavaScript tuyệt đối**, ngay từ lần đầu nếu dùng NVM.
+
+Ví dụ đầy đủ cho file mới (hai đường dẫn `/home/YOUR_USER/...` chỉ minh hoạ, **phải thay** bằng kết quả A.4):
 
 ```json
-"fast-anything": {
-  "command": "fast-anything",
-  "args": ["mcp"]
+{
+  "mcpServers": {
+    "fast-anything": {
+      "command": "/home/YOUR_USER/.nvm/versions/node/v24.22.1/bin/node",
+      "args": [
+        "/home/YOUR_USER/.nvm/versions/node/v24.22.1/lib/node_modules/@el4cteo/fast-anything/bin/fast-anything.js",
+        "mcp"
+      ],
+      "env": {
+        "PATH": "/home/YOUR_USER/.nvm/versions/node/v24.22.1/bin:/home/YOUR_USER/.local/bin:/home/YOUR_USER/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+      }
+    }
+  }
 }
 ```
 
-Đây chỉ là một mục JSON, không phải toàn bộ file. Kiểm tra kết nối như Bước 6. Không sử dụng server này trong quy trình chỉ điều tra lỗi.
+Nếu file đã có MemoryGraph, Stitch hoặc MCP khác, **chỉ thêm hoặc thay mục `fast-anything` bên trong `mcpServers`**, giữ nguyên các mục còn lại. PATH trên đây có chủ đích không phụ thuộc `${env:PATH}` để tránh lỗi nội suy; thêm thư mục runtime cần thiết nếu project dùng công cụ ở vị trí khác. Không ghi nguyên PATH từ một terminal đang kích hoạt `.venv`/Conda nếu muốn cấu hình global.
+
+**Cách tránh gõ sai đường dẫn khi chuyển máy:** chạy đoạn sau tại terminal đã kích hoạt Node đúng phiên bản. Đoạn này chỉ in JSON cho mục Fast-anything, không sửa bất kỳ file nào và không đọc/hiển thị secret của các server khác.
+
+```bash
+NODE_BIN="$(node -p 'process.execPath')"
+FAST_JS="$(realpath "$(command -v fast-anything)")"
+python3 - "$NODE_BIN" "$FAST_JS" <<'PY'
+import json, os, pathlib, sys
+node, launcher = map(pathlib.Path, sys.argv[1:])
+if not node.is_absolute() or not node.is_file() or not os.access(node, os.X_OK):
+    raise SystemExit('Invalid Node executable; stop.')
+if not launcher.is_absolute() or not launcher.is_file() or launcher.suffix != '.js':
+    raise SystemExit('Invalid npm JS launcher; stop and inspect the installation.')
+paths = [str(node.parent), str(pathlib.Path.home()/'.local/bin'),
+         str(pathlib.Path.home()/'.cargo/bin'), '/usr/local/bin', '/usr/bin', '/bin']
+print(json.dumps({'fast-anything': {
+    'command': str(node), 'args': [str(launcher), 'mcp'],
+    'env': {'PATH': ':'.join(dict.fromkeys(paths))}
+}}, indent=2))
+PY
+```
+
+Sao chép cặp key/value `fast-anything` (bỏ cặp ngoặc bao ngoài của đoạn in nếu ghép vào `mcpServers` đã tồn tại). Thêm dấu phẩy giữa các server, không đặt dấu phẩy sau mục cuối. Lưu Nano bằng Ctrl+O → Enter → Ctrl+X.
+
+### A.6. Xác minh JSON và đường dẫn sau khi lưu
+
+Trong cùng terminal có biến `CFG` (nếu mở terminal mới, đặt lại như A.5):
+
+```bash
+python3 -m json.tool "$CFG" > /dev/null
+python3 - "$CFG" <<'PY'
+import json, pathlib, os, sys
+
+def unique_pairs(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f'Duplicate JSON key: {key}')
+        obj[key] = value
+    return obj
+
+cfg = pathlib.Path(sys.argv[1])
+servers = json.loads(cfg.read_text(), object_pairs_hook=unique_pairs)['mcpServers']
+entry = servers['fast-anything']
+assert pathlib.Path(entry['command']).is_absolute(), 'Node path must be absolute'
+assert os.access(entry['command'], os.X_OK), 'Node is not executable'
+assert len(entry['args']) == 2 and entry['args'][1] == 'mcp', 'Invalid MCP args'
+assert pathlib.Path(entry['args'][0]).is_file(), 'Launcher missing'
+print('Fast-anything configuration: OK')
+print('MCP server names:', ', '.join(servers))
+PY
+```
+
+Kiểm tra này dùng mẫu Node tuyệt đối ở A.5; nếu dùng binary trực tiếp thì không áp dụng script assert này. Đừng in toàn bộ `mcp.json` để tránh lộ Google Stitch API key. Không ghi đè backup trước khi xác nhận cấu hình mới hoạt động.
+
+### A.7. Kiểm tra MCP protocol bằng Inspector (không chạy tối ưu)
+
+MCP stdio cần client gửi `initialize` và sau đó `tools/list`; việc CLI đứng chờ hoặc báo Connected không chứng minh bước này thành công. Inspector là client kiểm thử, không cần đăng ký làm MCP trong Cursor. Kiểm tra yêu cầu Node của phiên bản Inspector:
+
+```bash
+npm view @modelcontextprotocol/inspector version engines
+```
+
+Thử cấu hình vừa lưu từ chính file đó, nếu Inspector hỗ trợ `--config` và `--server` theo tài liệu phiên bản đang cài:
+
+```bash
+npx -y @modelcontextprotocol/inspector --cli \
+  --config "$CFG" --server fast-anything --method tools/list
+```
+
+Nếu CLI báo tùy chọn không hỗ trợ hoặc vướng nội suy ở các cấu hình khác, dùng command trực tiếp (đặt lại `NODE_BIN`, `FAST_JS` từ A.4 nếu terminal mới):
+
+```bash
+npx -y @modelcontextprotocol/inspector --cli \
+  "$NODE_BIN" "$FAST_JS" mcp --method tools/list
+```
+
+Đây là cú pháp CLI `tools/list` được tài liệu Inspector hỗ trợ. Lệnh `npx` có thể tải package; chỉ chạy từ npm registry tin cậy và có thể ghim version sau khi kiểm tra. Lệnh không gọi `fast_scan`, `fast_port` hay bất kỳ thao tác tối ưu nào. Không gửi log chưa che secret ra ngoài.
+
+Kỳ vọng theo README: danh sách chứa tám tool sau (phiên bản mới có thể thay đổi):
+
+| Tool | Mục đích |
+|---|---|
+| `fast_scan` | Profile workload, tìm hàm chậm |
+| `fast_port` | Chuẩn bị port, ghi dữ liệu đầu vào và tạo khung Rust |
+| `fast_verify` | Build và đối chiếu kết quả của port với hàm gốc |
+| `fast_enable` | Kích hoạt port |
+| `fast_disable` | Tắt port |
+| `fast_bench` | Đo hiệu năng |
+| `fast_report` | Báo cáo |
+| `fast_status` | Kiểm tra trạng thái |
+
+**Tiêu chí đạt:** Inspector trả `tools` có tên và schema thực tế. Không coi ví dụ trên là output đã chạy. Nếu dùng `--config`, đây là kiểm tra gần cấu hình Cursor hơn; nếu chỉ command trực tiếp thành công thì vẫn cần kiểm tra môi trường Cursor và các biến `env` riêng.
+
+### A.8. Reload Cursor và xử lý lỗi không thấy tools
+
+1. Mở Cursor đúng project nếu dùng local. Settings → Tools & MCP (hoặc Customize → MCP tuỳ phiên bản).
+2. Bật `fast-anything`, bấm Reload trong cửa sổ MCP nếu có; sau đó Ctrl+Shift+P → `Developer: Reload Window`. Nếu vẫn lỗi, đóng hoàn toàn Cursor và mở lại.
+3. Quay lại danh sách MCP, mở server để xem tools; cửa sổ Configure chỉ cho biết nguồn User/Project và môi trường, không phải danh sách tools. Xác nhận số tool và tên so với Inspector.
+4. Mở Output (Ctrl+Shift+U), chọn log MCP/fast-anything nếu có; ghi lại lỗi thực tế, không gửi API key. Kiểm tra không có hai khai báo trùng global/project.
+5. Trong Agent Mode yêu cầu gọi `fast_status` nếu schema thật và phạm vi an toàn cho phép; kiểm tra tool call thực tế. Chỉ sau bước này mới coi kết nối và một thao tác MCP đã được kiểm thử. Không chạy profiling để chứng minh kết nối.
+
+| Triệu chứng | Red-team: kiểm tra / xử lý |
+|---|---|
+| Connected nhưng không thấy tools | Đóng Configure, kiểm tra danh sách tool và chạy A.7. Connected không chứng minh discovery thành công. |
+| `spawn ... ENOENT` / `command not found` | Kiểm tra `command -v`, `realpath`, `ls -l` và Node tuyệt đối ở A.4–A.6. |
+| `/usr/bin/env: node: No such file or directory` | Launcher cần Node nhưng PATH của Cursor không có NVM; dùng `command` là Node tuyệt đối. |
+| `Cannot find module` / launcher missing | Kiểm tra `npm root -g`, `nvm current`; NVM đổi version có thể làm đường dẫn cũ mất. |
+| `EACCES` | Kiểm tra quyền executable/owner; không dùng sudo để sửa bừa môi trường NVM. |
+| `Connection closed`, timeout hoặc JSON-RPC parse error | Thử A.4 và A.7; đọc stderr. Không chèn `echo`/log vào stdout của MCP; stdout dành cho protocol. |
+| Inspector có tools, Cursor không có | Kiểm tra cấu hình đúng phạm vi, Node/PATH, MCP bị disabled, log và reload. Không kết luận package hỏng. |
+| Inspector cũng không có tools | Xác minh đúng package/version, lệnh `mcp`, lỗi handshake. Chưa đạt; không cho Agent chạy tối ưu. |
+| `cargo` hoặc `uv` không tìm thấy khi chạy tool | Kiểm tra PATH được truyền cho MCP và runtime của project. Không liên quan trực tiếp đến discovery nếu server đã trả tools. |
+| Sau nâng Node, MCP mất kết nối | Chọn Node đúng, cài package trong phiên bản Node mới nếu cần, chạy lại A.4–A.8. |
+
+### A.9. Sử dụng an toàn sau khi cài (không bắt buộc)
+
+Không giả định `main.py` tồn tại. Chọn một workload xác định, không kết nối production, không đặt lệnh giao dịch, không gửi credentials. Chạy trong bản sao cô lập như Bước 9; profiling thực sự thực thi code và có thể tạo artifacts. Nếu chỉ muốn xem hướng dẫn: `fast-anything scan --help`. README hiện có tuỳ chọn `--explain` để xem thiết lập mà không chạy workload; xác nhận lại bằng `--help` trước khi dùng.
+
+Ví dụ chỉ khi `main.py` là entry point thật và workload đã cô lập, dependencies đã có:
+
+```bash
+fast-anything scan -- uv run --locked --no-sync python main.py
+```
+
+Nếu dùng `uv` wrapper gây lỗi nhận diện runtime, xem `scan --help` và thử interpreter tuyệt đối của môi trường đã đồng bộ (ví dụ `uv run --locked --no-sync python -c 'import sys; print(sys.executable)'` để xác định); không chuyển sang Python hệ thống tuỳ tiện.
+
+Prompt Agent (chỉ lập kế hoạch trước khi được duyệt):
+
+```text
+Use fast-anything MCP to identify measured performance bottlenecks in the main project, excluding Reference-System/, third-party MCP implementations, caches and virtual environments. Discover actual tool schemas first. Run profiling and tests only in an isolated copy without secrets or production access; skip and disclose if isolation is impossible. Establish a reproducible baseline. Evaluate vectorization, algorithmic complexity, caching with correct invalidation, batching, I/O concurrency, CPU multiprocessing and Rust only for justified hot paths. Default target budgets: up to 70% of logical CPUs, reserve two where feasible, and up to 60% total RAM while preserving current available memory; configure real worker/BLAS limits, avoid nested parallelism and oversubscription. These are targets, not guaranteed OS limits. Preserve numerical results, reproducibility, chronological data boundaries and test coverage. Report measured evidence, proposed file/function changes, resource limits, expected benefits, risks and verification plan. Do not modify the original project, port, build, enable, disable, or write reports into it before explicit approval. STOP after the plan. After approval, checkpoint Git, implement incrementally, verify equivalence, benchmark under equal resource conditions and roll back failed changes. Never fabricate results.
+```
+
+Theo upstream, `FAST_ANYTHING_DISABLE=1` cho phép chạy phiên bản gốc; kiểm tra phiên bản đang dùng. Không coi đó là rollback toàn bộ source code. `verify`/`bench` không chứng minh tương đương cho mọi input; cần thêm regression và kiểm thử độc lập.
+
+### A.10. Cập nhật, gỡ cài đặt và chuyển máy
+
+Trước khi update, ghi lại version, đường dẫn, schema tools và sao lưu config như A.5. Cập nhật có chủ đích trong đúng phiên bản Node:
+
+```bash
+npm view @el4cteo/fast-anything version
+npm update -g @el4cteo/fast-anything
+fast-anything --version
+```
+
+Chạy lại A.4–A.8. Nếu lỗi sau update, có thể cài lại phiên bản cũ đã ghi nhận bằng `npm install -g @el4cteo/fast-anything@VERSION` (thay số thật); không mặc định phiên bản cũ an toàn. Nếu cần khôi phục config, kiểm tra backup trước, chỉ phục hồi mục Fast-anything nếu các mục khác đã thay đổi.
+
+Gỡ: tắt server trong Cursor, sao lưu rồi xóa riêng key `fast-anything` trong file cấu hình đã chọn, xác minh JSON, Reload Window, sau đó:
+
+```bash
+npm uninstall -g @el4cteo/fast-anything
+```
+
+Nếu cài bằng Cargo, dùng `cargo uninstall fast-anything` thay cho npm. Gỡ CLI không tự hoàn tác các port từng kích hoạt; kiểm tra/hoàn tác các thay đổi đã duyệt riêng trước khi gỡ. Không xóa `.cursor/`, NVM hoặc các MCP khác.
+
+Khi sang máy khác, thực hiện A.1–A.8 từ đầu; không copy `node_modules`, đường dẫn `/home/...` hoặc toàn bộ `mcp.json` có secret. Ghi lại version Node/npm/Fast-anything/Inspector, scope, kết quả `tools/list` và kiểm thử Cursor mới. Chưa có bằng chứng tất cả các bước chạy thành công trên máy Ubuntu sạch trong phiên chỉnh tài liệu này.
 
 ## Phụ lục B. Dọn các thư mục demo cũ (tùy chọn)
 
@@ -2098,6 +2487,67 @@ rm -ri ~/crosshair-test ~/hypothesis-test
 ```
 
 Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa bằng `uv tool uninstall crosshair-tool`. Không ảnh hưởng bản cài trong project.
+
+## Phụ lục C. Checklist chuyển sang máy Ubuntu khác và kết quả Red Team V4
+
+### C.1. Trình tự tái lập môi trường
+
+Đây là thứ tự đề xuất cho máy mới, không phải yêu cầu cài tất cả MCP nếu không cần. Bản cài global và bản đăng ký MCP global là hai việc khác nhau. Luôn dùng user thường cho npm/UV; chỉ dùng sudo cho dependency hệ thống cần thiết.
+
+| Thứ tự | Việc cần làm | Kiểm tra trước khi sang bước tiếp |
+|---|---|---|
+| 1 | Cài Cursor, Git, curl, Python hệ thống; mở đúng project | `pwd`, `git --version`, `python3 --version`, phiên bản Cursor |
+| 2 | UV (Bước 2), Node/npm/NVM (A.1) | `uv --version`, `node --version`, `npm --version`, `command -v node` |
+| 3 | Global Python MCP (Bước 3–6), research MCP (12–14, 16) nếu cần | Executable đúng, config hợp lệ, handshake và tool discovery từng server |
+| 4 | Đồng bộ project với manifest/lockfile hiện có; chỉ cài dev tools thiếu (Bước 7–8) | `uv sync --locked` trong giai đoạn setup, sau đó kiểm tra phiên bản dev tool |
+| 5 | MemoryGraph (Bước 11) | Database mới riêng project hoặc backup được phục hồi có chủ đích; không dùng chung DB giữa các project |
+| 6 | Scientific Skills (15), Stitch (17) nếu cần | Đọc skill, xác thực Stitch bằng secret riêng, smoke test chỉ đọc |
+| 7 | Fast-anything (A), shrink-anything (18), rust-anything (19) nếu cần | Runtime đúng, Inspector hoặc handshake, tool discovery; chưa chạy tối ưu |
+| 8 | Handbook local (20), Cursor Rules Generator (21), Rulesync (22) | Build/audit sạch theo điều kiện, kiểm tra đường dẫn và tools, chưa sinh/đồng bộ rule |
+| 9 | Kiểm tra tổng hợp (24), scope global/local và rules (23) | Không trùng server, không lộ secrets, không thay đổi rules ngoài kế hoạch |
+
+Với mọi MCP stdio, ghi nhận bốn mức riêng biệt: (1) executable chạy được, (2) MCP initialize/tools/list thành công, (3) Cursor hiển thị tool thật, (4) một thao tác chỉ đọc đã được gọi thành công. Không dùng trạng thái Connected thay cho các mức còn lại.
+
+Các thông tin cần lưu ở nơi an toàn để tái lập: Ubuntu/CPU architecture, phiên bản Cursor, Node/npm/NVM, UV/Python, package version hoặc Git commit, package-lock/uv.lock, patch local Handbook, cấu hình MCP đã loại secret, phạm vi global/project, danh sách tool thật và log lỗi đã che secret. `node_modules`, `.venv`, database chứa ký ức và API key không phải file cấu hình di động; không copy máy móc. Với MemoryGraph, nếu cần chuyển dữ liệu, đóng server trước và backup SQLite nhất quán; không sao chép riêng file DB đang ghi WAL.
+
+Có thể lấy danh sách package đang cài mà không in toàn bộ môi trường hoặc API key:
+
+```bash
+uv tool list
+npm list -g --depth=0
+node -p 'process.execPath'
+```
+
+Trong project đã đồng bộ:
+
+```bash
+uv run --locked --no-sync python --version
+```
+
+Nếu có bất kỳ MCP npm nào không khởi động khi mở Cursor từ desktop, dùng chẩn đoán A.4–A.8. Chọn mẫu launcher tương ứng: JavaScript chạy với Node tuyệt đối, binary native chạy trực tiếp; không áp dụng cùng một JSON cho tất cả. Cấu hình có `${workspaceFolder}` và `${userHome}` vẫn cần kiểm tra khả năng nội suy trong bản Cursor thực tế.
+
+### C.2. Red Team — phát hiện và biện pháp sửa
+
+Phạm vi: rà soát tĩnh toàn bộ tài liệu, tập trung xác minh bên ngoài vào Fast-anything, NVM, Inspector và phần cài/di chuyển liên quan. Không phải kiểm định bảo mật toàn bộ các package MCP hoặc kiểm thử cài đặt end-to-end trên Ubuntu sạch.
+
+| Mức độ | Vấn đề phát hiện | Điều chỉnh V4 |
+|---|---|---|
+| Cao | Cấu hình Fast-anything chỉ gọi tên lệnh, có thể không nhận NVM PATH | A.4–A.6: xác định Node và launcher tuyệt đối, tạo mẫu theo máy hiện tại |
+| Cao | Connected hoặc process đứng chờ bị hiểu nhầm là tools đã hoạt động | A.7–A.8: handshake, `tools/list`, log và gọi tool thật |
+| Cao | JSON hợp lệ nhưng trùng key, hoặc ghi đè cấu hình hiện có | Backup theo thời điểm, giữ nguyên server khác, kiểm tra duplicate key tại A.6 |
+| Cao | Lệnh in toàn bộ `mcp.json` có thể lộ secret Stitch | Chuyển các kiểm tra cú pháp sang `> /dev/null`; chỉ liệt kê tên server |
+| Cao | Handbook Bước 20.2 → 20.3 có thể `cd` sai do đường dẫn tương đối | Dùng `HANDBOOK_ROOT`, chỉ rõ thư mục hiện tại |
+| Cao | Bản vá Handbook chưa có lệnh đầy đủ; lockfile có thể không được bảo toàn | Bước 20.4, 20.11: audit, backup, ghim SDK có điều kiện, build, kiểm tra lại, giữ lockfile |
+| Cao | Sao chép toàn bộ Handbook skills có thể ghi đè skill của user hoặc gặp symlink | Bước 20.8: chỉ copy skill chưa tồn tại, bỏ qua cả symlink |
+| Cao | Mermaid sinh rule trước cổng duyệt, mâu thuẫn quy trình | Bước 23: đặt approval trước generate/import/merge; duyệt diff trước generate thật |
+| Trung bình | `npx` không luôn tải mới; 3.4.0 không phải phiên bản Rules Generator đã chạy | Sửa cách mô tả cache và phân biệt 3.3.0 đã ghi nhận với 3.4.0 trên registry |
+| Trung bình | Nhầm yêu cầu Rust khi cài CLI với khi build port | Bước 19 và A.3: phân biệt runtime cài/scan và toolchain biên dịch |
+| Trung bình | Test Google Stitch tạo project/screen dù chỉ cần kiểm tra kết nối | Bước 17.4: list-only, mọi test ghi cloud cần duyệt |
+| Trung bình | `.gitignore` cả thư mục clone không tương thích quy trình submodule; có thể mất patch khi xóa | Bước 20.10–20.12: chọn một cách quản lý, giữ cả manifest/lockfile, xóa có kiểm tra |
+| Trung bình | Đường dẫn và phiên bản trên máy cũ bị nhầm thành cấu hình dùng chung | A.1–A.10: phát hiện lại đường dẫn, ghi version, không copy NVM/node_modules |
+| Trung bình | Profiling và tối ưu có thể thực thi workload, sửa code, tạo artifacts hoặc sử dụng dữ liệu nhạy cảm | A.9: cô lập, kiểm soát tài nguyên, cổng phê duyệt và benchmark thật |
+
+**Giới hạn:** Kết quả lịch sử của các MCP khác được giữ theo hồ sơ V3; chúng không phải phép đo mới của V4. Các phiên bản/CLI tương lai có thể đổi. Kiểm tra `--help`, schema `tools/list`, audit và khả năng chạy thực tế sau mỗi bước. Chưa xác minh nguyên nhân cụ thể của sự cố Fast-anything trên máy cũ hoặc kết quả sau khi chỉnh cấu hình NVM.
 
 ## Tài liệu tham khảo
 
@@ -2117,6 +2567,10 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 - BugHunt: <https://github.com/carterlasalle/bughunt>
 - deptry: <https://deptry.com/>
 - Fast-anything: <https://github.com/EL4CTEO/fast-anything>
+- Fast-anything (npm): <https://www.npmjs.com/package/@el4cteo/fast-anything>
+- NVM: <https://github.com/nvm-sh/nvm>
+- MCP Inspector CLI: <https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md>
+- Rustup: <https://rustup.rs/>
 - Shrink-anything: <https://github.com/EL4CTEO/shrink-anything>
 - Shrink-anything (npm): <https://www.npmjs.com/package/@el4cteo/shrink-anything>
 - rust-anything: <https://github.com/erkamyaman/rust-anything>

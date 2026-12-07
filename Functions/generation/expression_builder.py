@@ -1332,7 +1332,7 @@ class ExpressionBuilder:
         given, the readable form of the expression is attached to the profile
         under "readable_expression", and the three-line description the
         platform asks for under "description". The two are computed one after
-        the other, by two different models (see `_explain`).
+        the other, by the same model (see `_explain`).
         `description_llm` defaults to `llm`.
 
         The profile also carries the simulation settings the alpha is measured
@@ -1426,10 +1426,16 @@ class ExpressionBuilder:
 
         The two tasks do not depend on each other, so they could run at once.
         They are run one after the other on purpose: the Ollama server holds
-        the two models on one GPU and serializes the requests anyway, so
-        running them together buys no time (measured: 1.13x, inside the noise;
-        pool throughput unchanged at 0.43 alphas/s) while it does keep the
-        GPU busy with two requests instead of one.
+        the models on one GPU and serializes the requests anyway, so running
+        them together buys no time (measured: 1.13x, inside the noise; pool
+        throughput unchanged at 0.43 alphas/s) while it does keep the GPU busy
+        with two requests instead of one.
+
+        The two calls use the same model. Two DIFFERENT models in one worker
+        make the server unload and reload one of them between the two calls,
+        which is the cost the run actually pays (measured on the real pool,
+        4 workers, 48 alphas: the shipped pair gives 0.39 alphas/s, one model
+        for both gives 0.51 alphas/s).
         """
         readable_text = ReadableAlphaBuilder.explain(
             llm, expression, profile, operators

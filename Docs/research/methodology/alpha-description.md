@@ -76,12 +76,12 @@ Fallback nói ít hơn, nhưng **không nói điều gì catalog không đỡ đ
 
 `ExpressionBuilder.build` gọi `_explain(llm, description_llm, expression, profile, operators)` **ngay sau** khi dựng expression, rồi gắn kết quả vào `profile["readable_expression"]` và `profile["description"]`. `main()` in chúng theo thứ tự đó.
 
-### 8.1 Hai model, hai task, chạy **tuần tự**
+### 8.1 Một model, hai task, chạy **tuần tự**
 
 | Task | Model | Sinh ra |
 |---|---|---|
 | Đổi tên node | `qwen3.5:0.8b` | `profile["readable_expression"]` |
-| Viết ba dòng | `lfm3:latest` | `profile["description"]` |
+| Viết ba dòng | `qwen3.5:0.8b` | `profile["description"]` |
 
 Hai task độc lập nhau, nên **có thể** chạy song song. Nhưng chúng **không** chạy song song, và đó là quyết định có đo:
 
@@ -95,6 +95,21 @@ Hai task độc lập nhau, nên **có thể** chạy song song. Nhưng chúng *
 Lý do: cả hai model nằm trên **một** GPU (RTX 3060 12 GB), nên chạy đồng thời không tăng throughput — chỉ làm GPU bận với hai request thay vì một. Vì vậy code chạy tuần tự: **không mất thời gian, không hư hao GPU**.
 
 Đây là điểm có thể đảo ngược: trên máy có **hai** GPU và Ollama chạy hai instance riêng, song song sẽ có lợi. Điều kiện đó chưa được kiểm tra trong dự án này.
+
+### 8.2 Vì sao MỘT model cho cả hai task
+
+Ollama giữ mọi model trên **một** GPU và serialize request. Nên hai model **khác nhau** trong một worker nghĩa là server phải unload một model rồi load lại model kia giữa hai call — đó đúng là cái giá run phải trả.
+
+Đo trên pool thật (4 worker, 48 alpha, `tools/bench_llm_pool.py`):
+
+| Cấu hình | Throughput | Ghi chú |
+|---|---|---|
+| `lfm3` (description) + `qwen3.5` (readable) — trước đây | 0.39 alpha/s | swap model giữa hai call |
+| `lfm3` cho cả hai | 0.30 alpha/s | chậm hơn |
+| **`qwen3.5` cho cả hai** | **0.51 alpha/s** | **được chọn** |
+| `qwen3:0.6b` cho cả hai | 0.91 alpha/s | **bị loại** — xem dưới |
+
+`qwen3:0.6b` nhanh hơn nhưng **trượt gate chất lượng**: nó echo lại prompt (`"The economic mechanism the signal could be capturing..."`) và chép lại text deterministic thay vì viết của riêng nó (`"The operators in the expression do the following..."`). Cả ba phần vẫn đủ, nhưng nội dung không phải do model sinh ra.
 
 ## 9. Khi nối với platform
 

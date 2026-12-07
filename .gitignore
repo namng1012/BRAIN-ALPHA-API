@@ -39,6 +39,7 @@ cache/
 .ruff_cache/
 .coverage
 htmlcov/
+.fast/
 
 # Cache của python-checkup (MCP tool), sinh lại mỗi lần chạy
 .python-checkup-cache/
