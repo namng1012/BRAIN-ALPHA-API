@@ -4255,3 +4255,17 @@ A third detail that cost a debugging round: the CI check must **skip the commits
 **Sentiment:** 8 - reviewer sẽ hỏi "agent có tự lách được không?" và câu trả lời là có, nhưng việc lách phải để lại dấu vết trong lịch sử.
 
 **Tags:** commit-guard, rules, auto-commit
+
+## 2026-12-07T16:31:30Z | code-technique | score: 7
+
+**Where:** `Functions/notify/login.py::LoginTracker._tracked_start_session`, `Functions/notify/watchers.py::SessionWatchdog`
+
+**Pattern:** Waiter của một login dùng **session của login đang chạy**, không phải session của chính nó.
+
+**Why:** Trước đây waiter đọc `self.session` — mà `self.session` là session của **run**, nên nó có thể là token đã chết; và khi login đang chạy thất bại, waiter đi tiếp và **tự mở inquiry mới**. Nhiều slot đồng thời ⇒ nhiều inquiry ⇒ nhiều mail và nhiều login của ngày (đo 2026-12-07: 4 login trong 13 phút). Sửa bằng biến riêng `_login_session`, set **chỉ** khi login đó thành công: waiter lấy nó, còn không có thì nhận `None` — thất bại là câu trả lời, và mốc kế tiếp của lịch là cơ hội kế tiếp.
+
+**Reusable in:** mọi nơi có "một thao tác đắt đang chạy, người khác chờ kết quả" — waiter phải lấy **kết quả** của thao tác, không phải trạng thái toàn cục, và không được tự mở thao tác thứ hai khi thao tác thứ nhất thất bại.
+
+**Sentiment:** 7 - sửa được một lớp cascade mà không đổi hợp đồng của guard; reviewer sẽ hỏi "waiter lấy session nào".
+
+**Tags:** session-renewal, persona-link, login-budget, notification, concurrency, session-guard, one-shot-relogin

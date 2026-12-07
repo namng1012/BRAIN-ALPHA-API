@@ -5973,3 +5973,29 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 8 - reviewer sẽ hỏi "số bạn báo cáo có bị selection bias không?" và câu trả lời hiện chưa có trong tài liệu; entry này làm câu hỏi đó hiện ra thay vì giấu nó.
 
 **Tags:** is-os-gap, selection-bias, feedback-loop, rules, token-cost
+
+## 2026-12-07T16:31:30Z | methodology | score: 7
+
+**Decision:** Thay cửa sổ gia hạn session "thang 2 link 480 s" bằng **hai mốc tuyệt đối** `SESSION_RENEW_FIRST_SECONDS = 1800` (T-30 phút) và `SESSION_RENEW_SECOND_SECONDS = 300` (T-5 phút); **xoá** mọi mail nhắc lại link; nhánh 401 còn **một** vòng (`MAX_REFRESH_PER_REQUEST = 1`); waiter của `LoginTracker` **không** tự mở inquiry mới khi login đang chạy thất bại.
+
+**Alternatives considered:**
+- Giữ thang 480 s, chỉ xoá mail nhắc lại — rejected: thang vẫn tạo **hai** inquiry cách nhau 240 s, tức link thứ hai chết trước khi token chết, và operator phải bấm link 2 lần trong 4 phút. Vấn đề gốc là **nhịp**, không chỉ là số mail.
+- Một mốc duy nhất (T-5 phút) — rejected: operator chọn 2 mốc, chấp nhận tốn 2 login, để có cửa sổ bấm link rộng (link sống 240 s, T-30 phút là mốc duy nhất đủ xa để người vận hành không ở máy).
+- Nhánh 401 giữ 3 vòng — rejected: operator chọn 1 vòng; 3 vòng = 3 inquiry + 3 mail + 3 login trong 13 phút (đo 2026-12-07).
+- Mở rộng TTL của link persona — không phải knob của ta: TTL 240 s là **sự thật của platform** (đo 2026-11-11).
+
+**Rationale:**
+1. **Đo trên mailbox thật (2026-12-07):** một lần renew sinh **9 mail** — link, 2 nhắc lại, link mốc sau, 2 nhắc lại nữa, 2 link của nhánh 401. Chỉ **4/9** mail mang link còn mở được. Số mail là hàm của **cấu trúc nhịp**, không phải của lỗi cụ thể nào.
+2. **Mốc tuyệt đối > thang.** Thang hỏi "đang ở bậc nào" ⇒ phải tính lại mỗi lần một link chết ⇒ mỗi lần tính lại là một cơ hội tạo link **sau khi** token đã chết. Mốc hỏi "còn bao lâu" ⇒ mốc khẩn cấp không thể bị bỏ sót bởi một link chết.
+3. **Một persona link không thể giữ mở lâu hơn 240 s.** Platform không phân biệt link đã chết với link chưa ai bấm (`403 INQUIRY_INCOMPLETE`) ⇒ link của mốc T-30 phút **chết** trước mốc T-5 phút ⇒ mail nhắc lại về nó là mail về link chết. Đây là lý do bỏ nhắc lại, không phải "ít mail hơn là tốt hơn".
+4. **Waiter không được mở inquiry riêng.** `LoginTracker._tracked_start_session` trước đây, khi login đang chạy thất bại, cho caller đi tiếp và tự mở inquiry mới ⇒ nhiều slot đồng thời nhân với nhau. Sửa bằng biến `_login_session`: waiter lấy session của login đang chạy, hoặc nhận **failure** (None).
+
+**Impact on reported results:**
+- **Không** đổi số đo, thuật toán sinh alpha, hay protocol chấm điểm.
+- Đổi **ngân sách login của ngày**: một chu kỳ gia hạn tốn 2 login thay vì 2 login + 0 (nhắc lại) — tức **ít login hơn**, chu kỳ dài hơn (`14399 − 1800` ≈ 3,5 h ⇒ ~6,8 lần/ngày, so với ~6,2 lần/ngày trước với cửa sổ 480 s nhưng kèm 2 mail nhắc lại mỗi link).
+- Đổi **số mail**: từ 9 mail/recovery xuống **2** mail/recovery (đo trực tiếp trên hộp thư thật).
+- Nếu reviewer hỏi "vì sao mốc T-30 phút tốn 1 login mà link chết trước mốc T-5 phút": trả lời là đó là **trade-off do operator chọn** (2 mốc thay vì 1), ghi ở `Docs/research/concept/session-renewal-ladder.md` §7.
+
+**Sentiment:** 7 - reviewer sẽ hỏi "vì sao mốc tuyệt đối thay cho thang?" và câu trả lời dựa trên đo thật trên mailbox, không phải suy đoán.
+
+**Tags:** session-renewal, persona-link, login-budget, notification

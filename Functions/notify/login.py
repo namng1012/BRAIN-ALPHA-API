@@ -54,6 +54,9 @@ class LoginTracker:
         self._login_lock = threading.Lock()
         self._login_cond = threading.Condition(self._login_lock)
         self._login_in_flight = False
+        # The session the login that is running right now produced. A
+        # waiter takes it; a waiter whose login failed gets None.
+        self._login_session = None
         self._base_start_session = base.start_session
         # The override sits on the INSTANCE, so `base.get_session()` — which
         # calls `self.start_session(...)` — goes through the counter.
@@ -129,6 +132,13 @@ class LoginTracker:
         click one of them while the run was already dead. The lock makes
         the second caller WAIT for the first one, and it reuses the session
         the first one produced instead of asking the platform again.
+
+        A waiter does NOT ask the platform a second time when the login it
+        waited for failed: it takes the failure. A second inquiry is a
+        second link, a second mail and a second login of the day, and the
+        measured cost of that pattern was four logins in thirteen minutes
+        (mailbox of 2026-12-07). The caller that wants another chance has
+        its own moment to ask for one.
         """
         with self._login_lock:
             if self._login_in_flight:
@@ -136,12 +146,15 @@ class LoginTracker:
                 # run: the caller waits for it and takes it.
                 self._login_cond.wait(timeout=const.PERSONA_TIMEOUT_SECONDS
                                       + const.SESSION_CHECK_TIMEOUT_SECONDS)
-                if self.session is not None:
-                    return self.session
-                # The login that was running failed. The caller tries for
-                # itself — the failure of one attempt is not the failure of
-                # the run.
+                produced = self._login_session
+                if produced is not None:
+                    return produced
+                # The login that was running failed. The caller does NOT
+                # start one of its own: the failure is the answer, and the
+                # next moment of the schedule is the next chance.
+                return None
             self._login_in_flight = True
+            self._login_session = None
         try:
             for _ in range(self.max_persona_attempts):
                 if self.counter.remaining() <= 0:
@@ -156,6 +169,8 @@ class LoginTracker:
                 self._remember_persona_url()
                 if session is not None:
                     self.session = session
+                    with self._login_lock:
+                        self._login_session = session
                     # A login that worked CLEARS the persona failure: the
                     # flag said "the persona could not be verified", and the
                     # persona of THIS run was verified. Leaving the flag set
@@ -235,10 +250,13 @@ class BudgetedSessionGuard(SessionGuard):
     # safety net for the window where the notification is missed.
     WAIT_POLL_SECONDS = 0.2
 
-    # How many times ONE request may re-login before it is given up. Each
-    # round costs one login of the day, and the daily budget is what bounds
-    # the run in the end.
-    MAX_REFRESH_PER_REQUEST = 3
+    # How many times ONE request may re-login before it is given up. One:
+    # a second round is a second inquiry of the platform, a second mail to
+    # the operator and a second login of the day, and the platform allows
+    # 25 logins a day. Measured on the mailbox (2026-12-07): the 401
+    # branch of a run produced three mails and three logins in thirteen
+    # minutes, because every round asked for a fresh persona link.
+    MAX_REFRESH_PER_REQUEST = 1
 
     def __init__(self, login, session, run_state=None):
         super().__init__(login, session)
@@ -335,14 +353,13 @@ class BudgetedSessionGuard(SessionGuard):
         return not self.dead
 
     def request(self, method, path, **kwargs):
-        """Call the API, re-logging in on a 401 — as often as it takes.
+        """Call the API, re-logging in once on a 401.
 
         The stock guard re-logs in once and gives up when the request
         after the re-login is refused as well: that is the revoked token,
         which nothing recovers from. A session that is renewed can be
         refused again — the platform kills sessions — so the request is
-        tried again after every round, up to MAX_REFRESH_PER_REQUEST
-        rounds, and the daily budget is what stops the run in the end.
+        tried again after the round, up to MAX_REFRESH_PER_REQUEST rounds.
         """
         url = path if path.startswith("http") else self.login.base_url + path
         for _ in range(self.MAX_REFRESH_PER_REQUEST):

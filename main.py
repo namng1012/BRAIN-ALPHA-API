@@ -841,11 +841,11 @@ def main(overrides=None):
         # How many times a persona may be asked for before the run gives up.
         # One: a second attempt would only spend another login of the day.
         "MAX_PERSONA_ATTEMPTS": 1,
-        # How often the renewal ladder looks at the time left on the token.
+        # How often the renewal looks at the time left on the token.
         # The read is a GET /authentication — read-only, it costs no login —
-        # but the ladder has to start the SECOND persona link while the
-        # token still has more than PERSONA_TIMEOUT_SECONDS left, or that
-        # link dies after the token and the two windows no longer meet.
+        # but the renewal has to reach its second moment while the token
+        # still has more than SESSION_RENEW_SECOND_SECONDS left, or that
+        # moment is missed and the mail about it comes after the token died.
         "SESSION_RENEW_POLL_SECONDS": const.SESSION_RENEW_POLL_SECONDS,
         # How often the persona link file is read.
         "PERSONA_POLL_INTERVAL": 2,

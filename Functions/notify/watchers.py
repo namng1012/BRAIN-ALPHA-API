@@ -28,19 +28,14 @@ class PersonaWatcher(threading.Thread):
     enough not to flood a server that is down, short enough to still be
     inside the life of the link.
 
-    The link is also REMINDED about, twice, while it is still alive: the
-    same link is mailed again with the time that is left on it. A reminder
-    costs no login — the inquiry is the one the platform already made and
-    the login thread is still polling it — so it is the cheapest way to
-    turn a missed click into a click.
-
-    A reminder is only sent while the inquiry is STILL waiting for a
-    click. The moment the browser confirms the persona, the link has
-    done its work and there is nothing left to miss: the reminder would
-    be a mail about a link the operator has already used, and a run that
-    renews its session ten times would leave the mailbox full of them.
-    The login is the only one that polls the inquiry, so it is the one
-    that says whether the link is still waiting.
+    The link is mailed ONCE and never reminded about. The link lives four
+    minutes: a reminder about it would arrive while the link is still
+    open, but the reminder cannot outlive the link either, so a renewal
+    that the operator missed is dealt with by the NEXT renewal, not by a
+    second mail about the same link. Measured on the mailbox
+    (2026-12-07): one renewal produced nine mails — the link, two
+    reminders of it, the link of the next step, two more reminders, and
+    the two links of the 401 branch.
     """
 
     def __init__(self, path, mailer, interval=2.0, stats=None, tracker=None):
@@ -62,8 +57,6 @@ class PersonaWatcher(threading.Thread):
         # expired cannot be opened any more, so mailing it wastes the
         # operator's time and hides the fact that a FRESH link is needed.
         self._seen_at = {}
-        # The reminders that were already sent for each link.
-        self._reminded = {}
 
     def run(self):
         while not self._stop.is_set():
@@ -76,43 +69,7 @@ class PersonaWatcher(threading.Thread):
                     # The server refused the mail. The link is not sent, and
                     # it is tried again after the pause.
                     self._retry_at = time.monotonic() + const.RESEND_INTERVAL_SECONDS
-            elif url and url in self._sent:
-                self._remind(url)
             self._stop.wait(self.interval)
-
-    def _remind(self, url):
-        """Mail the link again, with the time that is left on it.
-
-        The reminders go out at the moments of PERSONA_REMIND_SECONDS,
-        counted from the moment the link was first seen. Only a reminder
-        that is due and not sent yet is sent, so a link is reminded at
-        most once per moment.
-
-        A reminder exists to turn a MISSED click into a click. Once the
-        operator has confirmed the persona, there is no click left to
-        miss: the link has done its work and the inquiry is over. The
-        login knows that — it is the one that polls the inquiry — so the
-        watcher asks it before it sends anything.
-        """
-        if self.tracker is not None and not self.tracker.awaits_confirmation(url):
-            # The persona is already confirmed (or the inquiry is over):
-            # nothing is waiting for a click any more.
-            return
-        seen = self._seen_at.get(url)
-        if seen is None:
-            return
-        age = time.monotonic() - seen
-        sent = self._reminded.setdefault(url, set())
-        for moment in const.PERSONA_REMIND_SECONDS:
-            if moment in sent or age < moment:
-                continue
-            remaining = int(const.PERSONA_TIMEOUT_SECONDS - age)
-            if remaining <= 0:
-                # The link is dead: a reminder would send the operator to a
-                # page that refuses him.
-                return
-            if self.mailer.send_persona_reminder(url, remaining, self.stats()):
-                sent.add(moment)
 
     def _may_send(self):
         """Is the pause after a refused mail over?"""
@@ -151,7 +108,7 @@ class PersonaWatcher(threading.Thread):
 
 
 class SessionWatchdog(threading.Thread):
-    """Renews the session before it dies, on a ladder of two persona links.
+    """Renews the session before it dies, at two fixed moments.
 
     The token lives four hours; a run can be longer. The stock guard only
     reacts to a 401, that is to say to a session that is already dead.
@@ -160,50 +117,49 @@ class SessionWatchdog(threading.Thread):
     while there is still time, so the run is never interrupted between two
     requests by a session that quietly expired.
 
-    The renewal is a LADDER, not a threshold. The window it covers is
-    SESSION_RENEW_WINDOW_SECONDS — twice the life of a persona link — and
-    it is walked in two steps: the first link covers the first half of the
-    window, the second one the second half. The two halves MEET: the
-    operator always holds a link that can still be opened, from the moment
-    the ladder starts until the token dies. A threshold cannot do that: it
-    would have to be re-derived every time a link dies, and each
-    derivation is a chance to create a link after the token is already
-    dead.
+    The renewal happens at TWO moments, measured backwards from the death
+    of the token: SESSION_RENEW_FIRST_SECONDS (half an hour) and
+    SESSION_RENEW_SECOND_SECONDS (five minutes). Each moment asks the
+    platform for a FRESH persona link and mails it, once per token.
+
+    The two moments are ABSOLUTE, not steps of a ladder: the second one is
+    "five minutes left", whatever the first one did. The urgent moment
+    wins when the token has already passed it — a token with four minutes
+    left must not be sent a half-hour mail, whose link would die long
+    before the token does.
+
+    The second link is a NEW link, not the first one again: a persona link
+    lives PERSONA_TIMEOUT_SECONDS and the platform cannot tell a dead link
+    from one that was not clicked (Docs/system/Login.md §4.1). The link of
+    the first moment is therefore dead by the time the second moment
+    arrives, and a mail about it would send the operator to a page that
+    refuses him.
 
     A renewal that fails does NOT stop the run: the old session is kept,
-    the failure is counted, and the ladder moves on to the next link. The
-    watchdog is NEVER disabled by a failure. The session of the run is
+    the failure is counted, and the watchdog waits for the next moment.
+    The watchdog is NEVER disabled by a failure. The session of the run is
     still alive after a failed renewal, so stopping the run over a persona
     click that did not arrive in time would throw away hours of
     simulation for nothing.
-
-    The renewal asks the platform for a FRESH persona link every time.
-    The link of the previous step died with it — the platform keeps a
-    link alive for PERSONA_TIMEOUT_SECONDS — so asking again is the only
-    way to get a link the operator can still open, and it is what turns
-    a missed click into a second chance instead of the end of the run.
     """
 
-    def __init__(self, login, run_state=None, interval=None, window=None):
+    def __init__(self, login, run_state=None, interval=None):
         super().__init__(daemon=True, name="SessionWatchdog")
         self.login = login
         self.run_state = run_state
-        # The interval and the window are read at call time, not frozen in
-        # the signature: a default argument is evaluated ONCE, when the
-        # module is imported, so a constant that is changed afterwards
-        # would not be seen.
+        # The interval is read at call time, not frozen in the signature: a
+        # default argument is evaluated ONCE, when the module is imported,
+        # so a constant that is changed afterwards would not be seen.
         self.interval = (interval if interval is not None
                          else const.SESSION_RENEW_POLL_SECONDS)
-        self.window = (window if window is not None
-                       else const.SESSION_RENEW_WINDOW_SECONDS)
         self.renewals = 0
         self.failures = 0
         self._disabled = False
-        # Which link of the ladder is alive: 0 = none yet, 1 = the first
-        # one, 2 = the second one. The window is spent at 2.
-        self._step = 0
-        # When the link of the current step was created.
-        self._step_started = None
+        # The moments that already asked for a link, for the token of the
+        # run. A token that was renewed starts them over.
+        self._asked = set()
+        # The token the moments belong to.
+        self._token = None
         self._stop = threading.Event()
 
     def run(self):
@@ -216,7 +172,7 @@ class SessionWatchdog(threading.Thread):
             self._tick()
 
     def _tick(self):
-        """One look at the session: walk the ladder one step, if it is time."""
+        """One look at the session: renew it, if a moment is due."""
         if self._disabled:
             return
         if self.run_state is not None and self.run_state.halted:
@@ -229,63 +185,58 @@ class SessionWatchdog(threading.Thread):
         session = getattr(self.login, "session", None)
         if session is None:
             return
+        if session is not self._token:
+            # A new token: the two moments start over. The session of a
+            # run that was renewed has its whole life ahead of it.
+            self._token = session
+            self._asked = set()
         expiry = self.login.check_login(session)
         if expiry <= 0:
             # The token is already dead. That is the branch of the 401, not
             # this one: a link created now would die after the token.
             return
-        if expiry >= self.window:
-            # A token with plenty of life left: the ladder does not start.
+        moment = self._due(expiry)
+        if moment is None:
             return
-        now = time.monotonic()
-        if self._step >= 2:
-            # The window is spent: both links are used and both are dead.
-            # The token is left to die, and the guard takes it from there.
-            return
-        if self._step_started is not None:
-            # One link covers half the window: the second link is created
-            # when the first one is about to die, so the two MEET and the
-            # operator is never left without a link that can be opened.
-            if now - self._step_started < const.PERSONA_TIMEOUT_SECONDS:
-                return
+        self._asked.add(moment)
         # `fatal=False`: a persona that was not verified in this branch does
         # not stop the run by itself — the session of the run is still
         # alive, so a failed renewal is not the end of the run.
-        #
-        # The renewal asks the platform for a FRESH persona link: the link of
-        # the previous step died with it (the platform keeps a link alive
-        # for PERSONA_TIMEOUT_SECONDS), so asking again is the only way to
-        # get a link the operator can still open. It costs one login of the
-        # day, and the daily budget is what bounds the run in the end.
         #
         # It blocks for up to PERSONA_TIMEOUT_SECONDS, waiting for the
         # operator to confirm the persona. That wait is in THIS thread, and
         # it is on purpose: the thread is the watchdog's own, it is a daemon
         # thread of the run.
-        #
-        # The clock of the ladder starts BEFORE the call: the platform
-        # creates the inquiry at the beginning of it, and the link dies
-        # PERSONA_TIMEOUT_SECONDS after THAT — not after the wait ended.
-        started = time.monotonic()
         new_session = self.login.force_login(fatal=False)
-        self._step += 1
-        self._step_started = started
         if new_session is None:
             # The persona was not verified in time. The run goes on with the
-            # session it has, and the ladder moves on to the next link.
+            # session it has, and the next moment is the next chance.
             self.failures += 1
             return
         self.failures = 0
         self.renewals += 1
-        # The session was renewed: the new token has its whole life ahead
-        # of it, so the ladder starts over when the new token enters the
-        # window. Counting this link against the new token would create the
-        # next one far too early.
-        self._step = 0
-        self._step_started = None
+        self._token = new_session
+        self._asked = set()
         guard = getattr(self.run_state, "guard", None) if self.run_state else None
         if guard is not None and hasattr(guard, "adopt_session"):
             guard.adopt_session(new_session)
+
+    def _due(self, expiry):
+        """The moment that is due for the token, or None.
+
+        The urgent moment wins: a token that has already passed the second
+        moment must not be sent the half-hour one — that mail would carry
+        a link that dies long before the token does, and it would spend a
+        login of the day for nothing.
+        """
+        if expiry <= const.SESSION_RENEW_SECOND_SECONDS:
+            if const.SESSION_RENEW_SECOND_SECONDS not in self._asked:
+                return const.SESSION_RENEW_SECOND_SECONDS
+            return None
+        if (expiry <= const.SESSION_RENEW_FIRST_SECONDS
+                and const.SESSION_RENEW_FIRST_SECONDS not in self._asked):
+            return const.SESSION_RENEW_FIRST_SECONDS
+        return None
 
     def stop(self):
         self._stop.set()

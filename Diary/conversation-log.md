@@ -8302,3 +8302,30 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 **Sentiment:** 7 - thay đổi cấu trúc hệ thống rule, có số đo token trước/sau và 2 kỹ thuật tái dùng được; một khoảng trống khoa học được ghi nhận thay vì giấu.
 
 **Tags:** rules, rule-demotion, commit-guard, token-cost, is-os-gap
+
+## 2026-12-07T16:31:30Z | chat-summary | score: 7
+
+**Request:** "khi gần thời điểm relogin, system 'spam' khá nhiều mail yêu cầu verify persona. Gần 8 mail, QUÁ NHIỀU, TÔI YÊU CẦU TRƯỚC 30PH KHI SESSION CHẾT. MAIL RELOGIN ĐẾN 1 LẦN VÀO PHÚT 30 TRƯỚC KHI SESSION CHẾT VÀ NẾU VẪN CHƯA ĐƯỢC VERIFY THI 1 MAIL NỮA SẼ ĐƯỢC GỬI KHI CÒN 5 PHÚT NỮA LÀ SESSION CHẾT... TÔI CẦN BẠN REDTEAM"
+
+**Outcome:** Red-team bằng đọc mailbox thật qua IMAP + log của run chiều 2026-12-07: một lần recovery sinh **9 mail** (link, 2 nhắc lại, link mốc sau, 2 nhắc lại, 2 link nhánh 401), chỉ 4 mail mang link còn mở được. Triển khai theo quyết định của operator: **2 mốc tuyệt đối** (T-30 phút, T-5 phút), **0** mail nhắc lại, nhánh 401 **1 vòng**, waiter không tự mở inquiry mới. Suite: **797 passed, 1 skipped**; `brain-trigger.service` đã restart.
+
+**Files touched:**
+`Functions/constants.py`
+`Functions/notify/watchers.py`
+`Functions/notify/login.py`
+`Functions/notify/mailer.py`
+`Functions/auth/login.py`
+`main.py`
+`tests/test_notify_offline.py`
+`tests/test_watchdog_regression.py`
+`Docs/system/notify.md`
+`Docs/system/Login.md`
+`Docs/research/concept/session-renewal-ladder.md`
+`Diary/methodology.md`
+`Diary/conversation-log.md`
+
+**Open questions:** Working tree dirty — chưa commit, chờ operator duyệt (Rule 09 §2 / Rule 15 §2). Mốc T-30 phút tốn 1 login mà link chết trước mốc T-5 phút — operator đã chọn trade-off này, ghi ở `Docs/research/concept/session-renewal-ladder.md` §7.
+
+**Sentiment:** 7 - sửa được gốc rễ của "spam" (nhịp + nhắc lại), có đo thật làm căn cứ, và con số mail giảm 9 → 2.
+
+**Tags:** session-renewal, persona-link, notification, login-budget

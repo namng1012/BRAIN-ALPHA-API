@@ -676,15 +676,16 @@ MEASURED_TRACE_LOG_PATH = RESULTS_DIR / "measured_trace.log"
 #
 # It is only read by get_session(), at the START of a run: it decides whether
 # the cached token is reused (0 logins) or a fresh one is asked for. It does
-# NOT bound the life of a running session — the ladder of SESSION_RENEW_WINDOW_SECONDS
-# does that, and it does it without a single threshold of its own.
+# NOT bound the life of a running session — the two moments of the renewal
+# (SESSION_RENEW_FIRST_SECONDS, SESSION_RENEW_SECOND_SECONDS) do that.
 RELOGIN_THRESHOLD_SECONDS = 500
 
 # How long a read-only call of the platform may take before it is given up
 # on. `check_login` asks the platform how much life the token has left, and
-# the renewal ladder calls it every SESSION_RENEW_POLL_SECONDS: an answer
-# that never comes would block the ladder thread for ever, and the run would
-# lose its renewal without a word.
+# the renewal calls it every SESSION_RENEW_POLL_SECONDS to learn how much
+# life the token has left: an answer that never comes would block the
+# renewal thread for ever, and the run would lose its renewal without
+# a word.
 SESSION_CHECK_TIMEOUT_SECONDS = 30
 
 # The socket-level bound of ONE HTTP call of the simulation pipeline. Without a
@@ -717,36 +718,28 @@ SESSION_REQUEST_TIMEOUT_SECONDS = 120
 PERSONA_POLL_INTERVAL_SECONDS = 5
 PERSONA_TIMEOUT_SECONDS = 240
 
-# The window in which the session is renewed, measured backwards from the
-# death of the token. It is TWO persona links, each one alive for exactly
-# PERSONA_TIMEOUT_SECONDS: the first link covers [480 -> 240] s, the second
-# [240 -> 0] s. The two windows TILE — they neither overlap nor leave a gap —
-# so the operator always holds a link that can still be opened, from the
-# moment the ladder starts until the token dies.
+# The moments, counted back from the death of the token, at which a persona
+# link is asked for and mailed.
 #
-# The ladder has no threshold of its own: it does not ask "how much life is
-# left" but "which step of the ladder are we on". A threshold would have to
-# be re-derived every time a link dies, and each derivation is a chance to
-# create a link after the token is already dead.
-SESSION_RENEW_WINDOW_SECONDS = 2 * PERSONA_TIMEOUT_SECONDS
+# The operator asked for exactly two mails per renewal: one half an hour
+# before the session dies, and one five minutes before it dies. The second
+# mail is a NEW link, because the first one died with it — a persona link
+# lives PERSONA_TIMEOUT_SECONDS (240 s) and the platform cannot tell a dead
+# link from one that was not clicked (Docs/system/Login.md §4.1), so a link
+# mailed half an hour early cannot be held open until the second mail.
+#
+# Each of the two is asked for ONCE per token: a session that was renewed
+# starts the two moments over.
+SESSION_RENEW_FIRST_SECONDS = 1800
+SESSION_RENEW_SECOND_SECONDS = 300
 
-# How often the renewal ladder looks at the time left on the token. The read
-# is a GET /authentication — read-only, it costs no login — but the ladder
-# has to start the SECOND link while the token still has more than
-# PERSONA_TIMEOUT_SECONDS left, or that link dies after the token and the
-# tiling is broken. 30 s keeps the error under a minute, which is small
-# enough for the two links to meet without a gap.
+# How often the renewal looks at the time left on the token. The read
+# is a GET /authentication — read-only, it costs no login — but the
+# renewal has to reach its second moment while the token still has more
+# than SESSION_RENEW_SECOND_SECONDS left, or that moment is missed and
+# the mail about it comes after the token died. 30 s keeps the error
+# under a minute.
 SESSION_RENEW_POLL_SECONDS = 30
-
-# The moments, counted from the creation of the link, at which the link is
-# mailed again. The reminder mails the SAME link with the time that is left
-# on it: it costs no login, because the inquiry is the one the platform
-# already made and the login thread is still polling it.
-#
-# The first reminder goes out halfway through the life of the link, the
-# second one shortly before it dies: the operator who missed the first mail
-# gets a second chance while the link can still be opened.
-PERSONA_REMIND_SECONDS = (100, 200)
 
 # How long the watcher waits before it tries to mail a persona link again
 # after the mail server refused it. It is well inside the life of the link

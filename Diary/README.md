@@ -79,6 +79,13 @@ Current tags:
 | `rule-demotion` | Hạ rule khỏi alwaysApply, chuyển cơ chế sang skill |
 | `commit-guard` | Pre-commit hook + CI chặn commit tự ý |
 | `is-os-gap` | Cơ chế evolve chưa tách dữ liệu IS/OS |
+| `session-renewal` | Lịch gia hạn session của notify (hai mốc T-30 / T-5 phút) |
+| `persona-link` | Vòng đời link xác minh persona (TTL 240 s của platform) |
+| `login-budget` | Ngân sách login của ngày (`LOGIN_DAILY_LIMIT`) |
+| `notification` | Feature notify — mail, watcher, thread |
+| `concurrency` | Tranh chấp giữa các thread của một run |
+| `session-guard` | Guard của session (401 → re-login) |
+| `one-shot-relogin` | Re-login một vòng rồi bỏ |
 
 ## Tra cứu
 

@@ -149,46 +149,41 @@ Vì vậy file bị dọn ở **cả hai** đầu:
 
 Token sống **4 giờ**; một run có thể dài hơn. Guard của repo chỉ phản ứng với **401**, tức là session **đã chết**.
 
-`SessionWatchdog` đọc `GET /authentication` (read-only, **không** tốn login) mỗi 30 s. Khi token rơi vào **cửa sổ gia hạn** (`SESSION_RENEW_WINDOW_SECONDS` = 480 s), nó đi trên **thang**: **2 link persona**, mỗi link sống đúng `PERSONA_TIMEOUT_SECONDS` (240 s).
+`SessionWatchdog` đọc `GET /authentication` (read-only, **không** tốn login) mỗi 30 s. Nó gia hạn ở **hai mốc tuyệt đối**, tính ngược từ lúc token chết: **T-30 phút** và **T-5 phút**.
 
 | Thông số | Giá trị |
 |---|---|
 | `SESSION_RENEW_POLL_SECONDS` | 30 s |
-| `SESSION_RENEW_WINDOW_SECONDS` | 480 s (= 2 × 240) |
+| `SESSION_RENEW_FIRST_SECONDS` | 1800 s (T-30 phút) |
+| `SESSION_RENEW_SECOND_SECONDS` | 300 s (T-5 phút) |
 
-### 5.1 Thang 480 s — hai link **tiếp kín**, không trùng không hở
+### 5.1 Hai mốc — mỗi mốc **một** link, **một** mail
 
 ```
-token còn 480 s → tạo link #1 (1 login)   link #1 sống [480 → 240]
-token còn 240 s → tạo link #2 (1 login)   link #2 sống [240 →   0]
-token còn   0 s → token chết → 401 → guard
+token còn 1800 s → tạo link #1 (1 login) → 1 mail
+token còn  300 s → tạo link #2 (1 login) → 1 mail
+token còn    0 s → token chết → 401 → guard
 ```
 
-Hai cửa sổ **tiếp kín**: từ lúc thang bắt đầu đến lúc token chết, người vận hành **luôn** giữ một link còn mở được. Đó là lý do cửa sổ phải là **bội số của 240** — một cửa sổ không tròn sẽ để lại một khoảng trống mà không có link nào dùng được.
+Mỗi mốc hỏi platform **một lần**, và **mỗi lần là một link mới**: link của mốc T-30 phút đã chết từ lâu (một persona link sống `PERSONA_TIMEOUT_SECONDS` = 240 s, và platform không phân biệt được link đã chết với link chưa ai bấm — `Docs/system/Login.md` §4.1) ⇒ link T-30 phút **không** thể giữ mở tới mốc T-5 phút.
 
-Vì sao **không** dùng ngưỡng (threshold): ngưỡng phải được **tính lại** mỗi lần một link chết, và mỗi lần tính lại là một cơ hội tạo link **sau khi token đã chết**. Thang không có ngưỡng: nó hỏi "đang ở bậc nào", không hỏi "còn bao lâu".
+Mốc **T-5 phút thắng** nếu token đã đi qua nó: token còn 4 phút không được nhận mail của mốc T-30 phút — link đó chết trước khi token chết, và nó tốn 1 login của ngày cho một mail vô dụng.
 
-Chu kỳ lặp lại = `14399 − 480` = **13919 s ≈ 3,87 h** ⇒ **6,2 lần gia hạn/ngày** (trước đây: 8,0 lần/ngày).
+Mốc **gần** hơn thắng là hệ quả của việc mốc là **tuyệt đối** ("còn bao lâu"), không phải "bậc nào của thang". Một token mới (sau khi renew) bắt đầu lại từ mốc T-30 phút.
+
+Chu kỳ lặp lại ≈ `14399 − 1800` ≈ **3,5 h** ⇒ khoảng **6,8 lần gia hạn/ngày**.
 
 ### 5.2 Một lần renew thất bại KHÔNG dừng run
 
-Session của run vẫn sống sau một lần renew thất bại, nên dừng run lúc đó là vứt bỏ hàng giờ mô phỏng. Thang đi lên bậc kế tiếp; platform cấp **link persona mới** mỗi bậc, nên một link bị bỏ lỡ chỉ là một link mà bậc sau thay thế. Hết **2 bậc** thì token được để chết, và nhánh **401** của guard xử lý (1 login + 1 mail nữa).
+Session của run vẫn sống sau một lần renew thất bại, nên dừng run lúc đó là vứt bỏ hàng giờ mô phỏng. Platform cấp **link persona mới** ở mỗi mốc, nên một link bị bỏ lỡ chỉ là một link mà mốc sau thay thế. Hết **hai mốc** thì token được để chết, và nhánh **401** của guard xử lý.
 
-### 5.3 Nhắc lại link — 0 login
+### 5.3 Không nhắc lại link — 0 mail, 0 login
 
-`PersonaWatcher` gửi lại **chính link đó** kèm đếm ngược ở các mốc `PERSONA_REMIND_SECONDS` = (100 s, 200 s) kể từ lúc link được tạo. Link nhắc lại **không tốn login**: inquiry là cái platform đã tạo, và thread login vẫn đang poll nó. Đây là cách rẻ nhất để biến một cú click bị bỏ lỡ thành một cú click.
+`PersonaWatcher` gửi **một** mail cho mỗi link, rồi im. **Không** có mail nhắc lại.
 
-**Nhắc lại chỉ khi inquiry CÒN ĐANG CHỜ.** Một nhắc lại có ý nghĩa khi user **chưa** bấm link — mục đích của nó là biến một cú click bị bỏ lỡ thành một cú click. Khi user **đã** xác minh xong, link đã hết việc và inquiry đã kết thúc ⇒ nhắc lại lúc đó là mail vô nghĩa, và một run renew session nhiều lần sẽ làm hộp thư đầy mail rác (đo 2026-11-26: 1 mail link + 2 mail nhắc lại cho **một** inquiry đã xác minh).
+Lý do: link sống 240 s. Một mail nhắc lại gửi lúc 100 s hoặc 200 s vẫn tới kịp, nhưng nó **không** sống lâu hơn link — và link của mốc T-30 phút chết trước mốc T-5 phút, nên một mail nhắc lại về link T-30 phút là mail về một link **đã chết**.
 
-Tín hiệu đến từ **login**, không phải từ file: login là bên duy nhất poll inquiry nên là bên duy nhất biết link còn đang chờ hay không.
-
-| Hành động của login | `pending_inquiry` | Nhắc lại |
-|---|---|---|
-| Inquiry vừa tạo | URL của inquiry | **có** |
-| Browser xác minh (platform trả `201`) | `""` | **không** |
-| Inquiry timeout | `""` | **không** |
-
-`LoginTracker.awaits_confirmation(url)` là câu hỏi mà watcher hỏi. Login mà **không** theo dõi inquiry (một `BrainLogin` thay thế trong test) trả "có" — mail thừa thì tệ hơn là mất link.
+Đo trên hộp thư thật (2026-12-07): một lần renew sinh **9 mail** — link, 2 mail nhắc lại, link của mốc sau, 2 mail nhắc lại nữa, rồi 2 mail của nhánh 401. Trong 9 mail đó chỉ **4** là link sống. Sau thay đổi này: **mỗi mốc đúng 1 mail**.
 
 ### 5.4 Watchdog không gia hạn session của run đã kết thúc
 

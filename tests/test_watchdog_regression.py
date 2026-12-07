@@ -53,7 +53,7 @@ def test_a_missed_persona_click_does_not_kill_the_run():
     state.attach(guard=guard)
     watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
 
-    # The first renewal: the operator does not click the link in time.
+    # The first moment: the operator does not click the link in time.
     watchdog._tick()
 
     assert login.renewals == 1
@@ -63,9 +63,9 @@ def test_a_missed_persona_click_does_not_kill_the_run():
     assert state.reason is None
     assert watchdog._disabled is False, "the watchdog must keep trying"
 
-    # The second link of the ladder, one link-life later: the operator
+    # The second moment, five minutes before the token dies: the operator
     # clicks it this time.
-    watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
+    login.expiry = const.SESSION_RENEW_SECOND_SECONDS
     watchdog._tick()
 
     assert login.renewals == 2
@@ -89,24 +89,22 @@ def test_the_run_goes_on_when_every_click_is_missed():
 
     for _ in range(20):
         watchdog._tick()
-        watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
 
-    # The ladder has two links and no more: a third one would be created
-    # after the token is dead.
-    assert login.renewals == 2
-    assert watchdog.failures == 2
+    # The two moments are asked for once each: the run is not stopped by a
+    # missed click, and the token is left to die.
+    assert login.renewals == 1
+    assert watchdog.failures == 1
     assert state.halted is False, "the run must go on with the session it has"
     assert watchdog._disabled is False
 
 
-def test_the_clock_of_the_ladder_starts_when_the_link_is_created():
-    """The second link is created when the FIRST one dies.
+def test_the_renewal_waits_for_the_confirmation_of_the_operator():
+    """The renewal blocks until the operator confirms the persona.
 
     The link of the platform is created at the BEGINNING of the renewal,
     and it dies PERSONA_TIMEOUT_SECONDS after THAT — not after the wait for
-    the confirmation ended. A clock that started at the end of the wait
-    would open the second link too late, and the operator would be left
-    without a link for a while.
+    the confirmation ended. The wait is on purpose: it is the moment the
+    operator has to click the link.
     """
     class SlowLogin(FlakyLogin):
         def __init__(self, wait):
@@ -121,48 +119,35 @@ def test_the_clock_of_the_ladder_starts_when_the_link_is_created():
     login = SlowLogin(wait=0.5)
     watchdog = main.SessionWatchdog(login, interval=0.05)
 
+    started = time.monotonic()
     watchdog._tick()
-    assert login.renewals == 1
+    elapsed = time.monotonic() - started
 
-    # The wait for the persona took 0.5s. The link of the platform was
-    # created BEFORE it, so the ladder has already counted 0.5s of the
-    # life of the link — the second link comes earlier than the end of
-    # the wait plus a full link-life.
-    elapsed = time.monotonic() - watchdog._step_started
-    assert elapsed < const.PERSONA_TIMEOUT_SECONDS
+    assert login.renewals == 1
     assert elapsed >= login.wait
 
 
-def test_the_window_of_the_renewal_is_two_persona_links():
-    """The renewal window is exactly two links, so the halves of it MEET.
+def test_the_two_moments_of_the_renewal():
+    """The renewal asks for a link half an hour before the token dies, and
+    again five minutes before it dies.
 
-    The first link covers the first half of the window and the second one
-    the second half. The operator always holds a link that can still be
-    opened, from the moment the window opens until the token dies.
+    The moments are absolute: they say how much life the token has left.
     """
     from Functions import constants as const
 
-    assert const.SESSION_RENEW_WINDOW_SECONDS == 2 * const.PERSONA_TIMEOUT_SECONDS
-    assert const.SESSION_RENEW_WINDOW_SECONDS == 480
+    assert const.SESSION_RENEW_FIRST_SECONDS == 1800
+    assert const.SESSION_RENEW_SECOND_SECONDS == 300
 
 
-def test_the_ladder_leaves_a_token_with_plenty_of_life_alone():
-    """A token outside the window is not renewed."""
-    from Functions import constants as const
+def test_the_renewal_leaves_a_token_with_plenty_of_life_alone():
+    """A token outside the two moments is not renewed."""
 
     class Expiring(FlakyLogin):
         def __init__(self, expiry):
             super().__init__()
             self.expiry = expiry
 
-    # 30 minutes left: outside the window of the renewal.
-    login = Expiring(1800)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
-    watchdog._tick()
-
-    assert login.renewals == 0
-
-    # 90 minutes left: the ladder leaves it alone too.
+    # 90 minutes left: outside the two moments of the renewal.
     login2 = Expiring(5400)
     watchdog2 = main.SessionWatchdog(login2, interval=0.05)
     watchdog2._tick()

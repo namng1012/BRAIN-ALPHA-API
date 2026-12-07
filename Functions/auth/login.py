@@ -58,9 +58,9 @@ class BrainLogin:
         is the platform's own number and not a local estimate.
 
         The read has a TIMEOUT. It is a read-only call, and the renewal
-        ladder makes one every SESSION_RENEW_POLL_SECONDS to learn how much
+        makes one every SESSION_RENEW_POLL_SECONDS to learn how much
         life the token has left: a platform that answers slowly would block
-        the ladder thread for ever, and a ladder that is blocked renews
+        the renewal thread for ever, and a renewal that is blocked renews
         nothing and mails nothing — the run would lose its session without
         a word.
         """

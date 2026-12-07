@@ -72,12 +72,6 @@ class FakeMailer:
         self.sent.append(("persona", link, stats))
         return True
 
-    def send_persona_reminder(self, link, remaining, stats=None):
-        if self.fail:
-            return False
-        self.sent.append(("reminder", link, remaining))
-        return True
-
     def send_summary(self, lines, attachments=None):
         if self.fail:
             return False
@@ -650,22 +644,23 @@ def test_the_mail_always_carries_the_link_and_the_numbers():
     assert "3/15" in body
 
 
-def test_the_reminder_carries_the_same_link_and_the_time_left_on_it():
-    """The reminder asks for nothing: it mails the SAME link again.
+def test_the_persona_link_is_mailed_once_and_never_reminded():
+    """The link is mailed once: there is no second mail about it.
 
-    The only thing it adds is the countdown, so the operator knows how long
-    the link is still good for — a link without a deadline looks like a link
-    that never dies.
+    A persona link lives four minutes, so a reminder about it would arrive
+    while it is still open — but it cannot outlive it either. A renewal
+    the operator missed is dealt with by the NEXT renewal, which asks the
+    platform for a new link. Measured on the mailbox (2026-12-07): one
+    renewal produced nine mails, four of them about links that were
+    already dead.
     """
     transport = RecordingTransport()
     mailer = main.Mailer(transport=transport, llm=lambda prompt: "a")
 
-    mailer.send_persona_reminder("https://brain.test/persona/1", 140)
+    mailer.send_persona("https://brain.test/persona/1")
 
-    body = body_of(transport.messages[0])
-    assert "https://brain.test/persona/1" in body
-    assert "140" in body
-    assert transport.messages[0]["Subject"] == main.Mailer.SUBJECT_TEMPLATE
+    assert len(transport.messages) == 1
+    assert not hasattr(mailer, "send_persona_reminder")
 
 
 def test_a_mail_server_that_is_down_does_not_raise():
@@ -761,14 +756,16 @@ def test_the_watcher_mails_the_same_link_only_once(tmp_path):
     assert len(mailer.sent) == 1
 
 
-def test_the_watcher_reminds_the_link_while_it_is_alive(tmp_path, monkeypatch):
-    """The link is mailed AGAIN, with the time that is left on it.
+def test_the_watcher_mails_the_link_only_once(tmp_path):
+    """The link is mailed once and never again: there is no reminder.
 
-    A reminder costs no login: the inquiry is the one the platform already
-    made and the login thread is still polling it. It is the cheapest way
-    to turn a missed click into a click.
+    A persona link lives four minutes, so a reminder about it would arrive
+    while it is still open — but it cannot outlive it either. A renewal
+    the operator missed is dealt with by the NEXT renewal, which asks the
+    platform for a new link. Measured on the mailbox (2026-12-07): one
+    renewal produced nine mails, four of them about links that were
+    already dead.
     """
-    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
     mailer = FakeMailer()
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
@@ -777,57 +774,23 @@ def test_the_watcher_reminds_the_link_while_it_is_alive(tmp_path, monkeypatch):
     watcher.start()
     try:
         deadline = time.monotonic() + 5
-        while len(mailer.sent) < 3 and time.monotonic() < deadline:
+        while not mailer.sent and time.monotonic() < deadline:
             time.sleep(0.02)
+        time.sleep(0.5)
     finally:
         watcher.stop()
         watcher.join(timeout=5)
 
-    kinds = [entry[0] for entry in mailer.sent]
-    assert kinds[0] == "persona"
-    assert "reminder" in kinds
-    # The reminder carries the SAME link: no new inquiry, no new login.
-    for entry in mailer.sent:
-        assert entry[1] == "https://brain.test/persona/1"
-    # The remaining time of the link is what the reminder says.
-    remaining = [entry[2] for entry in mailer.sent if entry[0] == "reminder"]
-    assert all(0 < r <= const.PERSONA_TIMEOUT_SECONDS for r in remaining)
+    assert [entry[0] for entry in mailer.sent] == ["persona"]
 
 
-def test_the_watcher_does_not_remind_a_link_it_already_reminded(tmp_path, monkeypatch):
-    """Each reminder is sent once: the link is not mailed over and over."""
-    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1,))
-    mailer = FakeMailer()
-    link_file = tmp_path / "persona_url.txt"
-    link_file.write_text("https://brain.test/persona/1\n")
+def test_the_watcher_does_not_mail_a_confirmed_link_again(tmp_path):
+    """A confirmed persona gets no second mail: there is no click left to miss.
 
-    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
-    watcher.start()
-    try:
-        deadline = time.monotonic() + 5
-        while len(mailer.sent) < 2 and time.monotonic() < deadline:
-            time.sleep(0.02)
-        time.sleep(0.4)
-    finally:
-        watcher.stop()
-        watcher.join(timeout=5)
-
-    reminders = [entry for entry in mailer.sent if entry[0] == "reminder"]
-    assert len(reminders) == 1
-
-
-def test_the_watcher_does_not_remind_a_link_that_was_already_confirmed(
-    tmp_path, monkeypatch
-):
-    """A confirmed persona gets NO reminder: there is no click left to miss.
-
-    The reminder exists to turn a MISSED click into a click. Once the
-    operator confirmed the persona, the inquiry is over and the link has
-    done its work — a reminder then is a mail about a link the operator
-    has already used. This is the bug that filled the mailbox: one mail
-    for the link, then two more for a link nobody had to open any more.
+    Once the operator confirmed the persona, the inquiry is over and the
+    link has done its work — a second mail then is a mail about a link the
+    operator has already used.
     """
-    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
     mailer = FakeMailer()
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
@@ -857,14 +820,13 @@ def test_the_watcher_does_not_remind_a_link_that_was_already_confirmed(
     assert kinds == ["persona"]
 
 
-def test_the_watcher_reminds_a_link_that_is_still_waiting(tmp_path, monkeypatch):
-    """A link the operator has NOT confirmed yet is still reminded about.
+def test_a_link_that_is_still_waiting_is_not_mailed_again(tmp_path):
+    """A link the operator has NOT confirmed yet is not mailed again either.
 
-    The guard of the previous test must not silence the reminders that
-    do their job: the operator who missed the first mail still gets the
-    second chance while the link can be opened.
+    The two moments of the renewal are the two chances of the operator: a
+    mail about the same link would be a third chance that costs a login
+    the platform does not give back.
     """
-    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
     mailer = FakeMailer()
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
@@ -883,15 +845,15 @@ def test_the_watcher_reminds_a_link_that_is_still_waiting(tmp_path, monkeypatch)
     watcher.start()
     try:
         deadline = time.monotonic() + 5
-        while len(mailer.sent) < 3 and time.monotonic() < deadline:
+        while not mailer.sent and time.monotonic() < deadline:
             time.sleep(0.02)
+        time.sleep(0.5)
     finally:
         watcher.stop()
         watcher.join(timeout=5)
 
     kinds = [entry[0] for entry in mailer.sent]
-    assert kinds[0] == "persona"
-    assert "reminder" in kinds
+    assert kinds == ["persona"]
 
 
 def test_the_tracker_says_a_link_is_not_waiting_after_the_persona_is_confirmed(
@@ -1068,76 +1030,85 @@ def test_the_watchdog_renews_a_session_that_is_about_to_die():
     assert watchdog.renewals == 1
 
 
-def test_the_window_of_the_renewal_is_two_persona_links():
-    """The window is exactly two links, so the two halves of it MEET.
+def test_the_two_moments_of_the_renewal_are_half_an_hour_and_five_minutes():
+    """The operator asked for exactly two mails per renewal.
 
-    The first link covers the first half of the window and the second one
-    the second half. A window that is not a multiple of the life of a link
-    would leave a gap in which the operator holds no link that can be
-    opened.
+    One half an hour before the session dies, and one five minutes before
+    it dies. The moments are absolute: they say how much life the token
+    has left, not which step of a ladder the renewal is on.
     """
-    assert const.SESSION_RENEW_WINDOW_SECONDS == 2 * const.PERSONA_TIMEOUT_SECONDS
-    assert const.SESSION_RENEW_WINDOW_SECONDS == 480
+    assert const.SESSION_RENEW_FIRST_SECONDS == 1800
+    assert const.SESSION_RENEW_SECOND_SECONDS == 300
 
 
-def test_the_watchdog_creates_the_second_link_when_the_first_one_dies():
-    """The two links of the ladder meet: the second one starts with the first.
+def test_the_renewal_asks_once_for_each_moment():
+    """Each moment asks for a link ONCE: the mail is not repeated.
 
-    The first link is created when the token enters the window; the second
-    one is created PERSONA_TIMEOUT_SECONDS later, which is exactly when the
-    first one dies. The operator is never left without a link.
+    The link of a moment lives four minutes and the moment is 30 minutes
+    away, so the mail cannot be repeated usefully — the next moment is
+    the next chance.
     """
     login = WatchdogLogin(expiry=400)
+    watchdog = main.SessionWatchdog(login, interval=0.05)
+
+    watchdog._tick()
+    watchdog._tick()
+    watchdog._tick()
+
+    assert login.renewals == 1
+
+
+def test_the_urgent_moment_wins_when_the_token_is_already_past_it():
+    """A token with four minutes left gets the URGENT mail, not the half-hour one.
+
+    The half-hour mail carries a link that dies long before the token does,
+    and it would spend a login of the day for nothing.
+    """
+    login = WatchdogLogin(expiry=200)
     login.fail = True
-    watchdog = main.SessionWatchdog(login, interval=0.05, window=480)
+    watchdog = main.SessionWatchdog(login, interval=0.05)
+
+    watchdog._tick()
+
+    assert login.renewals == 1
+    # The urgent moment is the one that was asked for.
+    assert watchdog._asked == {const.SESSION_RENEW_SECOND_SECONDS}
+
+
+def test_the_two_moments_are_two_separate_links():
+    """The second moment asks the platform for a NEW link.
+
+    The link of the first moment died with it: a persona link lives
+    PERSONA_TIMEOUT_SECONDS, so the mail of the second moment cannot be a
+    mail about the same link.
+    """
+    login = WatchdogLogin(expiry=400)
+    watchdog = main.SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
     assert login.renewals == 1
 
-    # The first link is still alive: no second link yet.
-    watchdog._tick()
-    assert login.renewals == 1
-
-    # The first link has died: the second one is created.
-    watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
-    watchdog._tick()
-    assert login.renewals == 2
-
-
-def test_the_ladder_stops_after_its_two_links():
-    """The window is spent after two links: the token is left to die.
-
-    The third link would be created after the token is dead, and a link
-    that outlives the token is a login of the day spent for nothing.
-    """
-    login = WatchdogLogin(expiry=400)
-    login.fail = True
-    watchdog = main.SessionWatchdog(login, interval=0.05, window=480)
-
-    watchdog._tick()
-    watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
-    watchdog._tick()
-    watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
+    # The token has five minutes left: the second moment is due.
+    login.expiry = const.SESSION_RENEW_SECOND_SECONDS
     watchdog._tick()
 
     assert login.renewals == 2
 
 
-def test_the_ladder_starts_over_when_the_session_is_renewed():
-    """A renewed token has its whole life ahead: the ladder starts over.
+def test_a_renewed_token_starts_the_two_moments_over():
+    """A renewed token has its whole life ahead: the moments start over.
 
-    Counting the link that renewed the session against the NEW token would
-    create the next link far too early — the new token has four hours, not
-    eight minutes.
+    Counting the moment that renewed the session against the NEW token
+    would ask for the next link far too early — the new token has four
+    hours, not eight minutes.
     """
     login = WatchdogLogin(expiry=400)
-    watchdog = main.SessionWatchdog(login, interval=0.05, window=480)
+    watchdog = main.SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
     assert watchdog.renewals == 1
-    assert watchdog._step == 0
-    assert watchdog._step_started is None
+    assert watchdog._asked == set()
 
 
 def test_the_watchdog_leaves_a_session_that_is_alive_alone():
@@ -1171,13 +1142,12 @@ def test_the_watchdog_does_not_renew_twice_in_a_row():
     assert login.renewals == 1
 
 
-def test_the_ladder_spends_its_links_when_every_renewal_fails():
-    """A renewal that fails costs a link, and the run goes on.
+def test_a_failed_renewal_does_not_stop_the_run():
+    """A renewal that fails costs a login, and the run goes on.
 
-    The ladder has two links and no more: a third one would be created
-    after the token is dead. The run is NOT stopped by a failed renewal —
-    the session of the run is still alive, so the results that are still
-    coming can still be collected.
+    The run is NOT stopped by a failed renewal — the session of the run is
+    still alive, so the results that are still coming can still be
+    collected. The next moment is the next chance.
     """
     login = WatchdogLogin(expiry=400)
     login.fail = True
@@ -1188,10 +1158,9 @@ def test_the_ladder_spends_its_links_when_every_renewal_fails():
 
     for _ in range(5):
         watchdog._tick()
-        watchdog._step_started = time.monotonic() - const.PERSONA_TIMEOUT_SECONDS
 
-    assert login.renewals == 2
-    assert watchdog.failures == 2
+    assert login.renewals == 1
+    assert watchdog.failures == 1
     assert state.halted is False
 
 
@@ -1579,18 +1548,11 @@ def test_the_mailbox_stays_quiet_after_the_persona_was_confirmed(
 ):
     """The whole feature, against the fake platform: ONE mail, then silence.
 
-    This is the complaint that started it: the operator confirmed the
-    persona, and three more mails about the same link arrived. The link
-    had done its work, so the mailbox must stay quiet after the
-    confirmation.
-
     Everything is the real thing here — the real `BrainLogin` polling the
     real inquiry endpoint of the fake platform, the real `LoginTracker`,
     the real `PersonaWatcher` — and only the mailer is a stand-in.
     """
     monkeypatch.setattr(const, "PERSONA_POLL_INTERVAL_SECONDS", 0.05)
-    # The reminders come early, so the test does not have to wait minutes.
-    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
     platform.approve.set()
     base = _platform_login(platform, tmp_path)
     tracker = main.LoginTracker(
@@ -1604,8 +1566,7 @@ def test_the_mailbox_stays_quiet_after_the_persona_was_confirmed(
     try:
         # The login blocks until the platform confirms the persona.
         session = base.start_session("a@b.c", "secret")
-        # The watcher gets the time to notice the link, mail it, and reach
-        # the two reminder moments.
+        # The watcher gets the time to notice the link and mail it.
         time.sleep(0.8)
     finally:
         watcher.stop()
@@ -1619,17 +1580,17 @@ def test_the_mailbox_stays_quiet_after_the_persona_was_confirmed(
     )
 
 
-def test_the_mailbox_is_reminded_while_the_persona_is_not_confirmed(
+def test_the_mailbox_is_quiet_while_the_persona_is_not_confirmed(
     platform, tmp_path, monkeypatch
 ):
-    """The other half: an UNCONFIRMED persona is still reminded about.
+    """An unconfirmed persona produces ONE mail too: the link and nothing else.
 
-    The guard of the previous test must not silence the reminders that do
-    their job. The operator who missed the first mail still gets the
-    second chance while the link can be opened.
+    The link is the only chance the operator gets for this renewal: the
+    next moment of the renewal asks the platform for a NEW link, and a
+    mail about the same link would be a mail about a link that dies in
+    four minutes.
     """
     monkeypatch.setattr(const, "PERSONA_POLL_INTERVAL_SECONDS", 0.05)
-    monkeypatch.setattr(const, "PERSONA_REMIND_SECONDS", (0.1, 0.2))
     platform.approve.clear()
     base = _platform_login(platform, tmp_path)
     tracker = main.LoginTracker(
@@ -1648,15 +1609,15 @@ def test_the_mailbox_is_reminded_while_the_persona_is_not_confirmed(
     login.start()
     try:
         deadline = time.monotonic() + 5
-        while len(mailer.sent) < 3 and time.monotonic() < deadline:
+        while not mailer.sent and time.monotonic() < deadline:
             time.sleep(0.02)
+        time.sleep(0.8)
     finally:
         watcher.stop()
         watcher.join(timeout=5)
 
     kinds = [entry[0] for entry in mailer.sent]
-    assert kinds[0] == "persona"
-    assert kinds.count("reminder") == 2
+    assert kinds == ["persona"]
 
 
 def test_the_summary_of_the_run_is_mailed_once(tmp_path, monkeypatch):

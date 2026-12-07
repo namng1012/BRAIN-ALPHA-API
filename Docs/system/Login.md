@@ -156,7 +156,7 @@ Logic: re-auth **trước khi** session chết, chứ không phải sau — đ�
 
 `ace_lib.check_session_and_relogin` dùng 2000s. Ngưỡng của dự án là **500s** — thấp hơn, để giảm số lần login (giới hạn 5 lần/phút và 25 lần/ngày) trong khi vẫn giữ ≥ 8 phút đệm cho một lần chạy.
 
-Ngưỡng này **chỉ** được đọc ở `get_session()`, tức là **một lần lúc khởi động run**. Nó không giới hạn đời sống của session đang chạy: việc đó là của **thang gia hạn** ở feature notify.
+Ngưỡng này **chỉ** được đọc ở `get_session()`, tức là **một lần lúc khởi động run**. Nó không giới hạn đời sống của session đang chạy: việc đó là của **hai mốc gia hạn** ở feature notify.
 
 `check_login()` bắt lỗi trả về `0` = coi như hết hạn → login lại.
 
@@ -165,8 +165,8 @@ Ngưỡng này **chỉ** được đọc ở `get_session()`, tức là **một 
 | Lớp | Cơ chế | Khi nào |
 |---|---|---|
 | Phản ứng | `SessionGuard` (stock) | 401 trả về → re-login **1 lần** rồi bỏ |
-| Phản ứng | `BudgetedSessionGuard` (notify) | 401 → re-login lại được, tới khi hết ngân sách ngày |
-| Chủ động | `SessionWatchdog` (notify) | đọc `GET /authentication` (read-only, **không** tốn login) mỗi 30 s; khi token rơi vào cửa sổ 480 s thì đi trên thang 2 link |
+| Phản ứng | `BudgetedSessionGuard` (notify) | 401 → re-login **1 lần** (`MAX_REFRESH_PER_REQUEST = 1`); thất bại thì dừng run |
+| Chủ động | `SessionWatchdog` (notify) | đọc `GET /authentication` (read-only, **không** tốn login) mỗi 30 s; gia hạn ở **hai mốc**: T-30 phút và T-5 phút |
 
 Watchdog renew **trước** khi session chết, không phải sau. Lý do: stock guard chỉ thấy 401 ⇒ phản ứng *sau* khi session đã chết, tức là giữa chừng một run có thể gặp session chết. Watchdog đọc thời gian còn lại nên đi trước. Xem `notify.md` §5.
 
@@ -247,7 +247,7 @@ print(login.check_login(s), 'seconds left')
 | `401` khi gọi API dù cache còn "sống" | Session bị server revoke → xoá `.brain/session.json` rồi chạy lại |
 | Run dừng với `persona_timeout` | Tín hiệu của `MAX_PERSONA_ATTEMPTS = 1`: không có lần thử thứ hai, vì platform chỉ cho 25 login/ngày |
 | Run dừng với `login_cap` | Đã dùng hết `LOGIN_DAILY_LIMIT = 15` login của ngày (UTC) |
-| Run dừng với `session_dead` | Session chết và **không** gia hạn được (watchdog đã thử 3 lần liên tiếp) |
+| Run dừng với `session_dead` | Session chết và **không** gia hạn được (watchdog đã hết **hai mốc**: T-30 phút và T-5 phút) |
 
 ## 9. Ghi chú lịch sử
 
