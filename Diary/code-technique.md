@@ -4269,3 +4269,17 @@ A third detail that cost a debugging round: the CI check must **skip the commits
 **Sentiment:** 7 - sửa được một lớp cascade mà không đổi hợp đồng của guard; reviewer sẽ hỏi "waiter lấy session nào".
 
 **Tags:** session-renewal, persona-link, login-budget, notification, concurrency, session-guard, one-shot-relogin
+
+## 2026-12-07T17:56:00Z | code-technique | score: 7
+
+**Where:** `Functions/generation/expression_builder.py`, `Functions/notify/state.py`, `Functions/constants.py`, `Functions/testing/mock_brain.py`
+
+**Pattern:** Hub thật của một codebase không phải module **được import nhiều nhất trong repo** — mà là module được import nhiều nhất trong **code production**, cộng với module mà *test phải patch*.
+
+**Why:** Trong repo này `expression_builder` trông là hub (79 "importer" theo MCP Architect), nhưng 27 file thật sự import nó thì **24 là `tools/` + `tests/`**; trong production chỉ có 3. Hub thật là `constants` (29 importer production, 85 lần `setattr(const, ...)` trong test) và `notify.state` (8 production / 19 file). Đếm sai hub ⇒ chọn sai mục tiêu refactor. Cách đo đúng: dựng đồ thị import bằng AST (không phải grep), tách riêng edge `production → production` và `test/tool → production`, rồi **kiểm chéo bằng DFS tìm cycle thật** — ở đây `MCP Architect` báo 3 circular dependency trong `generation` nhưng cả 3 module đó chỉ import `constants`; AST DFS cho `0 cycle`, và `uv run python -c "import ..."` xác nhận.
+
+**Reusable in:** mọi lần refactor theo "hub": đo hub trên **production**, đo lại hub trên **test patch surface** (ở đây `main.py` là API của test — 38 `setattr(main, X)`), và **không tin báo cáo cycle của công cụ** nếu chưa tự xác minh bằng import thật. Cùng nguyên tắc cho `docs-drift`: link có số dòng (`file.py:123`) là loại phụ thuộc mà công cụ refactor không sửa được — ở đây 23 link trong `Docs/` có số dòng và 570 ref trong `Diary/` (append-only ⇒ không sửa).
+
+**Sentiment:** 7 - sửa được cách chọn mục tiêu refactor (hub sai ⇒ 2.000+ LOC đổi sai chỗ), và có 2 ví dụ cụ thể về công cụ báo sai để không lặp lại.
+
+**Tags:** architecture-audit, coupling, false-positive, dependency-graph, path-refactor, ast-verify

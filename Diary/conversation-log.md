@@ -8329,3 +8329,20 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 **Sentiment:** 7 - sửa được gốc rễ của "spam" (nhịp + nhắc lại), có đo thật làm căn cứ, và con số mail giảm 9 → 2.
 
 **Tags:** session-renewal, persona-link, notification, login-budget
+
+## 2026-12-07T17:56:00Z | chat-summary | score: 7
+
+**Request:** "ROLE: Principal Software Architect & Structural Refactoring Engineer" — audit kiến trúc toàn dự án, red-team, đề xuất kiến trúc mới + kế hoạch migration theo file + chấm điểm 100, trình bày tiếng Việt và DỪNG chờ duyệt.
+
+**Outcome:** Audit read-only hoàn tất, **không file nào bị sửa**. Dùng PySCN (complexity/deps/communities/LCOM4/clone), MCP Architect (overview/dependency_graph/hotspots/impact_analysis), Agent Engineering Handbook, Rope MCP (chỉ `list_symbols`), và một script AST tự viết làm đối chiếu độc lập. Baseline: `797 passed, 1 skipped` (233.75 s). Phát hiện chính: **2 package 1-module trùng tên** (`display/display.py`, `pipeline/pipeline.py`), **814 LOC test code nằm trong production** (`Functions/testing/`), **`notify/state.py` mang 3 trách nhiệm**, **`constants.py` 1.152 LOC/24 nhóm** chứa cả lexer FASTEXPR và prompt LLM, và **đảo lớp `trigger → notify`** (5 edge). Đề xuất chia 2 nhóm: Nhóm A (9 MOVE/RENAME + tách 2 nhóm hằng + index + cập nhật 119 ref trong `Docs/`) và Nhóm B (tách `notify/state.py` thành 3 module — blast radius 19 file, duyệt riêng). Chấm điểm: **hiện tại 70/100 → đề xuất 83/100**.
+
+**Files touched:**
+`Diary/conversation-log.md`
+`Diary/code-technique.md`
+`Diary/README.md`
+
+**Open questions:** Chờ operator duyệt Nhóm A / Nhóm B. Ghi nhận nhưng **chưa đề xuất sửa** (ngoài phạm vi audit): `fork` + 3 thread của notify trước `ProcessPoolExecutor` ⇒ `DeprecationWarning: multi-threaded fork may deadlock` trong pytest; 270 lỗi ruff + 120 file chưa format và **CI không lint source**; `.agents/` vừa được track 67 file vừa nằm trong `.gitignore`.
+
+**Sentiment:** 7 - phát hiện được cấu trúc thật bằng số đo độc lập (không tin báo cáo của MCP: `dependency_graph` báo 3 cycle giả, `impact_analysis` báo 0 importer cho `constants`), và chủ động **từ chối 7 đề xuất** vì lợi ích không đủ bù rủi ro.
+
+**Tags:** architecture-audit, structural-refactor, coupling, cohesion, false-positive, dependency-graph

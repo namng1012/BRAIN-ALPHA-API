@@ -86,6 +86,11 @@ Current tags:
 | `concurrency` | Tranh chấp giữa các thread của một run |
 | `session-guard` | Guard của session (401 → re-login) |
 | `one-shot-relogin` | Re-login một vòng rồi bỏ |
+| `architecture-audit` | Audit kiến trúc cấu trúc (directory, module, dependency, chấm điểm) |
+| `structural-refactor` | Tái cấu trúc thư mục / module mà không đổi hành vi |
+| `coupling` | Coupling giữa module — đo trên production, không phải trên toàn repo |
+| `cohesion` | Cohesion của class (LCOM4) và package |
+| `dependency-graph` | Đồ thị import dựng bằng AST để tìm hub và cycle thật |
 
 ## Tra cứu
 

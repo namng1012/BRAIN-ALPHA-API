@@ -1,18 +1,23 @@
-# Hướng dẫn cài đặt Cursor — Python Audit, Knowledge Graph và AI Research (V4)
+# Hướng dẫn cài đặt Cursor — Python Audit, Knowledge Graph và AI Research (V6)
 
 **Môi trường:** Ubuntu/Linux, Cursor, Python, Astral UV.  
 **Mục tiêu:** Phân tích toàn bộ dự án Python, tìm lỗi tiềm tàng, kiểm tra logic, bảo mật, chất lượng kiểm thử và thiết lập bộ nhớ Knowledge Graph riêng cho từng dự án; bổ sung nghiên cứu Computer Science, AI, toán học và Agent Skills.  
-**Cập nhật:** 07/12/2026. V4 — bổ sung quy trình Fast-anything, NVM/PATH, kiểm thử MCP và rà soát khả năng tái lập.
+**Cập nhật:** 08/12/2026. V6 — giữ quy trình V5; bổ sung MCP Architect (26), Rope MCP (27), lỗi FastMCP đã xử lý thành công và quy trình Structural Refactoring có approval gate (28).
 
 > Fast-anything, Shrink-anything và rust-anything là công cụ tối ưu hiệu năng, rút gọn codebase và chuyển đổi ngôn ngữ, không thuộc quy trình điều tra lỗi bên dưới. Hướng dẫn cài đặt của chúng được giữ ở phụ lục (Fast-anything), Bước 18 (Shrink-anything) và Bước 19 (rust-anything) để tham khảo. Không cần tạo các project demo hoặc thư mục thử nghiệm trong quá trình cài đặt.
 >
 > Agent Engineering Handbook (Bước 20), Cursor Rules Generator (Bước 21) và Rulesync (Bước 22) là nhóm công cụ quản lý **rule**, nằm ngoài quy trình audit chỉ đọc ở Bước 9–10: Cursor Rules Generator và Rulesync đều **ghi file** vào project. Quy trình phối hợp của ba công cụ nằm ở Bước 23.
+
+> Nhóm audit kiến trúc: PySCN (25), MCP Architect (26) và Rope MCP (27). Hai MCP sau đã được người dùng xác nhận cài thành công. Dùng quy trình riêng Bước 28 để phân tích và đề xuất tái cấu trúc; Rope chỉ được ghi file sau khi có duyệt rõ ràng. Không sử dụng write tools trong bug audit Bước 9–10.
 
 ## Bước 1. Hiểu cách tổ chức công cụ
 
 | Công cụ | Chức năng | Vị trí cài đặt |
 |---|---|---|
 | Analyzer | Static analysis, type checking, dead code | Global MCP |
+| PySCN | Phân tích cấu trúc, dependency, coupling/cohesion, module communities | Global MCP + cấu hình project (Bước 25) |
+| MCP Architect | Tổng quan kiến trúc, import graph, impact, hotspots | UV tool + Project MCP (Bước 26) |
+| Rope MCP | Tái cấu trúc Python, di chuyển module, cập nhật imports | UV tool + Project MCP; chỉ ghi sau duyệt (Bước 27) |
 | Python-checkup | Đánh giá chất lượng toàn dự án | Global MCP |
 | Semgrep | Phát hiện lỗi và mẫu code nguy hiểm | Global MCP |
 | MemoryGraph | Bộ nhớ Knowledge Graph lâu dài | Project MCP + database riêng |
@@ -351,7 +356,7 @@ Perform a comprehensive bug investigation of the entire main Python project.
 
 Use actual MCP calls from Analyzer, Python-checkup and Semgrep. If MemoryGraph is available, retrieve relevant project memories in read-only mode; do not write to the memory database during this audit. Use Origin only for read-only repository investigation if available. Combine with BugHunt, CrossHair, Hypothesis, Pytest, Pytest-cov, Mutmut and deptry (if installed).
 
-Do NOT use Fast-anything, Shrink-anything or rust-anything. Do NOT use Cursor Rules Generator, Rulesync generate/import/convert, or any tool that writes rule files. Completely exclude Reference-System/ and all its descendants from every scan, file read, index, test, coverage calculation and temporary copy. Exclude virtual environments, caches and generated artifacts from source analysis.
+Do NOT use Fast-anything, Shrink-anything or rust-anything. Do NOT invoke Rope write tools or tools that create project metadata. Do NOT use Cursor Rules Generator, Rulesync generate/import/convert, or any tool that writes rule files. Completely exclude Reference-System/ and all its descendants from every scan, file read, index, test, coverage calculation and temporary copy. Exclude virtual environments, caches and generated artifacts from source analysis.
 
 The original project must remain unchanged. Do not add, delete, move, modify or overwrite any project files, tests, configuration, dependencies, lockfiles or Git history. Do not fix, refactor or optimize anything. Record original state before and after the audit without traversing Reference-System/. Run tests and mutation testing only in an isolated external copy, without access to production services or secrets. Temporary tests are permitted only there. Do not install or upgrade dependencies during the audit. If safe isolation is impossible, skip the relevant operation and disclose why.
 
@@ -1191,7 +1196,8 @@ Bridge wasm cần thêm:
 
 ```bash
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version <phiên bản wasm-bindgen của crate> --locked
+# Thay X.Y.Z bằng đúng phiên bản wasm-bindgen mà build yêu cầu:
+cargo install wasm-bindgen-cli --version X.Y.Z --locked
 ```
 
 `build` sẽ in ra đúng phiên bản `wasm-bindgen-cli` cần dùng.
@@ -1201,10 +1207,12 @@ cargo install wasm-bindgen-cli --version <phiên bản wasm-bindgen của crate>
 **Cách A — npm (khuyến nghị, không cần Rust toolchain):**
 
 ```bash
-npm install -g rust-anything@latest
+npm install -g rust-anything@5.2.0
 rust-anything --version
 command -v rust-anything
 ```
+
+Phiên bản `5.2.0` được ghim để tái lập môi trường đã xử lý lỗi ngày 07/12/2026. Nếu chủ động chọn bản mới hơn, xem `npm view rust-anything version`, cài phiên bản đã chọn và chạy lại Bước 19.3–19.4. Không cài đồng thời qua npm và Cargo để tránh nhiều executable cùng tên. Nếu dùng NVM, kích hoạt đúng Node trước khi cài; không dùng `sudo npm install -g`.
 
 **Cách B — cargo (build từ mã nguồn, cần Rust toolchain):**
 
@@ -1232,11 +1240,25 @@ brew install erkamyaman/tap/rust-anything
 
 ### Bước 19.3. Đăng ký MCP server vào Cursor
 
+Khuyến nghị chỉ đăng ký cho Cursor. Tắt riêng server rust-anything trong Cursor nếu đang bật; không chạy setup khi một tiến trình khác đang sửa cùng file cấu hình.
+
 ```bash
-rust-anything setup
+umask 077
+mkdir -p "$HOME/.cursor"
+if [ -f "$HOME/.cursor/mcp.json" ]; then
+  python3 -m json.tool "$HOME/.cursor/mcp.json" > /dev/null &&
+    cp "$HOME/.cursor/mcp.json" "$HOME/.cursor/mcp.json.bak.$(date +%Y%m%d-%H%M%S-%N)"
+fi
 ```
 
-`setup` tự thêm MCP server vào các agent mà nó tìm thấy (Claude Code, Codex, Cursor, Gemini CLI, OpenCode) và cài workflow skill ở nơi agent đọc skill. Với **Cursor** nó ghi vào `~/.cursor/mcp.json`. Lệnh giữ nguyên các mục khác, chạy lại được, và `--remove` gỡ đúng các mục của rust-anything.
+Nếu kiểm tra JSON hoặc backup báo lỗi, dừng và sửa trước khi chạy tiếp.
+
+```bash
+rust-anything setup --help
+rust-anything setup --agent cursor
+```
+
+`--agent cursor` chỉ đăng ký cho Cursor, ghi vào `~/.cursor/mcp.json`; đây cũng là lệnh đã sửa thành công sự cố sau khi nâng cấp 5.2.0 (Bước 19.9). `setup` không kèm `--agent` sẽ đăng ký cho tất cả agent được phát hiện; chỉ dùng nếu chủ động muốn như vậy. Lệnh setup giữ các mục khác, có thể chạy lại; xem `setup --help` trước khi dùng `--remove`.
 
 Trước khi sửa một file đã tồn tại, `setup` lưu một bản sao cạnh nó (`.rust-anything.bak`); bản sao này **không** bị `--remove` xoá.
 
@@ -1258,7 +1280,7 @@ Hoặc dùng đường dẫn tuyệt đối nếu Cursor không tìm thấy exec
 }
 ```
 
-Thay đường dẫn bằng kết quả `command -v rust-anything`. Kiểm tra JSON rồi Reload Window:
+Thay đường dẫn bằng executable đúng của bản đã cài. Nếu cài npm, `command -v` có thể là launcher JavaScript hoặc symlink, không nhất thiết là binary native; ưu tiên đường dẫn mà `setup --agent cursor`/`doctor` xác nhận (Bước 19.9). Không dùng `node` để chạy binary Rust. Kiểm tra JSON rồi Reload Window:
 
 ```bash
 python3 -m json.tool ~/.cursor/mcp.json > /dev/null
@@ -1278,13 +1300,13 @@ rust-anything doctor
 rust-anything doctor --json
 ```
 
-Trên máy người dùng, `doctor` báo `ok` cho `cargo` 1.100.1, `node` v24.22.1, `python3` 3.14.10, `cc` 13.3.0 và `java` 21.0.13.1; các runtime còn lại (`go`, `ruby`, `javac`, `kotlinc`, `php`, `dotnet`, `pwsh`, `swiftc`, wasm, Android NDK) bị báo `missing` và đánh dấu **optional** — thiếu chúng chỉ bỏ qua phần test tương ứng, không làm hỏng port.
+Trên máy người dùng ngày 07/12/2026, phiên bản 5.2.0 báo `ok` cho Cargo 1.100.1, Node v24.22.1, Python hệ thống 3.14.3, cc 13.3.0 và Java 21.0.13.1; server trả về 31 tools. Các runtime khác được đánh dấu **optional**; chỉ cần bổ sung khi workload/target thật sự yêu cầu. Python hệ thống không đồng nghĩa Python trong project UV. Bubblewrap không khởi động sandbox và cấu hình một số agent bị `outdated`; xem Bước 19.9.
 
-Sau khi cấu hình, mở Cursor → Settings → Tools & MCP và xác nhận server `rust-anything` có dấu xanh.
+Sau khi cấu hình, mở Cursor → Settings → Tools & MCP, kiểm tra danh sách tool thật, không chỉ dấu xanh. Nếu `doctor` exit 1 do agent khác bị outdated nhưng Cursor là mục tiêu duy nhất, xem riêng trạng thái `mcp server` và `Cursor mcp`.
 
 ### Bước 19.5. Khả năng (tools)
 
-Server có **31 tool stdio** (đã đối chiếu với server đang chạy trên máy người dùng ngày 06/12/2026: rust-anything 5.1.1):
+Server có **31 tool stdio** (ghi nhận ở 5.1.1 ngày 06/12/2026 và được `doctor` xác nhận số lượng ở 5.2.0 ngày 07/12/2026; danh sách thực tế kiểm tra qua `tools/list`):
 
 | Nhóm | Tools | Việc |
 |---|---|---|
@@ -1319,8 +1341,8 @@ Use the rust-anything MCP. Call analyze on this repository with no changes, and 
 
 | Tool | Mức chạm |
 |---|---|
-| `analyze`, `profile`, `map`, `log`, `rules`, `obligations*` | Chỉ đọc |
-| `record`, `diff`, `bench`, `fuzz`, `shadow`, `gate`, `selftest` | **Chạy code gốc hoặc lệnh của bạn** — có side effect ngoài đĩa |
+| `analyze`, `map`, `log`, `rules`, `obligations*` | Theo tài liệu, các thao tác phân tích/truy xuất; vẫn kiểm tra schema và giới hạn scope |
+| `profile`, `record`, `diff`, `bench`, `fuzz`, `shadow`, `gate`, `selftest` | **Có thể chạy code hoặc lệnh thực tế** — có side effect, không coi là audit chỉ đọc trên project gốc |
 | `bridge`, `refresh`, `build`, `package`, `report` | Ghi file trong thư mục crate `rust/` |
 | `enable`, `disable`, `go`, `app_lift` | **Ghi đè file nguồn gốc** (chèn/xoá khối đánh dấu trong file code gốc) |
 
@@ -1341,18 +1363,172 @@ Use the rust-anything MCP. Call analyze on this repository with no changes, and 
 
 ### Bước 19.8. Cập nhật và gỡ
 
+Chọn đúng **một** lệnh cập nhật phù hợp phương thức đã cài; không chạy cả ba:
+
 ```bash
-cargo install rust-anything                                     # cập nhật (Cargo)
-npm install -g rust-anything@latest                             # cập nhật (npm)
-brew upgrade rust-anything                                      # cập nhật (Homebrew)
-rust-anything setup                                             # làm mới cấu hình agent
+# cargo install rust-anything --locked                         # cập nhật (Cargo)
+npm install -g rust-anything@latest                            # cập nhật (npm)
+# brew upgrade rust-anything                                  # cập nhật (Homebrew)
+```
+
+Sau khi cập nhật thành công, sao lưu cấu hình theo Bước 19.3, rồi chạy:
+
+```bash
+rust-anything --version
+rust-anything setup --agent cursor
+rust-anything doctor
 ```
 
 ```bash
-rust-anything setup --remove && cargo uninstall rust-anything   # gỡ (Cargo)
-rust-anything setup --remove && npm uninstall -g rust-anything  # gỡ (npm)
-rust-anything setup --remove && sudo apt remove rust-anything   # gỡ (.deb)
+rust-anything setup --agent cursor --remove                     # gỡ đăng ký Cursor (kiểm tra --help trước)
+# Chọn đúng MỘT cách gỡ package đã cài; chỉ gỡ executable nếu agent khác không còn dùng:
+# cargo uninstall rust-anything
+# npm uninstall -g rust-anything
+# sudo apt remove rust-anything
 ```
+
+### Bước 19.9. Sự cố thực tế sau khi nâng cấp 5.2.0: Cursor báo unknown progress token
+
+**Đã xử lý thành công trên máy người dùng ngày 07/12/2026.** Đây là hướng xử lý ưu tiên khi đã cài được CLI nhưng Cursor không kết nối được sau khi cập nhật. Không mặc định mọi lỗi progress token đều có cùng nguyên nhân.
+
+#### 19.9.1. Nhận diện lỗi
+
+Trong Cursor → Output → MCP Logs, lỗi đã gặp:
+
+```text
+createClient completed for server: user-rust-anything, connected=false,
+error=Received a progress notification for an unknown token:
+{"method":"notifications/progress","params":{"progress":1,"total":1,"message":"profile failed","progressToken":109}}
+```
+
+`progressToken` là định danh theo dõi tiến trình MCP, không phải API key. Không đủ căn cứ chỉ từ dòng này để khẳng định lỗi trong SDK hay profiling của ứng dụng.
+
+#### 19.9.2. Chẩn đoán trước khi sửa
+
+Mở Terminal (có thể đứng ở thư mục gốc project, không cần chuyển sang thư mục npm):
+
+```bash
+rust-anything --version
+command -v rust-anything
+type -a rust-anything
+npm list -g rust-anything --depth=0
+rust-anything doctor
+```
+
+Nếu đã cài bằng Cargo, thay bước kiểm tra npm bằng `cargo install --list`. Nếu CLI không chạy được, khắc phục PATH/Node trước (Phụ lục A); nếu doctor xác nhận server khỏe nhưng Cursor outdated, không cài lại Rust, Cargo hay npm.
+
+Kết quả quan trọng thực tế trên máy cũ (đã rút gọn và ẩn username):
+
+```text
+rust-anything 5.2.0
+ok        mcp server    .../rust-anything/node_modules/rust-anything-linux-x64/rust-anything mcp
+                         answered with 31 tools
+outdated  Cursor mcp    .../rust-anything/binaries/linux-x64/rust-anything
+```
+
+Cấu trúc package npm thay đổi: cấu hình Cursor còn trỏ đường dẫn `binaries/linux-x64/rust-anything` trong khi binary mới mà doctor xác nhận nằm tại `node_modules/rust-anything-linux-x64/rust-anything` bên trong package. Không giả định đường dẫn cũ luôn tồn tại hay luôn lỗi trên mọi phiên bản.
+
+#### 19.9.3. Sửa bằng installer chính thức (cách đã thành công)
+
+1. Dừng thao tác Agent đang chạy, tắt riêng rust-anything trong Tools & MCP. Không tắt các MCP khác.
+2. Sao lưu và kiểm tra JSON theo Bước 19.3.
+3. Chạy:
+
+```bash
+rust-anything setup --agent cursor
+rust-anything doctor
+```
+
+4. Kiểm tra lại kết nối trong Cursor sau khi reload ở 19.9.5.
+
+Không chạy `rust-anything setup` không tham số chỉ để sửa Cursor: lệnh đó có thể cập nhật Claude Code, Codex, Gemini CLI và OpenCode cùng lúc. `doctor` có thể tiếp tục trả mã 1 vì những agent khác outdated; không bắt buộc sửa chúng nếu không dùng. Trạng thái mục tiêu riêng là server trả tools và Cursor mcp không còn outdated.
+
+#### 19.9.4. Kiểm tra cấu hình và binary trên máy hiện tại
+
+Nếu cần kiểm tra chính xác file đã được setup sửa (không in toàn bộ JSON vì có thể chứa API key của MCP khác):
+
+```bash
+python3 -m json.tool "$HOME/.cursor/mcp.json" > /dev/null
+python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+p = Path.home() / ".cursor/mcp.json"
+server = json.loads(p.read_text())["mcpServers"]["rust-anything"]
+command = server["command"]
+print("Command:", command)
+print("Args:", server.get("args", []))
+if os.path.isabs(command):
+    assert os.path.isfile(command) and os.access(command, os.X_OK), "Binary không chạy được"
+else:
+    print("Command chưa là đường dẫn tuyệt đối; kiểm tra PATH của Cursor.")
+PY
+```
+
+Dạng cấu hình **minh họa cho Linux x86_64, NVM, npm, Rust-anything 5.2.0**:
+
+```json
+"rust-anything": {
+  "command": "/home/YOUR_USER/.nvm/versions/node/v24.22.1/lib/node_modules/rust-anything/node_modules/rust-anything-linux-x64/rust-anything",
+  "args": ["mcp"]
+}
+```
+
+Không copy nguyên mẫu này sang máy mới. `setup --agent cursor` là cách ưu tiên để chọn binary theo package và CPU hiện tại. Chỉ khi cần sửa thủ công trên đúng bản npm Linux x86_64, tìm binary bằng:
+
+```bash
+RA_BIN="$(npm root -g)/rust-anything/node_modules/rust-anything-linux-x64/rust-anything"
+test -x "$RA_BIN" && "$RA_BIN" --version
+```
+
+Nếu không tìm thấy, đọc lại đường dẫn mà `rust-anything doctor` in ra. Không suy đoán tên package cho arm64 hoặc phiên bản khác. Với đường dẫn native đã xác minh, chỉnh đúng mục `rust-anything` trong `~/.cursor/mcp.json`, giữ nguyên mọi server khác. Không truyền binary Rust vào Node.js. Không đăng ký trùng cùng server ở cả global và project.
+
+#### 19.9.5. Reload và nghiệm thu
+
+Nhấn Ctrl+Shift+P → Developer: Reload Window (hoặc đóng hẳn và mở lại Cursor). Bật lại rust-anything; mở chat mới.
+
+- `rust-anything --version` phải đúng bản dự định.
+- `doctor` phải báo `ok mcp server`; ở 5.2.0 số tools ghi nhận là 31.
+- `Cursor mcp` không còn outdated, Cursor liệt kê tools và log không còn lỗi trên khi kết nối.
+- Gọi một tool phân tích đã xác minh không ghi file trên phạm vi được phép (Bước 19.6). Chưa chạy `profile`, `record`, `bridge`, `enable`, `go`, `app_lift` chỉ để thử kết nối.
+
+**Kết quả thực tế:** người dùng đã xác nhận khắc phục thành công sau hướng dẫn đăng ký lại Cursor. Log doctor trước sửa chứng minh bản 5.2.0 có 31 tools; chưa có log doctor sau sửa hay benchmark/port thực tế được cung cấp. Vì vậy không suy diễn đã kiểm chứng mọi tool hoặc xác định chính xác cơ chế lỗi giao thức.
+
+#### 19.9.6. Nếu lỗi vẫn tái diễn
+
+Dùng MCP Inspector CLI (Node/npm đang hoạt động, xem A.7). Đọc đúng binary từ mục Cursor sau setup, rồi kiểm tra:
+
+```bash
+RA_BIN="$(python3 -c 'import json,pathlib; print(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]["rust-anything"]["command"])')"
+test -x "$RA_BIN" && npx -y @modelcontextprotocol/inspector \
+  --cli "$RA_BIN" mcp --method tools/list
+```
+
+Đoạn trên dành cho cấu hình native tuyệt đối và `args: ["mcp"]`. Nếu setup tạo cấu hình khác, chạy Inspector với đúng command/args tương ứng.
+
+| Kết quả | Xử lý |
+|---|---|
+| doctor báo Cursor outdated | Chạy lại setup có `--agent cursor`; xác minh binary được thay |
+| Inspector cũng không initialize/tools/list được | Đọc stderr, kiểm tra runtime, binary, config và version; báo upstream nếu cần |
+| Inspector trả tools nhưng Cursor lỗi | Kiểm tra Cursor version, log, config trùng global/local, reload; lỗi progress token còn có thể liên quan giao thức |
+| Chỉ tool `profile` thất bại | Tách riêng lỗi workload/profiler, kiểm tra lệnh UV, cwd, input; không tự chạy lại workload thật để debug kết nối |
+
+Issue tham khảo về race condition progress token của MCP SDK: <https://github.com/modelcontextprotocol/typescript-sdk/issues/2580>. Đây là khả năng tương thích cần điều tra nếu lỗi tái diễn, không phải nguyên nhân đã được chứng minh của sự cố này. Không tạo wrapper bỏ qua toàn bộ progress notification khi chưa có bằng chứng và kiểm thử.
+
+#### 19.9.7. Cảnh báo optional và bảo mật sandbox
+
+Trên Ubuntu 24.04, doctor ghi nhận `/usr/bin/bwrap` đã cài nhưng không thể tạo sandbox (`bwrap: loopback: FailedRTM_NEWADDR: Operation not permitted`). Đây không phải lỗi chặn kết nối MCP. Không tắt AppArmor, không bật quyền user namespace toàn hệ thống hoặc chạy workload không sandbox chỉ để xóa cảnh báo.
+
+Nếu tác vụ cần thực thi code, sử dụng môi trường cô lập thực sự đã kiểm chứng, không có secrets, không truy cập production và không có đường dẫn ghi về project gốc. Nếu chưa có cách cô lập phù hợp, dừng các tool thực thi; chỉ phân tích tĩnh. Các runtime Go, Ruby, JVM compiler, wasm, Android... chỉ cài khi có mục tiêu cụ thể.
+
+#### 19.9.8. Checklist khi cập nhật hoặc chuyển máy
+
+- Cài bằng một package manager, ghim 5.2.0 nếu muốn tái lập bản đã xác nhận; bật đúng NVM trước khi cài npm.
+- Tìm lại executable trên máy mới; không copy `node_modules`, thư mục NVM hay đường dẫn username máy cũ.
+- Sau **mỗi lần** nâng package hoặc đổi Node/NVM, sao lưu và chạy `rust-anything setup --agent cursor`, `rust-anything doctor`.
+- Kiểm tra JSON, tools và Cursor log theo thứ tự trên; lưu version và log đã che secrets. Chỉ rollback config từ backup đã biết tốt khi cần, chú ý không ghi đè thay đổi hợp lệ của MCP khác.
+- Không coi trạng thái `doctor ok` hoặc số lượng tools là bằng chứng các phép chuyển đổi Rust đã chính xác.
 
 ## Bước 20. Agent Engineering Handbook MCP — Chuẩn kỹ thuật và luật tham chiếu
 
@@ -2075,7 +2251,7 @@ python3 -m json.tool ~/.cursor/mcp.json > /dev/null
 python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
 ```
 
-Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything, rust-anything, cursor-rules-generator, rulesync. Origin do Cursor cung cấp nếu có. MemoryGraph và agent-engineering-handbook chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. Skills và thư viện UV không xuất hiện như MCP server.
+Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything, rust-anything, cursor-rules-generator, rulesync, pyscn (Bước 25). Origin do Cursor cung cấp nếu có. MemoryGraph và agent-engineering-handbook chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. MCP Architect và rope-refactor cũng đăng ký local theo quy trình Bước 26–27 (không đăng ký trùng global). Skills và thư viện UV không xuất hiện như MCP server.
 
 ### Bước 24.1. Prompt nghiên cứu tổng hợp
 
@@ -2092,6 +2268,748 @@ Do not modify source code, tests, settings, dependencies, Git history or memory 
 
 Trong audit chỉ đọc, các quy định cách ly và bảo vệ project ở Bước 9–11 vẫn được ưu tiên. Không tự lưu paper hoặc ghi memory trong project nếu chưa được phép. Remote research tools chỉ nhận câu truy vấn học thuật đã loại bỏ thông tin nội bộ. Việc cài các công cụ không bảo đảm Agent tự động dùng đúng: kiểm tra tool calls thực tế và bật phê duyệt khi cần.
 
+
+## Bước 25. PySCN MCP — Audit cấu trúc thư mục và kiến trúc Python
+
+**Phạm vi:** Global MCP (UV tool, môi trường độc lập) + cấu hình phạm vi theo project. Phân tích tĩnh, không tự sửa code hay di chuyển module. Không cần API key. Cài PySCN trước MCP Architect và Rope MCP; phối hợp theo Bước 28.
+
+Repository: <https://github.com/ludo-technologies/pyscn>  
+Installation: <https://docs.codescan.dev/pyscn/getting-started/installation/>  
+MCP: <https://docs.codescan.dev/pyscn/integrations/mcp/>  
+MCP README: <https://github.com/ludo-technologies/pyscn/blob/main/mcp/README.md>
+
+**Trạng thái xác minh:** hướng dẫn dưới đây đã được đối chiếu với tài liệu chính thức, chưa nhận log cài đặt hoặc kết nối PySCN từ máy người dùng. Ghi lại phiên bản và danh sách tools thật sau khi cài, không mặc định số tools cố định.
+
+### Bước 25.1. Chuẩn bị môi trường
+
+Mở Terminal Ubuntu, ở bất kỳ thư mục nào. Không cần tạo project demo.
+
+```bash
+uv --version
+uvx --version
+uname -m
+uv python install 3.12
+uv tool list
+```
+
+Nếu chưa có UV, thực hiện Bước 2 trước. Python 3.12 dùng cho môi trường tool, không đổi Python của project. Tài liệu cài đặt PySCN mô tả Python 3.8–3.13 cho launcher và wheel Linux x86_64/arm64; dùng 3.12 để tránh phụ thuộc Python 3.14 của hệ thống. Kiểm tra yêu cầu phiên bản thực tế nếu package thay đổi. PySCN dùng engine Go đã biên dịch trong bản phân phối; không cần cài Go compiler, Node, Cargo hoặc Rust để sử dụng bản wheel hỗ trợ. Node/npm chỉ cần nếu sử dụng Inspector.
+
+### Bước 25.2. Cài đặt global bằng UV
+
+```bash
+uv tool install --python 3.12 pyscn
+```
+
+Lệnh này cung cấp CLI `pyscn` và server `pyscn-mcp` từ cùng package. Không dùng `uv add pyscn` vì không cần thêm dependency vào project. Không cần cài thêm package MCP riêng hoặc cài bằng pip toàn hệ thống.
+
+Kiểm tra:
+
+```bash
+uv tool list
+pyscn version
+pyscn --help
+pyscn analyze --help
+command -v pyscn
+command -v pyscn-mcp
+```
+
+Nếu shell chưa nhận executable:
+
+```bash
+uv tool update-shell
+export PATH="$(uv tool bin-dir):$PATH"
+```
+
+Kiểm tra lại `command -v` sau đó. Không cài lại nếu chỉ thiếu PATH.
+
+Để tái lập đúng bản đã cài trên máy mới, lưu phiên bản distribution từ `uv tool list` và phiên bản engine từ `pyscn version`. Khi cần ghim distribution:
+
+```bash
+# Thay X.Y.Z bằng phiên bản distribution thực tế đã ghi nhận.
+uv tool install --python 3.12 'pyscn==X.Y.Z'
+```
+
+Không mặc định version trong ví dụ tài liệu là version đang chạy.
+
+### Bước 25.3. Tìm executable của MCP trên máy hiện tại
+
+```bash
+uv tool dir
+ls -l "$(uv tool dir)/pyscn/bin/pyscn-mcp"
+realpath "$(uv tool dir)/pyscn/bin/pyscn-mcp"
+```
+
+Nếu cấu trúc mặc định khác, dùng `command -v pyscn-mcp` và kiểm tra `realpath` của kết quả. Ghi lại đường dẫn thật; kiểm tra executable:
+
+```bash
+PYSCN_MCP="$(uv tool dir)/pyscn/bin/pyscn-mcp"
+test -x "$PYSCN_MCP" && printf '%s\n' "$PYSCN_MCP"
+```
+
+Nếu không có executable, kiểm tra `uv tool list` và danh sách file của môi trường tool; không tiếp tục đăng ký đường dẫn không tồn tại.
+
+### Bước 25.4. Đăng ký MCP vào Cursor (global)
+
+Sao lưu `~/.cursor/mcp.json` theo Bước 6.2. Nếu chưa có file, tạo cấu trúc JSON có object `mcpServers`. Không thay thế toàn bộ file nếu đã có server khác. Chỉnh:
+
+```bash
+nano "$HOME/.cursor/mcp.json"
+```
+
+Thêm mục `pyscn` bên trong `mcpServers`:
+
+```json
+"pyscn": {
+  "command": "/home/YOUR_USER/.local/share/uv/tools/pyscn/bin/pyscn-mcp",
+  "args": []
+}
+```
+
+Thay `command` bằng đường dẫn đã kiểm tra ở Bước 25.3 (không copy username máy cũ). Lưu Ctrl+O → Enter → Ctrl+X. Đường dẫn tuyệt đối giúp tránh lỗi PATH khi Cursor mở từ desktop.
+
+Ví dụ cấu trúc hoàn chỉnh **chỉ dành cho file mới chưa có MCP khác**:
+
+```json
+{
+  "mcpServers": {
+    "pyscn": {
+      "command": "/home/YOUR_USER/.local/share/uv/tools/pyscn/bin/pyscn-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+Nếu chỉ cần đăng ký cho một workspace, dùng `.cursor/mcp.json` tại root project thay cho global. Chỉ chọn **một** scope. Cài executable bằng UV vẫn là global; scope đăng ký là việc riêng. Không đặt `PYSCN_CONFIG` cố định trỏ một project trong MCP global vì có thể nạp nhầm cấu hình khi đổi workspace.
+
+Kiểm tra cú pháp mà không in secrets:
+
+```bash
+python3 -m json.tool "$HOME/.cursor/mcp.json" > /dev/null
+python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+def unique_pairs(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError(f"Duplicate JSON key: {k}")
+        d[k] = v
+    return d
+
+p = Path.home() / ".cursor/mcp.json"
+servers = json.loads(p.read_text(), object_pairs_hook=unique_pairs)["mcpServers"]
+cmd = servers["pyscn"]["command"]
+assert os.path.isabs(cmd) and os.path.isfile(cmd) and os.access(cmd, os.X_OK), "Invalid executable"
+print("pyscn MCP configuration: OK")
+PY
+```
+
+Với cấu hình local, thay `p` và đường dẫn kiểm tra JSON bằng `.cursor/mcp.json` ở root project. Không chạy đoạn kiểm tra trước khi thay đường dẫn mẫu.
+
+### Bước 25.5. Kiểm tra server độc lập và Cursor
+
+Chạy trực tiếp server để phát hiện lỗi khởi động:
+
+```bash
+"$(uv tool dir)/pyscn/bin/pyscn-mcp"
+```
+
+Nếu server tiếp tục chờ input stdio, nhấn Ctrl+C. Đây chỉ là smoke test khởi động, chưa xác nhận handshake.
+
+Nếu Node/npm đã được thiết lập ở Phụ lục A, dùng Inspector CLI:
+
+```bash
+npx -y @modelcontextprotocol/inspector \
+  --cli "$(uv tool dir)/pyscn/bin/pyscn-mcp" --method tools/list
+```
+
+Inspector có thể tải package nếu chưa được cache; dùng phiên bản Inspector đã kiểm tra nếu yêu cầu tái lập nghiêm ngặt. Chưa chạy phân tích, chỉ discovery. Nếu executable nằm nơi khác, dùng đường dẫn đã xác minh ở 25.3.
+
+Ctrl+Shift+P → Developer: Reload Window. Vào Settings → Tools & MCP, bật `pyscn`. Xác nhận có tools thực tế; nếu thiếu, xem Output → MCP Logs.
+
+| Tool (tùy version) | Chức năng |
+|---|---|
+| `analyze_code` | Tổng hợp các chỉ số, dependency và community nếu được hỗ trợ |
+| `check_complexity` | Độ phức tạp của các scope Python |
+| `detect_clones` | Phát hiện cấu trúc code trùng lặp |
+| `check_coupling` | Độ phụ thuộc của class (CBO) |
+| `check_cohesion` | Mức gắn kết phương thức trong class (LCOM4); có trong MCP README mới, không phải mọi bản |
+| `find_dead_code` | Phát hiện code không thể thực thi theo phân tích tĩnh |
+| `get_health_score` | Điểm sức khỏe codebase |
+
+Tài liệu tổng quan liệt kê 6 tools; README server mới mô tả thêm `check_cohesion`. Lấy `tools/list` làm nguồn chuẩn cho version đã cài, không coi thiếu tool thứ bảy là lỗi nếu bản đó không hỗ trợ. Không tự phát minh tool `move_module`, `dependency_graph` hay `detect_communities` cho PySCN: dùng `analyze_code` hoặc CLI đã xác minh.
+
+### Bước 25.6. Cấu hình phạm vi phân tích cho từng project
+
+Đây là bước setup có thể ghi `.pyscn.toml`; chỉ thực hiện khi được phép thiết lập config, không thực hiện trong audit chỉ đọc.
+
+Mở Terminal tại root dự án thực tế. Ví dụ:
+
+```bash
+cd "$HOME/Desktop/Brain-Alpha-API"
+pwd
+```
+
+Trên máy khác, thay đường dẫn bằng root project tương ứng. Kiểm tra `.pyscn.toml` và `[tool.pyscn]` trong `pyproject.toml` trước khi tạo config (không ghi đè cấu hình hiện có):
+
+```bash
+ls -la .pyscn.toml pyproject.toml 2>/dev/null
+```
+
+Nếu project chưa có config PySCN, có thể tạo template bằng:
+
+```bash
+pyscn init
+```
+
+Nếu đã có config, không chạy `init` lần nữa. Mở `.pyscn.toml` hoặc sửa section tương ứng của `pyproject.toml` nếu đó là nguồn cấu hình đang dùng. Với file riêng `.pyscn.toml`, phần cấu hình ví dụ:
+
+```toml
+[analysis]
+recursive = true
+follow_symlinks = false
+include_patterns = ["**/*.py"]
+exclude_patterns = [
+    "test_*.py", "*_test.py",
+    "**/__pycache__/*", "**/*.pyc", "**/.pytest_cache/",
+    ".tox/", "venv/", "env/", ".venv/", ".env/",
+    ".git/", ".git/**",
+    ".cursor/", ".cursor/**",
+    "Reference-System/", "Reference-System/**",
+    "Reference-System-md/", "Reference-System-md/**",
+    "Docs/ACE_API__Gold_/", "Docs/ACE_API__Gold_/**",
+    "build/", "build/**", "dist/", "dist/**",
+    ".pyscn/", ".pyscn/**"
+]
+```
+
+Chỉ merge các key vào section `[analysis]` hiện hữu. Không khai báo trùng table. Nếu dùng `pyproject.toml`, dùng namespace `[tool.pyscn.analysis]` thay cho `[analysis]`. Sao lưu config trước khi chỉnh. Kiểm tra TOML bằng Python 3.11+ (Ubuntu 24.04 thường có Python 3.12 trở lên):
+
+```bash
+python3 - <<'PY'
+import tomllib
+from pathlib import Path
+p = Path(".pyscn.toml")  # nếu dùng pyproject.toml, thay tên file
+with p.open("rb") as f:
+    tomllib.load(f)
+print("TOML syntax: OK")
+PY
+```
+
+**Lưu ý Red Team về scope:**
+
+- PySCN tìm config dựa trên đường dẫn phân tích; từng MCP tool có thể nạp config khác nhau. `PYSCN_CONFIG` chỉ dùng nếu chủ động ghim file cho server/project phù hợp. Không giả định mọi tool đều áp dụng `exclude_patterns` giống nhau.
+- Pattern trên là mẫu hướng dẫn, phải kiểm tra hành vi glob trên version thực tế. Các thư mục tham khảo của Brain-Alpha-API phải bị loại khỏi *mọi lần đọc* chứ không chỉ kết quả hiển thị. Config glob không phải sandbox, và việc truyền đường dẫn root có thể đọc file ngoài phạm vi mong muốn.
+- `pyscn init` có thể tạo layer/rule kiến trúc mẫu. Đọc phần `[architecture]`, không mặc định Clean/Layered/MVC là kiến trúc đúng cho project; điều chỉnh hoặc bỏ mẫu không phù hợp sau khi xem xét.
+- Không scan thư mục gốc `.` nếu chưa chứng minh phạm vi. Với project có quy định tuyệt đối không đọc thư mục tham khảo, cách an toàn hơn là tạo bản sao cô lập ngoài project theo Bước 9, chỉ đưa các thư mục source được phê duyệt vào bản sao (không symlink, không secrets, không `.git`, không `Reference-System/` và các đường dẫn bị cấm khác). Giữ cấu trúc đường dẫn tương đối giữa các module để dependency graph còn ý nghĩa. Nếu không thể bảo đảm scope, bỏ qua phân tích tổng thể và ghi rõ giới hạn.
+- Mặc định loại test theo filename để đo production code. Khi muốn đánh giá cấu trúc tests, tạo scope/config riêng và không so sánh trực tiếp hai health score từ scope khác nhau.
+
+### Bước 25.7. Phân tích kiến trúc bằng CLI
+
+Thực hiện trên phạm vi đã cho phép hoặc bản sao cô lập. Ví dụ dùng `src/` **chỉ nếu project thực sự có thư mục này và đã kiểm tra scope**; thay bằng đường dẫn thật. Không tạo thư mục `src/` chỉ vì ví dụ.
+
+```bash
+pyscn analyze --help
+pyscn analyze --json --output - --select deps,communities,cbo,lcom src/
+```
+
+Các lựa chọn CLI được tài liệu chính thức mô tả:
+
+| Lệnh (scope ví dụ `src/`) | Mục đích |
+|---|---|
+| `pyscn analyze --json --output - src/` | Phân tích tổng hợp, JSON stdout |
+| `pyscn analyze --json --output - --select deps src/` | Đồ thị phụ thuộc và phân tích kiến trúc |
+| `pyscn analyze --json --output - --select communities src/` | Phân cụm module, standalone community JSON |
+| `pyscn analyze --json --output - --select cbo,lcom src/` | Coupling/cohesion |
+| `pyscn analyze --json --output - --skip-clones src/` | Tạm bỏ clone detector khi codebase lớn |
+| `pyscn analyze --html --no-open src/` | Báo cáo HTML (ghi file; chỉ chạy khi được phép hoặc trong bản sao) |
+| `pyscn check --select deps src/` | Quality gate có exit code theo ngưỡng cấu hình |
+
+`analyze` mặc định ghi báo cáo vào `.pyscn/reports/` trong working directory; `--json --output -` xuất stdout, tránh ghi báo cáo mặc định. Nếu cần lưu file để so sánh, ghi ngoài project gốc và không lưu code/đường dẫn bí mật. `analyze` exit code 0 chỉ nghĩa là quá trình hoàn thành, không có nghĩa codebase đạt chuẩn. Dùng `check` khi cần gate và đọc ngưỡng của phiên bản đang dùng. Xem `diagnostics`, `failures`, số file và scope trong báo cáo; không coi kết quả một phần là đầy đủ.
+
+Nếu sử dụng MCP `analyze_code`, khám phá schema của tool trước. Các bản có community context map nhận `analyses` chứa `communities` và `output_mode: "full"`; dùng đúng enum từ `tools/list`, không copy nguyên tên selector CLI vào MCP nếu khác. Bản không hỗ trợ thì chạy CLI như trên trên scope an toàn.
+
+### Bước 25.8. Hiểu kết quả và quyết định tổ chức lại thư mục
+
+| Phép đo | Ý nghĩa | Quyết định kiến trúc |
+|---|---|---|
+| Dependency graph, cycles | Module import lẫn nhau | Xem xét phá vòng phụ thuộc, tách interface |
+| Community detection (Leiden) | Phân nhóm dựa trên quan hệ import | Gợi ý các module nên xem xét cùng nhau |
+| Bridge modules | Module nối nhiều nhóm | Kiểm tra trách nhiệm chung và điểm coupling |
+| CBO | Coupling ở cấp class | Giảm phụ thuộc không cần thiết |
+| LCOM4 | Thiếu gắn kết phương thức của class | Xem xét tách trách nhiệm nếu có bằng chứng |
+| Complexity/hotspots | Độ phức tạp và nơi tập trung vấn đề | Ưu tiên điều tra, không tự động chia file |
+| Health score | Chỉ số tổng hợp | So sánh trước/sau cùng version, scope, config |
+
+Phân cụm thuật toán không phải ranh giới nghiệp vụ. Không tự gộp module vì một cluster, không ép mọi project về một cây thư mục mẫu. Phân tích thêm entry point, API công khai, dynamic imports, plugin registration, đường dẫn dữ liệu, config, tests, packaging, pickle/model artifacts và scripts CI. Dependency graph tĩnh không đảm bảo quan sát mọi runtime dependency. Một score cao hơn không chứng minh behavior đúng hơn.
+
+```mermaid
+flowchart TD
+    A[Approved source scope] --> B[PySCN static analysis]
+    B --> C[Dependency and community results]
+    C --> D[Review domain responsibilities and runtime contracts]
+    D --> E[Proposed directory tree and move plan]
+    E --> F{Explicit user approval}
+    F -->|Pending| G[STOP - report only]
+    F -->|Approved| H[Separate implementation task]
+    H --> I[Regression tests and architecture recheck]
+```
+
+MCP Architect bổ sung phân tích ảnh hưởng (Bước 26); Rope MCP hỗ trợ di chuyển sau duyệt (Bước 27). Người dùng đã xác nhận cài hai MCP này, chưa xác nhận chạy refactor thực tế.
+
+### Bước 25.9. Prompt audit cấu trúc project (chỉ đọc)
+
+```text
+Act as a Principal Python Software Architect and use actual PySCN MCP calls to audit the approved Python source scope. Discover tool schemas and the installed version first. Inspect project rules and the main source architecture before making recommendations.
+
+Analyze dependencies, cycles, layer violations, coupling, cohesion, complexity, clones, directory hotspots and module communities. Use the documented PySCN CLI in an isolated copy if the installed MCP does not expose the needed analysis. Never scan reference folders, MCP implementation directories, secrets, virtual environments, caches or generated artifacts. Do not rely solely on glob exclusions when strict isolation is required.
+
+Explain each finding with file:line or graph evidence. Separate static findings from runtime assumptions, and disclose failed analyzers or incomplete coverage. Validate clusters against business responsibilities, public APIs, dynamic imports, configuration, data paths, tests and packaging.
+
+Deliver: current directory tree; Mermaid dependency graph; evidence-backed proposed directory tree; old-to-new file mapping; imports and other references affected by each move; prioritized migration waves; risks; regression test plan; rollback plan. Preserve existing functionality and numerical reproducibility. Do not optimize or delete code just to improve a score.
+
+Do not edit, move, rename, delete, install, generate project files, change rules, write memory, or run tests in the original project. If safe analysis is impossible, skip and disclose it. Present the report and STOP. Wait for explicit approval before any structural refactoring.
+```
+
+### Bước 25.10. Troubleshooting
+
+| Vấn đề | Cách xử lý |
+|---|---|
+| `pyscn` không có trong PATH | Kiểm tra `uv tool list`, `uv tool bin-dir`, `uv tool update-shell` |
+| `pyscn-mcp` không có | Kiểm tra package/wheel và executable thực tế trong UV tool environment |
+| Wheel không tương thích | Kiểm tra `uname -m`, Python launcher; ưu tiên Python 3.12, không ép build source khi chưa có yêu cầu |
+| Cursor connected nhưng không hiện tools | Inspector `tools/list`, MCP log, JSON và đường dẫn tuyệt đối; reload |
+| Config không được áp dụng | Kiểm tra config discovery, tool schema, đường dẫn target, `PYSCN_CONFIG` nếu có; chuyển sang bản sao cô lập |
+| Quét nhầm reference hoặc quá nhiều file | Dừng scan, không dùng báo cáo sai phạm vi; kiểm tra scope và cấu hình lại trên bản sao |
+| JSON thiếu analyzer hoặc kết quả không đủ | Kiểm tra `diagnostics`, `failures`, `--select`, version và schema |
+| Scan clone tốn RAM/CPU | Giảm scope, chạy từng nhóm phân tích hoặc `--skip-clones`; không chạy nhiều scan đồng thời |
+
+Không coi dấu xanh là kiểm chứng tất cả phép phân tích. Sau discovery, gọi `analyze_code` trên một file Python được phép hoặc scope cô lập nhỏ, kiểm tra JSON thực tế rồi mới phân tích toàn bộ scope.
+
+### Bước 25.11. Update, uninstall và chuyển máy
+
+Cập nhật (ngoài audit):
+
+```bash
+uv tool upgrade pyscn
+pyscn version
+uv tool list
+command -v pyscn-mcp
+```
+
+Kiểm tra lại `tools/list`, config schema, executable và reload Cursor; cập nhật JSON nếu đường dẫn đã đổi.
+
+Gỡ: tắt server, sao lưu và xóa **chỉ** mục `pyscn` khỏi `mcpServers` đúng scope. Sau đó:
+
+```bash
+uv tool uninstall pyscn
+```
+
+Không xóa `.pyscn.toml`/report của project tự động; chúng có thể chứa cấu hình cần tái sử dụng. Khi chuyển máy, lưu phiên bản package, config TOML đã duyệt, phạm vi phân tích, kết quả tools/list và report không chứa secrets. Cài lại UV tool, phát hiện đường dẫn executable mới, cấu hình MCP rồi kiểm tra như 25.1–25.10. Không copy virtual environment giữa các máy.
+
+## Bước 26. MCP Architect — Phân tích cấu trúc và ảnh hưởng của thay đổi
+
+**Phạm vi khuyến nghị:** UV tool cài một lần cho user, đăng ký **Project MCP** trong `.cursor/mcp.json`. Đây là cách người dùng đã cài trong Brain-Alpha-API. Có thể đăng ký global nếu cần, nhưng không đăng ký trùng hai scope. Server stdio cục bộ, không cần API key.
+
+Repository: <https://github.com/kannajune/mcp-architect>  
+PyPI: <https://pypi.org/project/mcp-architect/>  
+Manifest: <https://github.com/kannajune/mcp-architect/blob/main/pyproject.toml>  
+Server: <https://github.com/kannajune/mcp-architect/blob/main/src/mcp_architect/server.py>
+
+**Trạng thái xác minh (08/12/2026):** người dùng xác nhận cài đặt thành công sau khi gỡ môi trường UV cũ và cài lại với Python 3.12, `mcp<2`. Chưa có log phiên bản dependency sau sửa hoặc kết quả scan kiến trúc thực tế. Bản 0.2.1 trong manifest/PyPI là phiên bản tham chiếu, không mặc định là phiên bản đang chạy trên máy người dùng.
+
+### Bước 26.1. Chuẩn bị và cài đặt trên máy mới
+
+Mở Terminal ở bất kỳ thư mục nào; không tạo project mới. Nếu chưa cài UV, thực hiện Bước 2.
+
+```bash
+uv --version
+uv python install 3.12
+```
+
+Cài mới (đã bổ sung ràng buộc tương thích từ sự cố thực tế):
+
+```bash
+uv tool install --python 3.12 --with 'mcp<2' mcp-architect
+```
+
+Nếu cần tái lập bản phát hành tham chiếu 0.2.1, dùng **thay cho** lệnh trên:
+
+```bash
+uv tool install --python 3.12 --with 'mcp<2' 'mcp-architect==0.2.1'
+```
+
+MCP Architect 0.2.1 yêu cầu Python >=3.10 và khai báo `mcp>=1.2.0` nhưng import `mcp.server.fastmcp.FastMCP` (API SDK 1.x). Vì vậy dependency resolver có thể chọn SDK 2.x không tương thích. Ràng buộc `mcp<2` xử lý lỗi này; không phải hạ cấp Python của project. Nếu bản Architect tương lai đã chuyển sang SDK 2.x, kiểm tra manifest và source thay vì ép ràng buộc cũ. Không dùng `uv add` hay `pip install` vào Python hệ thống.
+
+### Bước 26.2. Kiểm tra executable và dependency
+
+```bash
+uv tool list
+command -v mcp-architect
+realpath "$(command -v mcp-architect)"
+```
+
+Nếu không tìm thấy lệnh, dùng `uv tool update-shell` rồi mở terminal mới, hoặc `export PATH="$(uv tool bin-dir):$PATH"` cho phiên hiện tại. Không cấu hình Cursor bằng đường dẫn chưa tồn tại.
+
+```bash
+"$(uv tool dir)/mcp-architect/bin/python" - <<'PY'
+import sys
+from importlib.metadata import version
+print('Python:', sys.version)
+print('MCP SDK:', version('mcp'))
+print('MCP Architect:', version('mcp-architect'))
+from mcp.server.fastmcp import FastMCP
+from mcp_architect.server import main
+print('FastMCP and server imports: OK')
+PY
+```
+
+Kết quả mong muốn: Python 3.12.x, MCP SDK 1.x, cả hai import thành công. Ghi lại version chính xác để cài trên máy khác. Nếu lỗi, thực hiện Bước 26.6 trước khi bật server.
+
+### Bước 26.3. Đăng ký project MCP vào Cursor
+
+Mở Terminal tại root project thực tế (ví dụ trên máy hiện tại):
+
+```bash
+cd "$HOME/Desktop/Brain-Alpha-API"
+pwd
+umask 077
+mkdir -p .cursor
+if [ -f .cursor/mcp.json ]; then
+  cp .cursor/mcp.json ".cursor/mcp.json.bak.$(date +%Y%m%d-%H%M%S-%N)"
+fi
+nano .cursor/mcp.json
+```
+
+Thêm mục sau **bên trong** `mcpServers`. Không ghi đè MemoryGraph, Handbook hoặc MCP khác.
+
+```json
+"mcp-architect": {
+  "command": "${userHome}/.local/bin/mcp-architect",
+  "args": []
+}
+```
+
+Đây là mẫu portable nếu `uv tool bin-dir` là `~/.local/bin` và Cursor hỗ trợ nội suy `${userHome}`. Nếu khác, dùng đường dẫn tuyệt đối từ `command -v mcp-architect`. Ví dụ file mới hoàn chỉnh (chỉ khi chưa có server nào):
+
+```json
+{
+  "mcpServers": {
+    "mcp-architect": {
+      "command": "${userHome}/.local/bin/mcp-architect",
+      "args": []
+    }
+  }
+}
+```
+
+Nếu muốn global, thay file bằng `$HOME/.cursor/mcp.json` và sao lưu file đó; không giữ hai đăng ký trùng. Lưu Nano Ctrl+O → Enter → Ctrl+X. Kiểm tra cú pháp và tên server không in secrets:
+
+```bash
+python3 -m json.tool .cursor/mcp.json > /dev/null
+python3 -c 'import json,pathlib; print(list(json.loads(pathlib.Path(".cursor/mcp.json").read_text())["mcpServers"]))'
+```
+
+Với global, thay đường dẫn tương ứng. Kiểm tra duplicate key theo Phụ lục A.6.
+
+### Bước 26.4. Kiểm tra stdio và Cursor
+
+```bash
+mcp-architect
+```
+
+Nếu chạy và chờ input, Ctrl+C để dừng. Không coi việc chờ input là bằng chứng MCP đã kết nối. Nếu đã có Node/npm (A.1), kiểm tra handshake và tool discovery:
+
+```bash
+npx -y @modelcontextprotocol/inspector \
+  --cli "$(command -v mcp-architect)" --method tools/list
+```
+
+Sau đó Ctrl+Shift+P → Developer: Reload Window (hoặc đóng hoàn toàn Cursor và mở lại đúng project). Bật `mcp-architect` trong Settings → Tools & MCP. Kiểm tra Output → MCP Logs nếu không kết nối. Số tool dự kiến ở mã nguồn 0.2.1 là 5; schema thực tế là nguồn chuẩn.
+
+### Bước 26.5. Các tools và phạm vi an toàn
+
+| Tool | Chức năng | Tham số chính (kiểm tra schema thực tế) |
+|---|---|---|
+| `architecture_overview` | Tổng quan stack, entry points, cây cấu trúc | `path` |
+| `dependency_graph` | Import graph, hub, dependency cycle | `path`, `language` |
+| `impact_analysis` | Importer trực tiếp và bắc cầu của module định thay đổi | `target`, `path`, `language` |
+| `hotspots` | File lớn, phức tạp và churn nếu có lịch sử Git | `path`, `top` |
+| `explain` | Trách nhiệm, symbol và dependency của file/thư mục | `path`, `module` |
+
+Theo source hiện tại, không có tham số `exclude` tùy chỉnh ở các tools này. `.pyscn.toml` không áp dụng cho Architect. `MCP_ARCHITECT_ROOT` chỉ đặt root mặc định cho đường dẫn tương đối, không khóa truy cập filesystem. Đăng ký local cũng không phải sandbox. Log thực tế ban đầu có `sandboxed=false`.
+
+**Không truyền root Brain-Alpha-API vào tool quét đệ quy nếu root chứa `Reference-System/`, `Reference-System-md/`, `Docs/ACE_API__Gold_/`, `.cursor/mcp-tools/` hoặc các thư mục bị cấm khác.** Dùng đường dẫn tuyệt đối của source được duyệt; để phân tích liên-module toàn dự án, dùng bản sao cô lập đã loại bỏ thư mục tham khảo, symlink, secrets, cache, venv, dữ liệu thực. Không sao chép `.git` nếu không được phép; khi đó churn Git không khả dụng. Không giả định static graph bao phủ dynamic imports, plugin registry hoặc đường dẫn cấu hình. Kết quả giới hạn phạm vi có thể thiếu cạnh dependency.
+
+Smoke test: yêu cầu Agent gọi `architecture_overview` với đường dẫn tuyệt đối của một thư mục source đã duyệt, chỉ trả kết quả trong chat. Không thử bằng quét root không kiểm soát. Sau đó sử dụng prompt tổng hợp Bước 28.
+
+### Bước 26.6. Troubleshooting — lỗi FastMCP / Connection closed đã gặp thực tế
+
+Log ngày 08/12/2026 lúc 00:24:05 cho thấy môi trường cũ dùng Python 3.14 và MCP SDK 2.x:
+
+```text
+from mcp.server.fastmcp import FastMCP
+ModuleNotFoundError: No module named 'mcp.server.fastmcp'. This is mcp 2.x ...
+Connection failed: MCP error -32000: Connection closed
+```
+
+Đây là lỗi import xác định được từ traceback. `Connection closed` chỉ là hệ quả server thoát. Python 3.14 không tự nó chứng minh gây lỗi; nguyên nhân trực tiếp là SDK không tương thích. Dòng `createClient ... initializing, success=true` chưa xác nhận server hoạt động. Lần retry lúc 00:25:08 chỉ có `Connection closed`, không phải traceback mới.
+
+**Quy trình đã thành công:** tắt riêng MCP Architect trong Cursor; gỡ tool và cài lại môi trường tương thích. Không chỉ chạy `--force` lặp lại; phương án gỡ sạch rồi cài lại được người dùng xác nhận thành công.
+
+```bash
+uv tool uninstall mcp-architect
+uv python install 3.12
+uv tool install --python 3.12 --with 'mcp<2' mcp-architect
+```
+
+1. Chạy kiểm tra import và version tại Bước 26.2.
+2. Kiểm tra launcher bằng `command -v` và `realpath`.
+3. Giữ cấu hình executable ban đầu tại Bước 26.3 nếu đúng. Không cần đổi sang Python trực tiếp, không sửa source MCP.
+4. Đóng/mở lại Cursor hoặc Reload Window, bật server. Xem log với timestamp mới và kiểm tra tool discovery.
+
+Nếu vẫn lỗi: kiểm tra file cấu hình project/global thực tế, đường dẫn launcher, shebang (`head -n 1 "$(command -v mcp-architect)"`), kiểm tra trực tiếp môi trường UV và Inspector. Chỉ khi launcher còn trỏ sai, cân nhắc gọi đúng Python môi trường UV với `-c "from mcp_architect.server import main; main()"` (phương án dự phòng, không phải bước cần thiết đã dùng). Không ép `mcp<2` trên toàn máy hoặc những MCP khác. Không in toàn bộ JSON chứa API key.
+
+### Bước 26.7. Update, uninstall và chuyển máy
+
+Ghi lại Python, Architect, MCP SDK và đường dẫn executable đã kiểm tra. Nếu cập nhật, dùng release đã xem manifest; với bản còn dùng API v1, giữ `--with 'mcp<2'`. Ví dụ tái lập phiên bản tham chiếu (gỡ/cài lại trong giai đoạn setup nếu cần):
+
+```bash
+uv tool uninstall mcp-architect
+uv tool install --python 3.12 --with 'mcp<2' 'mcp-architect==0.2.1'
+```
+
+Gỡ hoàn toàn: tắt server, xóa **riêng** mục `mcp-architect` trong cấu hình đăng ký, rồi `uv tool uninstall mcp-architect`. Không xóa `.cursor` hoặc các MCP khác. Khi chuyển máy, thực hiện lại Bước 26.1–26.5; không copy UV venv cũ. Kiểm tra dependency và handshake sau mọi upgrade.
+
+## Bước 27. Rope MCP — Tái cấu trúc file, module và Python imports
+
+**Phạm vi:** UV tool cài một lần, đăng ký **Project MCP** (khuyến nghị). Rope có tool ghi, khác với MCP Architect; giới hạn quyền và chỉ sử dụng sau khi có duyệt. Không cần API key. Người dùng xác nhận cài đặt thành công ngày 08/12/2026. Chưa có log phiên bản dependency, số tool hiển thị thực tế hoặc thao tác move đã chạy trên project.
+
+Repository: <https://github.com/krystofbe/rope-mcp-server>  
+PyPI: <https://pypi.org/project/rope-mcp-server/>  
+Manifest: <https://github.com/krystofbe/rope-mcp-server/blob/main/pyproject.toml>  
+Server: <https://github.com/krystofbe/rope-mcp-server/blob/main/src/rope_mcp_server/server.py>
+
+### Bước 27.1. Cài đặt bằng UV trên máy mới
+
+```bash
+uv --version
+uv python install 3.12
+uv tool install --python 3.12 rope-mcp-server==0.1.2
+```
+
+Manifest 0.1.2 yêu cầu Python >=3.12, `fastmcp>=2.14.3` và `rope>=1.14.0`. Server dùng `from fastmcp import FastMCP` — thư viện riêng, không giống import `mcp.server.fastmcp` của Architect. **Không áp dụng `mcp<2` mặc định**: chỉ pin khi xác định được dependency xung đột cụ thể. Tool environment tách biệt với Architect và Python project.
+
+### Bước 27.2. Xác minh môi trường
+
+```bash
+uv tool list
+command -v rope-mcp-server
+realpath "$(command -v rope-mcp-server)"
+```
+
+```bash
+"$(uv tool dir)/rope-mcp-server/bin/python" - <<'PY'
+import sys
+from importlib.metadata import version
+print('Python:', sys.version)
+for pkg in ['rope-mcp-server', 'rope', 'fastmcp', 'mcp']:
+    print(pkg, version(pkg))
+from rope_mcp_server.server import main
+print('Server import: OK')
+PY
+```
+
+Ghi lại kết quả thực tế, không suy đoán phiên bản phụ thuộc từ phiên bản package chính. Nếu thiếu launcher, dùng cách xử lý PATH ở 26.2. Nếu lỗi import, thực hiện 27.7.
+
+### Bước 27.3. Cấu hình local trong Cursor
+
+Tại root project thực tế:
+
+```bash
+cd "$HOME/Desktop/Brain-Alpha-API"
+pwd
+umask 077
+mkdir -p .cursor
+if [ -f .cursor/mcp.json ]; then
+  cp .cursor/mcp.json ".cursor/mcp.json.bak.$(date +%Y%m%d-%H%M%S-%N)"
+fi
+nano .cursor/mcp.json
+```
+
+Thêm mục sau vào `mcpServers`:
+
+```json
+"rope-refactor": {
+  "command": "${userHome}/.local/bin/rope-mcp-server",
+  "args": []
+}
+```
+
+Giữ nguyên MemoryGraph, Handbook và Architect. Nếu đường dẫn bin khác, thay bằng `command -v rope-mcp-server`. Nếu dùng global thay vì local, chỉ thêm tại `$HOME/.cursor/mcp.json`, không đăng ký trùng. Cài UV global không có nghĩa server phải đăng ký global.
+
+Ví dụ hai mục kiến trúc cùng cấp (chỉ minh họa đoạn trong `mcpServers`, không phải thay thế toàn bộ cấu hình hiện tại):
+
+```json
+{
+  "mcp-architect": {
+    "command": "${userHome}/.local/bin/mcp-architect",
+    "args": []
+  },
+  "rope-refactor": {
+    "command": "${userHome}/.local/bin/rope-mcp-server",
+    "args": []
+  }
+}
+```
+
+Lưu file và kiểm tra:
+
+```bash
+python3 -m json.tool .cursor/mcp.json > /dev/null
+python3 -c 'import json,pathlib; print(list(json.loads(pathlib.Path(".cursor/mcp.json").read_text())["mcpServers"]))'
+```
+
+Kiểm tra duplicate key theo A.6 và không in secret.
+
+### Bước 27.4. Kiểm tra kết nối (chưa thực hiện refactor)
+
+```bash
+rope-mcp-server
+```
+
+Nếu server chờ stdio, nhấn Ctrl+C; kiểm tra handshake thực tế với Inspector:
+
+```bash
+npx -y @modelcontextprotocol/inspector \
+  --cli "$(command -v rope-mcp-server)" --method tools/list
+```
+
+Reload Window hoặc đóng/mở Cursor → Settings → Tools & MCP → `rope-refactor`. Mã nguồn 0.1.2 đăng ký 10 tools. Số thực tế lấy từ `tools/list`; không gọi thao tác move để kiểm tra kết nối. Có thể tắt Rope hoặc các write tools trong giai đoạn audit; bật lại khi đã duyệt migration plan. Tắt auto-approval cho thao tác ghi nếu phiên bản Cursor hỗ trợ.
+
+### Bước 27.5. Tools và quyền thay đổi
+
+| Tool | Mục đích | Trước khi duyệt |
+|---|---|---|
+| `list_symbols` | Liệt kê top-level symbols | Chỉ khi kiểm chứng không ghi project; nếu không thì dùng bản sao được duyệt |
+| `move_symbol` | Di chuyển class/function, cập nhật tham chiếu | Cấm |
+| `move_module` | Chuyển module/package | Cấm |
+| `move_and_rename_module` | Chuyển và đổi tên module | Cấm |
+| `convert_module_to_init` | Chuyển module thành package qua `__init__.py` | Cấm |
+| `convert_module_to_package` | Chuyển module thành package lồng | Cấm |
+| `rename_symbol` | Đổi tên symbol trên phạm vi project | Cấm |
+| `extract_method` | Tách đoạn code thành function/method | Cấm |
+| `inline_variable` | Inline biến | Cấm |
+| `close_rope_project` | Đóng đối tượng project | Chỉ dùng nếu không gây ghi trạng thái/cache; không cần trong audit |
+
+Các tool refactor nhận `project_path` và đường dẫn/symbol theo schema; đọc `tools/list` trước. Rope có thể tạo metadata `.ropeproject` hoặc ghi trạng thái project tùy phiên bản/cách mở, nên không coi `list_symbols`/`close_rope_project` là read-only tuyệt đối. Nếu chưa xác minh, không gọi chúng trên project gốc trước duyệt. Không giả định có chế độ dry-run cho mọi tool. Dùng diff trên bản sao sau khi được cho phép thay vì chạy thật rồi mới hỏi.
+
+### Bước 27.6. Rủi ro và cách ly
+
+- Không cho Rope xử lý root có thư mục cấm: công cụ refactor project-wide có thể đọc/sửa file ngoài module đích. Local MCP và prompt không phải cơ chế chặn filesystem.
+- `move_and_rename_module` có logic xử lý tên file xung đột/đường dẫn và có thể thao tác nhiều file; kiểm tra mã nguồn phiên bản đang dùng. Không sử dụng trên project gốc khi chưa có kiểm thử trên bản sao cô lập.
+- Không bảo đảm Rope cập nhật dynamic imports (`importlib`, strings), entry points, `pyproject.toml`, tài nguyên, JSON/YAML/TOML, checkpoint pickle, database/cache paths, multiprocessing hoặc Rust build manifests. Kiểm tra thủ công và chạy regression test.
+- Không xóa test hoặc thay đổi logic toán học/tài chính để làm refactor pass. Không trộn tối ưu hiệu năng, shrink hoặc Rust migration vào cùng đợt.
+- Giữ nguyên thay đổi chưa commit của user, kiểm tra diff và backup riêng; không dùng `git reset --hard`, `git clean -fd` hoặc rollback toàn project để hoàn tác một batch.
+
+Quy trình chuẩn và approval gate: Bước 28.
+
+### Bước 27.7. Troubleshooting, cập nhật và chuyển máy
+
+Nếu `Connection closed`, kiểm tra traceback mới, Python của UV tool, imports và Inspector như 27.2–27.4. Nếu môi trường cũ lỗi, có thể làm sạch và cài lại đúng bản:
+
+```bash
+uv tool uninstall rope-mcp-server
+uv tool install --python 3.12 rope-mcp-server==0.1.2
+```
+
+Đây là hướng dẫn dự phòng, không phải lỗi đã xảy ra ở máy người dùng. Không cài lại toàn bộ UV hoặc MCP Architect. Khi cập nhật, xem release/manifest trước, dùng `uv tool upgrade rope-mcp-server` nếu muốn nâng bản hiện tại; nếu pin cũ không cho phép nâng, cài lại phiên bản đã chọn. Sau update kiểm tra import, tools, permission và rehearsal trước khi refactor.
+
+Gỡ cài: tắt server, xóa mục `rope-refactor` khỏi file cấu hình tương ứng rồi `uv tool uninstall rope-mcp-server`. Không xóa source hoặc `.cursor` chung. Máy mới: thực hiện lại các bước 27.1–27.4 và lưu phiên bản dependency thực tế. Không copy venv/tool directory cũ.
+
+## Bước 28. Quy trình phối hợp PySCN + MCP Architect + Rope — Structural Refactoring
+
+**Mục tiêu:** phân tích, đánh giá và đề xuất tổ chức file/thư mục; không thay đổi thuật toán, mô hình toán học, business logic hoặc hành vi ứng dụng. Handbook chỉ cung cấp chuẩn tham chiếu, không tự sinh rules. Quy trình này độc lập với bug audit Bước 9–10 và performance/shrink/Rust migration. Mọi thao tác ghi cần approval.
+
+| Công cụ | Giai đoạn phân tích | Giai đoạn thực thi đã duyệt |
+|---|---|---|
+| PySCN | CBO/LCOM, complexity, dependency, community | Đo lại cùng phạm vi, cùng cấu hình |
+| MCP Architect | Overview, impact, hotspots | Kiểm tra import graph và impact sau thay đổi |
+| Agent Engineering Handbook | Chuẩn thiết kế tham chiếu | Đối chiếu chất lượng, không ghi rules |
+| Rope | Discovery schema; không gọi write tools | Move/rename được duyệt, cập nhật imports |
+| Pytest/Hypothesis và công cụ audit hiện có | Baseline nếu môi trường cô lập đã được phép | Regression, edge cases và kiểm chứng hành vi |
+
+```mermaid
+flowchart TD
+    A[Inspect rules and authorized source scope] --> B[PySCN and MCP Architect]
+    A --> C[Handbook reference standards]
+    B --> D[Architecture audit and Red Team]
+    C --> D
+    D --> E[Current and proposed trees]
+    E --> F[File-by-file plan and validation]
+    F --> G{Explicit user approval?}
+    G -->|No| H[STOP - no project changes]
+    G -->|Yes| I[Preserve changes and baseline tests]
+    I --> J[Isolated rehearsal with Rope]
+    J --> K{Regression and scope checks pass?}
+    K -->|No| L[Reject or revise plan]
+    K -->|Yes| M[Approved incremental migration]
+    M --> N[Regression tests and architecture re-evaluation]
+    N --> O{Acceptance criteria met?}
+    O -->|No| P[Rollback only affected changes]
+    O -->|Yes| Q[Final tree and evidence report]
+```
+
+### Bước 28.1. Prompt tổng hợp dành cho Cursor Agent
+
+```text
+# ROLE: Principal Software Architect & Structural Refactoring Engineer
+
+Perform a rigorous, evidence-backed structural audit of the current project. Propose a simpler, more logical and maintainable directory architecture, preserving all current functionality. This is NOT a performance optimization, dead-code removal or algorithm migration task.
+
+1. DISCOVERY AND SCOPE
+- Read existing .cursor/rules/, project documentation, pyproject.toml, entry points, dependencies, test structure and relevant configuration first.
+- Inventory authorized files, packages, modules, their responsibilities and runtime/data flows. Identify actual project architecture rather than imposing a generic template.
+- Discover real tool schemas and installed versions. Use actual PySCN MCP/CLI for architecture metrics, dependency and communities; MCP Architect for overview, dependency graph, impact, hotspots and explain; Agent Engineering Handbook as reference standards. Inspect Rope schemas to assess feasibility; do not invoke write tools. Do not assume list_symbols or close_rope_project is safe on the original tree if it may create metadata.
+- Completely exclude Reference-System/, Reference-System-md/, Docs/ACE_API__Gold_/, .cursor/mcp-tools/, .venv/, third-party repositories, secrets, generated artifacts and their descendants. Do not follow symlinks. A default root, project MCP registration, glob or instruction is not a sandbox. Never scan the unrestricted project root. If a tool cannot honor exclusions, use a previously authorized isolated copy with no prohibited files or skip and disclose the gap. If creating a copy or running tests requires permission, request it or defer; no new files in the original project.
+
+2. STRUCTURAL AUDIT
+- Evaluate root clutter, misplaced files, unclear names, excessive nesting, oversized or over-fragmented modules, mixed responsibilities, separation of source/tests/config/docs/experiments, public/private API boundaries, coupling, cohesion, circular imports and dependency direction.
+- Cross-check PySCN communities with real domain responsibilities and import graph. Use impact analysis for every proposed move; do not assume graph clusters alone dictate folder layout. Record actual measured evidence, paths/lines and tool failures.
+- Apply SOLID, DRY, KISS, YAGNI and separation of concerns pragmatically. Reject changes justified only by aesthetics or unnecessary architecture patterns.
+
+3. RED TEAM
+- Challenge current and proposed structures. Check dynamic/relative imports, entry points, uv execution, resource/config paths, dependency manifests, serialization/checkpoints, multiprocessing, database/cache locations, Rust extensions, tests/fixtures, reproducibility and financial/backtesting logic. Check filename collisions, package __init__.py side effects, namespace packages and public import compatibility.
+- Treat static analysis as incomplete. Distinguish simulated failure scenarios from verified findings. Do not fabricate metrics, benchmarks, test results or MCP calls. Keep unavailable evidence explicit.
+
+4. PROPOSAL AND MIGRATION PLAN
+- Show current and proposed directory trees, each directory's responsibility, current/proposed Mermaid dependency diagrams and rationale for every change.
+- Provide a file-by-file matrix: current path | proposed path | action (KEEP/MOVE/RENAME/SPLIT/MERGE/CREATE/DELETE) | evidence and reason | affected dependencies | risk | acceptance test | rollback method.
+- Separate DELETE, SPLIT, MERGE and public API changes for explicit approval. Identify Rope-compatible changes and manual checks. Order batches to minimize broken intermediate states. Compare against the option of keeping current structure.
+- Score current/proposed architecture out of 100: directory organization 20, responsibility separation 20, dependencies 20, maintainability 15, testability 10, naming 5, extensibility 5, simplicity 5. Justify scores; label proposed scores as estimates, not measured PySCN outputs.
+- Specify baseline/after test strategy, same-scope metrics and import/config/runtime validation. Include residual risks and limitations.
+
+5. APPROVAL GATE — STOP
+- Deliver the audit, red-team review, trees and migration plan in Vietnamese directly in chat. Do not write report files unless separately approved.
+- Before explicit approval, DO NOT create, move, rename, split, merge, delete or edit any project file. DO NOT run Rope write tools, modify tests/configs/rules/hooks/MCP settings, install packages, alter Git history or write MemoryGraph. Do not run commands that execute untrusted code or change production services. Honor the read-only isolation policy even for tools described as analysis tools.
+- STOP after the plan. Wait for explicit approval of specific changes; agreement with the audit, silence or incomplete feedback is not authorization. Approval of one batch is not approval of additional scope.
+
+6. ONLY AFTER APPROVAL
+- Preserve unrelated user changes and establish a recoverable checkpoint without destructive Git operations. Capture baseline tests in an authorized isolated environment, rehearse approved changes with Rope, inspect full diff and check excluded paths remain untouched. If unable to isolate safely, STOP.
+- Implement only approved changes incrementally. Validate imports, public APIs, config/resource paths, entry points, tests, numerical outputs and runtime behavior after each batch. Do not change algorithms, models, business logic, financial methods, dependencies or tests to conceal regression. Fast-anything, Shrink-anything and rust-anything are out of scope.
+- Re-run PySCN and MCP Architect with the same scope/settings. Roll back only failed changes, preserving user work. If new changes are necessary, request separate approval. Report final tree, actual before/after evidence, failed tests and remaining risks.
+```
+
+### Bước 28.2. Tiêu chí chấp nhận và checklist
+
+- Có inventory đúng scope, current/proposed tree, dependency graph, file mapping và lý do từng thay đổi; không có nhận định dựa trên thư mục tham khảo.
+- Kết quả trước/sau dùng cùng scope/phiên bản/cấu hình; không nhầm điểm đánh giá thủ công với health score của PySCN.
+- Trước duyệt: project gốc, tests, rules, hooks, config, database và lịch sử Git không đổi; xác nhận bằng bằng chứng phù hợp, không chỉ lời tuyên bố của Agent.
+- Sau duyệt: diff đúng phạm vi; không thất lạc file, không broken import, entry point và data path vẫn hoạt động; regression test không bị giảm độ bao phủ để hợp thức hóa thay đổi. Với logic tài chính, so sánh output, ordering, seed và tolerance đã duyệt.
+- Nếu chưa chạy baseline, chưa xác nhận dependency hoặc không có isolation an toàn, đánh dấu chưa kiểm chứng và không tự động áp dụng plan.
 
 ## Phụ lục A. Fast-anything MCP — cài đặt, khắc phục lỗi NVM/PATH và kiểm chứng
 
@@ -2488,7 +3406,7 @@ rm -ri ~/crosshair-test ~/hypothesis-test
 
 Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa bằng `uv tool uninstall crosshair-tool`. Không ảnh hưởng bản cài trong project.
 
-## Phụ lục C. Checklist chuyển sang máy Ubuntu khác và kết quả Red Team V4
+## Phụ lục C. Checklist chuyển sang máy Ubuntu khác và kết quả Red Team V4–V6
 
 ### C.1. Trình tự tái lập môi trường
 
@@ -2502,9 +3420,11 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 | 4 | Đồng bộ project với manifest/lockfile hiện có; chỉ cài dev tools thiếu (Bước 7–8) | `uv sync --locked` trong giai đoạn setup, sau đó kiểm tra phiên bản dev tool |
 | 5 | MemoryGraph (Bước 11) | Database mới riêng project hoặc backup được phục hồi có chủ đích; không dùng chung DB giữa các project |
 | 6 | Scientific Skills (15), Stitch (17) nếu cần | Đọc skill, xác thực Stitch bằng secret riêng, smoke test chỉ đọc |
-| 7 | Fast-anything (A), shrink-anything (18), rust-anything (19) nếu cần | Runtime đúng, Inspector hoặc handshake, tool discovery; chưa chạy tối ưu |
+| 7 | Fast-anything (A), shrink-anything (18), rust-anything (19) nếu cần | Runtime đúng, Inspector/handshake và tools; Rust-anything chạy setup --agent cursor + doctor sau nâng version (19.9); chưa chạy tối ưu |
 | 8 | Handbook local (20), Cursor Rules Generator (21), Rulesync (22) | Build/audit sạch theo điều kiện, kiểm tra đường dẫn và tools, chưa sinh/đồng bộ rule |
-| 9 | Kiểm tra tổng hợp (24), scope global/local và rules (23) | Không trùng server, không lộ secrets, không thay đổi rules ngoài kế hoạch |
+| 9 | PySCN (25) nếu cần audit kiến trúc | UV tool, executable, tools/list, config scope và smoke test trên phạm vi được phép |
+| 10 | MCP Architect (26) và Rope MCP (27) | Architect: Python 3.12 + mcp<2, import OK; Rope: môi trường độc lập, schema và quyền ghi được kiểm tra; local registration |
+| 11 | Kiểm tra tổng hợp (24), scope global/local và rules (23), structural audit (28) | Không trùng server, không lộ secrets, không thay đổi rules/source ngoài kế hoạch |
 
 Với mọi MCP stdio, ghi nhận bốn mức riêng biệt: (1) executable chạy được, (2) MCP initialize/tools/list thành công, (3) Cursor hiển thị tool thật, (4) một thao tác chỉ đọc đã được gọi thành công. Không dùng trạng thái Connected thay cho các mức còn lại.
 
@@ -2549,6 +3469,37 @@ Phạm vi: rà soát tĩnh toàn bộ tài liệu, tập trung xác minh bên ng
 
 **Giới hạn:** Kết quả lịch sử của các MCP khác được giữ theo hồ sơ V3; chúng không phải phép đo mới của V4. Các phiên bản/CLI tương lai có thể đổi. Kiểm tra `--help`, schema `tools/list`, audit và khả năng chạy thực tế sau mỗi bước. Chưa xác minh nguyên nhân cụ thể của sự cố Fast-anything trên máy cũ hoặc kết quả sau khi chỉnh cấu hình NVM.
 
+### C.3. Red Team V5 — Rust-anything và PySCN
+
+| Mức độ | Vấn đề | Điều chỉnh |
+|---|---|---|
+| Cao | Rust-anything 5.2.0 có server hoạt động nhưng Cursor trỏ binary cũ | Bước 19.9: doctor, setup có scope Cursor, kiểm tra binary mới, reload; người dùng xác nhận thành công |
+| Cao | Tự đăng ký lại tất cả agent sau upgrade có thể sửa cấu hình ngoài yêu cầu | Bước 19.3, 19.8: chỉ `--agent cursor`; không ép sửa các agent khác |
+| Cao | Đồng nhất lỗi progress token với lỗi SDK hoặc API key | Phân biệt triệu chứng, bằng chứng executable outdated và giả thuyết race condition |
+| Cao | `profile` được xếp vào chỉ đọc dù thực thi workload; sandbox bwrap lỗi | Sửa phân loại, không vô hiệu hóa AppArmor, cô lập hoặc bỏ qua tác vụ thực thi |
+| Cao | PySCN exclusion/config discovery không đồng nhất mọi tool | Bước 25.6: scope được duyệt, bản sao cô lập, không coi glob là sandbox |
+| Trung bình | PySCN số tool thay đổi giữa tài liệu và phiên bản, mặc định HTML ghi file | Bước 25.5–25.7: discovery thực tế, JSON stdout, kiểm tra diagnostics/failures |
+| Trung bình | PySCN community/score có thể bị diễn giải như bằng chứng tái cấu trúc đúng | Bước 25.8: kiểm tra ranh giới nghiệp vụ, hợp đồng runtime và test trước/sau |
+| Trung bình | Copy đường dẫn npm NVM/x86_64 hay UV user cũ sang máy mới | Phát hiện lại đường dẫn, pin bản đã ghi nhận, không copy environment |
+
+V5 rà soát có trọng tâm hai phần mới và các tham chiếu liên quan; không phải chạy lại mọi bước V4 hoặc cài thật trên máy Ubuntu sạch. Chỉ Rust-anything đã được người dùng xác nhận khắc phục kết nối; PySCN chưa có log xác nhận cài đặt. Tại thời điểm V5, MCP Architect/Rope MCP chưa được cài; V6 bổ sung hai công cụ và xác nhận thành công của người dùng (Bước 26–27).
+
+### C.4. Red Team V6 — MCP Architect, Rope và structural refactoring
+
+| Mức độ | Vấn đề | Điều chỉnh V6 |
+|---|---|---|
+| Cao | Architect khai báo MCP >=1.2.0 nhưng import API v1; resolver chọn SDK 2.x | Pin `mcp<2` cho bản v1; kiểm tra import trực tiếp; gỡ/cài lại đã thành công (26.6) |
+| Cao | Retry Connection closed có thể chỉ lặp log cũ | Kiểm tra timestamp mới, launcher, env thật và handshake; không mặc định lỗi Python 3.14 |
+| Cao | Áp dụng pin SDK của Architect sang Rope | Phân biệt fastmcp độc lập, UV env riêng; chỉ pin theo traceback thực tế |
+| Cao | Architect không có exclude tùy chỉnh, root mặc định không phải sandbox | Phạm vi source được duyệt hoặc bản sao cô lập; ghi nhận dependency thiếu (26.5) |
+| Cao | Rope có thể ghi metadata và refactor nhiều file ngoài module đích | Không chạy write tool trước duyệt, không giả định list/close read-only tuyệt đối; rehearsal và diff (27.5–27.6) |
+| Cao | Di chuyển file làm hỏng runtime dù imports tĩnh đúng | Red Team dynamic imports, config, cache, checkpoints, Rust, tests; rollback có phạm vi (28) |
+| Cao | Duyệt audit bị hiểu thành duyệt thực thi | Approval riêng cho từng batch, không tự mở rộng scope; STOP sau plan (28) |
+| Trung bình | Trùng đăng ký global/local hoặc in config có secret | Chọn một scope, backup, JSON validation, discovery từ đúng launcher |
+| Trung bình | Điểm kiến trúc ước tính bị coi là đo lường thật | Cùng scope/settings khi đo lại; đánh dấu score đề xuất là ước tính |
+
+V6 rà soát có trọng tâm các phần mới và tham chiếu liên quan; không chạy lại toàn bộ V5. Người dùng xác nhận Architect và Rope cài thành công; chưa có log phiên bản cuối, tool count thực tế, smoke test phân tích hay refactor đã thực thi. Không coi cài thành công là xác nhận an toàn cho mọi tool.
+
 ## Tài liệu tham khảo
 
 - MemoryGraph: <https://github.com/memory-graph/memory-graph>
@@ -2580,6 +3531,27 @@ Phạm vi: rà soát tĩnh toàn bộ tài liệu, tập trung xác minh bên ng
 - rust-anything Install: <https://rustanything.ai/docs/introduction/install>
 - rust-anything Set up your agent: <https://rustanything.ai/docs/introduction/agents>
 - rust-anything MCP tools: <https://rustanything.ai/docs/reference/mcp-tools>
+- rust-anything CLI reference: <https://rustanything.ai/docs/reference/cli>
+- rust-anything Doctor: <https://rustanything.ai/docs/introduction/doctor>
+- MCP progress token issue (tham khảo, không phải root cause đã chứng minh): <https://github.com/modelcontextprotocol/typescript-sdk/issues/2580>
+- PySCN: <https://github.com/ludo-technologies/pyscn>
+- PySCN installation: <https://docs.codescan.dev/pyscn/getting-started/installation/>
+- PySCN MCP: <https://docs.codescan.dev/pyscn/integrations/mcp/>
+- PySCN MCP README: <https://github.com/ludo-technologies/pyscn/blob/main/mcp/README.md>
+- PySCN configuration: <https://docs.codescan.dev/pyscn/configuration/reference/>
+- PySCN analyze CLI: <https://docs.codescan.dev/pyscn/cli/analyze/>
+- PySCN module communities: <https://docs.codescan.dev/pyscn/guides/module-community-detection/>
+- PySCN output schemas: <https://docs.codescan.dev/pyscn/output/schemas/>
+- MCP Architect: <https://github.com/kannajune/mcp-architect>
+- MCP Architect PyPI: <https://pypi.org/project/mcp-architect/>
+- MCP Architect manifest: <https://github.com/kannajune/mcp-architect/blob/main/pyproject.toml>
+- MCP Architect server: <https://github.com/kannajune/mcp-architect/blob/main/src/mcp_architect/server.py>
+- MCP Python SDK migration: <https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver>
+- Rope MCP: <https://github.com/krystofbe/rope-mcp-server>
+- Rope MCP PyPI: <https://pypi.org/project/rope-mcp-server/>
+- Rope MCP manifest: <https://github.com/krystofbe/rope-mcp-server/blob/main/pyproject.toml>
+- Rope MCP server: <https://github.com/krystofbe/rope-mcp-server/blob/main/src/rope_mcp_server/server.py>
+- Rope library: <https://github.com/python-rope/rope>
 - Google Stitch MCP: <https://stitch.withgoogle.com/docs/mcp/setup/>
 - Google Stitch Skills (tham khảo cấu hình MCP): <https://github.com/google-labs-code/stitch-skills>
 - Agent Engineering Handbook: <https://github.com/d-padmanabhan/agent-engineering-handbook>
@@ -2611,3 +3583,9 @@ Bước 19 (rust-anything) được đối chiếu với tài liệu chính th�
 Bước 20 (Agent Engineering Handbook) mô tả **cài đặt đã tồn tại thật** trong project này, không phải quy trình giả định. Đã đối chiếu trực tiếp với bản cài: repo clone tại `.cursor/mcp-tools/agent-engineering-handbook/` (origin `https://github.com/d-padmanabhan/agent-engineering-handbook.git`, HEAD `b4346e0`), MCP SDK đã nâng lên **1.32.2** (bản gốc khai báo `^0.6.0`) bằng bản vá cục bộ trong `mcp/cursor-rules-mcp/package.json`, Zod **4.6.7**, TypeScript **5.9.3**, `zod-to-json-schema` **3.25.2**; `npm audit` báo **0 lỗ hổng** (`{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}`); `npm run build` thành công; smoke test stdio trả về `cursor-engineering-rules-mcp` 1.0.0 với **3 tool** (`fetch_workflow_guide`, `fetch_rule`, `list_available_rules`) — khớp với `src/server/mcp-server.ts`. Mục `memorygraph` trong `.cursor/mcp.json` được giữ nguyên, cả hai dùng `${workspaceFolder}`/`${userHome}`. Quy trình cài **Agent Skills** cục bộ không ghi đè skill đã có lấy từ phần merge-safe trong README của repo; phần này **chưa** được chạy trong project này (`.cursor/skills/` hiện chưa có skill từ handbook) — nên nó là hướng dẫn, không phải kết quả đã kiểm chứng.
 
 Bước 21 (Cursor Rules Generator) và Bước 22 (Rulesync) được đối chiếu với server đang chạy trên máy người dùng ngày 07/12/2026: cursor-rules-generator **3.3.0** với **4 tool** (`analyze_project`, `list_templates`, `suggest_templates`, `generate_cursor_rules`) qua `npx -y cursor-rules-generator-mcp@latest`; rulesync **43.20.1** với **1 tool** (`rulesyncTool`) qua `rulesync mcp`. Cả hai đã có trong `~/.cursor/mcp.json`. `npm view cursor-rules-generator-mcp` báo phiên bản mới nhất **3.4.0** — chênh lệch với bản server đang chạy do `npx` dùng bản đã tải trước đó; hướng dẫn khuyến nghị ghim phiên bản cụ thể. Quy trình `generate_cursor_rules`, `rulesync generate/import/convert` **chưa** được chạy trong project này vì chúng ghi file; các lệnh ghi file trong Bước 20–23 được ghi theo tài liệu chính thức và `--help` của phiên bản thực tế, không phải kết quả đã kiểm chứng trên máy này.
+
+
+**Bổ sung V5:** Ngày 07/12/2026, rust-anything 5.2.0 doctor xác nhận 31 tools nhưng Cursor mcp outdated. Người dùng xác nhận khắc phục thành công sau quy trình `rust-anything setup --agent cursor` và reload (Bước 19.9). Chưa có log doctor sau sửa hay kết quả port thực tế. PySCN được bổ sung ở Bước 25 dựa trên tài liệu chính thức, chưa có xác nhận cài đặt trên máy người dùng. Không coi hướng dẫn này là kết quả kiểm thử end-to-end.
+
+
+**Bổ sung V6:** Ngày 08/12/2026, MCP Architect ban đầu lỗi SDK 2.x do `mcp.server.fastmcp` không còn tương thích. Người dùng xác nhận thành công sau gỡ UV tool và cài lại Python 3.12 + `mcp<2`; không cần đổi launcher sang Python trực tiếp. Rope MCP cũng được người dùng xác nhận cài thành công sau hướng dẫn 0.1.2. Chưa có log dependency cuối hoặc kết quả thực thi refactor. PySCN giữ hướng dẫn V5; chưa có xác nhận riêng bằng log. Bước 28 bổ sung prompt và workflow chỉ phân tích trước approval. Các phần mới được đối chiếu với manifest/server công khai; chưa cài lại toàn bộ trên Ubuntu sạch.

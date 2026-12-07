@@ -15,6 +15,18 @@
           "env": {
               "CURSOR_RULES_PATH": "${workspaceFolder}/.cursor/mcp-tools/agent-engineering-handbook/rules"
           }
-      }
+      },
+      "pyscn": {
+        "command": "${userHome}/.local/share/uv/tools/pyscn/bin/pyscn-mcp",
+        "args": []
+      },
+      "mcp-architect": {
+        "command": "${userHome}/.local/bin/mcp-architect",
+        "args": []
+      },
+      "rope-refactor": {
+        "command": "${userHome}/.local/bin/rope-mcp-server",
+        "args": []
+    }
   }
 }

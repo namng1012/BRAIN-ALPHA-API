@@ -58,4 +58,5 @@ htmlcov/
 .brain/
 .vscode/
 .shink/
+.agents/
 AGENTS.md
