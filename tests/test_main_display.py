@@ -142,12 +142,12 @@ def test_no_session_says_the_simulation_cannot_be_submitted():
 
 
 def test_session_lost_says_the_run_stopped_after_one_relogin():
-    """The session death says the run stopped and that no second login was tried."""
+    """The session death says the run stopped and why the re-login failed."""
     text = printed(RunDisplay.session_lost)
 
     assert "Session lost" in text
     assert "run has stopped" in text
-    assert "already attempted once" in text
+    assert "persona" in text
 
 
 # -- the per-alpha lines ---------------------------------------------------

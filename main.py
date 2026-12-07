@@ -270,8 +270,7 @@ class RunDisplay:
     def session_lost():
         print(
             "Session lost during the run. The run has stopped: a re-login "
-            "requires browser verification (persona), and it was already "
-            "attempted once."
+            "requires browser verification (persona), and it did not succeed."
         )
 
     @staticmethod

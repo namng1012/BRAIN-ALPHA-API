@@ -61,6 +61,12 @@ class Mailer:
     NOTICE_TAG = "run không chạy được"
     ANSWER_TAG = "trả lời trigger"
 
+    # The line that names the run. The subject is the same for every mail
+    # of a run, so the name is what tells the operator which run a mail
+    # belongs to — without it, two runs of the same day look alike in the
+    # mailbox.
+    RUN_LABEL_LINE = "Run: {label}\n"
+
     # The header that marks a mail as one of OURS. The watcher of the
     # mailbox skips the mails that carry it: a reply of the server is in
     # the same thread as the trigger, and the words of the operator in
@@ -70,6 +76,7 @@ class Mailer:
 
     BODY_TEMPLATE = (
         "[{tag}]\n"
+        "{run_line}"
         "{intro}\n"
         "\n"
         "Link xác minh persona (mở trong trình duyệt):\n"
@@ -109,7 +116,8 @@ class Mailer:
     )
 
     def __init__(self, transport=None, llm=None, recipient=None, sender=None,
-                 in_reply_to=None, references=None, thread_subject=None):
+                 in_reply_to=None, references=None, thread_subject=None,
+                 run_label=None):
         # `transport` is the seam the tests use: an awaitable that takes the
         # message. `llm` is the seam of the prose: a callable that takes the
         # prompt and returns (subject, intro).
@@ -127,6 +135,11 @@ class Mailer:
         # shows one conversation and not a stack of unrelated mails. The
         # kind of the mail (the persona link, the summary) is said in the
         # body, not in the subject.
+        #
+        # `run_label` is the NAME of the run — the moment it was
+        # recognised (`20261207-221503`). Every mail of the run carries it
+        # in the body, so the operator can tell which run a mail is about
+        # without reading the log.
         self.transport = transport
         self.llm = llm
         self.recipient = recipient
@@ -134,6 +147,7 @@ class Mailer:
         self.in_reply_to = in_reply_to
         self.references = references
         self.thread_subject = thread_subject
+        self.run_label = run_label
         self._model = None
         self._loop = None
         self._thread = None
@@ -277,6 +291,17 @@ class Mailer:
             else:
                 return f"Re: {base}"
 
+    def _run_line(self):
+        """The line that names the run, or nothing.
+
+        A run that was started over HTTP has no name: there is no mail to
+        name it after. The line is left out then — a line with an empty
+        name would only be noise.
+        """
+        if not self.run_label:
+            return ""
+        return self.RUN_LABEL_LINE.format(label=self.run_label)
+
     def send_persona(self, link, stats=None):
         """Mail the persona link. True when the server took the mail.
 
@@ -290,6 +315,7 @@ class Mailer:
         )))
         body = self.BODY_TEMPLATE.format(
             tag=self.PERSONA_TAG,
+            run_line=self._run_line(),
             intro=intro,
             link=link,
             expiry_line=self._expiry_line(stats),
@@ -310,6 +336,7 @@ class Mailer:
         stats = stats or {}
         body = self.BODY_TEMPLATE.format(
             tag=self.PERSONA_TAG,
+            run_line=self._run_line(),
             intro=self.REMINDER_INTRO,
             link=link,
             expiry_line=self._expiry_line(stats),
@@ -345,7 +372,7 @@ class Mailer:
         run. A single pair is accepted too, so a caller that has one file
         does not have to wrap it in a list.
         """
-        body = "\n".join([f"[{self.SUMMARY_TAG}]", *lines])
+        body = self._body(self.SUMMARY_TAG, lines)
         if attachments is None:
             attachments = []
         elif isinstance(attachments, tuple):
@@ -361,8 +388,8 @@ class Mailer:
         the persona link and the summary, so the operator reads one thread
         and not three stray mails.
         """
-        body = "\n".join([f"[{self.NOTICE_TAG}]", *lines])
-        return self._send(self._reply_subject(self.NOTICE_SUBJECT), body)
+        return self._send(self._reply_subject(self.NOTICE_SUBJECT),
+                          self._body(self.NOTICE_TAG, lines))
 
     def send_answer(self, lines):
         """Mail the answer of the server to the mail that triggered it.
@@ -373,8 +400,21 @@ class Mailer:
         back by mail — in the same conversation, or it is a mail he has
         to find among the others.
         """
-        body = "\n".join([f"[{self.ANSWER_TAG}]", *lines])
-        return self._send(self._reply_subject(self.ANSWER_SUBJECT), body)
+        return self._send(self._reply_subject(self.ANSWER_SUBJECT),
+                          self._body(self.ANSWER_TAG, lines))
+
+    def _body(self, tag, lines):
+        """The body of a mail of the run: the tag, the name of the run, the lines.
+
+        The tag says which kind of mail this is and the name says which
+        run it belongs to — the subject is the same for every mail of a
+        run, so the body is the only place left to tell them apart.
+        """
+        parts = [f"[{tag}]"]
+        label = self._run_line().rstrip("\n")
+        if label:
+            parts.append(label)
+        return "\n".join([*parts, *lines])
 
     def _send(self, subject, body, attachments=None):
         """Hand one message to the mail server. It never raises."""

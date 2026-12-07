@@ -101,6 +101,7 @@ def build_notify(config, login, mailer_class=Mailer):
         in_reply_to=thread.get("in_reply_to"),
         references=thread.get("references"),
         thread_subject=thread.get("subject"),
+        run_label=thread.get("label"),
     )
     mailer.start()
 

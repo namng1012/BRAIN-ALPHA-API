@@ -54,7 +54,11 @@ class FakeImap:
         mail was already handled, because Gmail marks the copy of a mail
         the operator sends to himself as read the moment it arrives.
         """
-        if not criteria or criteria[0] != "SUBJECT":
+        if not criteria:
+            return ("BAD", [b""])
+        if criteria[0] == "SINCE":
+            return ("OK", [b"1"])
+        if criteria[0] != "SUBJECT":
             return ("BAD", [b""])
         wanted = criteria[1].strip('"').upper()
         if self.subject.strip().upper() != wanted:

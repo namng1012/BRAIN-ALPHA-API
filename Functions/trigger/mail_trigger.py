@@ -14,14 +14,18 @@ import email
 import os
 import re
 import threading
+from datetime import datetime, timedelta
 
+from Functions import constants as const
 from Functions.notify import status_report
 from Functions.notify.mailer import Mailer
 from Functions.notify.state import (
+    clear_mail_thread,
     mark_mail_handled,
     read_handled_mails,
     read_mail_thread,
     restore_mail_thread,
+    run_label,
     thread_of,
     unmark_mail_handled,
     write_mail_thread,
@@ -84,6 +88,12 @@ STATUS_PHRASES = (
 # The bare word "STOP" is NOT searched for: the mailbox holds dozens of
 # mails whose subject merely mentions it (broker notifications, news
 # letters), and they would crowd the window of the scan.
+#
+# The subjects are ASCII on purpose. Gmail's IMAP refuses a non-ASCII
+# search key with "BAD [Could not parse command]" (measured on the
+# mailbox of the operator, 2026-12-07), so "DỪNG" can never be a
+# search key: the Vietnamese stop is found by reading the header of the
+# candidates, not by searching for it (see `_find_action_mail`).
 STOP_SEARCH_SUBJECTS = (
     TRIGGER_SUBJECT,
     TRIGGER_STOP_SUBJECT,
@@ -95,15 +105,45 @@ STOP_SEARCH_SUBJECTS = (
 # takes hours, so a minute of delay costs nothing.
 MAIL_POLL_SECONDS = 60
 
-# How many of the newest candidate mails are read at each poll. The
-# candidates are the mails whose subject is an action subject, and there
-# are few of them; the window is a guard against a mailbox that holds a
-# very long history of them.
+# How long one IMAP operation may take, in seconds. The socket of the
+# mailbox is opened WITH this timeout, so a server that stops answering
+# raises a socket error instead of blocking the watcher for ever.
 #
-# The window has to hold the replies of the operator as well: a STOP
-# written into the thread of the run is titled "Re: BRAIN RUN", and it is
-# found by scanning the mails of the window.
+# Without it the watcher died silently: the live process was stuck in
+# `SSLSocket.recv` inside the FETCH of 60 mails (1.8 MB of bodies,
+# measured 2026-12-07), with the counter of the received bytes frozen
+# for 2.4 hours. The daemon was alive and the mailbox was unread, so a
+# trigger the operator sent was never seen.
+IMAP_TIMEOUT_SECONDS = 30
+
+# How many of the newest candidate mails are READ at each poll.
+#
+# The candidates are the mails whose subject is an action subject. The
+# window has to hold the replies of the operator as well: a STOP written
+# into the thread of the run is titled "Re: BRAIN RUN", and it is found
+# by scanning the mails of the window.
+#
+# The window is applied AFTER the mails of the server are taken out (see
+# `_find_action_mail`), because the mails of the server are the ones that
+# fill it: 385 of the 554 candidates of the mailbox of the operator were
+# the summary of a run with its CSV attached, up to 783 KB each.
 MAIL_SCAN_LIMIT = 60
+
+# How many candidate mails are read IN ONE fetch of the headers.
+#
+# The header of a mail is small (about 200 bytes), so reading the header
+# of every candidate costs a fraction of a second (554 candidates,
+# 179 KB, 0.9 s — measured 2026-12-07) while reading the BODY of the
+# same window cost 1.8 MB and blocked the watcher for hours. The bodies
+# are fetched afterwards, and only for the handful of mails that really
+# ask for something.
+MAIL_HEADER_LIMIT = 600
+
+# How many days back the mailbox is read for the subjects the SEARCH
+# cannot reach (see `_recent_uids`). Three days held 160 mails on the
+# mailbox of the operator, and their headers cost 34 KB and 0.63 s
+# (measured 2026-12-07).
+MAIL_RECENT_DAYS = 3
 
 # The UID of a mail in the answer of the server ("1 (UID 12345 BODY[] {50").
 # The pattern is compiled once: every mail of every poll goes through it.
@@ -134,6 +174,28 @@ class MailTrigger:
     # -- the vocabulary of the operator ----------------------------------------
 
     @staticmethod
+    def decode_subject(subject):
+        """The subject of a mail, as the operator wrote it.
+
+        A subject that carries a non-ASCII character is sent ENCODED
+        (RFC 2047): the operator's `DỪNG` travels as
+        `=?utf-8?q?D=E1=BB=AANG?=`. Compared as it is, it matches nothing —
+        the watcher never saw a Vietnamese stop (measured on the mailbox of
+        the operator, 2026-12-07).
+
+        The decoding is best-effort: a subject the parser cannot read is
+        the raw string, so a broken header does not silence the watcher.
+        """
+        if not subject:
+            return ""
+        try:
+            from email.header import decode_header, make_header
+
+            return str(make_header(decode_header(subject)))
+        except Exception:
+            return subject
+
+    @staticmethod
     def subject_starts_run(subject):
         """Is this the subject that starts a run?
 
@@ -142,6 +204,7 @@ class MailTrigger:
         """
         if not subject:
             return False
+        subject = MailTrigger.decode_subject(subject)
         return subject.strip().upper() == TRIGGER_SUBJECT
 
     @staticmethod
@@ -150,17 +213,21 @@ class MailTrigger:
 
         The subject has to name the stop, but it is not limited to the one
         exact wording: the operator writes `BRAIN STOP`, `STOP`, `STOP THE
-        RUN` and `STOP RUN`, and all of them mean the same thing. What is
-        NOT a stop is a subject that merely mentions the stop while asking
-        something else ("Re: BRAIN STOP NOW").
+        RUN`, `STOP RUN` and `DỪNG`, and all of them mean the same thing.
+        What is NOT a stop is a subject that merely mentions the stop while
+        asking something else ("Re: BRAIN STOP NOW").
 
         The `Re:` / `Fwd:` prefix is accepted and stripped: the STOP is often
         written as a reply, and a reply the client titles "Re: BRAIN STOP"
         has to stop the run just the same.
+
+        The subject is decoded first: a Vietnamese stop travels encoded
+        (see `decode_subject`), and compared as it is it is not a stop at
+        all.
         """
         if not subject:
             return False
-        normalized = subject.strip().strip(".!?,;:")
+        normalized = MailTrigger.decode_subject(subject).strip().strip(".!?,;:")
         while True:
             stripped = _strip_reply_prefix(normalized)
             if stripped == normalized:
@@ -240,10 +307,19 @@ class MailTrigger:
         }
 
     def _connect(self):
+        """The connection to the mailbox.
+
+        The socket is opened WITH a timeout. `imaplib.IMAP4_SSL` without
+        one blocks for ever inside `SSLSocket.recv` when the server
+        answers slowly, and the watcher of the mailbox died that way:
+        the live process was stuck in the FETCH of the bodies of 60
+        mails for 2.4 hours, with no exception and no answer to the
+        operator (measured 2026-12-07).
+        """
         import imaplib
 
         creds = self._credentials()
-        client = imaplib.IMAP4_SSL(creds["host"], 993)
+        client = imaplib.IMAP4_SSL(creds["host"], 993, timeout=IMAP_TIMEOUT_SECONDS)
         client.login(creds["user"], creds["password"])
         client.select(self.mailbox)
         return client
@@ -260,6 +336,11 @@ class MailTrigger:
         answer is the thread of that mail. It is stopped right after the
         answer: a server that watches the mailbox for hours has no
         reason to keep an event loop of its own between two answers.
+
+        The name of the run goes with the answer: the operator has to be
+        able to see WHICH run the answer is about — the answer that
+        refuses a mail says "a run is going", and without a name the
+        operator cannot tell it from the run of an hour ago.
         """
         thread = thread_of(message)
         if thread is None:
@@ -278,6 +359,7 @@ class MailTrigger:
             in_reply_to=thread["in_reply_to"],
             references=thread["references"],
             thread_subject=thread["subject"],
+            run_label=read_mail_thread().get("label"),
         )
         try:
             return mailer.send_answer(lines)
@@ -392,20 +474,88 @@ class MailTrigger:
         # so they are sorted as numbers.
         return sorted(uids, key=int)
 
+    @staticmethod
+    def _is_candidate_subject(subject):
+        """Does this subject ask for something, or is it just a mail?
+
+        The candidates of the window of the days are the mails whose
+        subject is an action subject — and the ones that are REPLIES in the
+        thread of a run, because a stop, a question and a corrected config
+        all travel in the body of a reply.
+
+        The subject is decoded first: the operator's `DỪNG` travels encoded
+        (RFC 2047), and an encoded subject matches nothing.
+        """
+        decoded = MailTrigger.decode_subject(subject)
+        if not decoded:
+            return False
+        if MailTrigger.subject_starts_run(decoded):
+            return True
+        if MailTrigger.subject_stops_run(decoded):
+            return True
+        # A reply of the thread of a run: the subject is the subject of
+        # the mail it answers, so it is "Re: BRAIN RUN" — a subject the
+        # SEARCH does find, and a subject the operator never writes alone.
+        normalized = decoded.strip()
+        while True:
+            stripped = _strip_reply_prefix(normalized)
+            if stripped == normalized:
+                break
+            normalized = stripped
+        return normalized.strip().upper() in STOP_SEARCH_SUBJECTS
+
+    def _recent_uids(self, client):
+        r"""The uids of the mails of the last days, newest last.
+
+        They are the candidates that the SEARCH cannot reach: Gmail's
+        IMAP refuses a non-ASCII search key with "BAD [Could not parse
+        command]" (measured 2026-12-07), so the Vietnamese stop of the
+        operator — the subject `DỪNG` — is not a search key. It is also
+        not indexed without its diacritics: a mail titled `DỪNG` does not
+        answer `SUBJECT "DUNG"` either.
+
+        So the window of the days is asked for INSTEAD, and the subject of
+        every mail of it is read. The cost is small: the three last days
+        held 160 mails, 34 KB of headers, 0.63 s (measured 2026-12-07).
+
+        The window is a few days and not the whole history: a stop that
+        is older than that is a stop nobody sent — the run it would stop
+        is long over.
+        """
+        since = (datetime.now(const.TZ) - timedelta(days=MAIL_RECENT_DAYS)).strftime(
+            "%d-%b-%Y")
+        status, data = client.uid("SEARCH", None, "SINCE", since)
+        if status != "OK" or not data or not data[0]:
+            return []
+        return sorted(data[0].split(), key=int)
+
     def _find_action_mail(self, client):
         r"""The newest mail that asks for something, or None.
 
-        The mails are looked at by subject, and the ones that were
-        already acted on are skipped by their `Message-ID`: the `\Seen`
-        flag cannot say that (see `_candidate_uids`).
+        The mails are looked at in TWO steps, because the mailbox of the
+        operator holds tens of thousands of mails and the bodies of the
+        window are heavy (measured 2026-12-07: the 60 newest candidates
+        held 1.8 MB, 47 of them were the summary of a run with its CSV
+        attached, up to 783 KB each).
 
-        Only the newest `MAIL_SCAN_LIMIT` candidate mails are read, and
-        they are read in ONE fetch. The mailbox of this account holds tens
-        of thousands of mails; fetching the subject of each of them one
-        by one costs minutes — longer than the whole poll interval.
+        The FIRST step reads the HEADERS of the candidates: the subject,
+        the `Message-ID`, the `In-Reply-To` and the header that marks a
+        mail as ours. The headers of every candidate cost a fraction of a
+        second (554 candidates, 179 KB, 0.9 s — measured 2026-12-07),
+        and they are enough to decide that a mail is NOT an action: the
+        mails of the server and the mails that were already handled are
+        taken out HERE, before the window is applied.
 
-        The whole mail is fetched, not only its subject: the body holds
-        the knobs of the run.
+        That order is what keeps the window meaningful. The window is a
+        limit of MAIL_SCAN_LIMIT mails of the OPERATOR; if the mails of
+        the server were counted into it, the 47 of them that filled it
+        would have pushed the operator's own mails out of it — and the
+        trigger the operator sent at 18:22 would never have been seen.
+
+        The SECOND step reads the BODY of the mails that survive: the
+        body holds the knobs of the run, and the stop and the status of a
+        reply travel in it. Only a handful of mails reach it, so the
+        download is small.
 
         The newest mail that carries either subject wins: a STOP that
         was sent after a RUN is the last word of the operator.
@@ -419,46 +569,62 @@ class MailTrigger:
         and a run that starts right after a STOP is the worst case of it.
         """
         uids = self._candidate_uids(client)
-        if not uids:
+        recent = self._recent_uids(client)
+        # The candidates are the union of the two sets: the mails the
+        # SEARCH found (the ASCII subjects) and the mails of the last days
+        # (the subjects the SEARCH cannot reach, like `DỪNG`).
+        wanted = sorted(set(uids) | set(recent), key=int)
+        if not wanted:
             return None
-        wanted = uids[-MAIL_SCAN_LIMIT:]
-        # The fetch asks for UIDs, because that is what the search
-        # answered in (see `_candidate_uids`). A fetch by sequence would
-        # ask for DIFFERENT mails: the sequence of a mail and its uid are
-        # two numbering systems, and they drift apart as the mailbox
-        # grows (measured: the last mail of the INBOX had the sequence
-        # 23262 and the uid 45769).
+        # -- step 1: the headers of the candidates ------------------------------
+        wanted = wanted[-MAIL_HEADER_LIMIT:]
         status, payload = client.uid("FETCH", b",".join(wanted),
-                                     "(UID BODY.PEEK[])")
+                                     "(UID BODY.PEEK[HEADER.FIELDS (SUBJECT "
+                                     "MESSAGE-ID X-BRAIN-TRIGGER IN-REPLY-TO)])")
         if status != "OK":
             return None
-        fetched = self._messages_from_payload(payload)
-        pairs = self._pair_uids(wanted, fetched)
+        headers = self._pair_uids(wanted, self._messages_from_payload(payload))
         # The mails that were already acted on are skipped. The `\Seen`
         # flag cannot say that (see `_candidate_uids`), so the watcher
         # keeps its own list of the Message-IDs it has handled.
         handled = set(read_handled_mails())
-        # The newest mail is examined first.
-        for uid, message in reversed(pairs):
-            subject = message.get("Subject")
-            # A mail that was already handled is skipped before anything
-            # else: it must not start a run again, and it must not stop
-            # the run that is going.
+        # The mails of the server are taken out too. The answer of the
+        # server sits in the thread of the trigger, and its body carries
+        # words like "dừng" — read as a command, the server would stop
+        # the run it has just started.
+        candidates = []
+        for uid, message in headers:
             if message.get("Message-ID") in handled:
                 continue
-            # A mail of OURS is skipped too. The answer of the server
-            # sits in the thread of the trigger, and its body carries
-            # words like "dừng" — read as a command, the server would
-            # stop the run it has just started.
             if message.get(Mailer.OWN_HEADER) == Mailer.OWN_VALUE:
                 continue
+            # A mail of the window of the days that says nothing is not a
+            # candidate: the window of the days holds every mail of the
+            # operator, not only the ones that ask for something.
+            if not self._is_candidate_subject(message.get("Subject")):
+                continue
+            candidates.append((uid, message))
+        # The window of the scan is applied to what is LEFT: the mails of
+        # the operator. The window is a guard against a mailbox that holds
+        # a very long history of them.
+        candidates = candidates[-MAIL_SCAN_LIMIT:]
+        if not candidates:
+            return None
+        # -- step 2: the body of the mails that survived ------------------------
+        bodies = self._bodies_of(client, [uid for uid, _ in candidates])
+        # The newest mail is examined first.
+        for uid, message in reversed(candidates):
+            subject = message.get("Subject")
+            # The body of the mail is the one of the full fetch; the header
+            # alone does not hold the knobs of the run.
+            message = bodies.get(uid, message)
             # A STOP is checked FIRST and is allowed to be a reply: the user
             # answers the thread of the run with "BRAIN STOP", and that mail
             # carries an In-Reply-To header. Skipping replies first would
             # hide the stop and the run would go on for hours.
             if self.subject_stops_run(subject):
                 return uid, message, "stop", self._superseded(
-                    pairs, uid)
+                    candidates, uid)
             # A STOP is also allowed to travel in the body of a reply: the
             # subject of a reply is the subject of the mail it answers, so
             # a user who writes "BRAIN STOP" into the thread of the run
@@ -467,7 +633,7 @@ class MailTrigger:
             if message.get("In-Reply-To") and self.body_stops_run(
                     self._body_of(message)):
                 return uid, message, "stop", self._superseded(
-                    pairs, uid)
+                    candidates, uid)
             # A question about the progress travels in the body of a reply
             # too, for the same reason the stop does. It is answered and
             # nothing else: a question does not replace the mails that are
@@ -492,12 +658,33 @@ class MailTrigger:
             if message.get("In-Reply-To"):
                 if carries_knob(self._body_of(message)):
                     return uid, message, "run", self._superseded(
-                        pairs, uid)
+                        candidates, uid)
                 continue
             if self.subject_starts_run(subject):
                 return uid, message, "run", self._superseded(
-                    pairs, uid)
+                    candidates, uid)
         return None
+
+    def _bodies_of(self, client, uids):
+        """The full mails of the uids given, keyed by uid.
+
+        The bodies are fetched in ONE request, and only for the mails that
+        survived the first step: the header of a mail is small, its body
+        is not, and the bodies of the whole window are what filled the
+        mailbox of the operator with 1.8 MB per poll (measured
+        2026-12-07).
+
+        A uid that the server does not answer is missing from the answer:
+        the mail was expunged between the two fetches. The header of that
+        mail is kept, so the caller can still read its subject.
+        """
+        if not uids:
+            return {}
+        status, payload = client.uid("FETCH", b",".join(uids), "(UID BODY.PEEK[])")
+        if status != "OK":
+            return {}
+        fetched = self._messages_from_payload(payload)
+        return {uid: message for uid, message in fetched if uid is not None}
 
     @staticmethod
     def _superseded(pairs, acted_uid):
@@ -538,6 +725,31 @@ class MailTrigger:
             if found is None:
                 return False
             uid, message, action, superseded = found
+            # A run that is over leaves no conversation behind: the thread
+            # of a run that ended is forgotten, so the next run starts its
+            # own conversation and the mails of the next run do not land in
+            # the thread of the run before it. A run that ended without
+            # writing its summary (it was killed, the machine went down)
+            # leaves the thread behind, and this is where it goes.
+            status = getattr(self.trigger, "status", lambda: {})()
+            if status.get("state") == "finished":
+                clear_mail_thread()
+            # A run that is going owns the conversation: a mail that is
+            # not part of its thread is refused, and the thread of the run
+            # is left alone. The mails of the run — the persona link, the
+            # summary — and the STOP that answers them belong to the
+            # thread of the run, so a mail that opens a conversation of
+            # its own would split the mailbox of the operator into two.
+            #
+            # The mail that is answered is the one of the thread of the
+            # run: the operator's "STOP the run" is written into the
+            # thread of the run, and it is the one mail that stops it. A
+            # mail of its own is refused, whatever it says — a run that
+            # stops because of a mail of another conversation is not the
+            # run the operator is watching.
+            refused = self._refuse_foreign_mail(message)
+            if refused is not None:
+                return refused
             # The mail is remembered by its Message-ID so the next poll
             # does not act on it again: one mail, one action. The `\Seen`
             # flag cannot say that — Gmail marks the copy of a mail the
@@ -592,7 +804,7 @@ class MailTrigger:
             # stays in one thread of the mailbox instead of scattering
             # over a dozen stray mails.
             previous = read_mail_thread()
-            write_mail_thread(message)
+            write_mail_thread(message, label=run_label())
             try:
                 started = self.trigger.start(overrides=knobs)
             except OSError as error:
@@ -634,6 +846,58 @@ class MailTrigger:
             return started
         finally:
             client.logout()
+
+    def _refuse_foreign_mail(self, message):
+        """Refuse a mail that belongs to another conversation, or None.
+
+        A run that is going owns the conversation: the mails it sends (the
+        persona link, the summary) and the answers of the operator to
+        those mails all belong to ITS thread. A mail that opens a
+        conversation of its own while the run is going is refused, and the
+        thread of the run is left exactly as it was.
+
+        What decides that a mail is foreign is the chain of its headers:
+        a mail that answers the thread of the run IS in that thread,
+        whatever it says — the operator's "STOP the run" is written into
+        the thread of the run. A mail whose chain does not touch the
+        thread of the run is a new conversation, and it is refused.
+
+        A run that has NO thread (a run started over HTTP) protects
+        nothing: there is no conversation of it to keep, so every mail is
+        heard and the single-flight rule of the trigger refuses the second
+        run.
+
+        The refusal is sent at once, in the thread of the mail that asked:
+        the operator asked something, and silence is the worst answer.
+        """
+        status = getattr(self.trigger, "status", lambda: {})()
+        if status.get("state") != "running":
+            return None
+        thread = read_mail_thread()
+        root = (thread.get("in_reply_to") or "").strip()
+        if not root:
+            # The run has no conversation of its own: nothing to protect.
+            return None
+        ids = {root}
+        ids.update(part for part in (thread.get("references") or "").split() if part)
+        in_reply_to = (message.get("In-Reply-To") or "").strip()
+        references = (message.get("References") or "").split()
+        # The mail is in the thread of the run when its chain touches it.
+        if in_reply_to in ids or any(part in ids for part in references):
+            return None
+        # The mail is foreign. It is refused, and the thread of the run is
+        # NOT touched: the conversation of the run goes on as it was.
+        #
+        # The mail is remembered as handled: a refusal that is repeated at
+        # every poll would fill the mailbox of the operator with the same
+        # answer, once a minute.
+        mark_mail_handled(message.get("Message-ID"))
+        self._answer(message, [
+            "Một run đang chạy, và mail này không thuộc cuộc hội thoại của run đó.",
+            "Lệnh của bạn không được thực hiện lúc này — hãy gửi lại sau khi run "
+            "xong, hoặc trả lời trong thread của run để nó nhận đúng.",
+        ])
+        return False
 
     @staticmethod
     def _body_of(message):

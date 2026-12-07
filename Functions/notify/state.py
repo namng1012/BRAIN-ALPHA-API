@@ -231,6 +231,23 @@ def thread_of(message):
     }
 
 
+def run_label(started_at=None):
+    """The name of a run, as the operator reads it.
+
+    The operator sends one mail and one run comes out of it; the mails of
+    that run all go out into the same conversation, so the operator has
+    no way to tell which run a mail belongs to. The label is the moment
+    the run was recognised — `20261207-221503` — written down with the
+    thread so every mail of the run carries the same one.
+
+    It is a NAME, not an identity: what identifies a run for the machine
+    is the `Message-ID` of the mail that started it. The label only says
+    which run a mail is about, in a form the operator can read.
+    """
+    moment = started_at or datetime.now(const.TZ)
+    return moment.strftime("%Y%m%d-%H%M%S")
+
+
 def unfolded(value):
     """A header value on one line.
 
@@ -247,11 +264,15 @@ def unfolded(value):
     return " ".join(value.split())
 
 
-def write_mail_thread(message, path=None):
+def write_mail_thread(message, path=None, label=None):
     """Write down the thread of the mail that starts a run.
 
     `message` is the parsed mail. The dict that is written is the one
     `thread_of` builds.
+
+    `label` is the name of the run — the moment the run was recognised
+    (see `run_label`). It goes down with the thread so every mail of the
+    run can carry it.
 
     Returns the dict that was written, or None when the mail carries no
     `Message-ID` — a mail without one cannot be answered as a reply, so
@@ -260,6 +281,7 @@ def write_mail_thread(message, path=None):
     thread = thread_of(message)
     if thread is None:
         return None
+    thread["label"] = label or run_label()
     target = _thread_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(thread, ensure_ascii=False), encoding="utf-8")

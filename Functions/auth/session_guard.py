@@ -44,10 +44,12 @@ class SessionGuard:
         # Called with one line of text when a re-login happens, so the
         # dispatcher can write it into the trace. None means nobody listens.
         self.refresh_listener = None
-        self._lock = threading.Lock()
         # An Event instead of a Condition: it avoids the deadlock of a
         # missed notify (see `refresh`).
         self._refresh_done = threading.Event()
+        # A reentrant lock: `_fail_refresh` sets the flags of the guard
+        # while the lock is already held by the refresh that failed.
+        self._lock = threading.RLock()
 
     def refresh(self, observed_count=0):
         """Re-login once after a 401. Returns True when there IS a new session.
@@ -143,7 +145,7 @@ class SessionGuard:
                      f"(refresh #{self.refresh_count}), persona verified")
         else:
             listener("       [401] session expired — re-login FAILED: persona "
-                     "could not be verified, run stops (no second login attempt)")
+                     "could not be verified, run stops")
 
     def request(self, method, path, **kwargs):
         """Call the API, re-logging in once on a 401.

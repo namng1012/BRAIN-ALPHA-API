@@ -68,7 +68,14 @@ class FakeImap:
         IMAP matches the subject as a CONTAINS, so "Re: BRAIN RUN" is
         found by the search of "BRAIN RUN".
         """
-        if not criteria or criteria[0] != "SUBJECT":
+        if not criteria:
+            return ("BAD", [b""])
+        if criteria[0] == "SINCE":
+            # The window of the days: every mail of the fake mailbox is
+            # inside it.
+            uids = [str(n + 1).encode() for n in range(len(self.subjects))]
+            return ("OK", [b" ".join(uids)])
+        if criteria[0] != "SUBJECT":
             return ("BAD", [b""])
         wanted = criteria[1].strip('"').upper()
         uids = [str(n + 1).encode() for n in range(len(self.subjects))
@@ -258,6 +265,50 @@ def test_every_mail_of_a_run_carries_the_same_subject(mailer):
     assert [message["Subject"] for message in sent] == ["Re: BRAIN RUN"] * 3
 
 
+def test_every_mail_of_a_run_carries_the_name_of_the_run(mailer):
+    """The mails of a run say WHICH run they are about.
+
+    The subject is the same for every mail of a run, so the name in the
+    body is the only thing that tells the operator which run a mail
+    belongs to. Two runs of the same day are two conversations with the
+    same subject — without the name, the operator cannot tell them apart.
+    """
+    sent = []
+
+    class T:
+        async def __call__(self, message):
+            sent.append(message)
+
+    mailer = mailer(transport=T(), llm=lambda p: "i",
+                    recipient="a@test", sender="a@test",
+                    in_reply_to="<trigger@test>", thread_subject="BRAIN RUN",
+                    run_label="20261207-221503")
+    mailer.send_persona("https://example.test/p")
+    mailer.send_notice(["Run không bắt đầu được."])
+    mailer.send_summary(["Alphas của run: 3"])
+
+    bodies = [message.get_body(preferencelist=("plain",)).get_content()
+              for message in sent]
+    assert all("Run: 20261207-221503" in body for body in bodies)
+
+
+def test_a_run_without_a_name_says_nothing(mailer):
+    """A run started over HTTP has no name: no empty line is left behind."""
+    sent = []
+
+    class T:
+        async def __call__(self, message):
+            sent.append(message)
+
+    mailer = mailer(transport=T(), llm=lambda p: "i",
+                    recipient="a@test", sender="a@test",
+                    in_reply_to="<trigger@test>", thread_subject="BRAIN RUN")
+    mailer.send_summary(["Alphas của run: 3"])
+
+    body = sent[0].get_body(preferencelist=("plain",)).get_content()
+    assert "Run:" not in body
+
+
 def test_the_subject_of_a_reply_is_not_the_one_the_model_writes(mailer):
     """The model writes the body only: the subject is the thread's."""
     sent = []
@@ -309,6 +360,26 @@ def test_the_trigger_mail_becomes_the_thread_of_the_run(monkeypatch, tmp_path):
     thread = read_mail_thread(thread_file)
     assert thread["in_reply_to"] == "<trigger@test>"
     assert thread["subject"] == "BRAIN RUN"
+
+
+def test_the_trigger_mail_carries_the_name_of_the_run(monkeypatch, tmp_path):
+    """The thread of a run holds the name of that run.
+
+    The name goes down with the thread, so every mail of the run — the
+    persona link, the summary, the answers of the server — carries the
+    same one.
+    """
+    thread_file = tmp_path / "mail_thread.json"
+    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+
+    watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], bodies=["REGION=USA"],
+                               message_ids=["<trigger@test>"])
+    watcher.poll_once()
+
+    thread = read_mail_thread(thread_file)
+    assert thread["label"]
+    # The name is readable: the moment the run was recognised.
+    assert len(thread["label"]) == len("20261207-221503")
 
 
 def test_the_thread_is_written_before_the_run_starts(monkeypatch, tmp_path):

@@ -10,6 +10,7 @@ attach.
 """
 
 from Functions.notify.session_report import SessionReport
+from Functions.notify.state import clear_mail_thread
 
 
 class RunSummary:
@@ -47,3 +48,7 @@ class RunSummary:
         if notify.run_state.reason:
             lines.append(f"Lý do dừng: {notify.run_state.reason}")
         notify.mailer.send_summary(lines, attachments=attachments)
+        # The conversation of the run is over: the thread is forgotten, so
+        # the next run starts its own thread instead of answering the
+        # conversation of the run that is finished.
+        clear_mail_thread()

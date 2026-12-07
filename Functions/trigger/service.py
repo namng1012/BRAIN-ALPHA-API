@@ -24,6 +24,11 @@ ExecStart={uv} run main.py --serve{mail}
 Restart=always
 RestartSec=10
 Environment=BRAIN_NOTIFY=1
+# The stdout of the service is a pipe, and Python buffers a pipe in
+# blocks of 8 KB. A diagnostic line ("[mail] trigger refused: ...") then
+# sits in the buffer for hours, and `journalctl` shows a service that
+# looks silent (measured 2026-12-07).
+Environment=PYTHONUNBUFFERED=1
 Environment={token_env}={token}
 # The PATH of systemd has no ~/.local/bin, so a child process that is
 # spawned BY NAME (`uv`) dies with "No such file or directory". The run

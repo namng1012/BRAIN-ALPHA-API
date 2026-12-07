@@ -9,6 +9,7 @@ from Functions.notify.state import (
     RunState,
     clear_mail_thread,
     read_mail_thread,
+    run_label,
     write_mail_thread,
 )
 from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
@@ -26,5 +27,6 @@ __all__ = [
     "build_notify",
     "clear_mail_thread",
     "read_mail_thread",
+    "run_label",
     "write_mail_thread",
 ]

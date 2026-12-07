@@ -2,6 +2,7 @@
 
 import threading
 
+from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
 
 
@@ -48,6 +49,11 @@ class LoginTracker:
         # a watcher that reads the file alone would miss a link that was
         # confirmed faster than its poll.
         self.persona_url = ""
+        # The lock that keeps ONE login at a time, and the condition the
+        # callers of a login that is already running wait on.
+        self._login_lock = threading.Lock()
+        self._login_cond = threading.Condition(self._login_lock)
+        self._login_in_flight = False
         self._base_start_session = base.start_session
         # The override sits on the INSTANCE, so `base.get_session()` — which
         # calls `self.start_session(...)` — goes through the counter.
@@ -115,28 +121,61 @@ class LoginTracker:
         try, because the platform allows 25 logins a day. In the proactive
         renewal it does not: the session of the run is still alive, the
         renewal is tried again after the cooldown.
+
+        Only ONE login runs at a time. The platform answers one inquiry at
+        a time, and the watchdog of the session may ask for a renewal in
+        the middle of the refresh of a 401 — two inquiries, two persona
+        links, two logins of the day spent, and the operator asked to
+        click one of them while the run was already dead. The lock makes
+        the second caller WAIT for the first one, and it reuses the session
+        the first one produced instead of asking the platform again.
         """
-        for _ in range(self.max_persona_attempts):
-            if self.counter.remaining() <= 0:
-                self._halt("login_cap")
-                return None
-            self.counter.record()
-            self._login_spent = True
-            session = self._base_start_session(email, password)
-            # The login writes the persona link into the file and waits for
-            # the confirmation. The link is read after the call, because
-            # that is when the file holds it.
-            self._remember_persona_url()
-            if session is not None:
-                self.session = session
-                return session
-        # The persona was not verified in time. There is no second try:
-        # the platform allows 25 logins a day and a wrong link would only
-        # waste another one.
-        if fatal:
-            self.persona_failed = True
-            self._halt("persona_timeout")
-        return None
+        with self._login_lock:
+            if self._login_in_flight:
+                # A login is already running. Its session is the one of the
+                # run: the caller waits for it and takes it.
+                self._login_cond.wait(timeout=const.PERSONA_TIMEOUT_SECONDS
+                                      + const.SESSION_CHECK_TIMEOUT_SECONDS)
+                if self.session is not None:
+                    return self.session
+                # The login that was running failed. The caller tries for
+                # itself — the failure of one attempt is not the failure of
+                # the run.
+            self._login_in_flight = True
+        try:
+            for _ in range(self.max_persona_attempts):
+                if self.counter.remaining() <= 0:
+                    self._halt("login_cap")
+                    return None
+                self.counter.record()
+                self._login_spent = True
+                session = self._base_start_session(email, password)
+                # The login writes the persona link into the file and waits for
+                # the confirmation. The link is read after the call, because
+                # that is when the file holds it.
+                self._remember_persona_url()
+                if session is not None:
+                    self.session = session
+                    # A login that worked CLEARS the persona failure: the
+                    # flag said "the persona could not be verified", and the
+                    # persona of THIS run was verified. Leaving the flag set
+                    # made the run die with a message about a persona that
+                    # had just succeeded (measured 2026-12-07: the run
+                    # stopped at the line "re-login succeeded (refresh #1)"
+                    # and then said the persona had failed).
+                    self.persona_failed = False
+                    return session
+            # The persona was not verified in time. There is no second try:
+            # the platform allows 25 logins a day and a wrong link would only
+            # waste another one.
+            if fatal:
+                self.persona_failed = True
+                self._halt("persona_timeout")
+            return None
+        finally:
+            with self._login_lock:
+                self._login_in_flight = False
+                self._login_cond.notify_all()
 
     def get_session(self):
         """The session of the run: the cached one when it is alive, else a new login.
@@ -210,6 +249,22 @@ class BudgetedSessionGuard(SessionGuard):
         # the same lock.
         self._refresh_cond = threading.Condition(self._lock)
 
+    def _fail_refresh(self):
+        """The refresh failed: the session is dead and the run has to stop.
+
+        The run state is halted HERE, and not only in the guard: the guard
+        is the one that knows, but the run state is what the generation
+        and the dispatcher watch. Without it the run kept generating
+        alphas with a dead session (measured 2026-12-07: the log showed
+        the run stopping, then a dozen more "Persona verification failed"
+        lines from the slots that were still working).
+        """
+        with self._lock:
+            self.dead = True
+            self.persona_failed = True
+        if self.run_state is not None:
+            self.run_state.halt("persona_timeout")
+
     def refresh(self, observed_count=0):
         """Re-login after a 401, as often as the budget allows.
 
@@ -239,22 +294,35 @@ class BudgetedSessionGuard(SessionGuard):
                     return True
             # No new session appeared after the request that answered 401:
             # the persona could not be verified.
-            self.dead = True
-            self.persona_failed = True
+            self._fail_refresh()
             return False
 
         new_session = None
         try:
-            new_session = self.login.force_login()
+            # `fatal=False`: the guard decides what a failed persona means,
+            # and it decides it below — the run is marked dead, but the
+            # tracker must not halt the whole run state on its own, because
+            # the tracker is shared with the watchdog of the session. The
+            # watchdog's renewal uses the same call with `fatal=False`, and
+            # the two must not fight over the same flag.
+            new_session = self.login.force_login(fatal=False)
         finally:
             with self._lock:
                 if new_session is None:
-                    self.dead = True
-                    self.persona_failed = True
+                    self._fail_refresh()
                 else:
                     self.session = new_session
                     self.refresh_count += 1
                     self.just_refreshed = True
+                    # A refresh that worked CLEARS the death. The run was
+                    # marked dead by the failed attempt of a slot that ran
+                    # at the same moment, and the session IS alive now — a
+                    # run that stops with a fresh token in its hand throws
+                    # away everything it has measured (measured 2026-12-07:
+                    # the log said "re-login succeeded (refresh #1)" and the
+                    # run stopped anyway).
+                    self.dead = False
+                    self.persona_failed = False
                 # The ceiling is lifted: the next 401 may start a new
                 # round, bounded by the budget of the day.
                 self.relogin_used = False

@@ -34,7 +34,12 @@ class FakeImap:
         self.logged_out = False
 
     def search(self, charset, *criteria):
-        if not criteria or criteria[0] != "SUBJECT":
+        if not criteria:
+            return ("BAD", [b""])
+        if criteria[0] == "SINCE":
+            uids = [str(n + 1).encode() for n in range(len(self.subjects))]
+            return ("OK", [b" ".join(uids)])
+        if criteria[0] != "SUBJECT":
             return ("BAD", [b""])
         wanted = criteria[1].strip('"').upper()
         uids = [str(n + 1).encode() for n in range(len(self.subjects))

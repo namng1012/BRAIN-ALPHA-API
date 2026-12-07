@@ -18,6 +18,7 @@ import pytest
 
 import main
 from Functions.notify.state import read_handled_mails
+from Functions.trigger import mail_trigger
 
 
 # -- a fake mailbox ----------------------------------------------------------
@@ -50,7 +51,12 @@ class FakeImap:
         IMAP matches the subject as a CONTAINS, so "Re: BRAIN RUN" is
         found by the search of "BRAIN RUN".
         """
-        if not criteria or criteria[0] != "SUBJECT":
+        if not criteria:
+            return ("BAD", [b""])
+        if criteria[0] == "SINCE":
+            uids = [str(n + 1).encode() for n in range(len(self.subjects))]
+            return ("OK", [b" ".join(uids)])
+        if criteria[0] != "SUBJECT":
             return ("BAD", [b""])
         wanted = criteria[1].strip('"').upper()
         uids = [str(n + 1).encode() for n in range(len(self.subjects))
@@ -392,6 +398,10 @@ def test_only_the_newest_mails_are_read(monkeypatch):
 
     Reading the subject of each of them takes minutes — longer than the
     poll interval — so only the newest ones are read.
+
+    The mailbox is read in TWO steps: the headers of the candidates
+    first, then the bodies of the mails that are left. The bodies are
+    the heavy part, so it is the bodies that the window limits.
     """
     watcher = main.MailTrigger(trigger=FakeTrigger())
     client = FakeImap(["Hello"] * 500 + ["BRAIN RUN"] * 500)
@@ -407,7 +417,11 @@ def test_only_the_newest_mails_are_read(monkeypatch):
 
     watcher.poll_once()
 
-    assert len(fetched[0].split(b",")) == main.MAIL_SCAN_LIMIT
+    # The headers come first, and they are the cheap part: the window of
+    # the days holds far more mails than the body fetch.
+    assert len(fetched[0].split(b",")) == mail_trigger.MAIL_HEADER_LIMIT
+    # The bodies are the ones the window of the scan limits.
+    assert len(fetched[1].split(b",")) == main.MAIL_SCAN_LIMIT
 
 
 def test_the_mailbox_is_left_in_a_clean_state(monkeypatch):
