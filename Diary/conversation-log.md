@@ -8413,3 +8413,25 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 **Sentiment:** 7 - sửa đúng nguyên nhân gốc (không phải chỉ giảm số mail), và bằng chứng là log của run thật chứ không phải suy đoán.
 
 **Tags:** session-renewal, persona-link, login-budget, notification
+
+## 2026-12-08T03:43:30Z | chat-summary | score: 7
+
+**Request:** "tôi cần bạn chạy file @main.py để xem có TỰ COLLECT LẠI DATA KHÔNG ? HÃY TƯỞNG TƯỢNG ĐÂY LÀ 1 MÁY TÍNH MỚI VÀ DỰ ÁN SẼ CHẠY TRÊN MÁY TÍNH NÀY VÀ CACHE HOÀN TOÀN TRỐNG TRƠN" — sau đó "dừng ngay, kiểm tra sau 15 ngày có cập nhật lại txt + mmap không ? đây là 1 behaviour cũ".
+
+**Outcome:** Chạy `uv run main.py` với `cache/` trống trơn → hệ thống tự login, fetch `/operators` (90 operator → `cache/operators.csv`), tải lại **123/123 snapshot** của 41 scope (592 MB), lưu đúng định dạng `txt-mmap-v1` (`meta.json` + `g0001/<col>.txt` + `.idx` + `.bin`), **0 file `.npz`**, rồi sinh alpha bình thường (95 alpha đo được trong `measured_alphas.jsonl`). Đã dừng run theo yêu cầu. Kiểm tra TTL 15 ngày: `CATALOG_MAX_AGE_SECONDS` giữ nguyên; backdate `fetched_at` 16 ngày → `expires_in_seconds` = −1 ngày và `stale_scopes()` trả về scope đó; restore → rỗng. Suite: **819 passed, 1 skipped**.
+
+**Files touched:**
+`Functions/catalog/snapshot_cache.py`
+`Functions/constants.py`
+`tests/test_catalog_txt_mmap.py`
+`Docs/research/methodology/data-field-sampling.md`
+`Diary/methodology.md`
+`Diary/code-technique.md`
+`Diary/conversation-log.md`
+
+**Open questions:** Working tree **dirty**, chưa commit (Rule 15 §2). Disk cache TXT thô lớn hơn `.npz` ~21× (592 MB vs 28.2 MB) — đã ghi trong `data-field-sampling.md` §4.
+
+**Sentiment:** 7 - bằng chứng là một run thật từ trạng thái cache rỗng, không phải suy luận.
+
+**Tags:** catalog, txt-mmap, cache-ttl
+

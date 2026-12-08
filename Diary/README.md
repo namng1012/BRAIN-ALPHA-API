@@ -91,6 +91,9 @@ Current tags:
 | `coupling` | Coupling giữa module — đo trên production, không phải trên toàn repo |
 | `cohesion` | Cohesion của class (LCOM4) và package |
 | `dependency-graph` | Đồ thị import dựng bằng AST để tìm hub và cycle thật |
+| `cache-ttl` | Tuổi tối đa của snapshot catalog (15 ngày) và cơ chế refetch |
+| `txt-mmap` | Định dạng cache TXT + mmap + offset index (`txt-mmap-v1`) |
+| `cache-format` | Định dạng lưu trữ của cache trên đĩa |
 
 ## Tra cứu
 

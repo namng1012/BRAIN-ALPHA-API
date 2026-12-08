@@ -4313,3 +4313,18 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 7 - reviewer sẽ hỏi "sao không dùng chung một cờ?" và câu trả lời nằm ở việc hai sự thật đó thuộc hai lớp khác nhau.
 
 **Tags:** session-renewal, persona-link, session-guard, notification
+
+## 2026-12-08T03:43:00Z | code-technique | score: 7
+
+**Where:** `Functions/catalog/snapshot_cache.py` (`CatalogCache.save`, `ScopeCache._decode_records`, `_write_strings`)
+
+**Pattern:** Định dạng text có **offset index** để lấy dòng theo vị trí: mỗi cột string là một file UTF-8 (một record mỗi dòng) kèm một file `.idx` của `uint64` little-endian chứa byte offset đầu của từng record và offset cuối file; record `i` là byte giữa `offsets[i]` và `offsets[i+1] - 1` (không kể `\n`).
+
+**Why:** Draw chọn field **theo vị trí**, không theo id — nên "record thứ k" phải chỉ cùng một field trong mọi cột, và phải lấy được nó mà không giải nén/giải mã cả cột. Offset index cho phép điều đó bằng một `mmap` read-only: một dòng là một lát byte. Ba thứ phải giữ cùng lúc: (a) thứ tự dòng bất biến giữa các cột; (b) record luôn là **một dòng** — nên `\n`, `\r`, `\\` phải escape, vì 366 mô tả field trên đĩa mang CRLF; (c) publish **atomic**: dữ liệu generation mới rename vào trước, manifest tên generation thay sau, reader thấy snapshot cũ hoặc mới chứ không bao giờ thấy nửa nào.
+
+**Reusable in:** mọi bảng lớn trên đĩa mà truy vấn theo vị trí dòng — đặc biệt khi muốn bỏ phụ thuộc `pyarrow`/parquet mà vẫn giữ được random access O(1).
+
+**Sentiment:** 7 - reviewer sẽ hỏi "vì sao không dùng parquet", và câu trả lời là ràng buộc dependency của dự án.
+
+**Tags:** catalog, txt-mmap, cache-format
+

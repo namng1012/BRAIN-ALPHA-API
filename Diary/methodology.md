@@ -6024,3 +6024,27 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 8 - thay đổi này chạm trực tiếp vào một số đo vận hành (số login và số mail mỗi session) mà reviewer sẽ hỏi, và câu trả lời dựa trên log thật của run online.
 
 **Tags:** session-renewal, persona-link, login-budget, notification, session-guard
+
+## 2026-12-08T03:42:17Z | methodology | score: 8
+
+**Decision:** Cache của catalog chuyển từ `.npz` sang **TXT + mmap + offset index** (`txt-mmap-v1`), và **TTL 15 ngày được giữ nguyên** — `CATALOG_MAX_AGE_SECONDS = 15 * 24 * 3600` không đổi, cơ chế `stale_scopes()` → refetch cũng không đổi.
+
+**Alternatives considered:**
+- Sửa TTL riêng cho định dạng mới — rejected: TTL gắn với **nhịp cập nhật catalog của platform** (15 ngày), không gắn với định dạng lưu trữ; đổi nó là đổi một quyết định nghiên cứu đã có.
+- Dùng `mtime` của file thay vì `fetched_at` trong manifest — rejected: `mtime` đổi khi file bị copy/touch và không phản ánh lúc platform thực sự trả catalog.
+- Bỏ cơ chế generation (chỉ giữ một thư mục dữ liệu) — rejected: publish atomic cần đổi tên generation mới vào trước rồi thay manifest sau, nếu không reader có thể thấy nửa snapshot.
+
+**Rationale:**
+1. **TTL là hành vi của hệ thống, không phải của định dạng.** Đo trực tiếp trên snapshot mới: `age_seconds` đọc `fetched_at` trong `meta.json`; backdate 16 ngày → `expires_in_seconds = -1.0` ngày và `CatalogBuilder.stale_scopes()` trả về scope đó; restore → trả rỗng. Cơ chế `refetch_stale=effective_submit_allow` trong `Functions/pipeline.py` giữ nguyên, nên `LOGIN_ALLOW=False` vẫn pin snapshot cũ như trước.
+2. **Định dạng mới không thay đổi điều kiện "scope có mặt"**: `cached()` đổi từ "file `.npz` tồn tại" sang "manifest `meta.json` tồn tại", cùng ngữ nghĩa "cả ba field type phải có, nếu không thì scope đó là miss".
+3. **Refetch sinh generation mới, không phải ghi đè**: sau khi backdate rồi refetch, format vẫn `txt-mmap-v1`, generation `g0001 → g0002`, và chỉ giữ lại generation hiện tại + trước đó.
+
+**Impact on reported results:**
+- **Không** đổi giá trị số nào của một alpha: draw vẫn lấy field theo vị trí, thứ tự dòng bất biến, escape CRLF giữ nguyên giá trị.
+- Đổi **chi phí vận hành**: disk cache 28.2 MB (`.npz`) → 592 MB (TXT thô, đo ngày 2026-12-08 trên 123 snapshot), draw nhanh hơn, RAM decode gần bằng 0 nhờ mmap + page cache.
+- Reviewer hỏi "vì sao TTL vẫn 15 ngày" thì trả lời: TTL thuộc về nhịp cập nhật của platform, định dạng lưu trữ không có quyền đổi nó.
+
+**Sentiment:** 8 - chạm trực tiếp vào quyết định có ảnh hưởng đến số đo vận hành và là câu hỏi reviewer sẽ đặt ra.
+
+**Tags:** catalog, cache-ttl, txt-mmap, data-provenance
+
