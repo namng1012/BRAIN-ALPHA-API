@@ -53,7 +53,7 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [notify.md](system/notify.md) | feature notify (email persona, watchdog, ngân sách login) + server trigger |
 | [Login.md](system/Login.md) | đăng nhập BRAIN, persona, cache session, ngưỡng re-login |
 | [email-template.md](system/email-template.md) | mẫu mail và các lỗi mà operator gặp |
-| [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, và mọi nhánh bỏ rơi một simulation |
+| [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, mọi nhánh bỏ rơi một simulation, và đường multi-simulation của mode `theme` |
 
 ## research/ — nghiên cứu
 
@@ -92,7 +92,7 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 | [data-field-sampling-open-questions.md](research/concept/data-field-sampling-open-questions.md) | bias field chưa ai dùng, phân phối mẫu, quyết định còn mở |
 | [notify-open-questions.md](research/concept/notify-open-questions.md) | các đề xuất của notify chưa làm |
 | [problem-pa-silent-run.md](research/concept/problem-pa-silent-run.md) | **P.A** — run chết im lặng khi knob hẹp: ba mức im lặng, số đo, và cách xử lý đã áp dụng |
-| [multi-simulation-open-questions.md](research/concept/multi-simulation-open-questions.md) | có dùng multi-simulation không, và đổi thiết kế gì |
+| [multi-simulation-open-questions.md](research/concept/multi-simulation-open-questions.md) | đường multi đã dùng cho mode `theme`; còn mở: tỉ lệ child lỗi, đo phương án "cứu" child, `SUBMIT_SLOTS` |
 | [session-renewal-ladder.md](research/concept/session-renewal-ladder.md) | ý tưởng của operator về thang gia hạn session, đối chiếu với code |
 
 ## Ở gốc Docs/

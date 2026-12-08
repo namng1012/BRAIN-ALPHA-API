@@ -56,7 +56,7 @@ class SubmitDispatcher:
 
     def __init__(self, guard, slots=None, progress_tracker=None, api=None,
                  store=None, trace_path=None, measured_log_path=None,
-                 mode="theme"):
+                 mode="theme", multi=None):
         self.guard = guard
         self.slots = const.SUBMIT_SLOTS if slots is None else slots
         self.queue_normal = deque()
@@ -66,6 +66,32 @@ class SubmitDispatcher:
         # The mode of the run: it decides the threshold of |sharpe| an alpha
         # has to clear, and the branch its row is written into.
         self.mode = mode
+        # The mode `theme` posts its alphas as MULTI-SIMULATIONS: one POST
+        # /simulations carrying a LIST of payloads, which the platform runs as
+        # ONE batch. The alphas are buffered per (region, delay) pair, because
+        # the platform LOCKS those two settings of a batch: every alpha of a
+        # batch shares them, everything else may differ.
+        #
+        # The other modes keep the single-simulation path: one POST, one
+        # alpha, one slot of the platform.
+        #
+        # `multi` overrides the decision when it is given: None means "the
+        # mode decides", True or False force one of the two paths. The
+        # override exists for the tests of the single path — the mechanics
+        # of the 429 wave, of the anti-hang deadline — which are the
+        # mechanics of the OTHER modes now.
+        self.multi = (mode in const.MULTI_SIMULATION_MODES) if multi is None else multi
+
+        # The buffers of the multi path: (region, delay) -> the alphas that
+        # wait for their batch.
+        self._buckets = {}
+        # The batches that are full and wait for a free slot of the platform.
+        self._ready_batches = []
+        # The batches of every region that are on the platform right now: the
+        # cap of a region is on the BATCHES, not on the alphas.
+        self._running_by_region = {}
+        # No more alphas will come, so the partial buffers are flushed.
+        self._input_closed = False
         # The progress bar of the run, set by main() once it exists. The
         # dispatcher writes its lines THROUGH it: a plain print() from the
         # slot thread would tear the bar that main() is still drawing.
@@ -417,8 +443,32 @@ class SubmitDispatcher:
         Thread-safe: checks the volatile length without lock, since deque
         operations are atomic at the Python level. Used by main() to backpressure
         alpha generation when pending >= SUBMIT_SLOTS.
+
+        In the multi path the count is EVERY alpha that has not been posted
+        yet: the ones that wait in a buffer, the ones that wait in a full
+        batch and the ones that wait for a free slot. The backpressure of
+        the generator has to see all of them — an alpha that waits in a
+        buffer is an alpha the platform has not started yet.
         """
+        if self.multi:
+            with self._lock:
+                return (len(self.queue_normal)
+                        + sum(len(b) for b in self._buckets.values())
+                        + sum(len(b["items"]) for b in self._ready_batches))
         return len(self.queue_normal)
+
+    def pending_limit(self):
+        """How many alphas may wait before the generator is asked to wait.
+
+        The single path waits for the slots: the limit is the number of
+        slots. The multi path has to allow a BATCH to be filled, so the
+        limit is the slots plus one batch — without that headroom the
+        generator would stop before the buffer of a bucket was full, and
+        the bucket would never become a batch.
+        """
+        if self.multi:
+            return self.slots + const.MULTI_BATCH_SIZE_DEFAULT
+        return self.slots
 
     def enqueue(self, item):
         """Put a payload on the queue.
@@ -426,11 +476,149 @@ class SubmitDispatcher:
         A payload that arrives after the run was told to stop is refused:
         the simulation it would start is a new simulation, and the
         operator asked for no more of them.
+
+        In the multi path the payload goes into the buffer of its
+        (region, delay) pair instead of the queue: the platform LOCKS those
+        two settings of a batch, so alphas of different pairs never share
+        one.
         """
         with self._lock:
             if self._draining:
                 return
+            if self.multi:
+                key = self._bucket_key(item)
+                self._buckets.setdefault(key, []).append(item)
+                self._seal_full_buckets()
+                self._flush_under_pressure()
+                return
             self.queue_normal.append(item)
+
+    # -- the buffers of the multi path ---------------------------------------
+
+    @staticmethod
+    def _bucket_key(item):
+        """The (region, delay) pair of an alpha — the key of its batch.
+
+        The platform locks the region and the delay of a batch, so this
+        pair is what decides which alphas may share one. A run over
+        `REGION = USA, EUR` and two delays therefore makes four buffers,
+        and no batch ever mixes two of them.
+        """
+        scope = item.get("scope") or {}
+        settings = (item.get("payload") or {}).get("settings") or {}
+        region = scope.get("region") or settings.get("region")
+        delay = scope.get("delay")
+        if delay is None:
+            delay = settings.get("delay")
+        return (region, delay)
+
+    def _seal_full_buckets(self):
+        """Turn every full buffer into a batch that waits for a free slot.
+
+        A buffer becomes a batch when it holds as many alphas as the region
+        allows. The batch is put on the ready list — it is not posted yet:
+        a batch needs a slot of the platform, and the region cap says how
+        many of them may run at the same time.
+
+        INLINE: the lock of the dispatcher is already held by the caller.
+        """
+        for key, items in list(self._buckets.items()):
+            region = key[0]
+            size = const.multi_batch_size(region)
+            while len(items) >= size:
+                self._ready_batches.append(self._make_batch(key, items[:size]))
+                items = items[size:]
+            if items:
+                self._buckets[key] = items
+            else:
+                self._buckets.pop(key, None)
+
+    def _make_batch(self, key, items):
+        """The record of one batch: its alphas, its region and its delay."""
+        region, delay = key
+        return {
+            "items": items,
+            "region": region,
+            "delay": delay,
+            "progress_url": None,
+            "posted_at": None,
+            "simulated_at": None,
+            "throttle_count": 0,
+        }
+
+    def _seal_one_partial_bucket(self):
+        """Seal the biggest buffer that is not full yet.
+
+        The buffers have to be sealed before the generator is stopped, or
+        the alphas that wait in them would never be simulated: a run of
+        45 alphas over four (region, delay) pairs leaves four buffers of
+        about ten alphas each, and none of them is ever full.
+
+        A buffer of one alpha cannot become a batch — the platform refuses
+        a multi-simulation of one alpha with HTTP 400 — so its alphas go
+        back to the single path.
+
+        INLINE: the lock of the dispatcher is already held by the caller.
+        """
+        if not self._buckets:
+            return False
+        key = max(self._buckets, key=lambda k: len(self._buckets[k]))
+        items = self._buckets.pop(key)
+        region = key[0]
+        size = const.multi_batch_size(region)
+        groups = [items[i:i + size] for i in range(0, len(items), size)]
+        for group in groups:
+            if len(group) >= const.MULTI_SIM_MIN_BATCH:
+                self._ready_batches.append(self._make_batch(key, group))
+            else:
+                self.queue_normal.extend(group)
+        return True
+
+    def close_input(self):
+        """No more alphas will come: seal every buffer that is left.
+
+        The alphas that wait in a partial buffer are NOT thrown away: they
+        are posted as a batch when the buffer holds at least two of them,
+        and as single simulations when it holds one.
+        """
+        with self._lock:
+            if self._input_closed:
+                return
+            self._input_closed = True
+            while self._buckets:
+                self._seal_one_partial_bucket()
+
+    def _flush_under_pressure(self):
+        """Seal a buffer when the pending alphas are above the limit.
+
+        The generator waits while the pending alphas are above the limit,
+        so a run whose buffers are all half full would stop producing
+        before any of them could be sealed — and the run would wait for
+        ever. The pressure is what breaks the deadlock: the biggest buffer
+        becomes a batch, even when it is not full.
+
+        INLINE: the lock of the dispatcher is already held by the caller.
+        """
+        if not self._buckets:
+            return
+        pending = (len(self.queue_normal)
+                   + sum(len(b) for b in self._buckets.values())
+                   + sum(len(b["items"]) for b in self._ready_batches))
+        if pending >= self.pending_limit():
+            self._seal_one_partial_bucket()
+
+    def _region_has_room(self, region):
+        """May a new batch of this region start?
+
+        The cap is per region: the community configuration runs 5 batches of
+        a normal region and 3 of GLB at the same time. The batches of two
+        regions do not share the cap — the global ceiling of the platform
+        is what stops them from going over the top together.
+
+        INLINE: the lock of the dispatcher is already held by the caller.
+        """
+        running = self._running_by_region.get(region, 0)
+        return running < const.multi_concurrent_batches(region)
 
     def _requeue_throttled(self, item):
         """Put a throttled payload back on the queue, or give it up.
@@ -481,6 +669,16 @@ class SubmitDispatcher:
         with self._lock:
             self._draining = True
             self.queue_normal.clear()
+            if self.multi:
+                # The buffers of the multi path are dropped too: a new
+                # simulation is not wanted any more.
+                self._buckets.clear()
+                # The batches that were sealed but not posted yet are
+                # dropped as well. They are NEVER posted while the run is
+                # draining, so leaving them on the ready list would keep the
+                # drain from ever going idle: it waits for a batch that
+                # nothing is going to take, until the drain timeout.
+                self._ready_batches.clear()
 
     def _enqueue_poll(self, progress_url):
         """Put a progress_url back on the poll queue, once.
@@ -548,7 +746,41 @@ class SubmitDispatcher:
             # refused, and every refusal costs a requeue of its payload.
             # So the run waits for the wave to settle first.
             refusal_pending = self._wave_refused > 0
-            if self.queue_normal and not at_limit and not refusal_pending:
+            if self.multi:
+                # The multi path: the job is a BATCH, and a batch holds one
+                # slot of the platform — however many alphas it carries.
+                #
+                # The cap of the region is checked here too: a region may
+                # run 5 batches (3 for GLB) at the same time, and a batch
+                # of a region that is at its cap waits.
+                if self.queue_normal and not at_limit and not refusal_pending:
+                    # An alpha that could not be filled into a batch of two
+                    # is posted as a single simulation.
+                    item = self.queue_normal.popleft()
+                    self._posting += 1
+                    sent_at = time.monotonic()
+                    self._wave_open(sent_at)
+                    job = ("payload", item, sent_at)
+                elif self._ready_batches and not at_limit and not refusal_pending:
+                    batch = None
+                    for position, candidate in enumerate(self._ready_batches):
+                        if self._region_has_room(candidate["region"]):
+                            batch = self._ready_batches.pop(position)
+                            break
+                    if batch is not None:
+                        self._posting += 1
+                        self._running_by_region[batch["region"]] = (
+                            self._running_by_region.get(batch["region"], 0) + 1)
+                        sent_at = time.monotonic()
+                        self._wave_open(sent_at)
+                        job = ("batch", batch, sent_at)
+                    else:
+                        job = None
+                elif self.poll_queue:
+                    job = ("poll", self.poll_queue.popleft(), None)
+                else:
+                    job = None
+            elif self.queue_normal and not at_limit and not refusal_pending:
                 job = ("payload", self.queue_normal.popleft())
                 self._posting += 1
                 # The POST of this job joins the WAVE — the group of POSTs
@@ -571,6 +803,8 @@ class SubmitDispatcher:
                 return None
             else:
                 return None
+            if job is None:
+                return None
             self._active += 1
             return job
 
@@ -588,6 +822,287 @@ class SubmitDispatcher:
             print(line)
 
     # -- 2. One slot ---------------------------------------------------------
+
+    def _run_batch(self, batch, sent_at):
+        """Run one MULTI-SIMULATION batch: POST list → poll parent → children.
+
+        The batch is ONE slot of the platform, however many alphas it
+        carries. The lifecycle is the one of a single simulation, with the
+        children in the middle:
+
+        1. POST the LIST of payloads. The Location header is the progress
+           url of the PARENT — the simulation of the batch.
+        2. Poll the parent until it is done. Its body carries `children`:
+           the simulation ids of the alphas of the batch.
+        3. Poll every child to learn the alpha id it produced.
+        4. Measure every child that produced an alpha and write its row.
+
+        The error handling follows the single path exactly, so the wave
+        that learns the ceiling of the platform works the same way:
+
+        - A 429 of the POST puts the WHOLE batch back on the queue, up to
+          `SUBMIT_THROTTLE_MAX_REQUEUE` times. A batch is refused as a
+          unit — the platform refuses the list, not one of its alphas.
+        - A child that produced no alpha gets its OWN row: the platform
+          cancels the other children of the batch when one of them dies,
+          so the siblings are polled anyway and the ones that survived are
+          measured. The failed child is NOT rescued and NOT posted again:
+          a new POST of that payload would create an alpha outside the
+          batch, outside the (region, delay) lock of the batch, and the
+          platform would run it while its siblings were cancelled.
+        """
+        simulated_at = self._now()
+        posted = False
+        try:
+            payloads = [item["payload"] for item in batch["items"]]
+            response = self.api.post_multi_simulation(payloads)
+            location = response.headers.get("Location")
+            self._trace_line(f"       [POST] multi batch region={batch['region']} "
+                             f"delay={batch['delay']} n={len(payloads)} -> HTTP "
+                             f"{response.status_code} "
+                             f"location={'yes' if location else 'no'} "
+                             f"sim={simulation_id(location)}")
+            if self.guard.dead:
+                self.session_dead = True
+                self._wave_post_answered(None, sent_at)
+                self._release_post()
+                self._batch_ended(batch)
+                for item in batch["items"]:
+                    self._log({"alpha_id": None, "source": item["source"],
+                               "error": self._session_dead_reason("session lost — run stopped")})
+                return
+            if response.status_code == 401:
+                self.session_dead = True
+                self._wave_post_answered(None, sent_at)
+                self._release_post()
+                self._batch_ended(batch)
+                for item in batch["items"]:
+                    self._log({"alpha_id": None, "source": item["source"],
+                               "error": self._session_dead_reason(
+                                   "session expired (401) — run stopped")})
+                return
+            if response.status_code == 429 and is_concurrent_limit(response):
+                # The platform is full. Nothing was started, so the slot of
+                # the platform comes back at once, and the WHOLE batch goes
+                # back on the queue: the refusal was about the list, not
+                # about one of its alphas.
+                self._wave_post_answered(False, sent_at)
+                self._release_post()
+                self._batch_ended(batch)
+                if self._requeue_throttled_batch(batch):
+                    return
+                reason = (f"POST /simulations (multi, {len(batch['items'])} alpha) bị từ "
+                          f"chối vì platform đang đầy (HTTP 429 "
+                          f"CONCURRENT_SIMULATION_LIMIT_EXCEEDED) "
+                          f"{batch.get('throttle_count', 0)} lần liên tiếp — "
+                          f"nhóm alpha này không được mô phỏng.")
+                for item in batch["items"]:
+                    self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                    with self._lock:
+                        self.store.save_failure(item, simulated_at, reason)
+                return
+            if response.status_code // 100 != 2:
+                self._wave_post_answered(None, sent_at)
+                self._release_post()
+                self._batch_ended(batch)
+                reason = (f"POST /simulations (multi) thất bại với HTTP "
+                          f"{response.status_code}: {response.text[:300]}")
+                for item in batch["items"]:
+                    self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                    with self._lock:
+                        self.store.save_failure(item, simulated_at, reason)
+                return
+            progress_url = response.headers.get("Location")
+            if progress_url is None:
+                self._wave_post_answered(True, sent_at)
+                self._release_post()
+                self._batch_ended(batch)
+                reason = ("POST /simulations (multi) trả HTTP 2xx nhưng thiếu header "
+                          "Location — không xác định được batch để theo dõi hoặc huỷ.")
+                for item in batch["items"]:
+                    self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                    with self._lock:
+                        self.store.save_failure(item, simulated_at, reason)
+                return
+            # The platform has taken the batch: from now on it holds ONE slot
+            # of the platform until it is finished or cancelled.
+            posted = True
+            self._wave_post_answered(True, sent_at)
+            self._simulation_started()
+            batch["progress_url"] = progress_url
+            batch["simulated_at"] = simulated_at
+            batch["posted_at"] = time.monotonic()
+            self.registry.track(progress_url, batch)
+            if self.progress_tracker:
+                self.progress_tracker.update_simulated(len(batch["items"]))
+            remaining = (batch["posted_at"]
+                         + const.SUBMIT_SIMULATION_DEADLINE_SECONDS
+                         - time.monotonic())
+            expired_by = ("thời hạn của riêng nó"
+                          if remaining < const.SUBMIT_POLL_BUDGET_SECONDS
+                          else "ngân sách poll")
+            result = self.api.poll_multi_simulation(
+                progress_url,
+                timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
+                budget=min(const.SUBMIT_POLL_BUDGET_SECONDS, max(remaining, 0.01)))
+            if self.guard.dead:
+                self.session_dead = True
+                self._abandon_batch(progress_url, batch,
+                                    "session lost during polling")
+                for item in batch["items"]:
+                    self._log({"alpha_id": None, "source": item["source"],
+                               "error": self._session_dead_reason(
+                                   "session lost during polling — run stopped")})
+                return
+            if not result.get("children"):
+                # The batch produced no child at all: the platform refused
+                # the whole list. Every alpha of the batch gets its row.
+                if not self.registry.complete(progress_url):
+                    self._batch_ended(batch)
+                    return
+                self._simulation_ended()
+                self._batch_ended(batch)
+                if result.get("alive"):
+                    status = self.api.cancel_simulation(progress_url)
+                    reason = (f"Platform không trả kết quả của batch ({result.get('error')}) "
+                              f"— batch đã bị huỷ trên platform (HTTP {status}) để không "
+                              "giữ slot của nền tảng. Không có alpha nào được tạo ra.")
+                    outcome = "simulation_cancelled"
+                elif result.get("error") == "poll budget exceeded":
+                    status = self.api.cancel_simulation(progress_url)
+                    reason = (f"Batch {expired_by} đã hết hạn "
+                              f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc "
+                              f"POST) — nền tảng không hoàn tất trong thời hạn, batch đã "
+                              f"bị huỷ (HTTP {status}). Không có alpha nào được tạo ra.")
+                    outcome = "simulation_cancelled"
+                else:
+                    reason = f"Batch không sinh ra alpha: {result.get('error')}"
+                    outcome = "simulation_error"
+                for item in batch["items"]:
+                    self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                    with self._lock:
+                        self.store.save_failure(item, simulated_at, reason, outcome=outcome)
+                return
+            # The batch is over: the claim of the registry is taken, so the
+            # recovery sweep cannot process the same batch a second time.
+            if not self.registry.complete(progress_url):
+                self._batch_ended(batch)
+                return
+            self._simulation_ended()
+            self._batch_ended(batch)
+            self._process_batch_children(batch, result["children"], simulated_at)
+            self._maybe_recover()
+        except Exception as exc:
+            if not posted:
+                self._wave_post_answered(None, sent_at)
+                self._release_post()
+            self._batch_ended(batch)
+            progress_url = batch.get("progress_url")
+            if progress_url is not None and not self.registry.complete(progress_url):
+                return
+            if progress_url is not None:
+                self._simulation_ended()
+                self.api.cancel_simulation(progress_url)
+            reason = f"Lỗi ngoại lệ khi xử lý batch: {exc}"
+            for item in batch["items"]:
+                self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                with self._lock:
+                    self.store.save_failure(item, simulated_at, reason)
+
+    def _batch_ended(self, batch):
+        """Give the slot of the region back.
+
+        The cap of a region counts the BATCHES that are running, so a batch
+        that is over has to give its place back — otherwise the region
+        would stop posting batches while the platform is free.
+        """
+        with self._lock:
+            running = self._running_by_region.get(batch["region"], 0)
+            if running > 0:
+                self._running_by_region[batch["region"]] = running - 1
+
+    def _process_batch_children(self, batch, children, simulated_at):
+        """Measure every child of a batch that produced an alpha.
+
+        The children are the simulations of the alphas of the batch. The
+        platform cancels the OTHER children when one of them dies, so a
+        child can be CANCELLED — that child gets its own row, and the ones
+        that produced an alpha are measured as usual.
+
+        The number of children and the number of alphas of the batch may
+        differ: the platform starts one child per payload, but a child
+        that died before it started leaves a hole. The children are matched
+        to the alphas BY POSITION, which is the order the platform keeps
+        them in — the order of the payloads of the list.
+        """
+        items = batch["items"]
+        for position, child_id in enumerate(children):
+            if position >= len(items):
+                break
+            item = items[position]
+            child = self.api.fetch_child_alpha(child_id)
+            if not child.get("alpha_id"):
+                reason = (f"Child simulation của batch không sinh ra alpha "
+                          f"(status={child.get('status')}): {child.get('error')} — "
+                          "nền tảng hủy các child khác của batch khi một child "
+                          "thất bại, nên các alpha còn lại của batch đã được ghi "
+                          "riêng. Alpha này không được mô phỏng lại.")
+                self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                with self._lock:
+                    self.store.save_failure(item, simulated_at, reason,
+                                            outcome="simulation_error")
+                continue
+            self._process_completed(item, child["alpha_id"], simulated_at)
+
+    def _requeue_throttled_batch(self, batch):
+        """Put a throttled batch back on the queue, or give it up.
+
+        The WHOLE batch goes back: the platform refused the list, so none
+        of its alphas was simulated. A batch is refused as a unit, so it is
+        retried as a unit.
+
+        It is given up after `SUBMIT_THROTTLE_MAX_REQUEUE` refusals, exactly
+        like a single payload.
+
+        Returns True when the batch was put back, False when it was given
+        up (the caller then writes the rows of its alphas).
+        """
+        count = batch.get("throttle_count", 0) + 1
+        batch["throttle_count"] = count
+        if count > const.SUBMIT_THROTTLE_MAX_REQUEUE:
+            return False
+        with self._lock:
+            if self._draining:
+                return False
+            self._ready_batches.append(batch)
+        self._trace_line(f"       [429] batch bị xếp lại hàng đợi "
+                         f"(lần {count}/{const.SUBMIT_THROTTLE_MAX_REQUEUE}) — "
+                         f"platform đang đầy, chưa mô phỏng được")
+        return True
+
+    def _abandon_batch(self, progress_url, batch, why):
+        """Give up a batch that is still running on the platform.
+
+        The run is over and nobody will ever poll this batch again. The
+        batch is DELETED on the platform, so it does not hold one of its
+        concurrency slots for the rest of the day — every new simulation
+        of the next run would pay for it with a 429.
+
+        Every alpha of the batch gets its row: none of them produced an
+        alpha, so there is nothing to submit tomorrow.
+        """
+        if not self.registry.complete(progress_url):
+            return
+        self._simulation_ended()
+        self._batch_ended(batch)
+        status = self.api.cancel_simulation(progress_url)
+        reason = (f"Batch bị bỏ rơi ({why}) — đã bị huỷ trên platform (HTTP {status}) "
+                  "để không giữ slot của nền tảng. Không có alpha nào được tạo ra.")
+        for item in batch["items"]:
+            self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
+            with self._lock:
+                self.store.save_failure(item, item.get("simulated_at"), reason,
+                                        outcome="simulation_cancelled")
 
     def _run_slot(self, item, sent_at):
         """Run one slot through: POST → poll → measure → PATCH → save.
@@ -1004,6 +1519,11 @@ class SubmitDispatcher:
         simulation is polled again on the next round.
         """
         item = self.registry.get(progress_url)
+        if item is not None and "items" in item:
+            # A BATCH: it is polled with the multi machinery, and its
+            # children are the alphas.
+            self._run_poll_batch(progress_url, item)
+            return
         result = self.api.poll_simulation(progress_url, once=True,
                                           timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
         if self.guard.dead:
@@ -1052,6 +1572,39 @@ class SubmitDispatcher:
         self._process_completed(item, result["alpha_id"], item.get("simulated_at"))
         self._maybe_recover()
 
+    def _run_poll_batch(self, progress_url, batch):
+        """Poll a BATCH that has been posted but is not finished.
+
+        The same shape as `_run_poll` of a single simulation: one poll, and
+        the batch goes back onto the poll queue when it is still running.
+        """
+        result = self.api.poll_multi_simulation(
+            progress_url, once=True, timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
+        if self.guard.dead:
+            self.session_dead = True
+            self._abandon_batch(progress_url, batch, "session lost while polling")
+            return
+        if result.get("running"):
+            self._enqueue_poll(progress_url)
+            time.sleep(result.get("retry_after", const.SUBMIT_RETRY_WAIT_SECONDS))
+            return
+        if not self.registry.complete(progress_url):
+            return
+        self._simulation_ended()
+        self._batch_ended(batch)
+        if not result.get("children"):
+            reason = (f"Batch không trả kết quả khi được poll lại "
+                      f"({result.get('error')}) — không có alpha nào được tạo ra.")
+            for item in batch["items"]:
+                self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                with self._lock:
+                    self.store.save_failure(item, batch.get("simulated_at"), reason,
+                                            outcome="simulation_error")
+            return
+        self._process_batch_children(batch, result["children"],
+                                     batch.get("simulated_at"))
+        self._maybe_recover()
+
     # -- 3. The recovery after a dead session --------------------------------
 
     def _maybe_recover(self):
@@ -1092,6 +1645,10 @@ class SubmitDispatcher:
             progress_url = item.get("progress_url")
             if progress_url is None:
                 continue
+            if "items" in item:
+                # A BATCH: it is polled with the multi machinery.
+                self._recover_batch(progress_url, item)
+                continue
             result = self.api.poll_simulation(progress_url, once=True,
                                               timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
             if result.get("running"):
@@ -1130,6 +1687,35 @@ class SubmitDispatcher:
                 continue
             # Done → take the result like any other alpha.
             self._process_completed(item, result["alpha_id"], item.get("simulated_at"))
+
+    def _recover_batch(self, progress_url, batch):
+        """Take over a BATCH after a re-login.
+
+        The same three cases as a single simulation: done (the children are
+        polled and the alphas that exist are measured), still running (the
+        batch goes back onto the poll queue) and failed (every alpha of the
+        batch gets its row).
+        """
+        result = self.api.poll_multi_simulation(
+            progress_url, once=True, timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS)
+        if result.get("running"):
+            self._enqueue_poll(progress_url)
+            return
+        if not self.registry.complete(progress_url):
+            return
+        self._simulation_ended()
+        self._batch_ended(batch)
+        if not result.get("children"):
+            reason = (f"Batch sau khi đăng nhập lại không trả kết quả "
+                      f"({result.get('error')}) — không có alpha nào được tạo ra.")
+            for item in batch["items"]:
+                self._log({"alpha_id": None, "source": item["source"], "error": reason})
+                with self._lock:
+                    self.store.save_failure(item, batch.get("simulated_at"), reason,
+                                            outcome="simulation_error")
+            return
+        self._process_batch_children(batch, result["children"],
+                                     batch.get("simulated_at"))
 
     # -- 4. The decision on a finished alpha ---------------------------------
 
@@ -1789,7 +2375,9 @@ class SubmitDispatcher:
                 continue
             kind, value, sent_at = job
             try:
-                if kind == "payload":
+                if kind == "batch":
+                    self._run_batch(value, sent_at)
+                elif kind == "payload":
                     self._run_slot(value, sent_at)
                 else:
                     self._run_poll(value)
@@ -1817,6 +2405,11 @@ class SubmitDispatcher:
         that belonged to the drain, not to them).
         """
         deadline = time.monotonic() + timeout
+        # The drain IS the end of the run: no more alphas will come, so the
+        # buffers of the multi path are sealed here. Without it the alphas
+        # that wait in a partial buffer would never be posted, and the drain
+        # would wait for a buffer that nothing is going to fill.
+        self.close_input()
         while time.monotonic() < deadline:
             if self.session_dead:
                 self._flush_cache()
@@ -1827,6 +2420,8 @@ class SubmitDispatcher:
                     self._active == 0
                     and not self.queue_normal
                     and not self.poll_queue
+                    and not self._ready_batches
+                    and not self._buckets
                 )
             if idle:
                 self._flush_cache()
@@ -1868,6 +2463,21 @@ class SubmitDispatcher:
             # hold a slot of the platform any more.
             self._simulation_ended()
             status = self.api.cancel_simulation(progress_url)
+            if self.multi and "items" in item:
+                # A BATCH: every alpha of it gets its own row.
+                self._batch_ended(item)
+                reason = ("Batch vượt quá thời hạn của riêng nó "
+                          f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc POST) "
+                          f"— đã bị huỷ trên platform (HTTP {status}). Không có alpha "
+                          "nào được tạo ra, ngày mai sẽ sinh expression khác chứ không "
+                          "thử lại các alpha này.")
+                for alpha in item["items"]:
+                    self._log({"alpha_id": None, "source": alpha.get("source"),
+                               "error": reason})
+                    with self._lock:
+                        self.store.save_failure(alpha, item.get("simulated_at"), reason,
+                                                outcome="simulation_cancelled")
+                continue
             reason = ("Simulation vượt quá thời hạn của riêng nó "
                       f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc POST) "
                       f"— đã bị huỷ trên platform (HTTP {status}). Không có alpha "
@@ -1913,6 +2523,21 @@ class SubmitDispatcher:
             # hold a slot of the platform any more.
             self._simulation_ended()
             status = self.api.cancel_simulation(progress_url)
+            if self.multi and "items" in item:
+                # A BATCH: every alpha of it gets its own row.
+                self._batch_ended(item)
+                reason = ("Run kết thúc trước khi batch xong — batch đã bị "
+                          f"huỷ trên platform (HTTP {status}). Không có alpha nào được "
+                          "tạo ra, ngày mai sẽ sinh expression khác chứ không thử lại "
+                          "các alpha này.")
+                for alpha in item["items"]:
+                    self._log({"alpha_id": None, "source": alpha.get("source"),
+                               "error": reason})
+                    with self._lock:
+                        self.store.save_failure(alpha, item.get("simulated_at"), reason,
+                                                outcome="simulation_cancelled")
+                cancelled += 1
+                continue
             reason = ("Run kết thúc trước khi simulation xong — simulation đã bị "
                       f"huỷ trên platform (HTTP {status}). Không có alpha nào được "
                       "tạo ra, ngày mai sẽ sinh expression khác chứ không thử lại "

@@ -861,6 +861,99 @@ PART_LIMIT = 400
 # what it accepted.
 SUBMIT_SLOTS = 8
 
+# The modes that post alphas as MULTI-SIMULATIONS: one POST /simulations with
+# a LIST of payloads, which the platform runs as ONE batch.
+#
+# The platform LOCKS the settings of a batch: region, delay, language,
+# instrument type and simulation type are the SAME for every alpha of it
+# (Docs/BRAIN_Multi_Simulation_Limits.md §4). Universe, neutralization, decay,
+# truncation and the expression may differ from alpha to alpha.
+#
+# So the alphas of a run are buffered per (region, delay) pair, and only the
+# alphas of ONE pair ever share a batch. A run over `REGION = USA, EUR` and
+# two delays therefore makes FOUR batches at a time, never one mixed batch.
+MULTI_SIMULATION_MODES = ("theme",)
+
+# How many alphas one batch carries. 10 is the maximum of the platform.
+MULTI_BATCH_SIZE_DEFAULT = 10
+
+# GLB is the region the community implementations run in 4 x 4 (same doc §3):
+# the batch stays smaller and fewer of them run at the same time.
+MULTI_BATCH_SIZE_BY_REGION = {"GLB": 4}
+
+# How many batches of ONE region run at the same time. The limit is per
+# region, so a run over two non-GLB regions may hold 5 + 5 batches — the
+# global ceiling of the platform (`SUBMIT_SLOTS`, and whatever the run has
+# learned from a 429) is what stops that from going over the top.
+MULTI_CONCURRENT_BATCHES_DEFAULT = 5
+MULTI_CONCURRENT_BATCHES_BY_REGION = {"GLB": 3}
+
+# The platform refuses a multi-simulation of ONE alpha (HTTP 400), so a
+# batch carries at least two. A group that cannot fill a batch is posted as
+# single simulations when the run flushes its buffers.
+MULTI_SIM_MIN_BATCH = 2
+
+
+def multi_batch_size(region):
+    """How many alphas one batch of this region carries."""
+    return MULTI_BATCH_SIZE_BY_REGION.get(region, MULTI_BATCH_SIZE_DEFAULT)
+
+
+def multi_concurrent_batches(region):
+    """How many batches of this region run at the same time."""
+    return MULTI_CONCURRENT_BATCHES_BY_REGION.get(
+        region, MULTI_CONCURRENT_BATCHES_DEFAULT)
+
+
+def multi_batch_divisor(regions=None):
+    """The number the total count of alphas has to be divisible by.
+
+    A run of `theme` posts its alphas in batches, and a batch of a region
+    carries `multi_batch_size(region)` of them. So the total count of the
+    alphas has to be divisible by the size of the batch, or the run ends
+    with a partial batch that has to be flushed on its own.
+
+    Several regions in one run mean several batch sizes, and the total
+    count has to be divisible by ALL of them: the least common multiple of
+    the sizes is the number that works for every one of them. An empty
+    `regions` means every region of the platform, so the divisor is the
+    least common multiple of every size there is.
+    """
+    import math
+
+    if regions:
+        sizes = {multi_batch_size(region) for region in regions}
+    else:
+        sizes = set(MULTI_BATCH_SIZE_BY_REGION.values()) | {MULTI_BATCH_SIZE_DEFAULT}
+    divisor = 1
+    for size in sizes:
+        divisor = divisor * size // math.gcd(divisor, size)
+    return divisor
+
+
+def align_alpha_total(total, regions=None, field_count=1):
+    """The next total that fills whole batches of every region of the run.
+
+    `total` is the number of alphas the run asks for. The run of `theme`
+    posts them in batches, so a total that does not fill whole batches
+    leaves a partial batch at the end of the run.
+
+    The number that fills whole batches is the next multiple of the batch
+    divisor. It also has to be a multiple of `field_count`, because the
+    total is `len(FIELD_COUNTS) * ALPHA_COUNT` — the count per entry of
+    FIELD_COUNTS has to stay an integer.
+
+    Returns (new_total, per_entry) where `per_entry` is the ALPHA_COUNT
+    the run has to use.
+    """
+    import math
+
+    divisor = multi_batch_divisor(regions)
+    field_count = max(1, int(field_count))
+    step = divisor * field_count // math.gcd(divisor, field_count)
+    new_total = -(-total // step) * step
+    return new_total, new_total // field_count
+
 # The threshold of |sharpe| an alpha has to clear is decided by the MODE of
 # the run: see MODE_SHARPE_THRESHOLDS below.
 

@@ -50,6 +50,8 @@ def _dispatch_one(mock, tmp_path, monkeypatch, scope):
         trace_path=tmp_path / "measured_trace.log",
         measured_log_path=tmp_path / "measured_alphas.jsonl",
         mode="theme",
+        # The single path is what this test pins: one POST, one alpha.
+        multi=False,
     )
     payload = ExpressionBuilder.simulation_payload({
         "expression": "add(a, b)",

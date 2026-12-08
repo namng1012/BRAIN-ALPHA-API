@@ -147,6 +147,9 @@ def test_the_profile_carries_the_description_of_the_alpha():
         def pending_count(self):
             return 0
 
+        def pending_limit(self):
+            return self.slots
+
         def enqueue(self, item):
             self.items.append(item)
 

@@ -2,13 +2,17 @@
 
 > **Số đo nền**: `../results/multi-simulation-measurements.md` (đo 2026-11-26 trên platform thật).
 > **Cơ chế**: `../../platform/ace-simulation.md`.
+> **Cơ chế của dự án**: [`../../system/submit-pipeline.md`](../../system/submit-pipeline.md) §7.
 > Tài liệu này ghi những gì **chưa chốt** — các quyết định cần người quyết, và những số chưa đo.
+>
+> **Cập nhật 08/12/2026:** mode `theme` **đã dùng** multi-simulation. Các quyết định §4.2, §4.3, §4.4 đã chốt và được ghi tại chỗ. Phần còn mở: §3.1 (tỉ lệ child lỗi), §3.3 (đo phương án "cứu" child), §4.5 (`SUBMIT_SLOTS`), §5.
 
 ## 1. Tóm tắt tình hình
 
 Đo trên platform cho thấy multi-simulation **tăng tốc thật**: 70 alpha trong 337 s (7 multi(10)) so với 3 alpha trong 177 s (3 single). Cơ chế: platform xử lý một batch trong thời gian gần bằng một alpha đơn lẻ.
 
-Nhưng dự án **chưa dùng multi**, và `../../platform/ace-simulation.md` §0 vẫn ghi "chỉ single simulation". Lý do đã ghi: một child lỗi làm cả batch hỏng. Đo 2026-11-26 xác nhận lý do đó **đúng** — nhưng không trả lời câu hỏi "lỗi bao nhiêu thì multi vẫn đáng".
+Vì vậy mode `theme` **dùng multi** (từ 08/12/2026), còn `regular` và `theme-regular` giữ đường single. Rủi ro cũ — một child lỗi làm cả batch hỏng — **được chấp nhận có chủ ý**: các alpha sống sót vẫn được đo, alpha chết nhận dòng riêng, và không alpha nào được POST lại ngoài batch.
+
 
 ## 2. Những gì đã biết chắc (không cần đo lại)
 
@@ -71,7 +75,9 @@ Chưa đo: trung bình bao nhiêu giây để POST lại một child, và tỉ l
 
 Với `REGION=USA` và `ALPHA_COUNT=40`+, một nhóm (USA, delay) đủ nuôi nhiều batch. Với pool đầy đủ 11 region và 20 alpha, trung bình ~1,2 alpha/nhóm ⇒ **multi không dùng được**.
 
-### 4.2 Nếu dùng: thiết kế nào
+### 4.2 Nếu dùng: thiết kế nào — **ĐÃ CHỐT 08/12/2026: phương án A**
+
+Mode `theme` dùng **phương án A**: dispatcher gom theo `(region, delay)`, buffer đầy thì thành batch, buffer dở được seal khi run kết thúc (phần dư dưới 2 alpha rơi về single). Cơ chế ở [`../../system/submit-pipeline.md`](../../system/submit-pipeline.md) §7.
 
 | | phương án A | phương án B | phương án C |
 |---|---|---|---|
@@ -80,7 +86,9 @@ Với `REGION=USA` và `ALPHA_COUNT=40`+, một nhóm (USA, delay) đủ nuôi n
 | run kết thúc với nhóm dưới 10 | phải POST phần dư bằng single | như A | không xảy ra |
 | độ phức tạp | cao | cao | thấp |
 
-### 4.3 Xử lý child lỗi thế nào
+### 4.3 Xử lý child lỗi thế nào — **ĐÃ CHỐT 08/12/2026: phương án A, có điều chỉnh**
+
+Hành vi đã chọn: **chấp nhận**, không POST lại child lỗi. Nhưng khác phương án A gốc ở một điểm: các child `CANCELLED` **vẫn được poll**, và alpha nào sống sót thì **vẫn được đo** — mỗi alpha chết nhận dòng riêng.
 
 | | phương án A | phương án B |
 |---|---|---|
@@ -88,22 +96,26 @@ Với `REGION=USA` và `ALPHA_COUNT=40`+, một nhóm (USA, delay) đủ nuôi n
 | độ phức tạp | thấp | trung bình |
 | kỳ vọng | có thể mất nhiều alpha | tốn thêm slot |
 
-### 4.4 Ngân sách poll theo batch
+Lý do **không** POST lại: một POST mới sẽ tạo ra alpha **ngoài batch**, tức ngoài khoá `(region, delay)` của batch, và platform sẽ chạy nó trong lúc các sibling của nó đã bị huỷ. Xem [`../../system/submit-pipeline.md`](../../system/submit-pipeline.md) §7.4.
 
-`SUBMIT_POLL_BUDGET_SECONDS` hiện tính **cho một simulation**. Với multi, một child kẹt ở `progress: 0.1` sẽ giữ **cả 10 alpha** chờ theo (thay vì 1 alpha chặn 1 slot). Ngân sách phải tính theo batch, và câu hỏi là: khi hết ngân sách, có bỏ 9 alpha còn tốt chỉ vì 1 child kẹt không?
+Phương án B vẫn **chưa đo** (§3.3) — nó là một câu hỏi mở, không phải một việc đã bỏ.
+
+### 4.4 Ngân sách poll theo batch — **ĐÃ XỬ LÝ**
+
+Ngân sách poll của một batch tính từ **POST của chính nó** (`SUBMIT_SIMULATION_DEADLINE_SECONDS`), y hệt đường single. Hết hạn thì **cả batch** bị huỷ (`DELETE`) và mọi alpha của nó nhận dòng `simulation_cancelled`. Câu hỏi "có bỏ 9 alpha còn tốt chỉ vì 1 child kẹt không" **không còn**: trong multi, một child kẹt giữ cả batch — đó là điều kiện của cơ chế, không phải lựa chọn được.
+
 
 ### 4.5 `SUBMIT_SLOTS` nên tăng không
 
 Đo 2026-11-26 cho thấy platform chịu **8** slot, không phải 7 — dự án dùng 3 là **dưới mức**. Tăng `SUBMIT_SLOTS` lên 7 (chừa 1 cho multi) có thể tăng throughput của single ngay lập tức, **không cần multi**.
 
 Đây là thay đổi rẻ nhất trong toàn bộ câu hỏi. Nhưng: nó tăng rủi ro đụng 429 (client phải xử lý 429 đúng), và chưa đo ảnh hưởng của việc tăng concurrency lên bản thân platform (có thể queue dài hơn ⇒ latency mỗi alpha tăng).
-
 > **Ràng buộc mới, đo được 26/11:** trần 8 slot của platform **không chỉ trả 429 mà còn trả `504 Gateway Time-out`**. Đo 8 luồng song song đã thấy 504 và `status=ERROR` 0/10 alpha ở 4 scope; đo lại tuần tự thì 10/10. ⇒ **mức 8 đã ở rìa quá tải.** Tăng `SUBMIT_SLOTS` từ 3 lên 7 có lẽ an toàn hơn 8, nhưng phải xử lý cả 504 (HTML) chứ không chỉ 429. Xem `../results/multi-simulation-measurements.md` §9.3.
 
 ## 5. Việc chưa làm
 
 - [ ] Đếm tỉ lệ lỗi hệ thống (`simulation_error`, `measurement_error`) trong các run thật — con số quyết định toàn bộ.
 - [x] Đo độ trễ backtest theo region (đo 26/11, đủ 17 cặp — xem §3.2).
-- [ ] Đo multi + cứu child lỗi.
 - [ ] Đo `SUBMIT_SLOTS = 7` với single: throughput có tăng không, latency có tăng không.
-- [ ] Quyết định: dùng multi, hay chỉ tăng `SUBMIT_SLOTS`.
+- [ ] Đo throughput thật của mode `theme` ở đường multi (multi(10) cho USA, multi(4) cho GLB) trên platform thật — hiện mới có đo offline.
+

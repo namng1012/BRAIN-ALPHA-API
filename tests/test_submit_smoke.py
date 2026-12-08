@@ -125,7 +125,7 @@ def test_session_401_triggers_single_relogin(mock_brain, results_dir):
     mock_brain.plan = {"simulate": "session_401_once", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
-    dispatcher = SubmitDispatcher(guard, slots=1)
+    dispatcher = SubmitDispatcher(guard, slots=1, multi=False)
 
     run_dispatcher(dispatcher, items=1)
 
@@ -140,7 +140,7 @@ def test_second_401_stops_run(mock_brain, results_dir):
     mock_brain.plan = {"simulate": "session_401_always", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
-    dispatcher = SubmitDispatcher(guard, slots=1)
+    dispatcher = SubmitDispatcher(guard, slots=1, multi=False)
 
     run_dispatcher(dispatcher, items=1)
 
@@ -156,7 +156,7 @@ def test_persona_timeout_stops_run(mock_brain, results_dir):
     mock_brain.plan = {"simulate": "session_401_always", "sharpe": 1.8}
     login = FakeLogin(mock_brain.base_url, session_available=False)
     guard = SessionGuard(login, requests.Session())
-    dispatcher = SubmitDispatcher(guard, slots=1)
+    dispatcher = SubmitDispatcher(guard, slots=1, multi=False)
 
     run_dispatcher(dispatcher, items=1)
 
@@ -392,7 +392,7 @@ def test_mixed_outcomes(mock_brain, results_dir):
     }
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
-    dispatcher = SubmitDispatcher(guard, slots=1)
+    dispatcher = SubmitDispatcher(guard, slots=1, multi=False)
 
     _run_items(dispatcher, _indexed_items(10))
 
@@ -415,7 +415,7 @@ def test_session_401_then_recover(mock_brain, results_dir):
     }
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
-    dispatcher = SubmitDispatcher(guard, slots=1)
+    dispatcher = SubmitDispatcher(guard, slots=1, multi=False)
 
     _run_items(dispatcher, _indexed_items(5))
 
@@ -453,7 +453,7 @@ def test_session_401_then_dead(mock_brain, results_dir):
     }
     login = FakeLogin(mock_brain.base_url, session_available=False)
     guard = SessionGuard(login, requests.Session())
-    dispatcher = SubmitDispatcher(guard, slots=1)
+    dispatcher = SubmitDispatcher(guard, slots=1, multi=False)
 
     items = _indexed_items(5)
     for item in items:

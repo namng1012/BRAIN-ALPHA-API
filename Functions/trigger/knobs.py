@@ -235,6 +235,44 @@ def apply_mode(config):
     budget = const.OPERATOR_LIMIT_BY_MODE.get(config.get("MODE"))
     if budget is not None:
         config["OPERATOR_LIMIT"] = budget
+    _align_batch_total(config)
+    return config
+
+
+def _align_batch_total(config):
+    """Make the total count of the alphas fill whole batches.
+
+    The mode `theme` posts its alphas in MULTI-SIMULATIONS, and a batch
+    carries a fixed number of them (10, or 4 for GLB). A total that does
+    not fill whole batches leaves a partial batch at the end of the run.
+
+    The total of a run is `len(FIELD_COUNTS) * ALPHA_COUNT`, and both
+    knobs are the operator's. So the total is raised to the next count
+    that fills whole batches — and the count per entry of FIELD_COUNTS
+    follows, because it has to stay an integer.
+
+    The regions of the run decide the batch size: a run over GLB (4) and
+    a run over USA (10) are aligned to different numbers, and a run over
+    both is aligned to the number that works for both.
+
+    The other modes are NOT touched: they post one simulation per alpha
+    and have no batch to fill.
+    """
+    if config.get("MODE") not in const.MULTI_SIMULATION_MODES:
+        return config
+    field_counts = config.get("FIELD_COUNTS") or (1,)
+    field_count = len(field_counts)
+    regions = config.get("REGION") or []
+    total = field_count * int(config.get("ALPHA_COUNT", 0))
+    new_total, per_entry = const.align_alpha_total(total, regions, field_count)
+    if new_total == total:
+        return config
+    config["ALPHA_COUNT"] = per_entry
+    config["ALPHA_TOTAL_ALIGNED"] = {
+        "requested_total": total,
+        "aligned_total": new_total,
+        "batch_divisor": const.multi_batch_divisor(regions),
+    }
     return config
 
 

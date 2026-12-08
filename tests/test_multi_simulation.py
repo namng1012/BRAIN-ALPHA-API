@@ -1,0 +1,447 @@
+"""The multi-simulation path of the mode `theme`.
+
+The mode `theme` posts its alphas in BATCHES: one POST /simulations with a
+LIST of payloads, which the platform runs as one simulation with a list of
+children. The rules these tests pin are the ones that are easy to get
+wrong:
+
+- a batch LOCKS the region and the delay of its alphas — every alpha of a
+  batch shares them, so a run over `REGION = USA, EUR` never mixes them;
+- a 429 of the POST puts the WHOLE batch back on the queue;
+- a child that dies does not take its siblings' rows with it;
+- the alphas that wait in a partial buffer are not lost at the end of the
+  run;
+- the other modes keep the single-simulation path, untouched.
+"""
+
+import threading
+import time
+
+import requests
+from conftest import FakeLogin, all_rows, branch_rows
+
+from Functions import constants as const
+from Functions.auth.session_guard import SessionGuard
+from Functions.submit.dispatcher import SubmitDispatcher
+from Functions.submit.result_store import ResultStore
+
+
+def _dispatcher(mock_brain, results_dir, mode="theme", slots=3):
+    login = FakeLogin(mock_brain.base_url)
+    guard = SessionGuard(login, requests.Session())
+    return SubmitDispatcher(
+        guard,
+        slots=slots,
+        store=ResultStore(mode=mode, results_root=results_dir,
+                          alpha_root=results_dir),
+        trace_path=results_dir / "measured_trace.log",
+        measured_log_path=results_dir / "measured_alphas.jsonl",
+        mode=mode,
+    )
+
+
+def _item(index, region="USA", delay=1, universe="TOP3000"):
+    return {
+        "payload": {"type": "REGULAR",
+                    "settings": {"region": region, "delay": delay,
+                                 "universe": universe},
+                    "regular": {"code": f"add(field_{index}, b)"}},
+        "description": f"alpha {index}",
+        "expression": f"add(field_{index}, b)",
+        "scope": {"region": region, "delay": delay, "universe": universe},
+        "source": "original",
+    }
+
+
+def _run(dispatcher, items, timeout=60):
+    for item in items:
+        dispatcher.enqueue(item)
+    stop_event = threading.Event()
+    thread = threading.Thread(target=dispatcher.run, args=(stop_event,), daemon=True)
+    thread.start()
+    dispatcher.close_input()
+    drained = dispatcher.drain(timeout=timeout)
+    stop_event.set()
+    thread.join(timeout=timeout)
+    return drained
+
+
+# -- 1. The grouping -------------------------------------------------------
+
+def test_the_alphas_of_one_batch_share_the_region_and_the_delay(mock_brain,
+                                                                   results_dir):
+    """Every POSTed list carries one region and one delay.
+
+    The platform locks those two settings of a batch, so a batch that mixed
+    them would be refused. A run over two regions and two delays therefore
+    makes FOUR batches, never one mixed one.
+    """
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    items = []
+    for region in ("USA", "EUR"):
+        for delay in (0, 1):
+            for i in range(4):
+                items.append(_item(i, region=region, delay=delay))
+
+    _run(dispatcher, items)
+
+    lists = [r["body"] for r in mock_brain.requests
+             if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert lists, "no batch was posted"
+    for payload in lists:
+        assert isinstance(payload, list), "the multi path posts a LIST"
+        regions = {p["settings"]["region"] for p in payload}
+        delays = {p["settings"]["delay"] for p in payload}
+        assert len(regions) == 1, f"a batch mixed two regions: {regions}"
+        assert len(delays) == 1, f"a batch mixed two delays: {delays}"
+
+
+def test_the_batch_size_is_ten_outside_glb_and_four_in_glb(mock_brain, results_dir):
+    """A batch of a normal region carries 10 alphas; a batch of GLB carries 4."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+
+    dispatcher = _dispatcher(mock_brain, results_dir)
+    _run(dispatcher, [_item(i, region="USA") for i in range(10)])
+    lists = [r["body"] for r in mock_brain.requests
+             if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert len(lists) == 1
+    assert len(lists[0]) == 10
+
+    mock_brain.requests.clear()
+    dispatcher = _dispatcher(mock_brain, results_dir)
+    _run(dispatcher, [_item(i, region="GLB") for i in range(4)])
+    lists = [r["body"] for r in mock_brain.requests
+             if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert len(lists) == 1
+    assert len(lists[0]) == 4
+
+
+def test_a_batch_never_carries_more_than_the_platform_allows(mock_brain, results_dir):
+    """The batch of a region never holds more than its size."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    _run(dispatcher, [_item(i, region="USA") for i in range(25)])
+
+    lists = [r["body"] for r in mock_brain.requests
+             if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert lists
+    assert all(len(payload) <= const.multi_batch_size("USA") for payload in lists)
+
+
+def test_every_alpha_of_the_run_gets_exactly_one_row(mock_brain, results_dir):
+    """Twenty alphas over two regions: twenty rows, no alpha twice."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    items = ([_item(i, region="USA") for i in range(10)]
+             + [_item(i + 100, region="EUR") for i in range(10)])
+    _run(dispatcher, items)
+
+    rows = all_rows(results_dir)
+    assert len(rows) == 20
+    expressions = [r["expression"] for r in rows]
+    assert len(set(expressions)) == 20, "an alpha was written twice"
+    assert all(r["outcome"] == "potential" for r in rows)
+
+
+# -- 2. The 429 -------------------------------------------------------------
+
+def test_a_throttled_batch_goes_back_to_the_queue_as_a_unit(mock_brain, results_dir):
+    """The platform refuses the LIST, so the whole list goes back.
+
+    The refusal is about the batch, not about one of its alphas: a batch
+    that was posted again one alpha at a time would break the lock of the
+    batch and create alphas outside it.
+    """
+    mock_brain.plan = {"simulate": "http_429_concurrent"}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    _run(dispatcher, [_item(i, region="USA") for i in range(10)], timeout=30)
+
+    # The batch was posted three times (the requeue limit) and then given up.
+    lists = [r["body"] for r in mock_brain.requests
+             if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert len(lists) == const.SUBMIT_THROTTLE_MAX_REQUEUE + 1
+    # Every POST carried the WHOLE batch.
+    assert all(len(payload) == 10 for payload in lists)
+    # Every alpha of the batch got its row saying why.
+    rows = all_rows(results_dir)
+    assert len(rows) == 10
+    assert all("429" in r["reason"] for r in rows)
+
+
+def test_a_throttled_batch_is_posted_again_after_a_refusal(mock_brain, results_dir):
+    """A platform that refuses once lets the batch through the second time."""
+    calls = {"n": 0}
+    original = mock_brain.plan.get
+
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+
+    def plan_refusal():
+        # The first POST is refused, the rest go through.
+        calls["n"] += 1
+        return {"simulate": "http_429_concurrent"} if calls["n"] == 1 else {}
+
+    mock_brain.plan = plan_refusal()
+
+    # The mock reads `mock.plan.get(...)`, so the plan has to be a dict-like
+    # object with a `get`. A tiny shim does it.
+    class _Plan(dict):
+        def get(self, key, default=None):
+            if key == "simulate":
+                calls["n"] += 1
+                return "http_429_concurrent" if calls["n"] == 1 else "ok"
+            return dict.get(self, key, default)
+
+    mock_brain.plan = _Plan({"simulate": "ok", "sharpe": 1.8})
+    dispatcher = _dispatcher(mock_brain, results_dir)
+    _run(dispatcher, [_item(i, region="USA") for i in range(10)], timeout=30)
+
+    rows = all_rows(results_dir)
+    assert len(rows) == 10
+    assert all(r["outcome"] == "potential" for r in rows)
+    assert original is not None
+
+
+# -- 3. The child that dies --------------------------------------------------
+
+def test_a_child_that_dies_does_not_take_its_siblings_with_it(mock_brain, results_dir):
+    """The platform cancels the other children of a batch when one dies.
+
+    The client accepts that: the children are polled one by one, the ones
+    that produced an alpha are measured, and the one that died gets its own
+    row. The failed child is NOT posted again — a new POST of that payload
+    would create an alpha outside the batch.
+    """
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8,
+                       "multi_child_error": 2}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    _run(dispatcher, [_item(i, region="USA") for i in range(4)])
+
+    rows = all_rows(results_dir)
+    # Four alphas, four rows: the dead one is a row of its own.
+    assert len(rows) == 4
+    failures = [r for r in rows if r["outcome"] != "potential"]
+    assert len(failures) == 1
+    assert failures[0]["alpha_id"] == ""
+    # The batch was posted exactly once: the dead child was not rescued.
+    lists = [r["body"] for r in mock_brain.requests
+             if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert len(lists) == 1
+
+
+def test_the_alive_children_of_a_dead_batch_are_still_measured(mock_brain, results_dir):
+    """The siblings of a dead child keep their alpha ids and their numbers."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8,
+                       "multi_child_error": 2}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    _run(dispatcher, [_item(i, region="USA") for i in range(4)])
+
+    potential = branch_rows(results_dir, "theme_potential")
+    assert len(potential) == 3
+    assert all(r["alpha_id"] for r in potential)
+    assert all(r["sharpe"] == "1.8" for r in potential)
+
+
+# -- 4. The buffers ---------------------------------------------------------
+
+def test_the_alphas_of_a_partial_buffer_are_not_lost(mock_brain, results_dir):
+    """The run seals the buffers before it ends.
+
+    A run of five alphas over one region leaves a buffer of five — never a
+    full batch of ten. Without the seal those five alphas would never be
+    simulated.
+    """
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    _run(dispatcher, [_item(i, region="USA") for i in range(5)])
+
+    rows = all_rows(results_dir)
+    assert len(rows) == 5
+    assert all(r["outcome"] == "potential" for r in rows)
+
+
+def test_a_lone_alpha_is_posted_as_a_single_simulation(mock_brain, results_dir):
+    """The platform refuses a batch of one alpha, so it is posted alone."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+    dispatcher = _dispatcher(mock_brain, results_dir)
+
+    _run(dispatcher, [_item(0, region="USA")])
+
+    bodies = [r["body"] for r in mock_brain.requests
+              if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert len(bodies) == 1
+    assert not isinstance(bodies[0], list), "a batch of one alpha is refused"
+    assert len(all_rows(results_dir)) == 1
+
+
+# -- 4b. The concurrency of the batches --------------------------------------
+
+def _peak_batches_by_region(dispatcher, regions):
+    """The highest number of batches that ran at the same time, per region.
+
+    The dispatcher keeps the count of the batches that are running of each
+    region — that IS the cap of the region. The test watches it and keeps
+    the highest number it ever saw.
+    """
+    peak = {region: 0 for region in regions}
+    stop = threading.Event()
+
+    def watch():
+        while not stop.is_set():
+            with dispatcher._lock:
+                for region in regions:
+                    running = dispatcher._running_by_region.get(region, 0)
+                    if running > peak[region]:
+                        peak[region] = running
+            time.sleep(0.005)
+
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    return peak, stop
+
+
+def test_a_region_never_runs_more_than_five_batches_at_once(mock_brain,
+                                                              results_dir):
+    """A normal region runs 5 batches at the same time — never a sixth."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8,
+                       "response_delay": {"0": 0.4, "1": 0.4, "2": 0.4}}
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8)
+
+    peak, stop = _peak_batches_by_region(dispatcher, ["USA"])
+    items = [_item(i, region="USA") for i in range(60)]
+    _run(dispatcher, items)
+    stop.set()
+
+    assert peak["USA"] > 1, "the batches did not run at the same time"
+    assert peak["USA"] <= const.multi_concurrent_batches("USA") == 5
+
+
+def test_glb_never_runs_more_than_three_batches_at_once(mock_brain, results_dir):
+    """GLB runs 3 batches at the same time — never a fourth."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8,
+                       "response_delay": {"0": 0.4, "1": 0.4, "2": 0.4}}
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8)
+
+    peak, stop = _peak_batches_by_region(dispatcher, ["GLB"])
+    items = [_item(i, region="GLB") for i in range(24)]
+    _run(dispatcher, items)
+    stop.set()
+
+    assert peak["GLB"] > 1, "the batches did not run at the same time"
+    assert peak["GLB"] <= const.multi_concurrent_batches("GLB") == 3
+
+
+def test_the_run_never_holds_more_batches_than_the_platform_has_slots(mock_brain,
+                                                                         results_dir):
+    """The global ceiling holds: the batches of two regions together never
+    go over the number of slots of the platform.
+    """
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8,
+                       "response_delay": {"0": 0.4, "1": 0.4, "2": 0.4}}
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=4)
+
+    peak, stop = _peak_batches_by_region(dispatcher, ["USA", "EUR"])
+    items = ([_item(i, region="USA") for i in range(60)]
+             + [_item(i + 100, region="EUR") for i in range(60)])
+    _run(dispatcher, items)
+    stop.set()
+
+    assert peak["USA"] + peak["EUR"] <= 4, "the run went over the ceiling"
+
+
+# -- 5. The modes that do not change ----------------------------------------
+
+def test_the_other_modes_keep_the_single_simulation_path(mock_brain, results_dir):
+    """`regular` and `theme-regular` post one simulation per alpha."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+    dispatcher = _dispatcher(mock_brain, results_dir, mode="regular")
+
+    _run(dispatcher, [_item(i, region="USA") for i in range(5)])
+
+    bodies = [r["body"] for r in mock_brain.requests
+              if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert len(bodies) == 5
+    assert all(not isinstance(body, list) for body in bodies)
+    assert len(all_rows(results_dir)) == 5
+
+
+def test_the_theme_regular_mode_keeps_the_single_simulation_path(mock_brain,
+                                                                  results_dir):
+    """`theme-regular` is not `theme`: it keeps the single path."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+    dispatcher = _dispatcher(mock_brain, results_dir, mode="theme-regular")
+
+    _run(dispatcher, [_item(i, region="USA") for i in range(5)])
+
+    bodies = [r["body"] for r in mock_brain.requests
+              if r["method"] == "POST" and r["path"] == "/simulations"]
+    assert all(not isinstance(body, list) for body in bodies)
+
+
+# -- 6. The alignment of the total ------------------------------------------
+
+def test_the_total_is_raised_to_a_whole_number_of_batches():
+    """A total that does not fill whole batches is raised to the next one."""
+    # 10 alphas per batch: 45 becomes 50.
+    assert const.align_alpha_total(45, ["USA"], 1) == (50, 50)
+    # GLB: 4 alphas per batch — 45 becomes 48.
+    assert const.align_alpha_total(45, ["GLB"], 1) == (48, 48)
+    # USA and GLB together: the total has to work for both — LCM(10, 4) = 20.
+    assert const.align_alpha_total(45, ["USA", "GLB"], 1) == (60, 60)
+    # Two entries of FIELD_COUNTS: the count per entry has to stay an integer.
+    assert const.align_alpha_total(45, ["USA"], 2) == (50, 25)
+
+
+def test_the_divisor_is_the_least_common_multiple_of_the_batch_sizes():
+    """The number the total has to be divisible by."""
+    assert const.multi_batch_divisor(["USA"]) == 10
+    assert const.multi_batch_divisor(["GLB"]) == 4
+    assert const.multi_batch_divisor(["USA", "EUR", "GLB"]) == 20
+
+
+def test_the_alignment_leaves_an_aligned_total_alone():
+    """A total that already fills whole batches is not touched."""
+    assert const.align_alpha_total(40, ["USA"], 1) == (40, 40)
+    assert const.align_alpha_total(40, ["GLB"], 1) == (40, 40)
+
+
+def test_the_run_of_the_theme_mode_aligns_its_total():
+    """The run raises the total of the mode `theme` to a whole number of batches."""
+    from Functions.trigger.knobs import apply_mode
+
+    config = {"MODE": "theme", "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
+              "ALPHA_COUNT": 45}
+    apply_mode(config)
+    # 2 * 45 = 90 alphas: 90 is a multiple of 10, so it is left alone.
+    assert config["ALPHA_COUNT"] == 45
+
+    config = {"MODE": "theme", "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
+              "ALPHA_COUNT": 23}
+    apply_mode(config)
+    # 2 * 23 = 46 alphas: the next multiple of 10 is 50, and 50 / 2 = 25.
+    assert config["ALPHA_COUNT"] == 25
+
+    config = {"MODE": "theme", "REGION": ["GLB"], "FIELD_COUNTS": (2, 3),
+              "ALPHA_COUNT": 45}
+    apply_mode(config)
+    # 2 * 45 = 90: the next multiple of 4 that is a multiple of 2 as well
+    # is 92, and 92 / 2 = 46.
+    assert config["ALPHA_COUNT"] == 46
+
+
+def test_the_other_modes_are_not_aligned():
+    """`regular` and `theme-regular` have no batch to fill."""
+    from Functions.trigger.knobs import apply_mode
+
+    for mode in ("regular", "theme-regular"):
+        config = {"MODE": mode, "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
+                  "ALPHA_COUNT": 45}
+        apply_mode(config)
+        assert config["ALPHA_COUNT"] == 45

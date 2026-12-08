@@ -128,6 +128,188 @@ class BrainAPI:
                 time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
         return r
 
+    def post_multi_simulation(self, payloads):
+        """POST a LIST of payloads to /simulations as ONE multi-simulation.
+
+        The platform takes a JSON array of 2..10 simulation objects and runs
+        them as one batch (the reference: ace_lib.simulate_alpha_list). A
+        body of ONE element is refused with HTTP 400, so a batch carries at
+        least `MULTI_SIM_MIN_BATCH` alphas.
+
+        The LOCKED settings of a batch are the caller's business: every
+        payload of the list must carry the SAME region and delay (see
+        `Functions/constants.py::MULTI_SIMULATION_MODES`).
+
+        The error semantics are EXACTLY the ones of `post_simulation`, and
+        that is the point: a batch is refused the same way a single
+        simulation is refused, so the dispatcher learns the ceiling of the
+        platform from the same wave machinery.
+
+        - A 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED is NOT retried here:
+          the refusal goes back to the caller at once, and the caller lowers
+          the ceiling of the run and puts the WHOLE batch back on the queue.
+        - A 4xx that is not 429 is permanent: the same list is refused
+          again, so retrying it only waits for an answer that cannot change.
+        - A 5xx is the platform being unwell, so it is retried.
+
+        Returns the response of the platform. The caller reads the Location
+        header: it is the progress url of the PARENT simulation.
+        """
+        for attempt in range(const.SUBMIT_RETRY_ATTEMPTS + 1):
+            r = self.guard.request("POST", "/simulations", json=payloads)
+            if r.status_code // 100 == 2:
+                return r
+            if r.status_code == 401:
+                return r  # the guard already re-logged in or marked itself dead
+            if r.status_code == 429 and "CONCURRENT_SIMULATION_LIMIT_EXCEEDED" in r.text:
+                with self._lock:
+                    self.sim_429_count += 1
+                    count = self.sim_429_count
+                self._trace(f"       [429] multi-simulation throttled "
+                            f"(CONCURRENT_SIMULATION_LIMIT_EXCEEDED) — refusal #{count}")
+                return r
+            if 400 <= r.status_code < 500:
+                return r
+            if attempt < const.SUBMIT_RETRY_ATTEMPTS:
+                time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
+        return r
+
+    def poll_multi_simulation(self, progress_url, once=False, timeout=None,
+                              budget=None):
+        """Poll the PARENT simulation of a multi-simulation until it is done.
+
+        The parent is the simulation of the BATCH: its progress url is the
+        absolute URL of the Location header of the POST. The parent does
+        NOT carry an alpha of its own — it carries the LIST of its children,
+        the simulation ids of the alphas of the batch. Those children are
+        polled one by one afterwards (`fetch_child_alpha`).
+
+        The state machine is the one of `poll_simulation`: Retry-After above
+        0 means the batch is still running, 0 means it is done. The result
+        says:
+
+        - `children`: the list of the simulation ids of the batch (empty when
+          the parent reported an error and no child was ever started);
+        - `running`: the batch is still running on the platform;
+        - `alive`: the batch still holds a slot of the platform — the
+          caller has to cancel it before it takes new work, or every new
+          batch of the run pays for it with a 429;
+        - `error`: why the batch has no children.
+
+        A batch whose parent failed may still have children: the platform
+        cancels the other children of the batch when one of them dies
+        (measured behaviour of the platform — a child that fails takes the
+        whole batch with it). The children are still polled, so the alphas
+        that DID survive are not lost.
+        """
+        deadline = None
+        if budget is not None:
+            deadline = time.monotonic() + budget
+        while True:
+            with self.guard._lock:
+                observed = self.guard.refresh_count
+                session = self.guard.session
+            try:
+                r = session.get(progress_url, timeout=timeout)
+            except requests.exceptions.Timeout:
+                return {"children": [], "alpha_id": None, "error": "timeout",
+                        "running": False, "alive": True}
+            if r.status_code == 401:
+                if not self.guard.refresh(observed):
+                    return {"children": [], "alpha_id": None,
+                            "error": "session lost while polling",
+                            "running": False, "alive": True}
+                continue
+            if r.status_code // 100 != 2:
+                if r.status_code == 503 and not r.headers.get("Retry-After"):
+                    return {"children": [], "alpha_id": None, "error": "timeout",
+                            "running": False, "alive": True}
+                if r.status_code == 404:
+                    return {"children": [], "alpha_id": None,
+                            "error": "simulation gone (HTTP 404)",
+                            "running": False, "alive": False}
+                if once:
+                    return {"children": [], "alpha_id": None,
+                            "error": f"HTTP {r.status_code}",
+                            "running": False, "alive": True}
+                # The platform is unwell. The wait has to fit inside what is
+                # left of the budget, and the budget has to be checked: a
+                # parent that answers 5xx for ever must not hold the slot
+                # for ever.
+                wait = const.SUBMIT_RETRY_WAIT_SECONDS
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return {"children": [], "alpha_id": None,
+                                "error": "poll budget exceeded",
+                                "running": False, "alive": True}
+                    wait = min(wait, remaining)
+                time.sleep(wait)
+                continue
+            retry_after = retry_after_seconds(r.headers)
+            if retry_after == 0:
+                if not r.text.strip():
+                    return {"children": [], "alpha_id": None, "error": "empty poll body",
+                            "running": False, "alive": True}
+                body = r.json()
+                children = body.get("children") or []
+                self._trace(f"       [POLL] multi done status={body.get('status')} "
+                            f"children={len(children)} "
+                            f"sim={simulation_id(progress_url)}")
+                if body.get("status") == "ERROR" and not children:
+                    return {"children": [], "alpha_id": None, "error": body,
+                            "running": False, "alive": False}
+                if not children:
+                    return {"children": [], "alpha_id": None,
+                            "error": "multi-simulation produced no child",
+                            "running": False, "alive": False}
+                return {"children": list(children), "alpha_id": None,
+                        "status": body.get("status"), "running": False, "alive": False}
+            if once:
+                return {"children": [], "alpha_id": None, "running": True,
+                        "retry_after": retry_after, "alive": True}
+            wait = retry_after
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return {"children": [], "alpha_id": None, "error": "poll budget exceeded",
+                            "running": False, "alive": True}
+                wait = min(wait, remaining)
+            time.sleep(wait)
+            if deadline is not None and time.monotonic() > deadline:
+                return {"children": [], "alpha_id": None, "error": "poll budget exceeded",
+                        "running": False, "alive": True}
+
+    def fetch_child_alpha(self, child_id):
+        """Take the alpha id of ONE child of a multi-simulation.
+
+        Endpoint: GET /simulations/{child_id}. The answer carries the alpha
+        the child produced, or none.
+
+        A child that produced no alpha is NOT a lost alpha: the platform
+        cancels the other children of the batch when one of them dies, so a
+        child can be CANCELLED because of a sibling. The caller writes the
+        row of that child — the row says what happened to it — and the
+        children that DID produce an alpha are still measured.
+
+        Returns {"alpha_id": ..., "status": ..., "error": ...}. `alpha_id` is
+        None when the child produced no alpha.
+        """
+        r = self.guard.request("GET", "/simulations/" + child_id)
+        if r.status_code == 404:
+            return {"alpha_id": None, "status": "GONE",
+                    "error": "child simulation gone (HTTP 404)"}
+        if r.status_code // 100 != 2:
+            return {"alpha_id": None, "status": None,
+                    "error": f"HTTP {r.status_code}"}
+        body = r.json()
+        status = body.get("status")
+        alpha_id = body.get("alpha")
+        if not alpha_id:
+            return {"alpha_id": None, "status": status,
+                    "error": f"child simulation produced no alpha (status={status})"}
+        return {"alpha_id": alpha_id, "status": status, "error": None}
+
     def cancel_simulation(self, progress_url):
         """Cancel a simulation the platform is not going to finish.
 
@@ -244,7 +426,18 @@ class BrainAPI:
                 if once:
                     return {"alpha_id": None, "error": f"HTTP {r.status_code}",
                             "running": False, "alive": True}
-                time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
+                # The platform is unwell: the wait has to fit inside what is
+                # left of the budget, and the budget has to be checked — a
+                # simulation that answers 5xx for ever must not hold the slot
+                # for ever.
+                wait = const.SUBMIT_RETRY_WAIT_SECONDS
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        return {"alpha_id": None, "error": "poll budget exceeded",
+                                "running": False, "alive": True}
+                    wait = min(wait, remaining)
+                time.sleep(wait)
                 continue
             retry_after = retry_after_seconds(r.headers)
             if retry_after == 0:

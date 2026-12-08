@@ -30,6 +30,10 @@ def _dispatcher(mock_brain, results_dir, slots=8):
         trace_path=results_dir / "measured_trace.log",
         measured_log_path=results_dir / "measured_alphas.jsonl",
         mode="theme",
+        # These tests pin the mechanics of the SINGLE path: one POST, one
+        # alpha, one slot of the platform. The mode `theme` posts its
+        # alphas in batches, so the single path is asked for explicitly.
+        multi=False,
     )
 
 

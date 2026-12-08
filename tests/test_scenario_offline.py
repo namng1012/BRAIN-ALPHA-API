@@ -457,6 +457,8 @@ def test_a_run_against_the_fake_platform_produces_alphas(
         trace_path=tmp_path / "measured_trace.log",
         measured_log_path=tmp_path / "measured_alphas.jsonl",
         mode="theme",
+        # The single path is what this test pins: one POST, one alpha.
+        multi=False,
     )
     item = {
         "payload": {"type": "REGULAR", "settings": {}, "regular": {"code": "add(a, b)"}},

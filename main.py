@@ -189,6 +189,21 @@ class RunDisplay:
         print(f"Run mode: {mode} → {parts}")
 
     @staticmethod
+    def aligned_total(alignment):
+        """The total of the run, when it was raised to a whole number of batches.
+
+        The mode `theme` posts its alphas in batches, so a total that does
+        not fill whole batches is raised to the next one that does. The
+        operator asked for a number, and the run uses another one: the
+        difference is printed, so it is never a silent change.
+        """
+        if not alignment:
+            return
+        print(f"Total alpha: {alignment['requested_total']} → "
+              f"{alignment['aligned_total']} "
+              f"(chia hết cho {alignment['batch_divisor']} — số alpha trong 1 batch)")
+
+    @staticmethod
     def session_countdown(expiry):
         print(
             f"Session valid for {expiry}s "
@@ -580,7 +595,7 @@ class RunLogic:
         so a queue that stays full would wait for ever. The run_state and the
         dispatcher are asked before every round of the wait.
         """
-        while dispatcher.pending_count() >= dispatcher.slots:
+        while dispatcher.pending_count() >= dispatcher.pending_limit():
             if (run_state is not None and run_state.halted
                     or getattr(dispatcher, "session_dead", False)):
                 return
@@ -696,6 +711,19 @@ class RunLogic:
                     # a minute instead of ending at once.
                     pool.kill_workers()
                 pool.shutdown(wait=True, cancel_futures=True)
+
+    @staticmethod
+    def close_dispatcher_input(dispatcher):
+        """Tell the dispatcher that no more alphas will come.
+
+        The dispatcher of the mode `theme` buffers its alphas per
+        (region, delay) pair, so a buffer that is not full has to be
+        SEALED before the run ends — otherwise the alphas that wait in it
+        would never be simulated.
+        """
+        if dispatcher is not None:
+            dispatcher.close_input()
+
     @staticmethod
     def drain_dispatcher(dispatcher, dispatcher_thread, stop_event):
         """Wait until the queues are empty and every slot is done.
@@ -879,6 +907,7 @@ def main(overrides=None):
     effective_submit_allow = config["LOGIN_ALLOW"]
     RunDisplay.mode(effective_submit_allow)
     RunDisplay.run_mode(config["MODE"], config)
+    RunDisplay.aligned_total(config.get("ALPHA_TOTAL_ALIGNED"))
 
     # -- 2. A session for the platform --------------------------------------
     # One session serves every scope: logging in per scope would burn the

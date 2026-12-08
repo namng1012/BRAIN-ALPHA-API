@@ -6048,3 +6048,73 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 
 **Tags:** catalog, cache-ttl, txt-mmap, data-provenance
 
+
+## 2026-12-08T04:47:09Z | methodology | score: 8
+
+**Decision:** Giữ `qwen3.5:0.8b` làm model duy nhất của worker. `smollm2:135m-instruct-q4_0` **không thay thế được** nó: nó làm được việc đặt tên alias (schema phẳng `{"names": [...]}`: 6/6 hợp lệ, 0.51 s/alpha) nhưng **không** viết được văn xuôi (`implementation`/`hypothesis`/`hint`/3 phần description) — văn sinh ra là lặp token hoặc số liệu lặp. Kết luận này đo trên payload thật, parser thật, ngày 2026-12-08.
+
+**Alternatives considered:**
+- `smollm2` với prompt ngắn + payload ngắn + `num_ctx=8192` — rejected: 5/18 nhãn (tệ hơn prompt production 4/15); output lặp nhãn `Rationale for operators used:`.
+- `smollm2` với schema phẳng một-trường (`{idea,data,operators}`) — rejected: 4/6 lỗi parse, độ dài trung bình 13/8/172 ký tự.
+- `smollm2` với `repeat_penalty` 1.15/1.2 — rejected: 0/15 nhãn (tệ hơn không đặt).
+- `smollm2` cho alias + `qwen3.5` cho văn (2 model) — rejected: server Ollama phải swap model giữa hai call → chậm hơn cả một model (đo trước đó: 0.39 alpha/s so với 0.51).
+- `lfm3:latest` làm description + `qwen3.5` làm readable — rejected (đã có): 0.39 alpha/s do swap model.
+- `qwen3:0.6b` — rejected (đã có): echo prompt, chép text deterministic.
+- `codegemma:2b`, `deepseek-r1:1.5b` — rejected: 0/12 và 10/12 nhãn, 5.9 s và 10.0 s mỗi alpha.
+
+**Rationale:**
+1. **Cổng chất lượng đo trên payload production, không phải prompt giả.** Bảng: `qwen3.5:0.8b` 5/5 JSON hợp lệ + 14/15 nhãn description + 2.36 s/alpha; `lfm3:latest` 5/5 + 15/15 + 3.19 s; `smollm2` 3/5 (2 lần `OutputParserException`, lặp `a.b.c…`) + 4/15.
+2. **Sức chứa ngữ cảnh không phải nút thắt:** payload thật 2.7–9.5 ký tự (readable) và 1.4–3.0 ký tự (description), prompt 3.1 ký tự / 1.4 ký tự ⇒ tổng ~3–5 k token, vừa `num_ctx=8192`. Vấn đề của `smollm2` là **tuân thủ chỉ dẫn**, không phải thiếu chỗ.
+3. **Chi phí thật nằm ở suy luận, không ở Python.** 2.70 s/alpha là LLM (2 call); phần Python là 0.4 ms parse + 3.8 ms dựng profile = 0.15% ⇒ `fast-anything` (port CPU → Rust) có trần tác dụng ~0.15%, không cứu được chất lượng sinh văn của model 135M.
+4. **"Lightweight" đã gần đạt:** `qwen3.5:0.8b` giữ 625 MB VRAM / 1.26 GB đĩa; `smollm2` giữ 324 MB VRAM. Chênh lệch 300 MB VRAM không đổi được hiệu suất.
+
+**Impact on reported results:** Không đổi số nào của alpha. Nếu reviewer hỏi "sao không dùng model 135M nhẹ hơn", trả lời: model nhẹ hơn **không sinh được văn xuôi** (lặp token), còn alias thì Python đã có sẵn cách đặt tên tất định; phần LLM thật sự quyết định là văn mô tả và bình luận.
+
+**Sentiment:** 8 - kết luận chặn một thay đổi sẽ làm hỏng chất lượng mô tả alpha, và có bằng chứng đo lặp lại trên payload thật.
+
+**Tags:** reform alpha with LLM, alpha description template, model-selection
+
+## 2026-12-08T07:02:28Z | methodology | score: 8
+
+**Decision:** Mode `theme` dùng **multi-simulation** (`POST /simulations` với body là `list` payload); các mode khác (`regular`, `theme-regular`) giữ nguyên đường single. Ba quyết định kèm theo:
+
+1. **Một batch khoá đúng một cặp `(region, delay)`** — mọi alpha của batch phải có cùng `region` và cùng `delay`; `universe`, `neutralization`, `decay`, `truncation`, `testPeriod`, `expression` thì tự do.
+2. **Child chết thì chấp nhận, không cứu**: child `ERROR`/`CANCELLED` nhận dòng riêng (`simulation_error`), các child sống sót vẫn được đo, và **không** POST lại alpha chết.
+3. **Tổng A được nâng lên bội số kế tiếp của LCM các batch size**: non-GLB → 10, GLB → 4, `REGION = USA, EUR, GLB` → LCM(10, 4) = 20.
+
+**Alternatives considered:**
+- POST lại riêng child chết (single) để giữ các alpha còn lại — rejected: một POST mới tạo ra alpha **ngoài batch**, tức ngoài khoá `(region, delay)` của batch, và platform chạy nó trong lúc các sibling đã bị huỷ; thêm vào đó là một slot trả thêm và một vòng chờ.
+- Chia nhỏ batch cho region chậm — rejected: đo 2026-11-26 cho thấy độ trễ nằm ở backtest của region (73 s → 657 s, gần 9×), không phải ở cơ chế batch; ratio multi/single dao động 0,52×–1,79× quanh 1,0 ở mọi region.
+- Giữ single cho mode `theme` — rejected: multi tăng tốc thật (70 alpha trong 337 s với 7 multi(10), so với 3 alpha trong 177 s với 3 single, đo 2026-11-26).
+- Trần batch đồng thời dùng chung cho mọi region — rejected: trần theo vùng (5 non-GLB, 3 GLB) là cấu hình vận hành của cộng đồng; trần toàn cục 8 slot của platform mới là thứ chặn tổng.
+
+**Rationale:**
+1. Điều kiện "cùng region, cùng delay" là **điều kiện của platform** (sai ⇒ `400 multiple values for region`), và code tham khảo không validate nó. Dispatcher tự phân nhóm theo cặp nên một run có `REGION = USA, EUR` và hai delay sinh **bốn** buffer, không bao giờ một batch trộn.
+2. Một batch chiếm **đúng 1 slot** của platform dù mang 10 alpha (đo 2026-11-26). Nên trần "batch đồng thời" và trần "slot của platform" là hai thứ khác nhau: 5 batch của USA vẫn là 5 slot.
+3. Căn A theo batch là hệ quả trực tiếp của (1): một alpha lẻ dư ở cuối run sẽ không có batch nào chứa nó. Nâng A lên bội số kế tiếp giữ cho mọi vùng trong run, và `ALPHA_COUNT` chia lại cho `len(FIELD_COUNTS)` để vẫn là số nguyên. Run **in ra** dòng báo khi tổng bị nâng — đó là con số operator đã yêu cầu mà run dùng con số khác.
+4. 429 giữ **nguyên** ngữ nghĩa của đường single: không retry bên trong POST, trả về ngay cho dispatcher, và cả **batch** quay lại hàng đợi (tối đa `SUBMIT_THROTTLE_MAX_REQUEUE` = 3) — vì platform từ chối *list*, không phải một alpha của nó.
+
+**Impact on reported results:**
+- **Đổi số alpha của một run** khi tổng không chia hết: `ALPHA_COUNT` bị nâng, và run in ra `Total alpha: X → Y`. Ví dụ GLB với `FIELD_COUNTS = (2,3)` và `ALPHA_COUNT = 45`: A = 90 → 92, `ALPHA_COUNT` → 46.
+- **Không đổi** giá trị số của một alpha: cùng expression, cùng settings, cùng cách đo. Đường multi chỉ khác ở *hình dạng* request và việc một batch mang nhiều alpha.
+- Rủi ro reviewer sẽ hỏi: "một child lỗi thì mất cả batch" — trả lời bằng quyết định (2): các alpha sống sót vẫn được đo, và tỉ lệ child lỗi **chưa đo** trên run thật (mở ở `Docs/research/concept/multi-simulation-open-questions.md` §3.1).
+
+**Tags:** multi vs single simulation
+
+## 2026-12-08T07:02:29Z | methodology | score: 7
+
+**Decision:** Tổng alpha của mode `theme` được **tự động nâng** lên bội số kế tiếp của LCM các batch size của các vùng trong run, thay vì yêu cầu operator tự tính.
+
+**Alternatives considered:**
+- Bắt operator nhập A đã chia hết sẵn — rejected: operator đặt `ALPHA_COUNT`, không đặt tổng; việc bắt họ tính LCM là chuyển gánh nặng của cơ chế sang người dùng.
+- Chấp nhận batch dở ở cuối run (POST phần dư bằng single) — rejected: vẫn chạy được nhưng đường multi sinh ra một nhánh thứ hai phụ thuộc số dư, và tổng A mất ý nghĩa "số alpha của run".
+- Nâng `ALPHA_COUNT` thay vì nâng tổng — rejected: `ALPHA_COUNT` là số alpha **mỗi entry** của `FIELD_COUNTS`; nâng nó làm tổng nhảy theo `len(FIELD_COUNTS)`, nên phải nâng tổng rồi chia lại.
+
+**Rationale:**
+1. Bội số phải chia hết cho **cả** các batch size của mọi vùng trong run, không phải của một vùng. `REGION = USA, EUR, GLB` ⇒ LCM(10, 4) = 20 — đây là điểm dễ sai nhất, vì dùng 10 sẽ để lại batch dở ở GLB và dùng 4 sẽ để lại batch dở ở USA.
+2. Bội số còn phải chia hết cho `len(FIELD_COUNTS)`, vì tổng là `len(FIELD_COUNTS) * ALPHA_COUNT` và số alpha mỗi entry phải là số nguyên. Bước nhân dùng `LCM(divisor, field_count)` — cùng công thức, một bước.
+3. Thay đổi phải **hiện ra**: run in `Total alpha: X → Y (chia hết cho D)` để operator thấy con số mình yêu cầu khác con số run dùng.
+
+**Impact on reported results:** Một run có `ALPHA_COUNT` không bị nâng thì không đổi gì. Một run bị nâng thì có **nhiều alpha hơn** so với operator yêu cầu — và con số đó nằm trong log, không phải trong bảng kết quả.
+
+**Tags:** multi vs single simulation, batch-alignment

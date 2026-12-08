@@ -4,25 +4,37 @@
 
 Phần **đo thật** nằm ở `../research/results/multi-simulation-measurements.md` — đó là nơi có con số, ngày đo và điều kiện. Tài liệu này giữ **cơ chế**.
 
-## 0. Quy ước của dự án: chỉ single simulation
+## 0. Quy ước của dự án: multi cho mode `theme`, single cho các mode khác
 
-Dự án dùng **single simulation** (`POST /simulations` với một `dict`, `"type": "REGULAR"`). **Không** dùng multi-simulation (`POST /simulations` với một `list` các `dict`).
+Dự án dùng **cả hai** đường đi, chọn theo `MODE` của run:
 
-Lý do:
+| Mode | Đường đi | Body của `POST /simulations` |
+|---|---|---|
+| `theme` | **multi-simulation** | một `list` các `dict` (2–10 payload) |
+| `regular`, `theme-regular` | **single simulation** | một `dict`, `"type": "REGULAR"` |
+
+Khác biệt cơ chế:
 
 | | Multi | Single |
 | --- | --- | --- |
 | Body | `list` các `dict` | một `dict` |
 | Response progress có | field `children` | field `alpha` |
 | Số alpha | 2–10 | 1 |
-| Một alpha lỗi | **cả batch** bị coi là thất bại | chỉ alpha đó |
+| Một alpha lỗi | cả batch `ERROR`, các child khác `CANCELLED` — **nhưng** các child sống sót vẫn được đo | chỉ alpha đó |
 | Đường đi dữ liệu | hai nhánh, dễ lẫn | một nhánh |
 
-Điểm quyết định là **dòng cuối**: trong multi, một child lỗi (`alpha == 0`) làm cả batch hỏng. Với một batch nhỏ, mất cả batch vì một alpha lỗi là đánh đổi xấu — và multi chỉ được lợi khi số alpha lớn.
+Ba điều kiện của đường multi:
 
-> **Đo ngày 2026-11-26 xác nhận dòng "một alpha lỗi → cả batch hỏng"**: một multi(4) với 3 expression tốt + 1 expression sai cú pháp ⇒ `status=ERROR`, 1 child `ERROR`, 3 child `CANCELLED`. Xem `../research/results/multi-simulation-measurements.md` §4.4.
+1. **Cùng `region` và cùng `delay`** trong một batch — đây là điều kiện của platform, và dispatcher của dự án **tự phân nhóm** theo cặp `(region, delay)`.
+2. **Batch có 2–10 alpha.** Một nhóm không đủ 2 alpha rơi về single.
+3. **Một batch chiếm đúng 1 slot của platform**, dù nó mang 10 alpha.
+
+Cơ chế của dự án (gom nhóm, trần concurrency, xử lý child lỗi, căn A theo batch) nằm ở [`../system/submit-pipeline.md`](../system/submit-pipeline.md) §7.
+
+> **Đo ngày 2026-11-26 xác nhận dòng "một alpha lỗi → cả batch hỏng"**: một multi(4) với 3 expression tốt + 1 expression sai cú pháp ⇒ `status=ERROR`, 1 child `ERROR`, 3 child `CANCELLED`. Xem `../research/results/multi-simulation-measurements.md` §4.4. Đường multi của dự án **chấp nhận** chuyện này: các child `CANCELLED` vẫn được poll và mỗi alpha nhận dòng riêng — child chết **không** được POST lại, vì một POST mới sẽ tạo ra alpha ngoài batch và ngoài khoá `(region, delay)` của nó.
 >
-> Đo cũng cho thấy multi **có** tăng tốc thật (70 alpha trong 337 s với 7 multi(10), so với 3 alpha trong 177 s với 3 single). Phần "chỉ single" của mục này là **quyết định hiện hành của dự án**, không phải kết luận rằng multi chậm hơn — xem `../research/results/multi-simulation-measurements.md` §2 và §7 (multi chỉ dùng được khi run có đủ alpha trong **cùng một (region, delay)**).
+> Đo cũng cho thấy multi **có** tăng tốc thật (70 alpha trong 337 s với 7 multi(10), so với 3 alpha trong 177 s với 3 single) — nên mode `theme` dùng multi. Phần "multi chỉ dùng được khi run có đủ alpha trong **cùng một (region, delay)**" vẫn đúng: dispatcher phân nhóm theo cặp đó, và một nhóm không đủ 2 alpha thì rơi về single. Xem `../research/results/multi-simulation-measurements.md` §2 và §7.
+
 
 ## 1. Cùng một endpoint, hai hình dạng body
 

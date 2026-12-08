@@ -344,6 +344,9 @@ class RunPipeline:
 
             # -- 9. The end of the simulation pipeline --------------------------------
             if dispatcher is not None:
+                # No more alphas will come: the partial buffers of the multi
+                # path are sealed here, before the drain.
+                logic.close_dispatcher_input(dispatcher)
                 logic.drain_dispatcher(dispatcher, dispatcher_thread, stop_event)
 
                 # The session died during the run: the guard has tried one re-login.

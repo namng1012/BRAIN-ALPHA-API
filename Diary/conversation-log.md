@@ -8435,3 +8435,75 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 
 **Tags:** catalog, txt-mmap, cache-ttl
 
+
+## 2026-12-08T04:47:09Z | chat-summary | score: 7
+
+**Request:** "tôi cần bạn đánh giá về mô hình llm / tôi muốn bạn đánh giá thay thế prompt và model 'qwen3.5:0.8b' (cả 'lfm3:latest' nếu có) thành prompt + model 'smollm2:135m-instruct-q4_0'. Mục tiêu là lightweight quy trình NHỮNG VẪN GIỮ HIỆU SUẤT NHƯ CŨ ... CHỈ ĐÁNH GIÁ VÀ PHÂN TÍCH. PHẢI CHO TÔI CONFIRM BƯỚC CUỐI TRƯỚC KHI CODE"
+
+**Outcome:** Đo gate chất lượng trên payload thật (2026-12-08, cùng parser production): `qwen3.5:0.8b` 5/5 JSON hợp lệ + 14/15 nhãn description + 2.36 s/alpha; `lfm3:latest` 5/5 + 15/15 + 3.19 s; `smollm2:135m-instruct-q4_0` 3/5 (2 lần `OutputParserException`, lặp token) + 4/15 nhãn. Thử 4 cách cứu `smollm2`: prompt ngắn + payload ngắn (5/18 nhãn), schema phẳng `{"names":[]}` (6/6 hợp lệ — đặt tên alias được, văn thì không), schema một-trường (4/6 lỗi parse), `repeat_penalty` (0/15 nhãn). Kết luận: `smollm2` không thay được vì **sinh văn xuôi** (hypothesis/hint ra số lặp `1. 0.0001. 2. 0.0001…`), phần Python chỉ 0.15% thời gian nên `fast-anything` không giải quyết được. **Chưa sửa code nào**; chờ operator confirm.
+
+**Files touched:**
+`Diary/methodology.md`
+`Diary/README.md`
+`Diary/conversation-log.md`
+
+**Open questions:** Có còn muốn thử hướng "2 model" (smollm2 đặt tên + qwen3.5 viết văn) không — dự kiến chậm hơn do Ollama swap model giữa hai call.
+
+**Sentiment:** 7 - kết luận dựa trên số đo lặp lại trên payload production, và còn bỏ ngỏ một hướng thay thế để operator chọn.
+
+**Tags:** model-selection, reform alpha with LLM, alpha description template
+
+## 2026-12-08T07:02:31Z | chat-summary | score: 7
+
+**Request:** Triển khai multi-simulation cho `MODE=theme` — batch gom theo đúng một `(region, delay)`, 5 batch đồng thời (3 cho GLB), 429 quay lại cả batch, child lỗi thì chấp nhận, và **A phải chia hết cho 10 (non-GLB) / 4 (GLB) / LCM(10,4)=20 (nhiều vùng)** — tự động nâng A nếu không.
+
+**Outcome:** Đường multi đã chạy trong `Functions/submit/dispatcher.py` (gom theo cặp, seal buffer dở, trần theo vùng, 429 quay lại cả batch, child chết không POST lại), `Functions/submit/brain_api.py` (`post_multi_simulation`, `poll_multi_simulation`, `fetch_child_alpha`), `Functions/constants.py` (`align_alpha_total`, `multi_batch_divisor`) và `Functions/trigger/knobs.py` (căn A). `tests/test_multi_simulation.py` mới với 20 test offline; suite đầy đủ **841 passed, 1 skipped**.
+
+**Files touched:**
+Functions/constants.py
+Functions/pipeline.py
+Functions/submit/brain_api.py
+Functions/submit/dispatcher.py
+Functions/trigger/knobs.py
+main.py
+tests/conftest.py
+tests/mock_brain.py
+tests/test_multi_simulation.py
+tests/test_adaptive_concurrency_limit.py
+tests/test_anti_hang.py
+tests/test_description_attachment.py
+tests/test_knob_mock_platform.py
+tests/test_main_logic.py
+tests/test_main_run.py
+tests/test_notify_offline.py
+tests/test_platform_slot_budget.py
+tests/test_result_csv_integration.py
+tests/test_scenario_offline.py
+tests/test_submit_smoke.py
+Docs/platform/ace-simulation.md
+Docs/system/submit-pipeline.md
+Docs/research/concept/multi-simulation-open-questions.md
+
+**Open questions:** Tỉ lệ child lỗi hệ thống trên run thật chưa đo (quyết định (2) của §4.3 methodology dựa trên giả định) — mở ở `Docs/research/concept/multi-simulation-open-questions.md` §3.1. Throughput thật của đường multi chưa đo trên platform (mới chỉ có offline mock).
+
+**Sentiment:** 7 - thay đổi chạm vào đường gửi của platform nên cần offline test kỹ; đã có 20 test mới + suite xanh.
+
+**Tags:** multi vs single simulation
+
+
+## 2026-12-08T07:39:47Z | chat-summary | score: 6
+
+**Request:** "tiếp tục test tiếp cho tôi (test offline) . brainstorm ra các loại lỗi trong lúc chờ run dag chạy dừng hẳn" — test offline tiếp cho toàn bộ đường multi-simulation, brainstorm các lỗi khi run đang dừng.
+
+**Outcome:** Thêm `tests/test_multi_simulation_failures.py` (15 test) cho 6 nhóm lỗi: parent trả 5xx / budget hết / body rỗng / không có child / status ERROR, child bị xoá (404), session chết khi đang poll parent (re-login thành công hoặc persona fail), run dừng khi batch chưa POST / đã lên platform, drain treo, và POST list bị 400/500. Mở rộng `tests/mock_brain.py` với các kịch bản `multi_parent` / `multi_child_gone`. Sửa 2 lỗi thật tìm được: vòng poll `5xx` không kiểm budget (run treo vô hạn) và `begin_drain()` không dọn `_ready_batches` (drain treo 3600 s). Suite: 856 passed, 1 skipped.
+
+**Files touched:**
+- `tests/test_multi_simulation_failures.py` (new)
+- `tests/mock_brain.py`
+- `Functions/submit/brain_api.py`
+- `Functions/submit/dispatcher.py`
+- `Diary/code-technique.md`
+
+**Open questions:** Alpha bị drop khi run dừng (chưa POST) hiện **không** có dòng trong CSV — giống hệt đường single (payload chưa POST cũng không có dòng). Nếu muốn mọi alpha đều có dòng thì phải sửa cả hai đường, không chỉ multi.
+
+**Sentiment:** 6 - breadcrumb hữu ích; phần đáng giá là hai lỗi treo run tìm được qua test offline.

@@ -1794,6 +1794,9 @@ def test_enqueue_alpha_still_works_with_four_arguments():
         def pending_count(self):
             return 0
 
+        def pending_limit(self):
+            return self.slots
+
         def enqueue(self, item):
             self.items.append(item)
 

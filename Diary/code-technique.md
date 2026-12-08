@@ -4328,3 +4328,37 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 
 **Tags:** catalog, txt-mmap, cache-format
 
+
+## 2026-12-08T07:02:30Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py` (`_bucket_key`, `_seal_full_buckets`, `_seal_one_partial_bucket`, `close_input`, `_take`, `_run_batch`, `_process_batch_children`)
+
+**Pattern:** Gom alpha theo **khoá** `(region, delay)` rồi đóng băng từng nhóm thành một đơn vị gửi đi, và mỗi đơn vị giữ **một** slot của platform cho tới khi nó xong.
+
+**Why:** Platform khoá `region` và `delay` của một batch (sai ⇒ `400 multiple values for region`), nên "gom nhóm" phải là gom theo đúng cặp đó chứ không theo region hay theo delay riêng. Ba hệ quả buộc phải xử lý cùng nhau:
+- **Buffer dở phải được seal**: một run có nhiều nhóm nhỏ (nhiều region × nhiều delay) không nhóm nào đủ đầy — không seal thì các alpha đó không bao giờ được gửi, và `drain()` chờ một buffer không ai sẽ điền. Seal ở `close_input()`, mà `drain()` gọi `close_input()` vì **drain chính là khoảnh khắc kết thúc của run**.
+- **Trần theo vùng là bộ đếm riêng**: một run trên hai vùng có thể giữ 5 batch mỗi vùng; thứ chặn tổng là trần slot của platform, không phải trần của một vùng. Bộ đếm phải **trả lại** khi batch kết thúc, nếu không vùng đó ngừng gửi batch dù platform còn chỗ.
+- **429 quay lại cả batch**: platform từ chối *list*, không phải một alpha của nó — nên cả list quay lại hàng đợi như một đơn vị, tối đa `SUBMIT_THROTTLE_MAX_REQUEUE` lần.
+
+**Reusable in:** mọi hệ thống gửi **một yêu cầu mang nhiều mục** tới API giới hạn đồng thời: cần khoá nhóm theo thuộc tính mà API khoá, cần đường seal cho nhóm dở, và cần một đơn vị quay lại làm tròn hơn là một mục.
+
+**Sentiment:** 7 - ba hệ quả (seal, bộ đếm trần theo vùng, quay lại cả batch) đều là chỗ reviewer sẽ hỏi "vì sao không đơn giản hơn".
+
+**Tags:** multi vs single simulation, submit-dispatcher
+
+
+## 2026-12-08T07:39:47Z | code-technique | score: 7
+
+**Where:** `Functions/submit/brain_api.py::poll_multi_simulation` / `poll_simulation`, `Functions/submit/dispatcher.py::begin_drain`
+
+**Pattern:** Ngân sách của một vòng poll phải được kiểm ở **mọi** nhánh kết thúc, không chỉ ở nhánh "còn đang chạy".
+
+**Why:** Hai lỗi thật, cùng một hình dạng:
+- Vòng poll của một simulation trả `5xx` (platform bị bệnh) rơi vào nhánh `time.sleep(RETRY_WAIT); continue` — **không hề đụng tới deadline**. Một platform trả 5xx mãi mãi ⇒ slot giữ mãi ⇒ run không bao giờ kết thúc, dù `budget` đã cấp. Sửa: nhánh lỗi cũng cắt ngân sách còn lại và trả `poll budget exceeded` khi hết. Đã sửa cho **cả** `poll_simulation` và `poll_multi_simulation` (cùng hình dạng, cùng lỗi).
+- `begin_drain()` xóa `queue_normal` và `_buckets` nhưng **không xóa `_ready_batches`**. Batch đã seal mà chưa POST không bao giờ được lấy khi đang draining ⇒ `drain()` không bao giờ thấy idle ⇒ treo tới hết `SUBMIT_DRAIN_TIMEOUT_SECONDS` (3600 s).
+
+**Reusable in:** mọi vòng lặp có ngân sách thời gian: ngân sách phải được kiểm ở mọi đường thoát, kể cả đường "lỗi rồi thử lại"; và mọi hàng đợi "đã đóng gói nhưng chưa gửi" phải được dọn khi run dừng, nếu không drain chờ một việc không bao giờ xảy ra.
+
+**Sentiment:** 7 - reviewer sẽ hỏi "budget có được kiểm ở mọi nhánh không", và đó chính là câu hỏi này đã lộ ra hai lỗi treo run.
+
+**Tags:** multi vs single simulation, submit-dispatcher

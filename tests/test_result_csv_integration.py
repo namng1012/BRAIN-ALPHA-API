@@ -50,6 +50,8 @@ def test_a_record_with_the_readable_form_stays_on_one_line(
         trace_path=results_dir / "measured_trace.log",
         measured_log_path=results_dir / "measured_alphas.jsonl",
         mode="theme",
+        # The single path is what this test pins: one POST, one alpha.
+        multi=False,
     )
 
     _run(dispatcher, results_dir, {

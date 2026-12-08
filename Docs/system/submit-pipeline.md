@@ -119,3 +119,72 @@ Thêm: `tests/test_submit_smoke.py::test_poll_timeout` (DELETE + `simulation_can
 Platform **không có endpoint** báo các simulation đang chạy của account (`GET /simulations` → 405, `GET /users/self/simulations` → 404). Nên client **không biết** có bao nhiêu simulation của chính nó còn sống trên platform sau khi process chết — bộ đếm chỉ sống trong RAM của process.
 
 Hệ quả: nếu một run bị `kill -9`, các simulation của nó vẫn chiếm slot của platform tới hết ngày, và client không có cách nào biết để DELETE chúng. Run kế tiếp sẽ gặp 429 cho tới khi platform tự dọn. Xem [`../platform/ace-simulation.md`](../platform/ace-simulation.md) §9.5.
+
+## 7. Multi-simulation (mode `theme`)
+
+Mode `theme` post alpha theo **batch**: một `POST /simulations` mang một `list` payload, platform chạy nó thành một simulation cha với danh sách `children`. Một batch chiếm **1 slot** của platform dù mang 10 alpha.
+
+Cơ chế ở `Functions/submit/dispatcher.py`; đường đi của platform ở [`../platform/ace-simulation.md`](../platform/ace-simulation.md) §0 và §4.
+
+### 7.1 Gom nhóm: một batch = một cặp `(region, delay)`
+
+Platform **khoá** `region` và `delay` của một batch — sai là `400 multiple values for region`. Nên dispatcher gom alpha theo cặp đó (`_bucket_key`), và một run có `REGION = USA, EUR` với hai delay sinh **bốn** buffer, không bao giờ một batch trộn.
+
+Trong một batch thì `universe`, `neutralization`, `decay`, `truncation`, `testPeriod` và `expression` **được khác nhau** — đó là điều kiện cho phép của platform.
+
+Kích thước buffer theo region: 10 alpha cho mọi region trừ GLB (4).
+
+### 7.2 Trần concurrency: theo vùng, và theo cả platform
+
+| Hạn mức | Giá trị | Nguồn |
+|---|---:|---|
+| Batch đồng thời của một region (non-GLB) | 5 | cấu hình vận hành của cộng đồng, chưa phải hard limit của platform |
+| Batch đồng thời của GLB | 3 | cấu hình vận hành của cộng đồng |
+| Slot của platform (toàn cục) | 8 | đo 2026-11-26 |
+
+Trần theo vùng là **mỗi vùng một bộ đếm riêng** (`_running_by_region`): một run trên hai vùng có thể giữ 5 + 5 batch. Trần toàn cục của platform (`_platform_limit`) là thứ chặn việc đó vượt quá 8 slot.
+
+Batch đồng thời **không** phải số alpha đồng thời: một batch của GLB (4 alpha) vẫn chỉ là 1 slot.
+
+### 7.3 429: cả batch quay lại hàng đợi
+
+Một `429` của platform là về **list** bị từ chối, không phải về một alpha của nó. Nên **cả batch** quay lại hàng đợi (`_requeue_throttled_batch`), tối đa `SUBMIT_THROTTLE_MAX_REQUEUE` (= 3) lần; lần sau cùng thì mọi alpha của batch nhận dòng `simulation_error` nói rõ đã bị từ chối mấy lần.
+
+Không có vòng retry bên trong `post_multi_simulation`: `429` trả về ngay cho dispatcher, y hệt đường single. Cơ chế học trần (wave) cũng **y hệt** — xem §4.1.
+
+### 7.4 Child chết: chấp nhận, không cứu
+
+Khi một child chết, platform **huỷ các child còn lại** của batch (`CANCELLED`, `alpha = 0`). Đường multi của dự án:
+
+- poll **từng** child, khớp với alpha của batch **theo thứ tự** (thứ tự payload trong list);
+- child có alpha → đo như bình thường;
+- child không có alpha → dòng riêng của nó, outcome `simulation_error`;
+- child chết **không** được POST lại. Một POST mới sẽ tạo ra alpha ngoài batch, ngoài khoá `(region, delay)` của batch, và platform sẽ chạy nó trong lúc các sibling của nó đã bị huỷ.
+
+### 7.5 Căn tổng A theo batch
+
+Tổng alpha của một run là `len(FIELD_COUNTS) * ALPHA_COUNT`. Mode `theme` post theo batch, nên tổng phải **chia hết** cho số alpha của một batch:
+
+| Vùng của run | Số phải chia hết cho |
+|---|---:|
+| Chỉ non-GLB | 10 |
+| Chỉ GLB | 4 |
+| Có cả GLB lẫn non-GLB | `LCM(10, 4)` = 20 |
+
+Tổng không chia hết thì **tự động nâng** lên bội số kế tiếp (`Functions/constants.py::align_alpha_total`), và `ALPHA_COUNT` chia lại cho `len(FIELD_COUNTS)` để vẫn là số nguyên. Bội số phải chia hết cho **cả** số batch size của mọi vùng trong run — nên `REGION = USA, EUR, GLB` dùng 20, không phải 10 hay 4.
+
+Run in ra dòng báo khi tổng bị nâng (`Total alpha: X → Y`), vì đó là một con số operator đã yêu cầu mà run dùng con số khác.
+
+### 7.6 Test
+
+`tests/test_multi_simulation.py` (20 test) ghim:
+
+1. Mọi alpha của một batch cùng region và cùng delay.
+2. Kích thước batch: 10 (non-GLB) và 4 (GLB).
+3. Trần batch đồng thời: 5 (non-GLB), 3 (GLB), và tổng không vượt slot của platform.
+4. 429 quay lại **cả batch**, tối đa `SUBMIT_THROTTLE_MAX_REQUEUE` lần, rồi mọi alpha nhận dòng.
+5. Child chết: các sibling vẫn được đo, child chết có dòng riêng, batch chỉ POST **một** lần.
+6. Buffer dở được seal khi run kết thúc — không mất alpha nào.
+7. Mode `regular` và `theme-regular` giữ nguyên đường single.
+8. Căn A theo batch: 10 / 4 / LCM 20.
+

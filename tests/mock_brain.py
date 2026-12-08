@@ -59,6 +59,23 @@ the single global modes above, so the plan also accepts:
         with an empty body. The client has to wait it out, and an alpha
         that stays unreadable is written down as `measurement_error`.
 
+The multi-simulation path has its own scenarios, because a batch fails
+as a unit and its failures are not the ones of a single simulation:
+
+    "multi_parent": "http_500" | "http_429_concurrent" | "empty_body" |
+                    "no_children" | "error_status" | "session_401_once"
+        What the PARENT of a multi-simulation answers when it is polled.
+        "session_401_once" answers 401 the first time the parent is
+        polled, so the client re-logs in and polls the same url again.
+    "multi_child_error": 2 | "alpha0003" | [0, 2]
+        The children of the batch that fail: an index into the list, an
+        alpha id, or a list of either.
+    "multi_child_gone": 1
+        The child at this position answers HTTP 404 when it is fetched.
+    "multi_stuck": True
+        The parent stays parked at `progress: 0.1` and never produces
+        children — the batch has to be given up on by the deadline.
+
 Every request is recorded, so a test can assert on it ("PATCH description
 was called exactly once", "no alpha was simulated twice").
 """
@@ -105,6 +122,17 @@ class MockBrain:
         self._sim_index = {}     # simulation id -> its position in _sim_order
         self._sim_posted_at = {} # simulation id -> when it was posted (monotonic)
         self._sim_done_at = {}   # simulation id -> when it finished (monotonic)
+        # The children of a multi-simulation: parent id -> the list of its
+        # child ids, and child id -> the alpha it produced. A multi-batch
+        # holds ONE slot of the platform — its children are run inside it,
+        # one after the other — so only the parent is counted by
+        # `alive_count`.
+        self._sim_children = {}  # parent simulation id -> [child id, ...]
+        self._child_alpha = {}   # child id -> alpha id (None when it failed)
+        self._child_status = {}  # child id -> its status
+        # The parents that already answered 401: the client re-logs in and
+        # polls the same url again, so the second poll has to succeed.
+        self._multi_401_done = set()
         self._alphas = {}        # alpha id -> the alpha JSON
         self._alpha_index = {}   # alpha id -> the number inside its expression
         self._alpha_error = {}   # alpha id -> the broken metric ("NaN" / "null")
@@ -257,6 +285,26 @@ class MockBrain:
         """
         match = _INDEX_IN_CODE.search(code or "")
         return int(match.group(1)) if match else None
+
+    @staticmethod
+    def _multi_child_fails(target, position, payload):
+        """Should this child of a multi-simulation fail?
+
+        `plan["multi_child_error"]` names the children that die: an index
+        into the list of the batch, an alpha id, or a list of either. An
+        index is the position of the payload in the POSTed list.
+        """
+        if target is None:
+            return False
+        targets = target if isinstance(target, (list, tuple, set)) else [target]
+        code = MockBrain._code_of(payload)
+        index = MockBrain._index_of_code(code)
+        for item in targets:
+            if index is not None and str(item) == str(index):
+                return True
+            if position is not None and str(item) == str(position):
+                return True
+        return False
 
     def _plan_for(self, alpha_id, index=None, kind=None):
         """The plan of ONE alpha: the global mode, then the per-alpha overrides.
@@ -573,7 +621,10 @@ def _make_handler(mock):
             parts = [p for p in path.split("/") if p]
 
             if len(parts) == 2 and parts[0] == "simulations":
-                self._get_simulation(parts[1])
+                if parts[1] in mock._child_alpha:
+                    self._get_child(parts[1])
+                else:
+                    self._get_simulation(parts[1])
             elif len(parts) == 2 and parts[0] == "alphas":
                 self._get_alpha(parts[1])
             else:
@@ -623,6 +674,9 @@ def _make_handler(mock):
             self._send(200, {"token": {"expiry": 9999999999}})
 
         def _post_simulation(self, payload=None):
+            if isinstance(payload, list):
+                self._post_multi_simulation(payload)
+                return
             mode = mock.plan.get("simulate", "ok")
             if mode == "http_500":
                 self._send(500, {"detail": "internal error"})
@@ -687,7 +741,90 @@ def _make_handler(mock):
             self._send(201, {"progress": "simulation started"},
                        headers={"Location": f"{mock.base_url}/simulations/{sim_id}"})
 
+        def _post_multi_simulation(self, payloads):
+            """POST a LIST of payloads: one parent, one child per payload.
+
+            The platform LOCKS the region and the delay of a batch, so the
+            fake refuses a list whose payloads do not share them — the same
+            refusal the real one gives (HTTP 400).
+
+            `plan["multi_child_error"]` names the children that fail: an
+            index into the list, an alpha id, or a list of either. The
+            platform CANCELS the other children of the batch when one of
+            them dies, and the fake does the same.
+            """
+            mode = mock.plan.get("simulate", "ok")
+            if mode == "http_500":
+                self._send(500, {"detail": "internal error"})
+                return
+            if mode == "http_400":
+                self._send(400, {"detail": "Neutralization CROWDING is not "
+                                        "available for instrument type EQUITY, "
+                                        "region AMR and universe TOP600."})
+                return
+            if mode == "http_429_concurrent":
+                self._send(429, {"detail": "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"})
+                return
+            if len(payloads) < 2:
+                # The platform refuses a multi-simulation of one alpha.
+                self._send(400, {"detail": "A multi-simulation needs at least 2 "
+                                           "simulations."})
+                return
+            regions = {((p.get("settings") or {}).get("region")) for p in payloads}
+            delays = {((p.get("settings") or {}).get("delay")) for p in payloads}
+            if len(regions) > 1 or len(delays) > 1:
+                # The batch LOCKS the region and the delay.
+                self._send(400, {"detail": "Region and delay must be identical "
+                                           "within a multi-simulation."})
+                return
+            limit = mock.plan.get("concurrency_limit")
+            with mock._lock:
+                alive = mock.alive_count()
+                if limit is not None and alive >= int(limit):
+                    mock.log_event("Throttled", alive=alive, limit=int(limit))
+                    throttled = True
+                else:
+                    throttled = False
+                    parent_id = mock.next_id("sim")
+                    children = []
+                    failing = mock.plan.get("multi_child_error")
+                    gone = mock.plan.get("multi_child_gone")
+                    for position, child_payload in enumerate(payloads):
+                        child_id = mock.next_id("child")
+                        children.append(child_id)
+                        if mock._multi_child_fails(failing, position, child_payload):
+                            mock._child_alpha[child_id] = None
+                            mock._child_status[child_id] = "ERROR"
+                            continue
+                        if mock._multi_child_fails(gone, position, child_payload):
+                            # The child was deleted on the platform: the GET
+                            # of it answers 404 and no alpha ever appears.
+                            mock._child_status[child_id] = "GONE"
+                            continue
+                        alpha_id = mock.new_alpha(child_payload)
+                        mock._child_alpha[child_id] = alpha_id
+                        mock._child_status[child_id] = "COMPLETE"
+                    # The platform cancels the OTHER children of the batch
+                    # when one of them dies.
+                    if any(mock._child_status[c] == "ERROR" for c in children):
+                        for child_id in children:
+                            if mock._child_status[child_id] != "ERROR":
+                                mock._child_status[child_id] = "CANCELLED"
+                    mock._sim_children[parent_id] = children
+                    mock._simulations[parent_id] = None
+                    mock._sim_posted_at[parent_id] = time.monotonic()
+            if throttled:
+                self._send(429, {"detail": "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"})
+                return
+            mock._post_simulation_index(parent_id)
+            self._send(201, {"progress": "simulation started"},
+                       headers={"Location": f"{mock.base_url}/simulations/{parent_id}"})
+
         def _get_simulation(self, sim_id):
+            children = mock._sim_children.get(sim_id)
+            if children is not None:
+                self._get_multi_simulation(sim_id, children)
+                return
             mode = mock.plan.get("simulate", "ok")
             retry_after = mock.plan.get("retry_after", 0)
             if mode == "no_alpha":
@@ -749,6 +886,81 @@ def _make_handler(mock):
                 mock._sim_done_at.setdefault(sim_id, time.monotonic())
             self._send(200, {"status": "COMPLETE", "alpha": alpha_id},
                        headers={"Retry-After": retry_after})
+
+        def _get_multi_simulation(self, parent_id, children):
+            """The parent of a multi-simulation: its body carries `children`.
+
+            The parent holds ONE slot of the platform, so the batch is done
+            when the parent is done — the children are run inside it.
+            """
+            mode = mock.plan.get("multi_parent", "ok")
+            if mode == "http_500":
+                # The platform is unwell: the parent answers 5xx and the
+                # client has to wait it out.
+                mock.log_event("ParentError", parent_id=parent_id, status=500)
+                self._send(500, {"detail": "internal error"})
+                return
+            if mode == "http_429_concurrent":
+                self._send(429, {"detail": "CONCURRENT_SIMULATION_LIMIT_EXCEEDED"})
+                return
+            if mode == "session_401_once":
+                with mock._lock:
+                    already = parent_id in mock._multi_401_done
+                    if not already:
+                        mock._multi_401_done.add(parent_id)
+                if not already:
+                    mock.log_event("SessionExpired", parent_id=parent_id)
+                    self._send(401, {"detail": "session expired"})
+                    return
+            if mode == "multi_stuck":
+                # The parent stays parked at `progress: 0.1` and never
+                # produces children: the batch has to be given up on by the
+                # deadline of the simulation.
+                with mock._lock:
+                    alive = parent_id in mock._simulations
+                if not alive:
+                    self._send(404, {"detail": "not found"})
+                    return
+                self._send(200, {"progress": 0.1},
+                           headers={"Retry-After": mock.plan.get("stuck_retry_after", 1)})
+                return
+            retry_after = mock.plan.get("retry_after", 0)
+            delay = mock._delay_for(parent_id)
+            posted_at = mock._sim_posted_at.get(parent_id)
+            if delay > 0 and posted_at is not None:
+                remaining = delay - (time.monotonic() - posted_at)
+                if remaining > 0:
+                    time.sleep(remaining)
+            with mock._lock:
+                mock._sim_done_at.setdefault(parent_id, time.monotonic())
+            if mode == "empty_body":
+                self._send(200, None, headers={"Retry-After": retry_after})
+                return
+            if mode == "no_children":
+                self._send(200, {"status": "COMPLETE", "children": []},
+                           headers={"Retry-After": retry_after})
+                return
+            if mode == "error_status":
+                self._send(200, {"status": "ERROR", "children": []},
+                           headers={"Retry-After": retry_after})
+                return
+            self._send(200, {"status": "COMPLETE", "children": list(children)},
+                       headers={"Retry-After": retry_after})
+
+        def _get_child(self, child_id):
+            """The child of a multi-simulation: the alpha it produced, or none."""
+            with mock._lock:
+                if child_id not in mock._child_alpha:
+                    self._send(404, {"detail": "not found"})
+                    return
+                alpha_id = mock._child_alpha[child_id]
+                status = mock._child_status.get(child_id, "COMPLETE")
+            if not alpha_id:
+                self._send(200, {"status": status, "alpha": 0},
+                           headers={"Retry-After": 0})
+                return
+            self._send(200, {"status": status, "alpha": alpha_id},
+                       headers={"Retry-After": 0})
 
         def _delete_simulation(self, sim_id):
             """Cancel a simulation.
