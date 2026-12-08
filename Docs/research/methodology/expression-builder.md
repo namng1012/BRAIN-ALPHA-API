@@ -254,7 +254,7 @@ Ba key mới (2026-11-28), cùng một ngày với luật Power Pool ở §4.0:
 
   Nguồn: mục 3.1 của BRAIN Consultant, "Power Pool Alpha", nói "Grouping fields được loại khỏi phép đếm field" rồi liệt kê 7 builtin; câu "Không mặc định custom Group field được miễn" là **do dự án tự suy ra**, và dự án đã chọn cách loại **mọi** grouping field.
 
-  Kiểm chứng bằng catalog cache (82 file `matrix.npz`/`vector.npz`): **không** field nào trong 7 builtin có mặt ở MATRIX/VECTOR; chúng chỉ tồn tại ở `group.npz` với type `GROUP`. Nên builtin grouping field **không bao giờ** là lá của expression, và số unique MATRIX+VECTOR luôn ≤ số lá.
+  Kiểm chứng bằng catalog cache (82 snapshot `matrix/`/`vector/`): **không** field nào trong 7 builtin có mặt ở MATRIX/VECTOR; chúng chỉ tồn tại ở `group/` với type `GROUP`. Nên builtin grouping field **không bao giờ** là lá của expression, và số unique MATRIX+VECTOR luôn ≤ số lá.
 
   **Phạm vi:** con số này là một **thuộc tính của expression**, nên nó được tính cho **mọi** mode và nằm trong profile của mọi alpha. Nhưng chỉ mode `theme` **dùng** nó: `dispatcher._pp_shape_violation` trả về `None` ngay với mode khác (`if self.mode != "theme"`), nên mode `regular` và `theme-regular` **không** có điều kiện hình dạng. Cột CSV cũng **không** mang con số này (`METRICS_CSV_COLUMNS` chỉ có `operator_count` và `operator_count_effective`), nên nó không đi vào file của run nào.
 

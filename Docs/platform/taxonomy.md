@@ -65,26 +65,26 @@ Ba tầng có ảnh hưởng lên group khác nhau: `THEME_FIELD` lọc theo cat
 ## 4. Cách sinh lại snapshot
 
 ```python
-import json
 from collections import defaultdict
 from pathlib import Path
+
+from Functions.catalog.snapshot_cache import CatalogCache
 
 root = Path("cache")
 cat2sub = defaultdict(set)
 sub2ds = defaultdict(set)
+cache = CatalogCache(root=root)
 
 for scope in sorted(p.name for p in root.iterdir() if p.is_dir()):
-    for field_type in ("matrix", "vector", "group"):
-        path = root / scope / f"{field_type}.npz"
+    for field_type in ("MATRIX", "VECTOR", "GROUP"):
+        path = root / scope / field_type.lower() / "meta.json"
         if not path.exists():
             continue
-        npz = __import__("numpy").load(path, allow_pickle=False)
-        meta = json.loads(npz["meta"].item())
+        region, delay, universe = scope.split("_")
+        snapshot = cache.open({"region": region, "delay": int(delay),
+                               "universe": universe}, field_type)
         for col, sink in (("categoryid", cat2sub), ("subcategoryid", sub2ds)):
-            values = set()
-            for chunk in range(int(meta["n_chunks"])):
-                values |= set(npz[f"c::{col}::{chunk}"].tolist())
-            for value in values:
+            for value in set(snapshot.column(col)):
                 sink[value].add(value)
 ```
 

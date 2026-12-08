@@ -15,7 +15,7 @@ Phạm vi: **chỉ về data**. Chưa đụng tới cách dựng alpha expressio
 [2] MERGE        ghép dataset-only columns vào /data-fields bằng datasetid
 [3] FILTER       coverage > MIN_COVERAGE và dateCoverage > MIN_COVERAGE
                  → bỏ trước khi tách theo type
-[4] SNAPSHOT     1 .npz / (scope, field type), chunked
+[4] SNAPSHOT     1 thư mục / (scope, field type): TXT + mmap + offset index
 [5] SAMPLE       rng = default_rng(seed); choice(n_rows, replace=False)
 [6] OUTPUT       fieldid + frame_id đủ để replay
 ```
@@ -138,7 +138,7 @@ Hai scope có cùng `catalog_frame_id` nghĩa là cùng tập field; archive MAT
 
 Trước đây hàm trả `list[str]` (chỉ `fieldid`) và bỏ phần metadata vốn đã nằm trên đĩa. Metadata đó là đầu vào cho tầng heuristic sau này.
 
-**Chi phí đo được** (`USA_1_TOP3000`, archive MATRIX, 36 854 dòng):
+**Chi phí đo được** (`USA_1_TOP3000`, archive MATRIX, 36 854 dòng) — đo trên định dạng `.npz` cũ, giữ lại để so sánh với bảng ở §4:
 
 | Cách đọc | Thời gian | Memory |
 | --- | --- | --- |
@@ -183,7 +183,26 @@ Hệ quả: pool nhỏ đi, nên `MIN_POOL_SIZE` có thể loại thêm field ty
 
 Sau khi cache một lần, mọi lần sample chỉ đọc local → gần như tức thì.
 
-Cache format là **chunked** `.npz`, không phải parquet: `pyproject.toml` không có `pyarrow`, và npz cho phép đọc từng block + từng cột. Đổi lại phải giải nén toàn bộ member khi sample.
+Cache format là **TXT + mmap + offset index**, không phải parquet: `pyproject.toml` không có `pyarrow`. Mỗi cột string là một file UTF-8 (một record mỗi dòng) kèm một index `uint64` của byte offset; mỗi cột numeric là một mảng thô của dtype riêng. Draw lấy dòng theo vị trí nên đi qua index, không phải quét file.
+
+Ba điều kiện của định dạng này:
+
+- **Thứ tự là bất biến.** Vị trí dòng trong mọi cột phải chỉ cùng một field, vì draw chọn field theo vị trí.
+- **Giá trị có xuống dòng được escape** (`\n`, `\r`, `\\`). 366 mô tả field trên đĩa mang CRLF, nên record luôn là một dòng.
+- **Publish atomic.** Dữ liệu của generation mới được rename vào trước, manifest tên generation được thay sau: reader thấy snapshot cũ hoặc snapshot mới, không bao giờ thấy nửa nào.
+
+**Chi phí đo được** (`USA_1_TOP1000`, MATRIX, 34 119 dòng, 19 cột):
+
+| Cách đọc | `.npz` (cũ) | TXT + mmap |
+| --- | ---: | ---: |
+| `take` 25 dòng, 10 cột | 18.0 ms | 0.09 ms |
+| Quét 14 cột string | 89.2 ms | 14.1 ms |
+| Disk (toàn cache, 123 snapshot) | 28.2 MB | 592 MB |
+| RAM decode `<U` của `field_description` | 148.8 MB | 0 (mmap + page cache) |
+
+Đổi lại là **disk lớn hơn ~21×** (TXT thô, không nén) và **draw nhanh hơn ~200×**, RAM gần bằng 0 vì file nằm trên đĩa và OS page cache giữ nó.
+
+**TTL không đổi theo định dạng.** Snapshot cũ hơn `CATALOG_MAX_AGE_SECONDS` (15 ngày) vẫn được tải lại y như cũ: tuổi đọc từ `fetched_at` trong `meta.json`, `stale_scopes()` quyết định refetch, và `LOGIN_ALLOW=False` vẫn pin snapshot cũ. Khi tải lại, snapshot mới là **generation mới** (`g0001 → g0002`) trong cùng định dạng, không phải ghi đè.
 
 ---
 

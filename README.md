@@ -71,7 +71,7 @@ main.py                 # entry point: knob của một run + RunDisplay + RunLo
 Functions/
 ├── constants.py        # toàn bộ hằng số: đường dẫn, ngưỡng, schema
 ├── auth/               # BrainLogin (login + persona), SessionGuard (401 → re-login)
-├── catalog/            # cache .npz theo scope × field type, CatalogBuilder, OperatorTable
+├── catalog/            # cache TXT + mmap theo scope × field type, CatalogBuilder, OperatorTable
 ├── generation/         # ExpressionBuilder, operator_builders, AlphaWorker, llm/
 ├── submit/             # dispatcher (3 slot), brain_api, result_store, registry
 ├── display.py          # những gì hiện ra terminal
@@ -82,7 +82,7 @@ Functions/
 tests/                  # test offline + mock_brain (fake platform)
 config/scopes.yaml      # snapshot của OPTIONS /simulations (41 scope, tự refresh khi run online)
 config/taxonomy.yaml    # snapshot taxonomy catalog: 16 category, 40 subcategory, 297 dataset
-cache/                  # catalog .npz + operators.csv (gitignored)
+cache/                  # catalog TXT + mmap + operators.csv (gitignored)
 results/                # CSV kết quả + trace, chia theo ngày (gitignored)
 │   └── 2026-11-15/       # folder của một ngày (UTC+7): 5 CSV outcome, alphas/,
 │                          # measured_trace.log, measured_alphas.jsonl, session_*.csv

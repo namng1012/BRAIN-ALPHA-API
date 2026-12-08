@@ -38,7 +38,7 @@ flowchart TD
 
     subgraph P3["3-4 · Bảng operator + catalog trên đĩa"]
         A4["operators.csv<br/>từ API"]
-        A5["cache/&lt;scope&gt;/matrix.npz<br/>tải field theo scope"]
+        A5["cache/&lt;scope&gt;/&lt;field_type&gt;/<br/>tải field theo scope"]
     end
 
     subgraph P4["5-6 · Pool scope + builder"]
@@ -133,7 +133,7 @@ Nguồn thay thế, tất cả nằm ngoài dự án:
 |---|---|---|---|
 | `GET /data-fields` | metadata + `alphaCount`/`userCount` của mọi field | 75 926 field/scope | Toàn platform |
 | `GET /users/self/alphas?status=ACTIVE` | ACTIVE set của **chính account này** | 133 alpha | Riêng tài khoản |
-| `cache/<scope>/matrix.npz` | catalog đã tải | 41 scope, 394 919 field MATRIX | Toàn platform, offline |
+| `cache/<scope>/<field_type>/` | catalog đã tải | 41 scope, 394 919 field MATRIX | Toàn platform, offline |
 
 `Reference-System-md/05_BRAINSTORM_MINING_IMPROVEMENTS.md` §5.3 nói thẳng: ledger phải đọc **giữa các run**, không học trong run, vì "45 quan sát không đủ tách được hiệu ứng thật khỏi nhiễu".
 

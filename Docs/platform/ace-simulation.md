@@ -477,7 +477,7 @@ results/
 |---|---|
 | `Functions/constants.py` | toàn bộ hằng số module-level của dự án (ngoài `main.py`) |
 | `Functions/auth/` | `login.py` (`BrainLogin`), `session_guard.py` (`SessionGuard`) |
-| `Functions/catalog/` | `snapshot_cache.py` (`.npz` theo scope × field type), `data.py` (`CatalogAPI`/`BrainData`/`CatalogBuilder`), `operator_table.py` (`OperatorTable`) |
+| `Functions/catalog/` | `snapshot_cache.py` (snapshot TXT + mmap theo scope × field type), `data.py` (`CatalogAPI`/`BrainData`/`CatalogBuilder`), `operator_table.py` (`OperatorTable`) |
 | `Functions/generation/` | `expression_builder.py`, `operator_builders.py`, `alpha_worker.py`, `llm/` (`builder.py`, `description.py`, `readable.py`, `lexer.py`, `prompts.py`) |
 | `Functions/submit/` | `dispatcher.py`, `brain_api.py`, `result_store.py`, `simulation_registry.py` |
 | `Functions/pipeline.py` | `RunPipeline`, `StopHandler` — thứ tự các bước của một run |

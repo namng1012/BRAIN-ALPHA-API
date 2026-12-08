@@ -48,7 +48,7 @@ INSTRUMENT_TYPE = "EQUITY"
 # Filesystem
 # ---------------------------------------------------------------------------
 
-# The local catalog cache: one .npz per (scope, field type).
+# The local catalog cache: one snapshot per (scope, field type).
 CACHE_DIR = REPO_ROOT / "cache"
 
 # The operator table, next to the scope snapshots in the cache folder.
@@ -751,31 +751,24 @@ RESEND_INTERVAL_SECONDS = 30
 # Catalog
 # ---------------------------------------------------------------------------
 
-# Rows per stored block. Small on purpose: the draw reads a handful of rows
-# out of tens of thousands, and a block is decompressed whole, so a big block
-# pays for rows nobody asked for. Measured on a real archive (34 119 rows, 19
-# columns): one row of ten columns costs 23.3 ms with blocks of 8192 and
-# 1.4 ms with blocks of 512.
-CHUNK_ROWS = 512
-
 # Field types cached separately. MATRIX and VECTOR feed different expression
 # semantics; GROUP is not an alpha input at all, so the three are never mixed.
 FIELD_TYPES = ("MATRIX", "VECTOR", "GROUP")
 
 # The BRAIN catalog is a moving target: fields are added, deprecated and have
-# their coverage revised continuously. A cached .npz is a fixed snapshot, so once
-# it is older than this it is re-fetched rather than sampled. Same shape as
+# their coverage revised continuously. A cached snapshot is a fixed picture, so
+# once it is older than this it is re-fetched rather than sampled. Same shape as
 # RELOGIN_THRESHOLD_SECONDS — a deadline measured from when the resource was
 # obtained, checked before it is used rather than after it turns out to be
 # wrong. 15 days is the platform's catalog update cadence.
 CATALOG_MAX_AGE_SECONDS = 15 * 24 * 3600
 
-# How many catalog archives one process holds open at a time. A draw reads the
-# same archive many times over, and every read of a whole column decompresses
-# it again — so the archive stays open and the decoded column is read once.
-# The bound is a memory decision: the archive of a scope is 3.8 GB once every
+# How many catalog snapshots one process holds open at a time. A draw reads the
+# same snapshot many times over, and every read of a whole column decodes it
+# again — so the snapshot stays open and the decoded column is read once.
+# The bound is a memory decision: the snapshot of a scope is 3.8 GB once every
 # column is decoded, but only the four columns a draw needs are decoded, which
-# is 165 MB for all 41 scopes. Measured on the real archives: 41 scopes x 3
+# is 165 MB for all 41 scopes. Measured on the real snapshots: 41 scopes x 3
 # field types, the four draw columns, 165.2 MB per worker.
 CATALOG_MAX_OPEN_ARCHIVES = 12
 

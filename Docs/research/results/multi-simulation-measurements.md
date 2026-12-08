@@ -211,7 +211,7 @@ Kết hợp với §3.2 (fill 8 slot bằng USA/d0 ⇒ mọi region khác trả 
 
 ### 9.2 Multi chạy được ở mọi region — và cho ra alpha như single
 
-Payload dựng từ **field id thật của cache từng region** (`cache/<REGION>_<delay>_<universe>/matrix.npz`), 10 expression khác nhau trên 10 field khác nhau, mỗi expression nối thêm một dòng comment `\n// probe <n>` (platform từ chối simulate trùng expression).
+Payload dựng từ **field id thật của cache từng region** (`cache/<REGION>_<delay>_<universe>/matrix/`), 10 expression khác nhau trên 10 field khác nhau, mỗi expression nối thêm một dòng comment `\n// probe <n>` (platform từ chối simulate trùng expression).
 
 Đo **tuần tự** (một scope tại một thời điểm), `single` = 1 alpha, `multi10` = 1 batch 10 alpha:
 

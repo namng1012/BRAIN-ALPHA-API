@@ -32,7 +32,7 @@ Hai lý do, độc lập nhau:
 
 ## 2. Số đo nền (đo ngày 2026-11-29, cache trên đĩa)
 
-Đọc `cache/USA_1_TOP3000/matrix.npz` (scope USA, delay 1, TOP3000, archive MATRIX sau bộ lọc coverage) cho §2.1–2.2; đo trên **toàn bộ 123 archive** (41 scope × 3 field type) cho §2.3.
+Đọc `cache/USA_1_TOP3000/matrix/` (scope USA, delay 1, TOP3000, snapshot MATRIX sau bộ lọc coverage) cho §2.1–2.2; đo trên **toàn bộ 123 snapshot** (41 scope × 3 field type) cho §2.3.
 
 ### 2.1 Cấu trúc ba tầng của catalog
 
@@ -167,7 +167,7 @@ Bảng theo thời gian, cho GLB (mặc định):
 
 ### 2.5 Phân phối thật của category trong một scope
 
-Đo trên `cache/USA_1_TOP3000/matrix.npz` (34 119 field):
+Đo trên `cache/USA_1_TOP3000/matrix/` (34 119 field):
 
 | category | dataset | field | % field |
 |---|---:|---:|---:|
@@ -1223,7 +1223,7 @@ Phân loại ba nguồn dữ liệu:
 
 | Nguồn | Được dùng để | Lý do |
 |---|---|---|
-| **Cache catalog** (`cache/*.npz`) | cấu trúc phân cấp, tập field của mỗi scope, `dataset_valueScore` | là **sự thật về platform**, không phải về policy draw |
+| **Cache catalog** (`cache/<scope>/<field_type>/`) | cấu trúc phân cấp, tập field của mỗi scope, `dataset_valueScore` | là **sự thật về platform**, không phải về policy draw |
 | **Ledger của hệ thống mới** | mọi thống kê, mọi ngưỡng, mọi hằng số | là dữ liệu do cơ chế này sinh ra, có arm đều |
 | **Alpha của account** (`/users/self/alphas`) | **chỉ** để mô tả *sự thật về platform* (ngưỡng trong `is.checks[]`) | là sản phẩm của policy cũ; dùng nó để suy ra *quy luật dữ liệu* là vòng tròn |
 
@@ -1799,7 +1799,7 @@ Qi, Wang, Zhu — arXiv:2305.10718 (2023) · Trovo, Paladino, Restelli, Gatti �
 `Ewan-Sutherland/WorldQuant---International-quant-competition-2026` · `ChenNachuan/WorldQuant` (Log+MinMax+Softmax T=0.12) · `lavender1203/worldquant-alpha-aiac` · `zhutoutoutousan/worldquant-miner`.
 
 **Số đo trong tài liệu:**
-§2 đo ngày 2026-11-29 từ cache trên đĩa: §2.1–2.2 trên `cache/USA_1_TOP3000/matrix.npz` (34 119 dòng), §2.3 trên **toàn bộ 123 archive** (41 scope × 3 field type), §2.5–2.6 bằng mô phỏng draw thật (region → delay → universe → category → field) trên 100 run. §4.1–4.3 lấy từ `Diary/methodology.md` entry 2026-11-19T19:20:37Z (đo trên 493 alpha, 2026-11-19). §2.3.5 và §8.3 là ước lượng theo công thức, không phải số đo.
+§2 đo ngày 2026-11-29 từ cache trên đĩa: §2.1–2.2 trên `cache/USA_1_TOP3000/matrix/` (34 119 dòng), §2.3 trên **toàn bộ 123 snapshot** (41 scope × 3 field type), §2.5–2.6 bằng mô phỏng draw thật (region → delay → universe → category → field) trên 100 run. §4.1–4.3 lấy từ `Diary/methodology.md` entry 2026-11-19T19:20:37Z (đo trên 493 alpha, 2026-11-19). §2.3.5 và §8.3 là ước lượng theo công thức, không phải số đo.
 
 **Mô phỏng §8B (ngày 2026-11-29)** — thế giới giả theo cấu trúc catalog thật: 211 dataset MATRIX, 16 category, 684 cặp `(dataset, region)` tồn tại thật, pool 5 region (USA, GLB, EUR, KOR, IND), 90 alpha/run × 2–3 field, 300 run, 6–8 seed. Sự thật ẩn \(\mu_d \sim \mathcal{N}(\mu_c, 0.9^2)\), nhiễu quan sát \(\epsilon \sim \mathcal{N}(0, 1)\). **Đây là mô phỏng, không phải thực nghiệm** — giới hạn ở §8B.11.
 

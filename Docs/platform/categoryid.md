@@ -2,7 +2,7 @@
 
 Có **16 `categoryid`** trong catalog. `categoryid` và `categoryname` ánh xạ 1:1.
 
-Nguồn: snapshot cache `USA_1_TOP3000` (`cache/USA_1_TOP3000/*.npz`), fetch ngày **2026-10-22**, đã lọc `coverage` và `dateCoverage` > `MIN_COVERAGE`. `frame_id`: MATRIX `33440e2d`, VECTOR `1f7b5e84`, GROUP `f55798bc`.
+Nguồn: snapshot cache `USA_1_TOP3000` (`cache/USA_1_TOP3000/<field_type>/`), fetch ngày **2026-10-22**, đã lọc `coverage` và `dateCoverage` > `MIN_COVERAGE`. `frame_id`: MATRIX `33440e2d`, VECTOR `1f7b5e84`, GROUP `f55798bc`.
 
 ---
 
@@ -63,6 +63,6 @@ for field_type in FIELD_TYPES:
     print(field_type, frame.groupby("categoryid").size())
 ```
 
-`cache.open()` trả về **cùng một handle** cho mỗi (scope, field type), và `snapshot.close()` không đóng file: cache giữ archive mở để lần đọc sau không phải giải nén lại (`CATALOG_MAX_OPEN_ARCHIVES` archive tối đa, LRU). Đóng hẳn thì dùng `cache.close_all()`.
+`cache.open()` trả về **cùng một handle** cho mỗi (scope, field type), và `snapshot.close()` không đóng file: cache giữ snapshot mở để lần đọc sau không phải giải mã lại (`CATALOG_MAX_OPEN_ARCHIVES` snapshot tối đa, LRU). Đóng hẳn thì dùng `cache.close_all()`.
 
 Số liệu đổi khi snapshot được fetch lại (tối đa 15 ngày, xem `CATALOG_MAX_AGE_SECONDS` trong `Functions/constants.py`).
