@@ -13,7 +13,7 @@ The three rules this file covers came from the operator:
 
 Everything here is offline: no login into the Brain API, no mail
 server, no platform. The fake platform is the loopback one of
-`Functions.testing.mock_brain`.
+`tests/mock_brain.py`.
 """
 
 import threading
@@ -23,7 +23,7 @@ import pytest
 
 import main
 from Functions import constants as const
-from Functions.notify.state import RunState
+from Functions.notify.run_state import RunState
 from Functions.submit.dispatcher import SubmitDispatcher
 
 

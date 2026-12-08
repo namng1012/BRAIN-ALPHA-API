@@ -14,7 +14,8 @@ import time
 
 import main
 from Functions import constants as const
-from Functions.notify.state import LoginCounter, RunState
+from Functions.notify.login_budget import LoginCounter
+from Functions.notify.run_state import RunState
 
 
 class FlakyLogin:

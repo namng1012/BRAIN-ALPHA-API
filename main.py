@@ -39,7 +39,7 @@ import subprocess
 from Functions import constants as const
 from Functions.generation.alpha_worker import AlphaWorker
 from Functions.catalog.data import BrainData, CatalogBuilder
-from Functions.display.display import ProgressBar, display_lines
+from Functions.display import ProgressBar, display_lines
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.auth.login import BrainLogin
 from Functions.catalog.operator_table import OperatorTable
@@ -50,22 +50,22 @@ from Functions.auth.session_guard import SessionGuard
 # The notify feature lives in its own package. The names are imported here
 # because they are the API of `main`: the tests reach them through it.
 from Functions.notify.bundle import build_notify as _build_notify
-from Functions.notify.login import BudgetedSessionGuard, LoginTracker
-from Functions.notify.mailer import Mailer
-from Functions.notify.session_report import SessionReport
-from Functions.notify.state import (
+from Functions.notify.login_budget import (
+    BudgetedSessionGuard,
     LoginCounter,
-    RunState,
-    clear_mail_thread,
-    read_mail_thread,
+    LoginTracker,
 )
+from Functions.notify.mail_thread import clear_mail_thread, read_mail_thread
+from Functions.notify.mailer import Mailer
+from Functions.notify.run_state import RunState
+from Functions.notify.session_report import SessionReport
 from Functions.notify.summary import RunSummary
 from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
 
 # The trigger lives in its own package: what asks for a run, the child
 # process that runs it, the server that waits, and the knobs a trigger
 # may set.
-from Functions.pipeline.pipeline import RunPipeline, StopHandler
+from Functions.pipeline import RunPipeline, StopHandler
 from Functions.trigger.knobs import (
     NARROWING_KNOBS as _NARROWING_KNOBS,
     RUN_OVERRIDES_ENV,

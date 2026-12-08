@@ -27,7 +27,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from Functions import constants as const
+from . import lexer
 
 
 class ParseError(ValueError):
@@ -101,7 +101,7 @@ def tokenize(source: str) -> list[Token]:
     belongs to no token class raises ParseError rather than being skipped.
     """
     result: list[Token] = []
-    for m in const.TOKEN_RE.finditer(source):
+    for m in lexer.TOKEN_RE.finditer(source):
         typ = m.lastgroup or "BAD"
         value = m.group()
         if typ == "WS":
@@ -184,7 +184,7 @@ class FastExprParser:
         what stops `a + b * c` from grouping as `(a + b) * c`.
         """
         t = self.take()
-        if t.text in const.PREFIX_OPS and t.typ != "STRING":
+        if t.text in lexer.PREFIX_OPS and t.typ != "STRING":
             rhs = self.expr(70)
             lhs = Node("unary", t.start, rhs.end, t.text, [rhs])
         elif t.text == "(":
@@ -236,7 +236,7 @@ class FastExprParser:
                 no = self.expr(5)
                 lhs = Node("ternary", lhs.start, no.end, children=[lhs, yes, no])
                 continue
-            bp = const.INFIX_BP.get(t.text)
+            bp = lexer.INFIX_BP.get(t.text)
             if bp is None or bp[0] < min_bp:
                 break
             op = self.take()
@@ -433,7 +433,7 @@ def deterministic_choices(root: Node, candidates: list[dict], source: str,
     # an assignment never refers to a name that is defined below it.
 
     nodes_in_order = [n for n in postorder(root) if n.node_id in set(chosen_ids)]
-    reserved = original_identifiers(source) | const.RESERVED | (extra_forbidden or set())
+    reserved = original_identifiers(source) | lexer.RESERVED | (extra_forbidden or set())
     names: list[AliasChoice] = []
     used: dict[str, int] = {}
     op_stem = {
@@ -476,12 +476,12 @@ def merge_model_names(required: list[AliasChoice], model_aliases: list[AliasChoi
     kept in that case, and the substitution is reported in the notes.
     """
     by_id = {a.node_id: a.name for a in model_aliases}
-    occupied = original_identifiers(source) | const.RESERVED | set(all_operator_names)
+    occupied = original_identifiers(source) | lexer.RESERVED | set(all_operator_names)
     output: list[AliasChoice] = []
     notes: list[str] = []
     for chosen in required:
         proposal = by_id.get(chosen.node_id, chosen.name)
-        if not const.ALIAS_RE.fullmatch(proposal) or proposal in occupied:
+        if not lexer.ALIAS_RE.fullmatch(proposal) or proposal in occupied:
             notes.append(f"Replaced unsafe LLM alias {proposal!r} at {chosen.node_id}")
             proposal = chosen.name
         if proposal in occupied:

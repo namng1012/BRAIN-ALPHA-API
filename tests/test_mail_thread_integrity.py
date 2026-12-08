@@ -22,8 +22,7 @@ import pytest
 
 import main
 from Functions import constants as const
-from Functions.notify import state as notify_state
-from Functions.notify.state import (
+from Functions.notify.mail_thread import (
     clear_mail_thread,
     read_handled_mails,
     read_mail_thread,
@@ -84,7 +83,7 @@ def sent():
 @pytest.fixture
 def state_dir(monkeypatch, tmp_path):
     monkeypatch.setattr(const, "STATE_DIR", tmp_path)
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
     return tmp_path
 
 

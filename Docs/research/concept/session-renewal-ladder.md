@@ -18,7 +18,7 @@ death is at ` t + lifetime `).
 | 3 | if at `t + 380 s` there is still no verify, send **another** re-login with the **same** token | **This is not implemented, and the operator asked for it not to be.** There is no reminder mail at all: a persona link lives 240 s, so a mail at `t + 380` would arrive 140 s after the link died. The next moment (T-5 min) asks the platform for a **fresh** link instead. |
 | 4 | at `t + 240 s` send a re-login with a **new** token | The second moment is `SESSION_RENEW_SECOND_SECONDS = 300` (T-5 min), not "when link #1 dies". It is a **new** login (a new persona inquiry), not a new session token. |
 | 5 | if at `t + 140 s` there is still no verify, send **one more mail** with the same token, one last time | **Not implemented** — there are no reminder mails. The operator's own 2026-12-07 decision was two mails per renewal, both asking for a **new** link. |
-| 6 | if `t < RELOGIN_THRESHOLD_SECONDS`, **accept that the session will die** when its time is up | After the second moment is spent, `SessionWatchdog._tick` returns and lets the token die. The stock `SessionGuard` then reacts to the 401. |
+| 6 | if `t < RELOGIN_THRESHOLD_SECONDS`, **accept that the session will die** when its time is up | After the second moment is spent, `SessionWatchdog._tick` returns and lets the token die. The stock `SessionGuard` then reacts to the 401. **Since 2026-12-08 the 401 branch does NOT open a new inquiry** when the operator was already asked and did not answer (`LoginTracker.persona_missed`) — see §8. |
 
 ## 2. The two things that are NOT the same as the idea
 
@@ -101,7 +101,8 @@ is left to die and the **401** branch of `BudgetedSessionGuard` takes over: it r
 | Event | Logins spent | Mails sent |
 |---|---|---|
 | One full cycle, both links verified | 2 | 2 |
-| One full cycle, neither link verified | 2 (then the 401 branch spends 1 more) | 3 |
+| One full cycle, neither link verified | 2 | 2 |
+| The 401 after an unanswered persona | **0** (the run stops) | **0** |
 | A reminder | **removed** | **0** |
 | Cycle length | `14399 - 1800` ~= 12599 s ~= 3.5 h => **6.8 renewals/day** | |
 
@@ -119,3 +120,32 @@ is left to die and the **401** branch of `BudgetedSessionGuard` takes over: it r
 - **The T-30 min moment costs one login that the operator may never use.** The link of that moment is
   dead long before the T-5 min moment, so a run whose operator never clicks the T-30 min link has
   spent one login for nothing. The operator chose this trade-off knowingly (2026-12-07).
+
+## 8. The 401 branch does not open a second inquiry (2026-12-08)
+
+Measured on the operator's mailbox (2026-12-07, a real online run): one session that died produced
+**4 mails and 4 logins in 13 minutes** — the T-30 min moment (03:19:26), the T-5 min moment (03:44:22),
+then two more from the 401 branch (03:48:58 and 03:53:03).
+
+The two extra inquiries were not a bug in one place but two:
+
+1. `BudgetedSessionGuard.refresh` reset `relogin_used` in its `finally` block, so the second 401
+   started a **fresh** login round instead of taking the failure of the first one.
+2. Nothing recorded that the operator had already been asked about this session, so the 401 branch
+   had no reason to stay quiet.
+
+The fix is two gates in front of the inquiry of `BudgetedSessionGuard.refresh`:
+
+| Gate | Condition | Effect |
+|---|---|---|
+| The guard is dead | `guard.dead` | no login of the day is spent for a run that is over |
+| The persona was asked and not answered | `LoginTracker.persona_missed` | the run stops; **no** second inquiry |
+
+`LoginTracker.persona_missed` is set when a persona link was opened and nobody confirmed it inside
+`PERSONA_TIMEOUT_SECONDS`, and cleared when a verification succeeds. Only a login that really opened
+an inquiry counts (`BrainLogin.persona_asked`) — a login the platform refused for another reason
+never asked the operator anything, so the 401 branch may still ask.
+
+The cost after the change: **one session = 2 logins and 2 mails** (T-30 min + T-5 min), and if the
+operator answers neither, the token dies, the run stops, and no rescue mail is sent.
+

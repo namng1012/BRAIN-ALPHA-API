@@ -85,13 +85,21 @@ class FakeMailer:
 class FakeBaseLogin:
     """The login the tracker wraps: it counts the calls and can fail."""
 
-    def __init__(self, session="SESSION", fail=False):
+    def __init__(self, session="SESSION", fail=False, persona=True):
         self.session = session
         self.fail = fail
         self.base_url = "https://api.example.test"
         self.start_session_calls = 0
         self.credentials_calls = 0
         self.saved = []
+        # The stock login says whether it opened a persona inquiry. The fake
+        # says so too: a login that asked the operator and got no answer is
+        # not the same as a login the platform refused.
+        #
+        # `persona=False` is a login that failed WITHOUT opening an inquiry
+        # — the platform refused the credentials for another reason.
+        self.persona_asked = False
+        self._persona = persona
         # The stock login always has this path; the fake needs one too,
         # because the tracker reads and deletes the file.
         self.persona_url_path = Path(tempfile.gettempdir()) / (
@@ -101,6 +109,9 @@ class FakeBaseLogin:
     def start_session(self, email, password):
         self.start_session_calls += 1
         if self.fail:
+            # A failed login of this fake means the persona link was opened
+            # and nobody confirmed it.
+            self.persona_asked = self._persona
             return None
         return self.session
 
@@ -515,6 +526,88 @@ def test_a_session_that_is_refused_after_every_renewal_ends_the_run():
 
     assert guard.dead is True
     assert state.reason == "session_dead"
+
+
+# -- one persona inquiry per session ----------------------------------------
+
+def test_a_persona_that_was_not_confirmed_blocks_the_second_inquiry(tmp_path):
+    """A 401 after an unanswered persona asks the platform NOTHING again.
+
+    The operator was already asked to confirm a link for this session and
+    did not. A second inquiry is a second mail and a second login of the
+    day for the same question (measured on the mailbox, 2026-12-07: four
+    mails and four logins in thirteen minutes).
+    """
+    base = FakeBaseLogin(fail=True)
+    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    state = main.RunState()
+    tracker = main.LoginTracker(base, counter, state)
+    guard = main.BudgetedSessionGuard(tracker, FakeSession([401]))
+
+    # The proactive renewal asked for a link nobody confirmed.
+    tracker.force_login(fatal=False)
+    assert tracker.persona_missed is True
+
+    # The session dies: the 401 branch must not open a second inquiry.
+    tracker.force_login = lambda fatal=True: None
+    ok = guard.refresh(guard.refresh_count)
+
+    assert ok is False
+    assert guard.dead is True
+    assert base.start_session_calls == 1
+
+
+def test_a_persona_that_was_confirmed_leaves_the_next_inquiry_alone(tmp_path):
+    """A verified persona leaves the run free to ask again later."""
+    base = FakeBaseLogin()
+    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = main.LoginTracker(base, counter, main.RunState())
+
+    tracker.force_login()
+
+    assert tracker.persona_missed is False
+
+
+def test_a_login_the_platform_refused_is_not_a_missed_persona(tmp_path):
+    """A refusal that never asked the operator is not a missed persona.
+
+    The credentials can be refused without an inquiry ever being opened.
+    The operator was never asked anything, so the 401 branch may ask.
+    """
+    base = FakeBaseLogin(fail=True, persona=False)
+    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = main.LoginTracker(base, counter, main.RunState())
+
+    tracker.force_login(fatal=False)
+
+    assert tracker.persona_missed is False
+
+
+def test_a_dead_guard_never_asks_the_platform_again(tmp_path):
+    """A run that already stopped spends no login of the day any more."""
+    base = FakeBaseLogin()
+    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    state = main.RunState()
+    tracker = main.LoginTracker(base, counter, state)
+    guard = main.BudgetedSessionGuard(tracker, FakeSession([401]))
+    state.attach(guard=guard)
+
+    state.halt("persona_timeout")
+
+    ok = guard.refresh(guard.refresh_count)
+
+    assert ok is False
+    assert base.start_session_calls == 0
+
+
+def test_the_two_moments_of_the_watchdog_are_the_only_ones(tmp_path):
+    """The operator asked for a mail at T-30 min and one at T-5 min.
+
+    The two moments are absolute: they say how much life the token has
+    left, not which step of a ladder the renewal is on.
+    """
+    assert const.SESSION_RENEW_FIRST_SECONDS == 1800
+    assert const.SESSION_RENEW_SECOND_SECONDS == 300
 
 
 # -- the mailer ------------------------------------------------------------

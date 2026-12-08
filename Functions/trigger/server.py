@@ -13,7 +13,7 @@ platform on every call.
 import os
 import threading
 
-from Functions.notify.state import clear_mail_thread
+from Functions.notify.mail_thread import clear_mail_thread
 from Functions.trigger.process import RunTrigger
 
 # The token that authorises a run. It is read from the ENVIRONMENT, never

@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 import main
-from Functions.notify import status_report
+from Functions.notify import progress_report
 
 
 # -- the fake mailbox -------------------------------------------------------
@@ -220,7 +220,7 @@ def test_the_numbers_are_counted_from_the_trace(tmp_path):
     trace = tmp_path / "measured_trace.log"
     trace.write_text(TRACE, encoding="utf-8")
 
-    metrics = status_report.run_metrics(trace_path=trace)
+    metrics = progress_report.run_metrics(trace_path=trace)
 
     assert metrics["posted"] == 2
     assert metrics["finished"] == 1
@@ -236,7 +236,7 @@ def test_the_lines_of_the_run_are_the_only_ones_counted(tmp_path):
         + TRACE,
         encoding="utf-8")
 
-    metrics = status_report.run_metrics(
+    metrics = progress_report.run_metrics(
         started_at="2026-11-17T09:00:00+07:00", trace_path=trace)
 
     assert metrics["posted"] == 2
@@ -246,7 +246,7 @@ def test_the_answer_says_how_far_the_simulation_got(tmp_path):
     trace = tmp_path / "measured_trace.log"
     trace.write_text(TRACE, encoding="utf-8")
 
-    lines = status_report.status_lines({
+    lines = progress_report.status_lines({
         "state": "running",
         "started_at": "2026-11-17T09:00:00+07:00",
         "log_path": None,
@@ -260,7 +260,7 @@ def test_the_answer_says_how_far_the_simulation_got(tmp_path):
 
 
 def test_the_answer_of_an_idle_server_says_so():
-    lines = status_report.status_lines({"state": "idle"})
+    lines = progress_report.status_lines({"state": "idle"})
 
     assert "Không có run nào đang chạy" in "\n".join(lines)
 
@@ -275,7 +275,7 @@ def test_the_generation_bar_is_read_from_the_log(tmp_path):
         "Generating:  50%|#####     | 45/90 [01:20<01:20]\r",
         encoding="utf-8")
 
-    assert status_report.generation_progress(log) == (45, 90)
+    assert progress_report.generation_progress(log) == (45, 90)
 
 
 def test_only_the_last_run_of_the_log_is_read(tmp_path):
@@ -289,7 +289,7 @@ def test_only_the_last_run_of_the_log_is_read(tmp_path):
         "Generating:  50%|#####     | 45/90 [01:20<01:20]\r",
         encoding="utf-8")
 
-    assert status_report.generation_progress(log) == (45, 90)
+    assert progress_report.generation_progress(log) == (45, 90)
 
 
 def test_the_progress_line_of_a_file_is_read_from_the_log(tmp_path):
@@ -308,4 +308,4 @@ def test_the_progress_line_of_a_file_is_read_from_the_log(tmp_path):
         "[45] N=2 ops=3 identical=True  add(a, b)\n",
         encoding="utf-8")
 
-    assert status_report.generation_progress(log) == (45, 90)
+    assert progress_report.generation_progress(log) == (45, 90)

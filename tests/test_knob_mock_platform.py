@@ -1,6 +1,6 @@
 """The knobs, end to end, against the fake platform.
 
-The fake platform is `MockBrain` (Functions/testing/mock_brain.py): it
+The fake platform is `MockBrain` (tests/mock_brain.py): it
 serves the protocol of BRAIN over HTTP on the loopback interface. The
 client code is the real one — the same login, the same guard, the same
 dispatcher — only the other side of the socket is fake. Nothing is spent:
@@ -19,7 +19,7 @@ from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.submit.result_store import ResultStore
-from Functions.testing.mock_brain import MockBrain
+from mock_brain import MockBrain
 from Functions import constants as const
 
 

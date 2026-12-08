@@ -4283,3 +4283,33 @@ A third detail that cost a debugging round: the CI check must **skip the commits
 **Sentiment:** 7 - sửa được cách chọn mục tiêu refactor (hub sai ⇒ 2.000+ LOC đổi sai chỗ), và có 2 ví dụ cụ thể về công cụ báo sai để không lặp lại.
 
 **Tags:** architecture-audit, coupling, false-positive, dependency-graph, path-refactor, ast-verify
+
+## 2026-12-07T18:45:00Z | code-technique | score: 7
+
+**Where:** `Functions/notify/run_state.py`, `Functions/notify/mail_thread.py`, `Functions/notify/login_budget.py` (tách từ `Functions/notify/state.py`)
+
+**Pattern:** Tách một module nhiều trách nhiệm bằng **cắt nguyên văn theo ranh giới hàm**, rồi chứng minh bằng AST diff rằng thân hàm không đổi một byte.
+
+**Why:** Đổi tên hàng loạt là loại refactor dễ làm **hỏng âm thầm**: nếu chép lại thân hàm bằng tay thì một dấu phẩy lạc có thể đổi hành vi mà test không bắt được. Ở đây `notify/state.py` mang ba trách nhiệm (`RunState`, thread của hội thoại + list mail đã xử lý, `LoginCounter`), nên tách nó ra ba module là việc hợp lý — nhưng chỉ an toàn khi nội dung **di chuyển**, không được **viết lại**.
+
+Kỹ thuật đã dùng: cắt file bằng marker (`class X:` / `# comment`), ghép lại bằng script, rồi verify bằng `ast.get_source_segment` đối chiếu từng symbol giữa bản cũ (từ `git show HEAD:file`) và bản mới. Kết quả: 14 symbol của `state.py`, 2 class của `login.py` và 7 hằng của `constants.py` **giống hệt** — nên "không đổi behavior" là điều đã kiểm chứng, không phải điều hy vọng.
+
+Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring** (`r"""`) — `\Seen` trong docstring thường là `SyntaxWarning` trên Python 3.12+.
+
+**Reusable in:** bất kỳ lần tách module nào trong `Functions/` (đặc biệt `constants.py` còn 1.024 LOC với 24 nhóm hằng).
+
+**Sentiment:** 7 - kỹ thuật tách đã được dùng ở 6 batch và cho phép khẳng định zero-behavior-change bằng bằng chứng, không bằng cảm tính.
+
+## 2026-12-08T02:04:00Z | code-technique | score: 7
+
+**Where:** `Functions/notify/login_budget.py` (`LoginTracker.persona_missed`, `BudgetedSessionGuard.refresh`), `Functions/auth/login.py` (`BrainLogin.persona_asked`)
+
+**Pattern:** Cờ "operator đã được hỏi mà không trả lời" phải nằm ở **lớp tracker**, không ở lớp guard — và nó phải phân biệt "inquiry đã mở" với "platform từ chối".
+
+**Why:** Lớp guard chỉ thấy 401; nó không biết operator đã được hỏi chưa. Lớp tracker là nơi duy nhất biết một login đã mở inquiry và nó đã hết hạn chưa. Thêm cờ ở guard ⇒ phải truyền thêm tham số qua mọi call site. Nhưng "login thất bại" KHÔNG đồng nghĩa "operator không bấm": một lần bị platform từ chối vì sai credential cũng trả `None`, và nó chưa từng hỏi operator gì. Nên cần **hai** cờ: `BrainLogin.persona_asked` (inquiry có mở không — sự thật của platform) và `LoginTracker.persona_missed` (operator đã được hỏi mà không trả lời — sự thật của run).
+
+**Reusable in:** mọi lần một hệ thống hỏi người dùng một câu hỏi cần trả lời và có giới hạn ngân sách lần hỏi: cần một cờ ở lớp **đã hỏi** và một cờ ở lớp **hỏi rồi mà không nhận câu trả lời** — gộp hai thứ lại là mất phân biệt giữa "người dùng phớt lờ" và "hệ thống hỏi hụt".
+
+**Sentiment:** 7 - reviewer sẽ hỏi "sao không dùng chung một cờ?" và câu trả lời nằm ở việc hai sự thật đó thuộc hai lớp khác nhau.
+
+**Tags:** session-renewal, persona-link, session-guard, notification

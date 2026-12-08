@@ -18,9 +18,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from Functions import constants as const
-
-from . import readable
+from . import lexer, prompts, readable
 
 
 class ReadableAlphaBuilder:
@@ -95,7 +93,7 @@ class ReadableAlphaBuilder:
         payload = readable.model_payload(source, profile, operators, root, available, field_meta)
         payload["requested_node_ids"] = [alias.node_id for alias in required]
         payload["forbidden_alias_names"] = sorted(
-            readable.original_identifiers(source) | const.RESERVED | operator_names
+            readable.original_identifiers(source) | lexer.RESERVED | operator_names
         )
         payload["requirement"] = "Suggest only names for requested_node_ids. Do not write code."
 
@@ -104,7 +102,7 @@ class ReadableAlphaBuilder:
         if llm is not None and required:
             try:
                 plan = llm.with_structured_output(cls.Plan).invoke([
-                    ("system", const.READABLE_PROMPT),
+                    ("system", prompts.READABLE_PROMPT),
                     ("human", "Return JSON. Input:\n" + json.dumps(payload, default=str, separators=(",", ":"))),
                 ])
             except Exception as error:

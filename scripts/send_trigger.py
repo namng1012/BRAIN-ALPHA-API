@@ -49,7 +49,7 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from Functions.notify.state import read_mail_thread
+from Functions.notify.mail_thread import read_mail_thread
 
 # Subject mà watcher chờ. Phải trùng `TRIGGER_SUBJECT` trong `main.py`.
 TRIGGER_SUBJECT = "BRAIN RUN"

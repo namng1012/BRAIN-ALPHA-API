@@ -1,6 +1,8 @@
 """The login of the run: the budget, the persona timeout, the session guard."""
 
 import threading
+from datetime import datetime, timezone
+from pathlib import Path
 
 from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
@@ -27,6 +29,17 @@ class LoginTracker:
         self.run_state = run_state
         self.max_persona_attempts = max_persona_attempts
         self.persona_failed = False
+        # True when a persona link was asked for and the operator did NOT
+        # confirm it in time. The operator has already been asked about
+        # THIS session, so a 401 after that must NOT open a second
+        # inquiry: the run stops with the session it has.
+        #
+        # Measured on the mailbox (2026-12-07): a session that died produced
+        # four mails and four logins in thirteen minutes — the two proactive
+        # moments, then two more from the 401 branch, because the guard
+        # reset its "a refresh is running" flag and the next 401 opened a
+        # fresh inquiry.
+        self.persona_missed = False
         self.session = None
         # True when the session of the run was ALREADY alive and was
         # reused: the run needs no persona, and the operator is told how
@@ -125,6 +138,11 @@ class LoginTracker:
         renewal it does not: the session of the run is still alive, the
         renewal is tried again after the cooldown.
 
+        A persona that was asked for and NOT confirmed is remembered in
+        `persona_missed`. The operator has already been asked about this
+        session, so the 401 branch must not open a second inquiry for it
+        (see `BudgetedSessionGuard.refresh`).
+
         Only ONE login runs at a time. The platform answers one inquiry at
         a time, and the watchdog of the session may ask for a renewal in
         the middle of the refresh of a 401 — two inquiries, two persona
@@ -179,10 +197,21 @@ class LoginTracker:
                     # stopped at the line "re-login succeeded (refresh #1)"
                     # and then said the persona had failed).
                     self.persona_failed = False
+                    self.persona_missed = False
                     return session
             # The persona was not verified in time. There is no second try:
             # the platform allows 25 logins a day and a wrong link would only
             # waste another one.
+            #
+            # The miss is remembered even when it is NOT fatal: the operator
+            # was asked to confirm a link and did not, so a 401 later on
+            # must not ask again (see `persona_missed`).
+            #
+            # Only a login that really opened an inquiry counts as a miss.
+            # A login the platform refused for another reason (wrong
+            # credentials, rate limit) never asked the operator anything.
+            if getattr(self.base, "persona_asked", False):
+                self.persona_missed = True
             if fatal:
                 self.persona_failed = True
                 self._halt("persona_timeout")
@@ -292,11 +321,33 @@ class BudgetedSessionGuard(SessionGuard):
         one is used instead of logging in again. A caller that wants a
         new session passes the count it saw, so that the comparison
         below is against the count of the round it is waiting for.
+
+        Two gates stand in front of the inquiry of the platform:
+
+        - The guard is dead: the run was halted, or a refresh already
+          failed. No new session is asked for, and no login of the day is
+          spent for a run that produces nothing any more.
+        - A persona was already asked for and NOT confirmed: the operator
+          has already been asked about THIS session, so the 401 does not
+          open a second inquiry. The run stops with the session it has
+          (measured on the mailbox, 2026-12-07: four mails and four
+          logins in thirteen minutes, because every 401 asked for a fresh
+          link).
         """
         with self._lock:
+            if self.dead:
+                # The run is over. A new session would cost a login of the
+                # day and a persona click for a run that produces nothing
+                # any more.
+                return False
             if self.refresh_count > observed_count:
                 # The session was replaced after the request went out.
                 return True
+            if getattr(self.login, "persona_missed", False):
+                # The operator was asked to confirm a persona for this
+                # session and did not. No second inquiry: the run stops.
+                self._fail_refresh()
+                return False
             already_refreshing = self.relogin_used
             generation = self._refresh_gen
             if not already_refreshing:
@@ -397,3 +448,53 @@ class BudgetedSessionGuard(SessionGuard):
             self.session = session
             self.refresh_count += 1
             self.just_refreshed = True
+
+
+class LoginCounter:
+    """How many logins of the day are left.
+
+    The platform allows 25 logins a day and 5 per minute, and it counts
+    the day in UTC ("try again tomorrow (UTC timezone)"), so the counter
+    counts the UTC day too. Every real POST /authentication is one login,
+    which is what the run spends when it renews a session.
+
+    The log is a file, not a number in memory: the budget belongs to the
+    day, not to the run, and two runs of the same day share it.
+    """
+
+    def __init__(self, path=None, limit=15):
+        self.path = Path(path) if path is not None else const.STATE_DIR / "login_log.txt"
+        self.limit = limit
+        self._lock = threading.Lock()
+
+    def record(self):
+        """Count one login of today."""
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(const.TZ).isoformat(timespec="seconds")
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(f"{stamp}\n")
+
+    def used(self):
+        """How many logins of the current UTC day were spent."""
+        today = datetime.now(timezone.utc).date()
+        if not self.path.exists():
+            return 0
+        count = 0
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                stamp = datetime.fromisoformat(line)
+            except ValueError:
+                # A line the counter cannot read is a line it cannot count;
+                # it is skipped rather than allowed to break the count.
+                continue
+            if stamp.astimezone(timezone.utc).date() == today:
+                count += 1
+        return count
+
+    def remaining(self):
+        """How many logins of the day are still available."""
+        return max(0, self.limit - self.used())

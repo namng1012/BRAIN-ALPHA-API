@@ -17,9 +17,8 @@ import threading
 from datetime import datetime, timedelta
 
 from Functions import constants as const
-from Functions.notify import status_report
-from Functions.notify.mailer import Mailer
-from Functions.notify.state import (
+from Functions.notify import progress_report
+from Functions.notify.mail_thread import (
     clear_mail_thread,
     mark_mail_handled,
     read_handled_mails,
@@ -30,6 +29,7 @@ from Functions.notify.state import (
     unmark_mail_handled,
     write_mail_thread,
 )
+from Functions.notify.mailer import Mailer
 from Functions.trigger.knobs import TriggerKnobs, carries_knob
 
 # The subject that starts a run. It is exact on purpose: a mail that
@@ -783,7 +783,7 @@ class MailTrigger:
                 # this moment. The answer is a reply in the thread of the
                 # question, so the operator reads it where he asked.
                 status = getattr(self.trigger, "status", lambda: {})()
-                self._answer(message, status_report.status_lines(
+                self._answer(message, progress_report.status_lines(
                     status, status.get("log_path")))
                 return False
             knobs, error = TriggerKnobs.parse(self._body_of(message))

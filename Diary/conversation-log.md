@@ -8346,3 +8346,70 @@ Cập nhật liên quan: `RULES-INDEX.md` (thêm vào bảng precedence, bảng 
 **Sentiment:** 7 - phát hiện được cấu trúc thật bằng số đo độc lập (không tin báo cáo của MCP: `dependency_graph` báo 3 cycle giả, `impact_analysis` báo 0 importer cho `constants`), và chủ động **từ chối 7 đề xuất** vì lợi ích không đủ bù rủi ro.
 
 **Tags:** architecture-audit, structural-refactor, coupling, cohesion, false-positive, dependency-graph
+
+## 2026-12-07T18:45:00Z | chat-summary | score: 7
+
+**Request:** "Nhóm A duyệt ngay / Nhóm B duyệt luôn — NHƯNG TIỀN ĐỀ LÀ KHÔNG ĐƯỢC LÀM THAY ĐỔI BEHAVIOR CỦA DỰ ÁN / COMMIT TOÀN BỘ CHO AN TOÀN TRƯỚC KHI CODE"
+
+**Outcome:** Đã commit checkpoint trước (`d5156a9` khôi phục `alwaysApply` cho rule 08/09, `27db206` phần còn lại), rồi thực hiện **cả Nhóm A và Nhóm B**, không đổi behavior: **Batch 1** đổi tên 4 leaf (`evolve/cache.py`→`weight_cache.py`, `notify/status_report.py`→`progress_report.py`, `notify/login.py`→`login_budget.py`, `catalog/cache.py`→`snapshot_cache.py`); **Batch 2** tách `constants.py` (1.152→1.024 LOC) ra `generation/llm/lexer.py` + `generation/llm/prompts.py`; **Batch 3** flatten `display/display.py`→`display.py`, `pipeline/pipeline.py`→`pipeline.py` (xoá 2 `__init__.py`); **Batch 4** chuyển `Functions/testing/mock_brain.py`→`tests/mock_brain.py` (xoá cả package); **Batch 5** tạo `tools/README.md`, xoá `Docs/scripts/`, cập nhật path trong 5 file `Docs/` + `README.md`; **Batch 6** tách `notify/state.py` thành `run_state.py` (`RunState`), `mail_thread.py` (thread + handled mails + `MAIL_THREAD_ENV`) và gộp `LoginCounter` vào `login_budget.py`. Kiểm chứng: `797 passed, 1 skipped` ở **mỗi** batch (baseline 797/1), 25 module import sạch, `ruff` không có lỗi mới (chỉ `I001` đã sort), 0 broken link trong `Docs/`, và **AST diff** chứng minh 14 symbol của `state.py` + 2 class của `login.py` + 7 hằng của `constants.py` **giống hệt từng byte** sau khi tách.
+
+**Files touched:**
+`Functions/evolve/weight_cache.py` (từ `cache.py`)
+`Functions/evolve/scoring.py`
+`Functions/notify/progress_report.py` (từ `status_report.py`)
+`Functions/notify/login_budget.py` (từ `login.py` + `LoginCounter`)
+`Functions/notify/run_state.py` (từ `notify/state.py`)
+`Functions/notify/mail_thread.py` (từ `notify/state.py`)
+`Functions/notify/__init__.py`
+`Functions/notify/bundle.py`
+`Functions/notify/summary.py`
+`Functions/catalog/snapshot_cache.py` (từ `cache.py`)
+`Functions/catalog/data.py`
+`Functions/constants.py`
+`Functions/generation/llm/lexer.py` (mới)
+`Functions/generation/llm/prompts.py` (mới)
+`Functions/generation/llm/readable.py`
+`Functions/generation/llm/builder.py`
+`Functions/generation/llm/description.py`
+`Functions/display.py` (từ `display/display.py`)
+`Functions/pipeline.py` (từ `pipeline/pipeline.py`)
+`Functions/submit/dispatcher.py`
+`Functions/trigger/process.py`
+`Functions/trigger/mail_trigger.py`
+`Functions/trigger/server.py`
+`main.py`
+`scripts/send_trigger.py`
+`tests/mock_brain.py` (từ `Functions/testing/mock_brain.py`)
+`tests/conftest.py` + 14 file test khác
+`tools/README.md` (mới) + 9 script bench
+`Docs/platform/ace-simulation.md`, `Docs/platform/Brain-Instruction-Code.md`, `Docs/research/concept/evolve-field-attribution.md`, `Docs/research/concept/next-direction.md`, `Docs/system/Login.md`, `Docs/system/notify.md`
+`README.md`
+
+**Open questions:** `Docs/research/concept/evolve-field-attribution.md` và `next-direction.md` vẫn trỏ tới `Functions/evolve/weights.py` và `Functions/catalog/occupancy.py` — đó là file **chưa tồn tại** (đã xoá / dự kiến tạo), không phải đường dẫn hỏng do đổi tên. Working tree **dirty**, chưa commit (Rule 15 §2).
+
+**Sentiment:** 7 - thực hiện đủ 6 batch mà không đổi behavior, và chứng minh điều đó bằng AST diff từng byte chứ không bằng "test vẫn xanh".
+
+**Tags:** structural-refactor, dependency-graph, cohesion, architecture-audit
+
+## 2026-12-08T02:05:00Z | chat-summary | score: 7
+
+**Request:** "mail verify đầu tiên thực hiện đúng như tôi nói NHƯNG 3 MAIL SAU MỖI 5 PHÚT GỬI 1 LẦN TRƯỚC KHI SESSION CHẾT. BÂY GIỜ TÔI YÊU CẦU NHỮNG LẦN SAU CHỈ 1 MAIL DUY NHẤT GỬI VỀ TRƯỚC KHI SESSION CHẾT (5 PHÚT TRƯỚC KHI CHẾT)" — và sau đó làm rõ: giữ mốc T-30 phút, nếu verify xong thì không gửi thêm; nếu chưa verify thì T-5 phút gửi thêm 1 mail; nếu vẫn không verify thì process dead theo session (không có vòng cứu vãn thứ ba).
+
+**Outcome:** Truy nguyên 4 mail của run online 2026-12-07 (03:19:26, 03:44:22, 03:48:58, 03:53:03) từ `.brain/login_log.txt` + `triggered_run.log` → hai nguyên nhân độc lập: `BudgetedSessionGuard.refresh` reset `relogin_used` trong `finally` (401 thứ hai mở vòng login mới) và không có ghi nhận "operator đã được hỏi". Sửa bằng hai cổng chặn trước inquiry: `guard.dead` và `LoginTracker.persona_missed` (mới), cộng `BrainLogin.persona_asked` để phân biệt "link không ai bấm" với "platform từ chối". Hai mốc T-30/T-5 giữ nguyên.
+
+**Files touched:**
+`Functions/notify/login_budget.py`
+`Functions/auth/login.py`
+`tests/test_notify_offline.py`
+`Docs/system/notify.md`
+`Docs/system/Login.md`
+`Docs/research/concept/session-renewal-ladder.md`
+`Diary/methodology.md`
+`Diary/code-technique.md`
+`Diary/conversation-log.md`
+
+**Open questions:** Working tree **dirty**, chưa commit (Rule 15 §2). Chưa có số đo thực tế sau thay đổi — cần một run online dài hơn 3,5 h để xác nhận "2 mail/session" trên hộp thư thật.
+
+**Sentiment:** 7 - sửa đúng nguyên nhân gốc (không phải chỉ giảm số mail), và bằng chứng là log của run thật chứ không phải suy đoán.
+
+**Tags:** session-renewal, persona-link, login-budget, notification

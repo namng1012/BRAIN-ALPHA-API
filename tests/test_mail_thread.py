@@ -30,9 +30,8 @@ import pytest
 
 import main
 from Functions import constants as const
-from Functions.notify import state as notify_state
 from Functions.notify.mailer import Mailer
-from Functions.notify.state import (
+from Functions.notify.mail_thread import (
     clear_mail_thread,
     read_handled_mails,
     read_mail_thread,
@@ -351,7 +350,7 @@ def test_the_kind_of_the_mail_is_said_in_the_body(mailer):
 def test_the_trigger_mail_becomes_the_thread_of_the_run(monkeypatch, tmp_path):
     """The server writes down the thread; the run reads it back."""
     thread_file = tmp_path / "mail_thread.json"
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], bodies=["REGION=USA"],
                                message_ids=["<trigger@test>"])
@@ -370,7 +369,7 @@ def test_the_trigger_mail_carries_the_name_of_the_run(monkeypatch, tmp_path):
     same one.
     """
     thread_file = tmp_path / "mail_thread.json"
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], bodies=["REGION=USA"],
                                message_ids=["<trigger@test>"])
@@ -385,7 +384,7 @@ def test_the_trigger_mail_carries_the_name_of_the_run(monkeypatch, tmp_path):
 def test_the_thread_is_written_before_the_run_starts(monkeypatch, tmp_path):
     """The run must find the thread there when it builds its mailer."""
     thread_file = tmp_path / "mail_thread.json"
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     seen = {}
 
@@ -404,7 +403,7 @@ def test_the_thread_is_written_before_the_run_starts(monkeypatch, tmp_path):
 def test_a_mail_without_a_message_id_leaves_no_thread(monkeypatch, tmp_path):
     """A mail without a `Message-ID` cannot be answered as a reply."""
     thread_file = tmp_path / "mail_thread.json"
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], message_ids=[""])
     watcher.poll_once()
@@ -419,7 +418,7 @@ def test_the_thread_travels_to_the_run_in_the_environment(tmp_path, monkeypatch)
     gone by the time the run reads it, and then the mails of the run
     land in the mailbox as loose mails.
     """
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
     thread_file = tmp_path / "mail_thread.json"
     thread_file.write_text(json.dumps({
         "in_reply_to": "<trigger@test>", "references": "", "subject": "BRAIN RUN",
@@ -447,7 +446,7 @@ def test_the_thread_travels_to_the_run_in_the_environment(tmp_path, monkeypatch)
 
 def test_the_run_reads_the_thread_from_the_environment(monkeypatch, tmp_path):
     """The file of the state folder is gone: the env still carries it."""
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
     monkeypatch.setenv(main.MAIL_THREAD_ENV, json.dumps({
         "in_reply_to": "<trigger@test>", "references": "<older@test>",
         "subject": "BRAIN RUN",
@@ -497,7 +496,7 @@ def test_the_thread_of_the_previous_run_is_forgotten_by_a_run_from_http(
     thread_file.write_text(json.dumps({
         "in_reply_to": "<old@test>", "references": "", "subject": "BRAIN RUN",
     }))
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     clear_mail_thread()
 
@@ -738,7 +737,7 @@ def test_the_mail_that_arrives_at_the_server_is_a_reply(monkeypatch, tmp_path):
             "references": "<older@test>",
             "subject": "BRAIN RUN",
         }))
-        monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+        monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
         from Functions.notify.bundle import build_notify
 

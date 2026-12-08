@@ -27,7 +27,7 @@ import pytest
 
 import main
 from Functions import constants as const
-from Functions.notify.state import read_handled_mails, read_mail_thread
+from Functions.notify.mail_thread import read_handled_mails, read_mail_thread
 
 
 # -- the stand-ins ---------------------------------------------------------

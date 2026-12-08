@@ -22,7 +22,7 @@ import requests
 import yaml
 
 from Functions import constants as const
-from Functions.catalog.cache import (
+from Functions.catalog.snapshot_cache import (
     CatalogCache,
     ScopeCache,
     frame_id,

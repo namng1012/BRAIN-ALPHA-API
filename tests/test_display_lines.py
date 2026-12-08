@@ -6,7 +6,7 @@ that was just generated, so it is printed together with it.
 The helper is a pure function over a profile dict, so the wording can be
 asserted without running a whole generation.
 """
-from Functions.display.display import display_lines
+from Functions.display import display_lines
 
 
 def profile(**extra):

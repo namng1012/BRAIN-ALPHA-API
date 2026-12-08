@@ -28,6 +28,8 @@ import re
 
 from Functions import constants as const
 
+from . import prompts
+
 
 # The order the labels appear in, so the output always reads in the same way.
 # A label is recognised anywhere in the text, not only at the start of a line:
@@ -166,7 +168,7 @@ def _render_from_model(llm, payload, profile, operators):
     if llm is not None:
         try:
             answer = llm.invoke([
-                ("system", const.DESCRIPTION_PROMPT),
+                ("system", prompts.DESCRIPTION_PROMPT),
                 ("human", "Return the three labelled lines. Input:\n"
                     + json.dumps(payload, default=str, separators=(",", ":"))),
             ]).content

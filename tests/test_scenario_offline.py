@@ -9,7 +9,7 @@ a mail server and without a browser:
 - a `BRAIN STOP` mail stops the run that is going;
 - the run that was stopped still mails the CSVs it produced.
 
-The fake platform is `MockBrain` (Functions/testing/mock_brain.py): it
+The fake platform is `MockBrain` (tests/mock_brain.py): it
 answers the protocol of BRAIN over HTTP on the loopback interface, so the
 client code is the real one — the same `BrainLogin`, the same
 `SessionGuard`, the same `SubmitDispatcher`. Only the other side of the
@@ -29,10 +29,9 @@ from pathlib import Path
 import pytest
 
 import main
-from Functions.notify import state as notify_state
 from Functions import constants as const
-from Functions.notify.state import read_handled_mails
-from Functions.testing.mock_brain import MockBrain
+from Functions.notify.mail_thread import read_handled_mails
+from mock_brain import MockBrain
 
 
 # -- the stand-ins ---------------------------------------------------------
@@ -492,7 +491,7 @@ def test_a_run_against_the_fake_platform_produces_alphas(
 def test_the_run_mail_is_written_down_as_the_thread_of_the_run(monkeypatch, tmp_path):
     """The mail that starts the run decides where the answers go."""
     thread_file = tmp_path / "mail_thread.json"
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     trigger = FakeTrigger()
     watcher = main.MailTrigger(trigger=trigger)
@@ -509,7 +508,7 @@ def test_the_run_mail_is_written_down_as_the_thread_of_the_run(monkeypatch, tmp_
 def test_a_mail_without_a_message_id_cannot_be_answered(monkeypatch, tmp_path):
     """A mail without a `Message-ID` is not a reply anybody can thread."""
     thread_file = tmp_path / "mail_thread.json"
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     trigger = FakeTrigger()
     watcher = main.MailTrigger(trigger=trigger)
@@ -528,7 +527,7 @@ def test_the_mails_of_the_run_reply_to_the_trigger_mail(monkeypatch, tmp_path):
     a run that renews its session ten times leaves ten stray mails behind.
     """
     thread_file = tmp_path / "mail_thread.json"
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     sent = []
 
@@ -572,7 +571,7 @@ def test_the_thread_of_the_previous_run_is_forgotten_by_a_run_from_http(monkeypa
     thread_file.write_text(json.dumps({
         "in_reply_to": "<old@test>", "references": "", "subject": "BRAIN RUN",
     }))
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     main.clear_mail_thread()
 
@@ -628,7 +627,7 @@ def test_the_mail_that_reaches_the_server_is_a_reply_to_the_trigger(monkeypatch,
                   "subject": "BRAIN RUN"}
         thread_file = tmp_path / "mail_thread.json"
         thread_file.write_text(json.dumps(thread))
-        monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+        monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
         from Functions.notify.bundle import build_notify
 

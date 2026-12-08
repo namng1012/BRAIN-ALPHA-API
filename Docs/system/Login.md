@@ -15,17 +15,18 @@ Brain-Alpha-API/
 │   │   ├── login.py           # class BrainLogin — toàn bộ logic đăng nhập
 │   │   └── session_guard.py   # class SessionGuard — 401 → re-login 1 lần
 │   ├── notify/                # feature notify (xem notify.md)
-│   │   ├── login.py           # class LoginTracker — bọc BrainLogin, đếm login
-│   │   ├── state.py           # class LoginCounter + RunState
+│   │   ├── login_budget.py    # class LoginTracker + LoginCounter
+│   │   ├── run_state.py       # class RunState
+│   │   ├── mail_thread.py     # thread của hội thoại + list mail đã xử lý
 │   │   └── ...
 │   ├── catalog/               # cache và catalog của BRAIN
 │   ├── generation/            # bộ sinh expression, worker, LLM
 │   ├── submit/                # dispatcher, brain_api, result_store, registry
 │   ├── trigger/               # mail trigger, server, process, knobs
-│   ├── pipeline/              # thứ tự các bước của một run
-│   ├── display/               # output ra terminal
-│   ├── testing/               # mock_brain cho test
+│   ├── pipeline.py            # thứ tự các bước của một run
+│   ├── display.py             # output ra terminal
 │   └── utils/                 # sampler có seed tái lập được
+├── tests/                     # test offline, mock_brain (fake platform)
 └── .brain/                    # runtime state
     ├── session.json           # cache cookie (JWT)
     ├── persona_url.txt        # link xác minh persona (tạm, xoá khi login OK)
@@ -165,7 +166,7 @@ Ngưỡng này **chỉ** được đọc ở `get_session()`, tức là **một 
 | Lớp | Cơ chế | Khi nào |
 |---|---|---|
 | Phản ứng | `SessionGuard` (stock) | 401 trả về → re-login **1 lần** rồi bỏ |
-| Phản ứng | `BudgetedSessionGuard` (notify) | 401 → re-login **1 lần** (`MAX_REFRESH_PER_REQUEST = 1`); thất bại thì dừng run |
+| Phản ứng | `BudgetedSessionGuard` (notify) | 401 → re-login **1 lần** (`MAX_REFRESH_PER_REQUEST = 1`); thất bại thì dừng run. Nếu operator đã được hỏi persona mà không trả lời (`LoginTracker.persona_missed`) thì **không** mở inquiry mới — xem `notify.md` §5.2b |
 | Chủ động | `SessionWatchdog` (notify) | đọc `GET /authentication` (read-only, **không** tốn login) mỗi 30 s; gia hạn ở **hai mốc**: T-30 phút và T-5 phút |
 
 Watchdog renew **trước** khi session chết, không phải sau. Lý do: stock guard chỉ thấy 401 ⇒ phản ứng *sau* khi session đã chết, tức là giữa chừng một run có thể gặp session chết. Watchdog đọc thời gian còn lại nên đi trước. Xem `notify.md` §5.
@@ -248,6 +249,7 @@ print(login.check_login(s), 'seconds left')
 | Run dừng với `persona_timeout` | Tín hiệu của `MAX_PERSONA_ATTEMPTS = 1`: không có lần thử thứ hai, vì platform chỉ cho 25 login/ngày |
 | Run dừng với `login_cap` | Đã dùng hết `LOGIN_DAILY_LIMIT = 15` login của ngày (UTC) |
 | Run dừng với `session_dead` | Session chết và **không** gia hạn được (watchdog đã hết **hai mốc**: T-30 phút và T-5 phút) |
+| Run dừng với `persona_timeout` sau khi session đã chết | Operator đã được hỏi persona (T-30 phút hoặc T-5 phút) mà không xác minh ⇒ nhánh 401 **không** mở inquiry cứu vãn nữa (`notify.md` §5.2b) |
 
 ## 9. Ghi chú lịch sử
 

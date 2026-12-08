@@ -126,7 +126,7 @@ def test_the_reply_starts_the_run_in_the_thread_of_the_operator(monkeypatch,
     the run (the persona link, the summary) answer the reply, not the
     refused trigger.
     """
-    from Functions.notify.state import read_mail_thread
+    from Functions.notify.mail_thread import read_mail_thread
 
     monkeypatch.setattr(main.const, "STATE_DIR", tmp_path)
     trigger = FakeTrigger()

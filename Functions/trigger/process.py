@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from Functions import constants as const
-from Functions.notify.state import MAIL_THREAD_ENV, read_mail_thread
+from Functions.notify.mail_thread import MAIL_THREAD_ENV, read_mail_thread
 from Functions.trigger.knobs import RUN_OVERRIDES_ENV
 
 # The thread of the conversation travels to the run in the ENVIRONMENT.

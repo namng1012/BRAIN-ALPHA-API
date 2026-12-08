@@ -27,7 +27,6 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from Functions import constants as const  # noqa: E402
-from Functions.evolve.cache import WeightCache  # noqa: E402
 from Functions.evolve.ledger import (  # noqa: E402
     append_ledger_row,
     ensure_ledger_dir,
@@ -40,6 +39,7 @@ from Functions.evolve.scoring import (  # noqa: E402
     threshold_of,
     turnover_shape,
 )
+from Functions.evolve.weight_cache import WeightCache  # noqa: E402
 from Functions.generation.expression_builder import ExpressionBuilder  # noqa: E402
 
 
@@ -242,7 +242,7 @@ def test_the_cache_sees_one_vote_per_level_and_not_one_per_field():
     """An alpha that reads three datasets of the same category gives that
     category ONE vote: the three reads are one measurement of the
     category, read three times."""
-    from Functions.evolve.cache import WeightCache
+    from Functions.evolve.weight_cache import WeightCache
 
     row = make_row("a", 1.0)
     row["fields"].append({
@@ -314,7 +314,7 @@ def test_the_cache_writes_the_file_it_reads(tmp_path):
     """The cache is rewritten in full, so the file on disk is the state of
     the mechanism right now — and a run that reads it finds what the
     previous run wrote."""
-    from Functions.evolve.cache import WeightCache
+    from Functions.evolve.weight_cache import WeightCache
 
     path = tmp_path / "weights.csv"
     cache = WeightCache(path)
@@ -333,7 +333,7 @@ def test_the_cache_is_built_from_the_ledger():
     Only the UNIFORM arm is written, and the reward is the RAW distance to
     the threshold of the mode: the threshold of "theme" is 1.0, so the
     uniform alpha of 2.0 gives a reward of 1.0."""
-    from Functions.evolve.cache import WeightCache
+    from Functions.evolve.weight_cache import WeightCache
 
     rows = [
         make_row("u1", 2.0, arm="uniform", dataset="d3"),

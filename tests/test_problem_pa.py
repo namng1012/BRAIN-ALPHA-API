@@ -21,7 +21,7 @@ serve reaches the operator as nothing at all:
 import pytest
 
 import main
-from Functions.notify.state import RunState
+from Functions.notify.run_state import RunState
 from Functions.notify.summary import RunSummary
 from Functions.trigger.knobs import TriggerKnobs
 
@@ -320,7 +320,7 @@ def test_the_run_reports_a_configuration_error_and_still_writes_the_summary():
     The operator gets a notice, and the summary of the alphas that were
     built before the error.
     """
-    from Functions.pipeline.pipeline import RunPipeline
+    from Functions.pipeline import RunPipeline
 
     events = []
 
@@ -353,7 +353,7 @@ def test_the_run_drains_the_dispatcher_before_it_reports():
     refuses a theme the drawn scope does not hold — while the alphas are
     being generated, which is after the dispatcher exists.
     """
-    from Functions.pipeline.pipeline import RunPipeline
+    from Functions.pipeline import RunPipeline
 
     events = []
 
@@ -398,7 +398,7 @@ def test_the_run_drains_the_dispatcher_before_it_reports():
 
 def test_the_run_sends_a_notice_when_the_configuration_is_refused():
     """The operator hears about it in the thread of the trigger."""
-    from Functions.pipeline.pipeline import RunPipeline
+    from Functions.pipeline import RunPipeline
 
     events = []
 

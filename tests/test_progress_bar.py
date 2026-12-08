@@ -14,7 +14,7 @@ import contextlib
 import io
 import re
 
-from Functions.display.display import ProgressBar
+from Functions.display import ProgressBar
 
 
 class Tty(io.StringIO):

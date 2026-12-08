@@ -15,8 +15,8 @@ cold read gives. The tests below pin that.
 
 import pytest
 
-from Functions.catalog.cache import CatalogCache, ScopeCache
 from Functions.catalog.data import CatalogBuilder
+from Functions.catalog.snapshot_cache import CatalogCache, ScopeCache
 
 
 @pytest.fixture(scope="module")

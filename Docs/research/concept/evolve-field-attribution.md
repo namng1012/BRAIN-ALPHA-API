@@ -1099,7 +1099,7 @@ Với quy mô 684 dòng, cơ chế này rẻ: ghi lại npz một lần mỗi ru
 | Thành phần | Định dạng | Vì sao |
 |---|---|---|
 | **Ledger** (sự kiện) | `results/<ngày>/field_ledger.jsonl`, append-only | đã có tiền lệ: `measured_alphas.jsonl` ([`Functions/constants.py:628`](../../../Functions/constants.py)); crash không mất gì; là nguồn sự thật duy nhất |
-| **Điểm tổng hợp** (trạng thái) | `cache/evolve_points.npz` — 684 dòng, ghi lại atomically | đúng kiểuu cache của dự án ([`Functions/catalog/cache.py:175`](../../../Functions/catalog/cache.py)); đọc nhanh; 2.5 KB |
+| **Điểm tổng hợp** (trạng thái) | `cache/evolve_points.npz` — 684 dòng, ghi lại atomically | đúng kiểuu cache của dự án ([`Functions/catalog/snapshot_cache.py:175`](../../../Functions/catalog/snapshot_cache.py)); đọc nhanh; 2.5 KB |
 | **MySQL / SQLite** | ❌ không dùng | 684 dòng không cần server; thêm dependency; schema migration |
 
 **Và điểm quan trọng nhất — cache phải lưu gì:**
@@ -1163,7 +1163,7 @@ Không được so sánh trên dữ liệu trước và sau khi đổi phân ph�
 
 > **Đọc §11 trước khi đọc mục này** — §11 là đặc tả vận hành đã chốt, và nó đã thu hẹp danh sách "chưa làm" ở đây. Những gì §11 đã giai quyết thì không còn ở đây nữa.
 
-- **Đã có** ledger (`Evolve/field_ledger_YYYY-MM.jsonl`, `Functions/evolve/ledger.py`), **đã có** arm đều (`ExpressionBuilder.draw_arm()`; tỷ lệ arm đều **phụ thuộc mode**: `theme` = 0.0, `regular`/`theme-regular` = `UNIFORM_ARM_PROBABILITY` = 1.0 — xem §11.6.2), **đã có** mô hình chấm điểm (`Functions/evolve/scoring.py`) **và cache 6 tầng** (`Evolve/weights.csv`, `Functions/evolve/cache.py`) — cơ chế **đã bật**: cache đọc từ `weights.csv`, và nếu file đó không có thì được **dựng lại từ ledger** (`rebuild_from_ledger`). Mode `theme` **chỉ đọc** bảng này và **không ghi** vào nó; hai mode thu thập thì ghi. Điều kiện ở §11.14 **chưa** đạt, nên hiệu lực của trọng số còn **rất yếu**: với ledger 24 alpha, mọi posterior có trung bình 0 ⇒ draw **về mặt phân phối** vẫn đều. (2026-12-01: cache 6 tầng đã nối vào draw ở **cả sáu** tầng, xem §11.14.1. 2026-12-03: `WeightTable` và `_weights_from_ledger()` đã bị xoá — cache 6 tầng là **cơ chế duy nhất** của draw, và nó dùng **Thompson sampling thật**.)
+- **Đã có** ledger (`Evolve/field_ledger_YYYY-MM.jsonl`, `Functions/evolve/ledger.py`), **đã có** arm đều (`ExpressionBuilder.draw_arm()`; tỷ lệ arm đều **phụ thuộc mode**: `theme` = 0.0, `regular`/`theme-regular` = `UNIFORM_ARM_PROBABILITY` = 1.0 — xem §11.6.2), **đã có** mô hình chấm điểm (`Functions/evolve/scoring.py`) **và cache 6 tầng** (`Evolve/weights.csv`, `Functions/evolve/weight_cache.py`) — cơ chế **đã bật**: cache đọc từ `weights.csv`, và nếu file đó không có thì được **dựng lại từ ledger** (`rebuild_from_ledger`). Mode `theme` **chỉ đọc** bảng này và **không ghi** vào nó; hai mode thu thập thì ghi. Điều kiện ở §11.14 **chưa** đạt, nên hiệu lực của trọng số còn **rất yếu**: với ledger 24 alpha, mọi posterior có trung bình 0 ⇒ draw **về mặt phân phối** vẫn đều. (2026-12-01: cache 6 tầng đã nối vào draw ở **cả sáu** tầng, xem §11.14.1. 2026-12-03: `WeightTable` và `_weights_from_ledger()` đã bị xoá — cache 6 tầng là **cơ chế duy nhất** của draw, và nó dùng **Thompson sampling thật**.)
 - **Đã chốt** đại lượng phần thưởng (§11.5.3): reward 3 metric — `min(|sharpe|, 10) - r + 1.2·fitness/L_F + 1.5·g(TO)`; `|sharpe| > 10` thì **không có reward** (loại khỏi mô hình, không cắt về 10). Việc **kiểm định** trên ledger sạch vẫn **chưa** chạy (§11.12 #1 và #7).
 - **Chưa** xác minh giả định "tương tác giữa các field là nhỏ" (§11.4.5, §11.7.5). Cách kiểm chứng đã chốt: **arm 5% bỏ 1 field rồi simulate lại**.
 - **Đã** đo được tác dụng của **CUSUM** và **discount \(\gamma\)** (§8B.9, có drift thật, 16 seed ghép cặp). Kết quả **đảo ngược** một phần thiết kế: CUSUM reset cứng **hại**, `γ` chỉ giúp ở drift ≥1.5σ, và mắt xích quyết định là **baseline sạch**. Việc còn lại ở mục này: **chốt \(\gamma\)** (0.99 là ứng viên, nhưng phải quyết định dựa trên tần suất drift thật của BRAIN — mà chưa biết), **chốt ngưỡng \(h\)** (≥10 theo mô phỏng), **chốt \(T\)** và **\(\varepsilon\)**, và **chốt prior của hậu nghiệm** — toàn bộ danh sách ở §11.12, tất cả chốt trên ledger sạch.
@@ -1561,11 +1561,11 @@ Lấy mẫu: \(\theta_c \sim \mathcal N(\hat v_c, \text{post.var}_c)\), xác su�
 
 Một hệ quả của cách softmax xử lý candidate **chưa từng biết**: candidate không có hậu nghiệm nhận giá trị 0.0 cố định, còn candidate đã biết có cùng trung bình rút \(\theta \sim \mathcal N(0, 1)\) ⇒ \(\mathbb E[\exp(\theta)] = e^{1/2} \approx 1.65\). Tức candidate **đã biết** nặng hơn ~65% candidate **chưa biết** ở cùng trung bình. Hệ quả tổng thể vẫn đúng hướng (nhóm chưa biết chiếm phần lớn draw — đo trên scope thật: 5 dataset biết / 39 chưa biết ⇒ 84.4% draw về nhóm chưa biết), nhưng nó là **bias có hệ thống**, không phải tính ngẫu nhiên trung tính.
 
-**Đã hiện thực (2026-12-01), dạng đầy đủ 6 tầng:** `WeightCache.pick()` ([`Functions/evolve/cache.py`](../../../Functions/evolve/cache.py)) làm đúng phép softmax + sàn trên **sáu tầng** của draw, mỗi tầng đọc trong ngữ cảnh của các tầng cha (xem §11.10.1). Cache giữ **số liệu thô** (`n`, `mean_reward`, `mean_reward2`) và dẫn xuất hậu nghiệm lúc đọc — nên đổi cách chuẩn hoá không cần viết lại file. Tầng `field` vẫn **không học** (§11.8): field được bốc đều trong dataset.
+**Đã hiện thực (2026-12-01), dạng đầy đủ 6 tầng:** `WeightCache.pick()` ([`Functions/evolve/weight_cache.py`](../../../Functions/evolve/weight_cache.py)) làm đúng phép softmax + sàn trên **sáu tầng** của draw, mỗi tầng đọc trong ngữ cảnh của các tầng cha (xem §11.10.1). Cache giữ **số liệu thô** (`n`, `mean_reward`, `mean_reward2`) và dẫn xuất hậu nghiệm lúc đọc — nên đổi cách chuẩn hoá không cần viết lại file. Tầng `field` vẫn **không học** (§11.8): field được bốc đều trong dataset.
 
 **Cập nhật 2026-12-03 — cache dùng Thompson sampling THẬT, và `WeightTable` đã bị xoá.** `WeightCache.probabilities()` nay **rút \(\theta\) từ hậu nghiệm** rồi đưa qua softmax, thay vì đưa thẳng **trung bình** hậu nghiệm vào. Hệ quả: cột `mean_reward2` **có tác dụng** — nó là thứ nói "tầng này chắc chắn đến đâu", và một candidate trông tốt nhưng mới quan sát 2 lần sẽ bị bốc **nhiều hơn** một candidate tốt và quan sát 50 lần (thăm dò nhiều hơn khai thác). Lấy trung bình làm giá trị softmax sẽ **xoá** thông tin bất định đó và biến hai candidate thành một.
 
-Vì thế `WeightTable` (`Functions/evolve/weights.py`) và `_weights_from_ledger()` (`Functions/pipeline/pipeline.py`) đã bị **xoá**: chúng là bản rút gọn cũ chỉ 2 tầng, chỉ được khởi tạo mà không ai đọc, và giữ chúng sẽ có **hai** nơi nói khác nhau về cách draw. Cache 6 tầng giờ là **cơ chế duy nhất** của draw.
+Vì thế `WeightTable` (`Functions/evolve/weights.py`) và `_weights_from_ledger()` (`Functions/pipeline.py`) đã bị **xoá**: chúng là bản rút gọn cũ chỉ 2 tầng, chỉ được khởi tạo mà không ai đọc, và giữ chúng sẽ có **hai** nơi nói khác nhau về cách draw. Cache 6 tầng giờ là **cơ chế duy nhất** của draw.
 
 **Hành vi draw không đổi ở `UNIFORM_ARM_PROBABILITY = 1.0`:** mọi tầng draw kiểm tra `self.arm != "weighted"` trước khi gọi `cache.pick()`, nên khi **100%** alpha là arm đều thì `pick()` **không bao giờ** được gọi và draw vẫn đều tuyệt đối. Khác biệt chỉ xuất hiện khi tỷ lệ arm đều **thấp hơn 1.0** — hoặc khi mode của run là `theme`, tức tỷ lệ arm đều **bằng 0** (§11.6.2).
 
@@ -1659,7 +1659,7 @@ Worker quyết định draw (nó mới biết nó đang ở arm nào), nên cờ
 
 #### 11.10.1 Hiện thực hoá — sáu tầng, một dòng mỗi ô
 
-`Functions/evolve/cache.py` (`WeightCache`) hiện thực hoá §11.10 theo **sáu tầng**, mỗi tầng là một phân phối riêng:
+`Functions/evolve/weight_cache.py` (`WeightCache`) hiện thực hoá §11.10 theo **sáu tầng**, mỗi tầng là một phân phối riêng:
 
 | Tầng | Khoá (đường dẫn đầy đủ tới tầng đó) |
 |---|---|
@@ -1748,7 +1748,7 @@ Cơ chế học **không** bắt đầu ngay khi có ledger đầu tiên. Điề
 1. Ledger có **≥ 2 tuần** dữ liệu, và **arm đều đủ lớn** ở mỗi ô bối cảnh để mỗi tầng cache có \(n \geq 5\). (Câu này viết theo thời còn có baseline; nay không còn baseline — điều kiện còn lại là: **mỗi tầng cache phải đủ quan sát** để trung bình của nó có nghĩa.)
 2. Mọi quyết định ở §11.12 được chốt **trên dữ liệu đó**, không phải trên corpus.
 
-**Điều kiện này là điều kiện của đặc tả, chưa phải của code.** (2026-11-30) Cơ chế chấm điểm và cơ chế draw có trọng số **đã có trong code** (`Functions/evolve/scoring.py`, `Functions/evolve/cache.py`), nhưng **code không kiểm tra điều kiện này**: cache được dựng từ ledger (`rebuild_from_ledger`) và draw đọc cache ngay khi nó có dòng đầu tiên, tức khi ledger có alpha đầu tiên. ⇒ **Cơ chế bật ngay khi ledger có alpha đầu tiên**, chứ không chờ 2 tuần. (2026-12-03: `_weights_from_ledger()` đã bị xoá — cache 6 tầng là cơ chế duy nhất.)
+**Điều kiện này là điều kiện của đặc tả, chưa phải của code.** (2026-11-30) Cơ chế chấm điểm và cơ chế draw có trọng số **đã có trong code** (`Functions/evolve/scoring.py`, `Functions/evolve/weight_cache.py`), nhưng **code không kiểm tra điều kiện này**: cache được dựng từ ledger (`rebuild_from_ledger`) và draw đọc cache ngay khi nó có dòng đầu tiên, tức khi ledger có alpha đầu tiên. ⇒ **Cơ chế bật ngay khi ledger có alpha đầu tiên**, chứ không chờ 2 tuần. (2026-12-03: `_weights_from_ledger()` đã bị xoá — cache 6 tầng là cơ chế duy nhất.)
 
 Hệ quả đo được trên ledger 24 alpha (2026-11-30): draw có trọng số **đã chạy**, nhưng mọi posterior có trung bình 0 (vì mỗi ô bối cảnh chỉ có 1 alpha arm đều), nên draw **về mặt phân phối** vẫn đều. Đây là trạng thái **an toàn**: ledger có 24 dòng thì cơ chế chưa học được gì đáng kể, nhưng nó cũng chưa hại gì.
 
@@ -1770,7 +1770,7 @@ Hai thứ đã viết vào code, cả hai đều là **hệ quả** của việc
 
 #### 11.14.1 Cache 6 tầng đã nối vào draw (2026-12-01)
 
-`WeightCache` ([`Functions/evolve/cache.py`](../../../Functions/evolve/cache.py)) được đọc **một lần ở process cha** và truyền cho worker qua `ExpressionBuilder(cache=...)` ([`Functions/pipeline/pipeline.py`](../../../Functions/pipeline/pipeline.py)). Worker **không** tự đọc file, và **không** tự ghi file — chỉ process cha ghi, sau khi ledger đã flush (§11.10 ràng buộc 2).
+`WeightCache` ([`Functions/evolve/weight_cache.py`](../../../Functions/evolve/weight_cache.py)) được đọc **một lần ở process cha** và truyền cho worker qua `ExpressionBuilder(cache=...)` ([`Functions/pipeline.py`](../../../Functions/pipeline.py)). Worker **không** tự đọc file, và **không** tự ghi file — chỉ process cha ghi, sau khi ledger đã flush (§11.10 ràng buộc 2).
 
 **Sáu tầng của cache đều dùng trong draw** (`region → delay → universe → category → subcategory → dataset`); tầng `field` vẫn bốc đều trong dataset (§11.8).
 

@@ -74,12 +74,12 @@ Functions/
 ├── catalog/            # cache .npz theo scope × field type, CatalogBuilder, OperatorTable
 ├── generation/         # ExpressionBuilder, operator_builders, AlphaWorker, llm/
 ├── submit/             # dispatcher (3 slot), brain_api, result_store, registry
-├── display/            # những gì hiện ra terminal
+├── display.py          # những gì hiện ra terminal
 ├── notify/             # email persona, watchdog session, ngân sách login
-├── pipeline/           # RunPipeline, StopHandler — thứ tự các bước của một run
+├── pipeline.py         # RunPipeline, StopHandler — thứ tự các bước của một run
 ├── trigger/            # RunTrigger, MailTrigger, TriggerServer, SystemdService, knobs
 ├── utils/              # IntegerSampler, FloatSampler
-└── testing/            # fake platform cho test offline
+tests/                  # test offline + mock_brain (fake platform)
 config/scopes.yaml      # snapshot của OPTIONS /simulations (41 scope, tự refresh khi run online)
 config/taxonomy.yaml    # snapshot taxonomy catalog: 16 category, 40 subcategory, 297 dataset
 cache/                  # catalog .npz + operators.csv (gitignored)

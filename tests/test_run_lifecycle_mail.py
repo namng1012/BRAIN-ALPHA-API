@@ -19,7 +19,7 @@ Every mail of a run is a reply of the SAME conversation: the operator
 reads one thread and not a stack of stray mails.
 
 Offline: the mailbox is a fake IMAP client, the platform is the fake one
-of `Functions.testing.mock_brain`, and no mail ever leaves the machine.
+of `tests/mock_brain.py`, and no mail ever leaves the machine.
 """
 
 import email.message
@@ -29,7 +29,7 @@ import pytest
 
 import main
 from Functions import constants as const
-from Functions.notify.state import RunState
+from Functions.notify.run_state import RunState
 
 
 # -- the stand-ins ---------------------------------------------------------
@@ -532,7 +532,7 @@ def test_a_folded_subject_does_not_break_the_reply():
            b"References: <older@test>\r\n\r\nbody\r\n")
     message = email.message_from_bytes(raw)
 
-    from Functions.notify.state import thread_of
+    from Functions.notify.mail_thread import thread_of
 
     thread = thread_of(message)
 

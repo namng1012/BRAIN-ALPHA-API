@@ -428,7 +428,7 @@ Từ lượt refactor này, `main.py` chỉ còn knob của một run + `main()`
 | `Functions/submit/simulation_registry.py` | `SimulationRegistry` | các simulation đang chạy, phục hồi sau session chết |
 | `Functions/submit/brain_api.py` | `BrainAPI` | mọi lệnh gọi platform: simulate, poll, measure |
 | `Functions/submit/result_store.py` | `ResultStore` | ghi dòng CSV + JSON của từng alpha |
-| `Functions/display/display.py` | `display_lines`, `ProgressTracker` | cái hiện ra terminal |
+| `Functions/display.py` | `display_lines`, `ProgressTracker` | cái hiện ra terminal |
 | `Functions/submit/dispatcher.py` | `SubmitDispatcher` | 3 slot, hàng đợi payload, các nhánh quyết định |
 
 Quy ước: hằng số của dự án đọc lúc gọi qua `const.NAME` (không `from ... import NAME`), nên một test chỉ cần patch một giá trị trên `Functions.constants` là mọi nơi thấy giá trị đó.
@@ -477,12 +477,12 @@ results/
 |---|---|
 | `Functions/constants.py` | toàn bộ hằng số module-level của dự án (ngoài `main.py`) |
 | `Functions/auth/` | `login.py` (`BrainLogin`), `session_guard.py` (`SessionGuard`) |
-| `Functions/catalog/` | `cache.py` (`.npz` theo scope × field type), `data.py` (`CatalogAPI`/`BrainData`/`CatalogBuilder`), `operator_table.py` (`OperatorTable`) |
-| `Functions/generation/` | `expression_builder.py`, `operator_builders.py`, `alpha_worker.py`, `llm/` (`builder.py`, `description.py`, `readable.py`) |
+| `Functions/catalog/` | `snapshot_cache.py` (`.npz` theo scope × field type), `data.py` (`CatalogAPI`/`BrainData`/`CatalogBuilder`), `operator_table.py` (`OperatorTable`) |
+| `Functions/generation/` | `expression_builder.py`, `operator_builders.py`, `alpha_worker.py`, `llm/` (`builder.py`, `description.py`, `readable.py`, `lexer.py`, `prompts.py`) |
 | `Functions/submit/` | `dispatcher.py`, `brain_api.py`, `result_store.py`, `simulation_registry.py` |
-| `Functions/pipeline/` | `pipeline.py` (`RunPipeline`, `StopHandler`) — thứ tự các bước của một run |
+| `Functions/pipeline.py` | `RunPipeline`, `StopHandler` — thứ tự các bước của một run |
 | `Functions/trigger/` | `knobs.py` (`TriggerKnobs`), `mail_trigger.py` (`MailTrigger`), `process.py` (`RunTrigger`), `server.py` (`TriggerServer`), `service.py` (`SystemdService`) |
-| `Functions/display/` | `display.py` |
+| `Functions/display.py` | `display_lines`, `ProgressTracker`, `ProgressBar` |
 | `Functions/utils/` | `random.py` (`IntegerSampler`, `FloatSampler`) |
-| `Functions/testing/` | `mock_brain.py` (fake platform cho test offline) |
-| `Functions/notify/` | feature notify: `bundle.py` (`build_notify`), `state.py` (`LoginCounter`, `RunState`), `login.py` (`LoginTracker`, `BudgetedSessionGuard`), `mailer.py` (`Mailer`), `watchers.py` (`PersonaWatcher`, `SessionWatchdog`), `session_report.py` (`SessionReport`), `summary.py` (`RunSummary`), `status_report.py` — xem [notify.md](../system/notify.md) |
+| `tests/` | `mock_brain.py` (fake platform cho test offline) |
+| `Functions/notify/` | feature notify: `bundle.py` (`build_notify`), `run_state.py` (`RunState`), `mail_thread.py` (thread của hội thoại + list mail đã xử lý), `login_budget.py` (`LoginTracker`, `BudgetedSessionGuard`, `LoginCounter`), `mailer.py` (`Mailer`), `watchers.py` (`PersonaWatcher`, `SessionWatchdog`), `session_report.py` (`SessionReport`), `summary.py` (`RunSummary`), `progress_report.py` — xem [notify.md](../system/notify.md) |

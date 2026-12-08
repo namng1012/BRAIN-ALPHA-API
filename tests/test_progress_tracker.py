@@ -10,7 +10,7 @@ and both are easy to break:
 """
 import threading
 
-from Functions.display.display import ProgressTracker
+from Functions.display import ProgressTracker
 from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
 

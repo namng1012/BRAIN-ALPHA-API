@@ -45,7 +45,7 @@ question the reward answers is "how far past the line of ITS market did this
 dataset go", not "which market is easier".
 
 The cache of the draw is what holds these rewards: it keeps the two moments
-of the rewards of every level (see `Functions/evolve/cache.py`), and the
+of the rewards of every level (see `Functions/evolve/weight_cache.py`), and the
 draw reads the probability of a candidate out of them.
 
 Only the parent process reads the ledger, and only it hands the result to

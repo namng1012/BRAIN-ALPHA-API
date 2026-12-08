@@ -21,8 +21,7 @@ import time
 from pathlib import Path
 
 import pytest
-
-from Functions.testing.mock_brain import MockBrain
+from mock_brain import MockBrain
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

@@ -11,19 +11,18 @@ Brain-Alpha-API/
 ├── main.py                       # entry point + RunDisplay + RunLogic + main()
 ├── Functions/
 │   ├── constants.py              # PERSONA_TIMEOUT_SECONDS, SUBMIT_DAILY_QUOTA…
-│   ├── pipeline/
-│   │   ├── __init__.py
-│   │   └── pipeline.py           # RunPipeline, StopHandler — thứ tự các bước
+│   ├── pipeline.py             # RunPipeline, StopHandler — thứ tự các bước
 │   ├── notify/
 │   │   ├── __init__.py
 │   │   ├── bundle.py             # build_notify() — factory duy nhất
-│   │   ├── state.py              # LoginCounter, RunState, MAIL_THREAD_ENV
-│   │   ├── login.py              # LoginTracker, BudgetedSessionGuard
+│   │   ├── run_state.py          # RunState — lý do run dừng
+│   │   ├── mail_thread.py        # thread của conversation + list mail đã xử lý
+│   │   ├── login_budget.py       # LoginTracker, BudgetedSessionGuard, LoginCounter
 │   │   ├── mailer.py             # Mailer — gửi mail qua aiosmtplib
 │   │   ├── watchers.py           # PersonaWatcher, SessionWatchdog
 │   │   ├── session_report.py     # SessionReport — CSV của một run
 │   │   ├── summary.py            # RunSummary — mail tổng kết của run
-│   │   └── status_report.py      # báo cáo trạng thái khi operator hỏi
+│   │   └── progress_report.py    # báo cáo trạng thái khi operator hỏi
 │   └── trigger/
 │       ├── __init__.py
 │       ├── process.py            # RunTrigger — child process của run
@@ -62,7 +61,7 @@ if enabled is None:
 
 Platform BRAIN cho **5 login/phút** và **25 login/ngày**, tính theo **ngày UTC**. Mỗi lần `POST /authentication` thật là 1 login.
 
-`LoginCounter` (`Functions/notify/state.py`) đếm theo **ngày UTC** và lưu vào **file** `.brain/login_log.txt`, không phải biến trong RAM — vì ngân sách thuộc về **ngày**, không thuộc về run, và hai run cùng ngày dùng chung.
+`LoginCounter` (`Functions/notify/login_budget.py`) đếm theo **ngày UTC** và lưu vào **file** `.brain/login_log.txt`, không phải biến trong RAM — vì ngân sách thuộc về **ngày**, không thuộc về run, và hai run cùng ngày dùng chung.
 
 | Thông số | Giá trị | Nguồn |
 |---|---|---|
@@ -71,7 +70,7 @@ Platform BRAIN cho **5 login/phút** và **25 login/ngày**, tính theo **ngày 
 
 Run dùng **tối đa 15** trong 25 ⇒ 10 login dự phòng cho một run sẽ chết session 3 lần liên tiếp mà vẫn không đụng trần platform.
 
-`LoginTracker` (`Functions/notify/login.py`) là lớp **bọc** `BrainLogin` (composition, **không** subclass) — vì `main.BrainLogin` là seam mà test thay thế; subclass sẽ đóng băng class lúc định nghĩa và test sẽ nói chuyện với platform thật. Lớp bọc đặt `start_session` **trên instance** để `base.get_session()` đi qua bộ đếm, và chặn `start_session` ở `__getattr__` để không ai gọi vòng qua bộ đếm.
+`LoginTracker` (`Functions/notify/login_budget.py`) là lớp **bọc** `BrainLogin` (composition, **không** subclass) — vì `main.BrainLogin` là seam mà test thay thế; subclass sẽ đóng băng class lúc định nghĩa và test sẽ nói chuyện với platform thật. Lớp bọc đặt `start_session` **trên instance** để `base.get_session()` đi qua bộ đếm, và chặn `start_session` ở `__getattr__` để không ai gọi vòng qua bộ đếm.
 
 ## 3. Mailer
 
@@ -177,13 +176,30 @@ Chu kỳ lặp lại ≈ `14399 − 1800` ≈ **3,5 h** ⇒ khoảng **6,8 lần
 
 Session của run vẫn sống sau một lần renew thất bại, nên dừng run lúc đó là vứt bỏ hàng giờ mô phỏng. Platform cấp **link persona mới** ở mỗi mốc, nên một link bị bỏ lỡ chỉ là một link mà mốc sau thay thế. Hết **hai mốc** thì token được để chết, và nhánh **401** của guard xử lý.
 
+### 5.2b Nhánh 401 KHÔNG mở inquiry mới — mỗi session **một** inquiry
+
+Sau khi token chết thật (HTTP 401), guard **không** hỏi platform lần nữa nếu operator đã được hỏi rồi mà không trả lời.
+
+Cờ `LoginTracker.persona_missed` nói đúng điều đó: nó được bật khi một persona link đã mở mà **không ai xác minh** trong `PERSONA_TIMEOUT_SECONDS`, và được xoá khi một lần xác minh thành công. Chỉ những login **thật sự mở inquiry** mới tính là miss (`BrainLogin.persona_asked`) — một lần bị platform từ chối vì lý do khác (sai credential, rate limit) thì operator chưa từng được hỏi gì.
+
+Hai cổng chặn đứng trước inquiry của `BudgetedSessionGuard.refresh`:
+
+| Cổng | Điều kiện | Hậu quả |
+|---|---|---|
+| Guard đã chết | `guard.dead` | run đã dừng ⇒ **không** tốn login nào nữa |
+| Persona đã hỏi mà không ai trả lời | `tracker.persona_missed` | run dừng với `persona_timeout`, **không** có inquiry #2 |
+
+Đo trên hộp thư thật (2026-12-07, run online thật): một session chết sinh **4 mail** và **4 login** trong 13 phút — mốc T-30 phút (03:19:26), mốc T-5 phút (03:44:22), rồi 2 inquiry của nhánh 401 (03:48:58 và 03:53:03, vì `relogin_used` bị reset trong `finally` nên 401 thứ hai mở vòng login mới).
+
+Sau thay đổi này: **mỗi session tốn đúng 2 login và 2 mail** (T-30 phút + T-5 phút). Nếu operator không bấm link nào, token chết, run dừng — **không** có mail cứu vãn nữa.
+
 ### 5.3 Không nhắc lại link — 0 mail, 0 login
 
 `PersonaWatcher` gửi **một** mail cho mỗi link, rồi im. **Không** có mail nhắc lại.
 
 Lý do: link sống 240 s. Một mail nhắc lại gửi lúc 100 s hoặc 200 s vẫn tới kịp, nhưng nó **không** sống lâu hơn link — và link của mốc T-30 phút chết trước mốc T-5 phút, nên một mail nhắc lại về link T-30 phút là mail về một link **đã chết**.
 
-Đo trên hộp thư thật (2026-12-07): một lần renew sinh **9 mail** — link, 2 mail nhắc lại, link của mốc sau, 2 mail nhắc lại nữa, rồi 2 mail của nhánh 401. Trong 9 mail đó chỉ **4** là link sống. Sau thay đổi này: **mỗi mốc đúng 1 mail**.
+Đo trên hộp thư thật (2026-12-07): một lần renew sinh **9 mail** — link, 2 mail nhắc lại, link của mốc sau, 2 mail nhắc lại nữa, rồi 2 mail của nhánh 401. Trong 9 mail đó chỉ **4** là link sống. Sau thay đổi này: **mỗi mốc đúng 1 mail**, và nhánh 401 **không** gửi mail nữa (§5.2b).
 
 ### 5.4 Watchdog không gia hạn session của run đã kết thúc
 
@@ -249,7 +265,7 @@ self._process = subprocess.Popen(
 | `uv run main.py` (không phải `python`) | giữ đúng lệnh đã ghi trong `Diary/methodology.md` ⇒ đường tái lập số liệu không đổi |
 | `UV_EXECUTABLE` (đường dẫn tuyệt đối), **không** phải `"uv"` | Server chạy dưới systemd, `PATH` của systemd **không có** `~/.local/bin` ⇒ `Popen(["uv", ...])` chết với `No such file or directory: 'uv'`: mail bị ăn, run không chạy, không có dấu vết cho người đọc. `UV_EXECUTABLE` được resolve một lần lúc import (`shutil.which`, rồi `~/.local/bin/uv`, `~/.cargo/bin/uv`) |
 
-**Progress bar trong log:** `tqdm` vẽ bar bằng carriage return (`\r`) để ghi đè trên terminal. File log không có terminal để ghi đè ⇒ mỗi lần redraw đều bị **append**, và một run 90 alpha làm log phình to (đo thực tế: 66% log là bar rác + padding). `Functions/display/display.py::ProgressBar` vẽ theo đích: stderr là tty ⇒ dùng bar tqdm thật; stderr là file ⇒ **không vẽ bar**, progress thành một dòng phẳng mỗi alpha (`Generating [...]: 12/90`) và `flush()` ngay (stdout bị block-buffer khi redirect, không flush thì status report đọc count cũ). `status_report.generation_progress` đọc được cả hai dạng.
+**Progress bar trong log:** `tqdm` vẽ bar bằng carriage return (`\r`) để ghi đè trên terminal. File log không có terminal để ghi đè ⇒ mỗi lần redraw đều bị **append**, và một run 90 alpha làm log phình to (đo thực tế: 66% log là bar rác + padding). `Functions/display.py::ProgressBar` vẽ theo đích: stderr là tty ⇒ dùng bar tqdm thật; stderr là file ⇒ **không vẽ bar**, progress thành một dòng phẳng mỗi alpha (`Generating [...]: 12/90`) và `flush()` ngay (stdout bị block-buffer khi redirect, không flush thì status report đọc count cũ). `progress_report.generation_progress` đọc được cả hai dạng.
 
 **Một run tại một thời điểm:** `RunTrigger.start()` trả `False` nếu đang có run. Đây là bảo vệ **trong RAM** — nếu server restart giữa run, trạng thái mất. Bảo vệ bền là **lock file** `.brain/run.lock` (đã có, xem §7.4 Bước 3).
 
@@ -269,7 +285,7 @@ Bước 1 (server local) **đã xong**. Bốn bước còn lại, làm **từng 
 | **4** | systemd unit (`Restart=always` + hardening) | Server sống qua reboot | ✅ **xong** |
 | **5** | Trigger từ xa bằng mail (IMAP) | Trigger từ xa qua email | ✅ **xong** |
 
-Tất cả nằm ở `Functions/trigger/` (`process.py`, `mail_trigger.py`, `server.py`, `service.py`, `knobs.py`) và phần pipeline ở `Functions/pipeline/pipeline.py`. `main.py` giữ lại `RunDisplay`, `RunLogic`, `main()` và các tên mà test tiếp cận qua nó.
+Tất cả nằm ở `Functions/trigger/` (`process.py`, `mail_trigger.py`, `server.py`, `service.py`, `knobs.py`) và phần pipeline ở `Functions/pipeline.py`. `main.py` giữ lại `RunDisplay`, `RunLogic`, `main()` và các tên mà test tiếp cận qua nó.
 
 #### Bước 2 — trạng thái thật
 
@@ -803,7 +819,7 @@ Có thể test trọn kịch bản vận hành **không** login BRAIN thật —
 
 | Thành phần | Bản thật | Bản giả |
 |---|---|---|
-| Platform BRAIN | `api.worldquantbrain.com` | `Functions/testing/mock_brain.py` — `MockBrain`, nói đúng protocol BRAIN qua HTTP trên loopback |
+| Platform BRAIN | `api.worldquantbrain.com` | `tests/mock_brain.py` — `MockBrain`, nói đúng protocol BRAIN qua HTTP trên loopback |
 | Mail server | Gmail SMTP 465 | `tests/fake_smtp_server.py` — SMTP thật trên loopback, có STARTTLS với cert self-signed (`tests/fixtures/`) |
 | Mailbox (watcher) | IMAP Gmail | `tests/test_scenario_offline.py` — `FakeImap` trả đúng shape của `imaplib` |
 | Persona | browser thật | `tests/fake_persona_platform.py` — `FakePersonaPlatform` |

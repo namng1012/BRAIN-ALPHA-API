@@ -18,13 +18,13 @@ from collections import deque
 from datetime import datetime
 
 from Functions import constants as const
-from Functions.evolve.cache import WeightCache
 from Functions.evolve.ledger import append_ledger_row
 from Functions.evolve.scoring import (
     NO_REWARD,
     reward_of,
     threshold_of,
 )
+from Functions.evolve.weight_cache import WeightCache
 from Functions.submit.brain_api import (
     BrainAPI,
     MeasurementError,

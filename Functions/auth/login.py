@@ -39,6 +39,13 @@ class BrainLogin:
         # that the link is still waiting for a click, so that it stops
         # reminding about a link that was already confirmed.
         self.pending_inquiry = ""
+        # True when THIS login asked the platform for a persona inquiry,
+        # whatever became of it. `pending_inquiry` says the inquiry is
+        # still open; this says an inquiry was opened at all — the only
+        # thing that separates "the operator was asked and did not click"
+        # from "the credentials were refused", because both leave no file
+        # and no pending inquiry behind.
+        self.persona_asked = False
 
     def credentials(self) -> tuple[str, str]:
         """Read [email, password] from the BRAIN_CREDENTIALS entry of .env."""
@@ -98,6 +105,9 @@ class BrainLogin:
         """Authenticate against /authentication, following the persona biometric flow."""
         s = requests.Session()
         s.auth = (email, password)
+        # The flag says "an inquiry was opened for THIS attempt". It is
+        # reset here, so it never speaks about an older attempt.
+        self.persona_asked = False
         r = s.post(self.base_url + "/authentication",
                    timeout=const.SESSION_CHECK_TIMEOUT_SECONDS)
 
@@ -110,6 +120,7 @@ class BrainLogin:
                 # set BEFORE the file is written, so a watcher that sees
                 # the file also sees that the link is waiting.
                 self.pending_inquiry = inquiry_url
+                self.persona_asked = True
                 self.persona_url_path.write_text(inquiry_url + "\n")
                 print(
                     "Complete biometrics authentication in the browser: \n"

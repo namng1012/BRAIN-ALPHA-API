@@ -17,7 +17,7 @@ import email.message
 import pytest
 
 import main
-from Functions.notify.state import read_handled_mails
+from Functions.notify.mail_thread import read_handled_mails
 from Functions.trigger import mail_trigger
 
 

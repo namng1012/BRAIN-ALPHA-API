@@ -32,7 +32,8 @@ from pathlib import Path
 import pytest
 
 import main
-from Functions.testing.mock_brain import MockBrain
+from Functions import constants as const
+from mock_brain import MockBrain
 from fake_smtp_server import FakeSmtpServer
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -249,9 +250,7 @@ def test_a_stop_mail_does_not_leave_the_thread_of_the_run_behind(monkeypatch, tm
     going — the mails of that run are still replies to the mail that
     started it.
     """
-    from Functions.notify import state as notify_state
-
-    monkeypatch.setattr(notify_state.const, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
     thread_file = tmp_path / "mail_thread.json"
     thread_file.write_text('{"in_reply_to": "<run@test>", "references": "",'
                            ' "subject": "BRAIN RUN"}')

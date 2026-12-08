@@ -9,8 +9,8 @@ branch (the alphas of the run) and the `total_` file of the same branch
 attach.
 """
 
+from Functions.notify.mail_thread import clear_mail_thread
 from Functions.notify.session_report import SessionReport
-from Functions.notify.state import clear_mail_thread
 
 
 class RunSummary:

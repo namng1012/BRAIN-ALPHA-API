@@ -5999,3 +5999,28 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 7 - reviewer sẽ hỏi "vì sao mốc tuyệt đối thay cho thang?" và câu trả lời dựa trên đo thật trên mailbox, không phải suy đoán.
 
 **Tags:** session-renewal, persona-link, login-budget, notification
+
+## 2026-12-08T02:03:01Z | methodology | score: 8
+
+**Decision:** Mỗi session tốn **đúng 2 login và 2 mail** (mốc T-30 phút + mốc T-5 phút); nhánh **401** sau khi session đã chết **không** mở inquiry cứu vãn nữa nếu operator đã được hỏi persona mà không xác minh.
+
+**Alternatives considered:**
+- Bỏ hẳn mốc T-30 phút, chỉ giữ T-5 phút — rejected: operator chọn **hai** mốc (2026-12-07) vì link sống 240 s nên link T-5 phút chỉ còn 60 s để bấm; T-30 phút là mốc duy nhất đủ xa.
+- Vẫn gửi 1 mail cứu vãn sau 401 — rejected: operator chốt rõ (2026-12-08) "nếu chưa verify thì 5 phút trước khi session dead gửi thêm 1 mail nữa… còn không process sẽ dead theo session" — tức **không** có vòng cứu vãn thứ ba.
+- Giữ nguyên 2 mốc nhưng chỉ reset cờ "đang refresh" — rejected: một nửa vấn đề; 401 vẫn mở inquiry mới vì không có ghi nhận "operator đã được hỏi".
+
+**Rationale:**
+1. **Đo trên hộp thư thật thật (run online 2026-12-08 03:19 → 03:53):** 4 mail, 4 login trong 13 phút. Mốc T-30 (03:19:26), mốc T-5 (03:44:22), rồi **hai** inquiry của nhánh 401 (03:48:58, 03:53:03) — nguồn: `.brain/login_log.txt` + `results/2026-12-07/triggered_run.log`.
+2. **Hai nguyên nhân độc lập, không phải một lỗi:** (a) `BudgetedSessionGuard.refresh` reset `relogin_used` trong `finally` ⇒ 401 thứ hai mở vòng login mới; (b) không có ghi nhận "operator đã được hỏi về session này" ⇒ nhánh 401 không có lý do im lặng.
+3. **Hai cổng chặn trước inquiry:** `guard.dead` (run đã dừng ⇒ không tốn login nữa) và `LoginTracker.persona_missed` (operator đã được hỏi mà không trả lời ⇒ không hỏi lại).
+4. **Phân biệt "link không ai bấm" với "platform từ chối":** chỉ login **thật sự mở inquiry** mới tính là miss (`BrainLogin.persona_asked`) — một lần bị từ chối vì sai credential thì operator chưa từng được hỏi gì, nên nhánh 401 vẫn được hỏi.
+
+**Impact on reported results:**
+- **Không** đổi số đo, thuật toán sinh alpha, hay protocol chấm điểm.
+- Đổi **ngân sách login của ngày**: một session = 2 login thay vì tối đa 4 ⇒ trong 25 login/ngày của platform, run sống được lâu hơn mà không đụng trần.
+- Đổi **số mail**: từ 4 mail/session xuống **2** mail/session (đo trực tiếp trên hộp thư thật).
+- Đổi **thông điệp kết thúc run**: khi operator không bấm link nào, run dừng với `persona_timeout` thay vì nhận mail cứu vãn — reviewer hỏi "vì sao không có mail cứu vãn" thì trả lời: đó là **quyết định của operator** (2026-12-08), ghi ở `Docs/research/concept/session-renewal-ladder.md` §8.
+
+**Sentiment:** 8 - thay đổi này chạm trực tiếp vào một số đo vận hành (số login và số mail mỗi session) mà reviewer sẽ hỏi, và câu trả lời dựa trên log thật của run online.
+
+**Tags:** session-renewal, persona-link, login-budget, notification, session-guard

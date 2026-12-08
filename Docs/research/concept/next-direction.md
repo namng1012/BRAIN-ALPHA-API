@@ -23,7 +23,7 @@ Cả hai đều giải **cùng một bài toán**: nguồn dữ liệu BRAIN bã
 
 ### 0.1 Pipeline hiện tại — 10 bước, và chỗ 2 đề xuất cắm vào
 
-Các bước lấy từ `Functions/pipeline/pipeline.py:131-305` (`RunPipeline.run`) — đây là thứ tự **thật** của một run, không phải sơ đồ lý thuyết. Bước lấy từ `main.py` đã đổi tên sẽ ghi trong ngoặc.
+Các bước lấy từ `Functions/pipeline.py:131-305` (`RunPipeline.run`) — đây là thứ tự **thật** của một run, không phải sơ đồ lý thuyết. Bước lấy từ `main.py` đã đổi tên sẽ ghi trong ngoặc.
 
 ```mermaid
 flowchart TD
@@ -326,7 +326,7 @@ flowchart TD
 
 **Điểm cắm tối thiểu** (thử nhanh, không đổi kiến trúc): bước 1 + 3 + 4. `alphaCount` cho phép tính novelty **toàn platform** ngay, không cần ACTIVE set.
 
-**Chỗ gọi `occupancy.py`**: bước 6 phải chạy **trước** khi `ExpressionBuilder` được dựng — tức ngay sau `builder.run(data)` ở `Functions/pipeline/pipeline.py:209`, vì `builder.run()` đã gọi `self.refresh(data)` (`Functions/catalog/data.py:636`) và builder được dựng ở `pipeline.py:221-225`.
+**Chỗ gọi `occupancy.py`**: bước 6 phải chạy **trước** khi `ExpressionBuilder` được dựng — tức ngay sau `builder.run(data)` ở `Functions/pipeline.py:209`, vì `builder.run()` đã gọi `self.refresh(data)` (`Functions/catalog/data.py:636`) và builder được dựng ở `pipeline.py:221-225`.
 
 ### 3.8 `alphaCount` toàn platform là proxy hợp lệ cho ACTIVE set
 
