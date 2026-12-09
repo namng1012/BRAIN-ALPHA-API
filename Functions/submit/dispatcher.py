@@ -970,10 +970,10 @@ class SubmitDispatcher:
                     outcome = "simulation_cancelled"
                 elif result.get("error") == "poll budget exceeded":
                     status = self.api.cancel_simulation(progress_url)
-                    reason = (f"Batch {expired_by} đã hết hạn "
-                              f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc "
-                              f"POST) — nền tảng không hoàn tất trong thời hạn, batch đã "
-                              f"bị huỷ (HTTP {status}). Không có alpha nào được tạo ra.")
+                    reason = const.BATCH_EXPIRED_REASON.format(
+                        expired_by=expired_by,
+                        deadline=const.SUBMIT_SIMULATION_DEADLINE_SECONDS,
+                        status=status)
                     outcome = "simulation_cancelled"
                 else:
                     reason = f"Batch không sinh ra alpha: {result.get('error')}"
@@ -1421,7 +1421,7 @@ class SubmitDispatcher:
             with self._lock:
                 self.store.save_failure(
                     item, simulated_at,
-                    f"Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {exc}",
+                    const.MEASUREMENT_ERROR_REASON.format(error=exc),
                     outcome="measurement_error", alpha_id=alpha_id)
         except Exception as exc:
             # The POST itself may have failed — the network, the session. The
@@ -1788,7 +1788,7 @@ class SubmitDispatcher:
                 with self._lock:
                     self.store.save_failure(
                         item, simulated_at,
-                        f"Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {exc}",
+                        const.MEASUREMENT_ERROR_REASON.format(error=exc),
                         outcome="measurement_error", alpha_id=alpha_id)
                 outcome = "measurement_error"
                 return outcome
@@ -1810,9 +1810,7 @@ class SubmitDispatcher:
             broken_metrics = is_broken_metrics(sharpe, turnover)
             if broken_metrics:
                 self._attach_description(alpha_id, item)
-                reason = ("Metric của platform bị lỗi (sharpe không phải số hữu hạn "
-                          "hoặc turnover=null) — chưa kết luận được alpha có hợp lệ hay "
-                          "không. Alpha vẫn tốt, đo lại được.")
+                reason = const.BROKEN_METRICS_REASON
                 with self._lock:
                     row = self.store.save_results(metrics, item["source"], item["scope"],
                                                   item["expression"], "measurement_error",
@@ -1845,9 +1843,7 @@ class SubmitDispatcher:
                         row = self.store.save_results(
                             metrics, item["source"], item["scope"], item["expression"],
                             "fitness_unmeasured", simulated_at=simulated_at,
-                            reason=("Platform không đo được fitness của alpha này "
-                                    "(`LOW_FITNESS` = ERROR) — chưa có kết luận nào về "
-                                    "alpha, không phải alpha bị loại."),
+                            reason=const.FITNESS_UNMEASURED_REASON,
                             operator_count=item.get("operator_count"),
                             operator_count_effective=item.get("operator_count_effective"))
                     self._log(row)
@@ -1952,9 +1948,7 @@ class SubmitDispatcher:
             # a FAIL there, so the row has to say it: the operator opens the
             # alpha on the web and sees a red check.
             if const.check_result(metrics.get("checks"), "LOW_FITNESS") == "FAIL":
-                reason = (f"{reason} Lưu ý: check `LOW_FITNESS` của platform FAIL "
-                          f"(platform so sánh fitness có dấu, dự án so sánh "
-                          f"|fitness|) — cần xem lại trên web.")
+                reason = f"{reason} {const.NEGATIVE_FITNESS_HINT}"
             with self._lock:
                 row = self.store.save_results(metrics, item["source"], item["scope"],
                                               item["expression"], "potential",
@@ -2466,11 +2460,8 @@ class SubmitDispatcher:
             if self.multi and "items" in item:
                 # A BATCH: every alpha of it gets its own row.
                 self._batch_ended(item)
-                reason = ("Batch vượt quá thời hạn của riêng nó "
-                          f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc POST) "
-                          f"— đã bị huỷ trên platform (HTTP {status}). Không có alpha "
-                          "nào được tạo ra, ngày mai sẽ sinh expression khác chứ không "
-                          "thử lại các alpha này.")
+                reason = const.BATCH_DRAIN_CANCELLED_REASON.format(
+                    deadline=const.SUBMIT_SIMULATION_DEADLINE_SECONDS, status=status)
                 for alpha in item["items"]:
                     self._log({"alpha_id": None, "source": alpha.get("source"),
                                "error": reason})
@@ -2478,11 +2469,8 @@ class SubmitDispatcher:
                         self.store.save_failure(alpha, item.get("simulated_at"), reason,
                                                 outcome="simulation_cancelled")
                 continue
-            reason = ("Simulation vượt quá thời hạn của riêng nó "
-                      f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc POST) "
-                      f"— đã bị huỷ trên platform (HTTP {status}). Không có alpha "
-                      "nào được tạo ra, ngày mai sẽ sinh expression khác chứ không "
-                      "thử lại alpha này.")
+            reason = const.SIMULATION_EXPIRED_REASON.format(
+                deadline=const.SUBMIT_SIMULATION_DEADLINE_SECONDS, status=status)
             self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
             with self._lock:
                 self.store.save_failure(item, item.get("simulated_at"), reason,
@@ -2526,10 +2514,7 @@ class SubmitDispatcher:
             if self.multi and "items" in item:
                 # A BATCH: every alpha of it gets its own row.
                 self._batch_ended(item)
-                reason = ("Run kết thúc trước khi batch xong — batch đã bị "
-                          f"huỷ trên platform (HTTP {status}). Không có alpha nào được "
-                          "tạo ra, ngày mai sẽ sinh expression khác chứ không thử lại "
-                          "các alpha này.")
+                reason = const.BATCH_RUN_ENDED_REASON.format(status=status)
                 for alpha in item["items"]:
                     self._log({"alpha_id": None, "source": alpha.get("source"),
                                "error": reason})
@@ -2538,10 +2523,7 @@ class SubmitDispatcher:
                                                 outcome="simulation_cancelled")
                 cancelled += 1
                 continue
-            reason = ("Run kết thúc trước khi simulation xong — simulation đã bị "
-                      f"huỷ trên platform (HTTP {status}). Không có alpha nào được "
-                      "tạo ra, ngày mai sẽ sinh expression khác chứ không thử lại "
-                      "alpha này.")
+            reason = const.SIMULATION_DRAIN_CANCELLED_REASON.format(status=status)
             self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
             with self._lock:
                 self.store.save_failure(item, item.get("simulated_at"), reason,

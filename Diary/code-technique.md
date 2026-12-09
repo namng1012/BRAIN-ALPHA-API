@@ -4362,3 +4362,15 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 7 - reviewer sẽ hỏi "budget có được kiểm ở mọi nhánh không", và đó chính là câu hỏi này đã lộ ra hai lỗi treo run.
 
 **Tags:** multi vs single simulation, submit-dispatcher
+
+## 2026-12-09T08:27:57Z | code-technique | score: 6
+
+**Where:** `Functions/generation/alpha_worker.py` (`AlphaWorker.generate`)
+
+**Pattern:** Retry có giới hạn cho draw vượt ngân sách, phân biệt theo lý do lỗi
+
+**Why:** Join cost là ngẫu nhiên nên cùng một field count có draw vừa budget và draw vượt. Bắt `ValueError` chỉ khi message nói tới `OPERATOR_LIMIT` để retry, còn lỗi cấu hình khác vẫn nổi lên; giới hạn số lần để tổ hợp bất khả thi không treo run.
+
+**Reusable in:** Mọi worker có draw ngẫu nhiên phải thỏa một ràng buộc cứng (scope pool, dataset filter).
+
+**Sentiment:** 6 - phân loại lỗi theo message là mẹo dễ vỡ nếu builder đổi câu chữ; một exception class riêng sẽ bền hơn.

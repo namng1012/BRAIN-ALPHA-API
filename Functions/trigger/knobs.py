@@ -27,8 +27,8 @@ RUN_OVERRIDES_ENV = "BRAIN_RUN_OVERRIDES"
 # the whole surface a trigger can reach.
 #
 # `ALPHA_COUNT` is bounded because each alpha costs one simulation slot of
-# the platform (4 a day), and `FIELD_COUNTS` is bounded because n leaves
-# need n-1 joins and the operator budget is 14.
+# the platform (4 a day). `FIELD_COUNTS` accepts any positive count; the
+# expression builder enforces the operator budget for the selected mode.
 #
 # The seven narrowing knobs all mean the same thing: an EMPTY value does
 # not narrow (it is "everything"), a non-empty value FORCES the run to
@@ -179,8 +179,11 @@ def carries_knob(body):
 # `len(FIELD_COUNTS) * ALPHA_COUNT` — with the default two entries and
 # this cap, a run may ask for twice the daily quota.
 MAX_ALPHA_COUNT = 5000
-MAX_FIELD_COUNT = 3
-MAX_WORKERS = 16
+MAX_FIELD_COUNT_BY_MODE = {
+    "theme": 3,
+    "regular": 2,
+}
+MAX_WORKERS = 8
 
 
 # The knobs that narrow what the run draws. They all mean the same
@@ -218,11 +221,9 @@ def apply_mode(config):
     takes everything — every region, every category — so every knob is
     emptied to say so.
 
-    The mode also decides the OPERATOR BUDGET of the run. `MODE=theme` is
-    the mode of the Power Pool Alpha, and the Power Pool charges at most 8
-    operators (the backfill operators are free), so the run is built with
-    that budget. The two other modes follow the route Regular and keep the
-    budget they have always had.
+    The mode also decides the operator budget: `theme` uses 8, `regular`
+    uses the platform ceiling, and `theme-regular` keeps the configured
+    project limit.
 
     The mode is applied HERE, once, after every override has landed, so
     that every reader of the knobs downstream sees the same value.
@@ -232,6 +233,7 @@ def apply_mode(config):
     if config.get("MODE") == "regular":
         for knob in NARROWING_KNOBS:
             config[knob] = []
+        config["OPERATOR_LIMIT"] = 64
     budget = const.OPERATOR_LIMIT_BY_MODE.get(config.get("MODE"))
     if budget is not None:
         config["OPERATOR_LIMIT"] = budget
@@ -613,8 +615,8 @@ class TriggerKnobs:
                     return None, f"{key} is not a list of numbers"
                 if not items:
                     return None, f"{key} is empty"
-                if any(n < 1 or n > MAX_FIELD_COUNT for n in items):
-                    return None, f"{key} must be between 1 and {MAX_FIELD_COUNT}"
+                if any(n < 1 or n > 64 for n in items):
+                    return None, f"{key} must be between 1 and 64"
                 knobs[key] = tuple(items)
             else:
                 try:
@@ -626,6 +628,14 @@ class TriggerKnobs:
                 if key == "WORKERS" and not 1 <= number <= MAX_WORKERS:
                     return None, f"{key} must be between 1 and {MAX_WORKERS}"
                 knobs[key] = number
+        max_field_count = MAX_FIELD_COUNT_BY_MODE.get(knobs.get("MODE"))
+        if max_field_count is not None:
+            field_counts = knobs.get("FIELD_COUNTS")
+            if field_counts and any(n > max_field_count for n in field_counts):
+                return None, (
+                    f"FIELD_COUNTS must be between 1 and {max_field_count} "
+                    f"for MODE={knobs['MODE']}"
+                )
         # The three scope knobs are checked TOGETHER, against the snapshot
         # of the scopes: a scope is the triple (region, delay, universe),
         # so three knobs that each name something legal can still leave

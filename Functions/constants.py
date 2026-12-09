@@ -132,40 +132,24 @@ WEIGHTS_CACHE_PATH = Path(
 )
 
 # The share of alphas whose fields are drawn WITHOUT the weights the ledger
-# taught the mechanism. Those alphas are the only source of an unbiased
-# estimate of the average of a context cell, and they are the only ones
-# the cache of the draw learns from — not the alphas the mechanism itself
-# selected, which would teach it its own drift.
-#
-# At 1.0 EVERY alpha of the run is a uniform one: the run collects the
-# sample and teaches nothing about which data is good, which is the shape
-# of a run that gathers data and studies the distribution. The mechanism
-# only starts to draw with weights when the share is below 1.0.
+# taught the mechanism. `regular` always uses 1.0, `theme` always uses 0.0,
+# and `theme-regular` uses this project share.
 UNIFORM_ARM_PROBABILITY = 1.0
 
-# The modes that EXPLOIT the weights: every field of every alpha of the run
-# is drawn with the cache, and the run never writes to the cache.
-#
-# `theme` is the mining mode of a Power Pool theme: the operator wants the
-# alphas the table already points at, and a run that taught the table from
-# its own alphas would answer its own question — the table would drift
-# towards whatever the last run happened to draw.
-#
-# The modes of the route Regular (`regular`, `theme-regular`) are the
-# modes that COLLECT: they draw the uniform share the constant above says,
-# and they are the modes that feed the table.
+# The mode that exploits the weights and does not teach the table from its run.
 EXPLOIT_MODES = ("theme",)
 
 
 def uniform_arm_probability(mode=None):
     """The share of the uniform arm of a run of this mode.
 
-    The modes of `EXPLOIT_MODES` draw everything with the weights, so their
-    share is zero whatever the constant says. Every other mode keeps the
-    constant.
+    `theme` exploits the weights. `regular` collects uniform samples. The
+    remaining mode follows the project share.
     """
-    if mode in EXPLOIT_MODES:
+    if mode == "theme":
         return 0.0
+    if mode == "regular":
+        return 1.0
     return UNIFORM_ARM_PROBABILITY
 
 
@@ -1103,6 +1087,53 @@ OUTCOME_REASON = {
     "turnover_out_of_band": "Turnover nằm ngoài dải của platform (`LOW_TURNOVER` < turnover < `HIGH_TURNOVER`) nên không đủ điều kiện làm ứng viên.",
     "pp_shape_violation": "|Sharpe| đạt ngưỡng của mode nhưng hình dạng expression không đủ điều kiện Power Pool (operator hiệu lực vượt ngân sách của mode, hoặc nhiều hơn 3 unique MATRIX/VECTOR data field) — không phải ứng viên của mode theme.",
 }
+
+# The reason written when a measurement comes back without the alpha (or the
+# metric) it was supposed to carry. Kept here so the wording of every row of
+# the CSV lives next to the outcome it belongs to.
+MEASUREMENT_ERROR_REASON = (
+    "Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {error}"
+)
+BROKEN_METRICS_REASON = (
+    "Metric của platform bị lỗi (sharpe không phải số hữu hạn hoặc turnover=null) "
+    "— chưa kết luận được alpha có hợp lệ hay không. Alpha vẫn tốt, đo lại được."
+)
+FITNESS_UNMEASURED_REASON = (
+    "Platform không đo được fitness của alpha này (`LOW_FITNESS` = ERROR) — "
+    "chưa có kết luận nào về alpha, không phải alpha bị loại."
+)
+NEGATIVE_FITNESS_HINT = (
+    "Lưu ý: check `LOW_FITNESS` của platform FAIL (platform so sánh fitness có dấu, "
+    "dự án so sánh |fitness|) — cần xem lại trên web."
+)
+# The reasons of the alphas that were cancelled on the platform instead of
+# being measured. `{status}` is the HTTP status of the DELETE, `{deadline}`
+# the deadline in seconds, `{error}` what the platform said.
+BATCH_EXPIRED_REASON = (
+    "Batch {expired_by} đã hết hạn ({deadline}s kể từ lúc POST) — nền tảng không "
+    "hoàn tất trong thời hạn, batch đã bị huỷ (HTTP {status}). Không có alpha nào "
+    "được tạo ra."
+)
+SIMULATION_EXPIRED_REASON = (
+    "Simulation vượt quá thời hạn của riêng nó ({deadline}s kể từ lúc POST) — đã bị "
+    "huỷ trên platform (HTTP {status}). Không có alpha nào được tạo ra, ngày mai sẽ "
+    "sinh expression khác chứ không thử lại alpha này."
+)
+BATCH_DRAIN_CANCELLED_REASON = (
+    "Batch vượt quá thời hạn của riêng nó ({deadline}s kể từ lúc POST) — đã bị huỷ "
+    "trên platform (HTTP {status}). Không có alpha nào được tạo ra, ngày mai sẽ sinh "
+    "expression khác chứ không thử lại các alpha này."
+)
+SIMULATION_DRAIN_CANCELLED_REASON = (
+    "Run kết thúc trước khi simulation xong — simulation đã bị huỷ trên platform "
+    "(HTTP {status}). Không có alpha nào được tạo ra, ngày mai sẽ sinh expression "
+    "khác chứ không thử lại alpha này."
+)
+BATCH_RUN_ENDED_REASON = (
+    "Run kết thúc trước khi batch xong — batch đã bị huỷ trên platform (HTTP "
+    "{status}). Không có alpha nào được tạo ra, ngày mai sẽ sinh expression khác "
+    "chứ không thử lại các alpha này."
+)
 
 # Every outcome the run can write. A row whose outcome is not one of these
 # is a row that was cut in half by a run that was killed while it was

@@ -478,7 +478,7 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 | `DATASET` | list | `DATASET=model109` | 297 `datasetid` của `config/taxonomy.yaml` |
 | `NEUTRALIZATION` | list | `NEUTRALIZATION=MARKET,INDUSTRY` | 11 mode của `ExpressionBuilder.NEUTRALIZATIONS` |
 | `MODE` | enum | `MODE=theme` / `MODE=regular` / `MODE=theme-regular` | `theme`, `regular` hoặc `theme-regular` |
-| `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3 (n lá cần n-1 join, budget operator là 14) |
+| `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3, trần theo mode: `theme` ≤ 3, `regular` ≤ 2, `theme-regular` ≤ 64 |
 | `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..5000 (mỗi alpha tốn 1 slot simulate) |
 | `WORKERS` | int | `WORKERS=8` | 1..16 |
 
@@ -490,11 +490,13 @@ Lý do từ chối chứ không bỏ qua: knob bị bỏ qua là knob mà run **
 
 **Ba mode của run:**
 
-| Mode | 7 knob thu hẹp | Ngưỡng sharpe | Nghĩa là |
-|---|---|---|---|
-| `theme` (mặc định) | theo knob | 1.0 (mọi delay) | chạy theo các knob đó; knob rỗng = không lọc gì cả |
-| `regular` | bị ép về `[]` | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | **mọi** region, **mọi** category, **mọi** neutralization |
-| `theme-regular` | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | chạy theo các knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
+| Mode | 7 knob thu hẹp | Ngưỡng sharpe | Ngân sách operator | Uniform arm | Nghĩa là |
+|---|---|---|---|---|---|
+| `theme` (mặc định) | theo knob | 1.0 (mọi delay) | 8 | 0 | chạy theo các knob đó; knob rỗng = không lọc gì cả |
+| `regular` | bị ép về `[]` | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | trần platform 64 | 1 | **mọi** region, **mọi** category, **mọi** neutralization |
+| `theme-regular` | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | `OPERATOR_LIMIT` của config | `UNIFORM_ARM_PROBABILITY` | chạy theo các knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
+
+`FIELD_COUNTS` cũng theo mode: `theme` ≤ 3, `regular` ≤ 2, `theme-regular` ≤ 64.
 
 Mode **thắng** knob: `MODE=regular` cùng `REGION=USA` ⇒ chạy mọi region, không phải USA. Mode là quyết định về cả run, nên nó quyết định luôn các knob nó phủ.
 

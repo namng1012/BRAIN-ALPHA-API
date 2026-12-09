@@ -242,12 +242,41 @@ def test_an_alpha_count_beyond_the_quota_is_refused():
     assert "between 1 and" in error
 
 
-def test_a_field_count_beyond_the_operator_budget_is_refused():
-    """n leaves need n-1 joins, and the operator budget is 14."""
-    knobs, error = main.parse_mail_knobs("FIELD_COUNTS=9")
+def test_a_field_count_beyond_the_platform_limit_is_refused():
+    """The platform counts at most 64 operators, so a field count is bounded."""
+    knobs, error = main.parse_mail_knobs("FIELD_COUNTS=65")
 
     assert knobs is None
     assert "between 1 and" in error
+
+
+def test_the_field_count_of_theme_is_capped_at_three():
+    """The Power Pool allows 3 leaves, in any line order of the mail."""
+    knobs, error = main.parse_mail_knobs("FIELD_COUNTS=4\nMODE=theme")
+
+    assert knobs is None
+    assert "MODE=theme" in error
+
+    knobs, error = main.parse_mail_knobs("MODE=theme\nFIELD_COUNTS=4")
+
+    assert knobs is None
+    assert "MODE=theme" in error
+
+
+def test_the_field_count_of_regular_is_capped_at_two():
+    """The route Regular allows 2 leaves."""
+    knobs, error = main.parse_mail_knobs("MODE=regular\nFIELD_COUNTS=3")
+
+    assert knobs is None
+    assert "MODE=regular" in error
+
+
+def test_theme_regular_has_no_project_cap_on_the_field_count():
+    """`theme-regular` is bounded by the platform, not by a mode table."""
+    knobs, error = main.parse_mail_knobs("MODE=theme-regular\nFIELD_COUNTS=3")
+
+    assert error is None
+    assert knobs["FIELD_COUNTS"] == (3,)
 
 
 def test_an_empty_region_means_every_region():

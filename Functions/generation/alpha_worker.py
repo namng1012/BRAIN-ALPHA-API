@@ -28,6 +28,11 @@ class AlphaWorker:
     # Set by `init_worker` in each worker process.
     state = None
 
+    # How many times one alpha is redrawn when its expression cannot fit the
+    # operator limit of the mode. A bound, not a guarantee: an impossible
+    # combination is skipped after this many draws instead of stalling the run.
+    MAX_OPERATOR_RETRIES = 20
+
     @classmethod
     def init_worker(cls, expressions, operators):
         """Prepare one worker process: the builder, the table and the model."""
@@ -83,24 +88,30 @@ class AlphaWorker:
         scope. The `skip_reason` says WHICH of the reasons it was, so a
         run that skips every alpha can say why in its summary mail.
 
-        A `ValueError` from the builder is NOT caught here: it is a fact
-        about the configuration (the scope does not hold the theme the
-        operator named), and the run has to see it. It is raised inside
-        the worker and comes back through `future.result()`, so the
-        parent decides what to do with it — the traceback is not lost in
-        a worker process.
+        An expression that cannot fit the mode's operator limit is redrawn
+        up to twenty times. Other builder errors propagate through
+        `future.result()` to the parent.
         """
         worker = cls.state
-        # The arm is drawn FIRST, before any field is drawn, so the whole
-        # alpha belongs to one arm: an alpha that mixed the two would
-        # describe neither, and the flag in the ledger would say nothing.
-        worker.expressions.draw_arm()
-        field_types, field_ids, scope, drawn = worker.expressions.draw_fields(n)
-        if not field_ids:
-            return n, None, worker.expressions.skip_reason(scope)
-        profile = worker.expressions.build(
-            field_ids, field_types, field_meta=drawn,
-            llm=worker.llm, description_llm=worker.description_llm,
-            operators=worker.operators, scope=scope,
-        )
-        return n, profile, None
+        operator_limit = worker.expressions.operator_limit
+
+        for _ in range(cls.MAX_OPERATOR_RETRIES):
+            worker.expressions.draw_arm()
+            field_types, field_ids, scope, drawn = worker.expressions.draw_fields(n)
+            if not field_ids:
+                return n, None, worker.expressions.skip_reason(scope)
+            try:
+                profile = worker.expressions.build(
+                    field_ids, field_types, field_meta=drawn,
+                    llm=worker.llm, description_llm=worker.description_llm,
+                    operators=worker.operators, scope=scope,
+                )
+            except ValueError as error:
+                # A draw that cannot fit the budget is retried; any other
+                # builder error is a fact about the configuration.
+                if "OPERATOR_LIMIT" not in str(error):
+                    raise
+                continue
+            if profile["operator_count_effective"] <= operator_limit:
+                return n, profile, None
+        return n, None, f"operator_limit_retry_exhausted ({operator_limit})"

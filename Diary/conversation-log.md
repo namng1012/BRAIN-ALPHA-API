@@ -8507,3 +8507,26 @@ Docs/research/concept/multi-simulation-open-questions.md
 **Open questions:** Alpha bị drop khi run dừng (chưa POST) hiện **không** có dòng trong CSV — giống hệt đường single (payload chưa POST cũng không có dòng). Nếu muốn mọi alpha đều có dòng thì phải sửa cả hai đường, không chỉ multi.
 
 **Sentiment:** 6 - breadcrumb hữu ích; phần đáng giá là hai lỗi treo run tìm được qua test offline.
+
+## 2026-12-09T08:27:57Z | chat-summary | score: 6
+
+**Request:** "HÃY EDIT THEO khuyến nghị và edit cả readme các phần nên được chú ý cho cả 3 mode" — sau đó xác nhận cách hiểu "tổng operator <= OPERATOR_LIMIT".
+
+**Outcome:** Áp giới hạn theo mode: `theme` FIELD_COUNTS ≤ 3 và operator 8; `regular` FIELD_COUNTS ≤ 2, operator trần platform 64, uniform arm 1.0; `theme-regular` trần platform cho FIELD_COUNTS, giữ `OPERATOR_LIMIT` của config, uniform arm theo `UNIFORM_ARM_PROBABILITY`. Worker rút lại alpha vượt ngân sách tối đa `MAX_OPERATOR_RETRIES` lần thay vì dừng run. Chuyển các chuỗi lý do cố định của dispatcher sang `Functions/constants.py`, khôi phục khối indent bị hỏng trong `dispatcher.py` (lỗi có sẵn trong working tree), cập nhật README và hai trang Docs.
+
+**Files touched:**
+- `Functions/constants.py`
+- `Functions/trigger/knobs.py`
+- `Functions/trigger/__init__.py`
+- `Functions/generation/alpha_worker.py`
+- `Functions/submit/dispatcher.py`
+- `tests/test_mail_knobs.py`
+- `tests/test_pp_operator_budget.py`
+- `tests/test_alpha_worker_retry.py` (new)
+- `README.md`
+- `Docs/system/email-template.md`
+- `Docs/system/notify.md`
+
+**Open questions:** `tests/test_evolve_ledger.py::test_a_run_that_collects_keeps_the_share_of_the_constant` cần xem lại vì nó khẳng định cả `theme-regular` luôn uniform, trong khi mode này nay theo `UNIFORM_ARM_PROBABILITY`. `tests/test_run_signals.py::test_a_run_that_is_stopped_with_sigterm_still_mails_its_csvs` đã hỏng ở HEAD, không do phiên này.
+
+**Sentiment:** 6 - thay đổi cắt ngang parser, worker và tài liệu của ba mode; lỗi arm 0.7 bị bắt bởi test cũ.

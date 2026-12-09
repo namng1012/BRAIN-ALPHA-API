@@ -96,19 +96,21 @@ def test_the_mode_theme_has_a_budget_of_eight():
     assert const.OPERATOR_LIMIT_BY_MODE["theme"] == 8
 
 
-def test_the_other_two_modes_keep_the_budget_of_the_project():
-    """The modes of the route Regular have no budget of their own.
+def test_regular_uses_the_platform_ceiling():
+    """`regular` has no project budget: the platform limit is the bound."""
+    config = apply_mode({"MODE": "regular", "OPERATOR_LIMIT": 14})
+    assert config["OPERATOR_LIMIT"] == 64
 
-    The budget of a mode that the table does not name is the one the run
-    already had, so `apply_mode` must not touch it.
-    """
-    assert "regular" not in const.OPERATOR_LIMIT_BY_MODE
+
+def test_theme_regular_keeps_the_project_budget():
+    """`theme-regular` is bounded by OPERATOR_LIMIT as configured."""
     assert "theme-regular" not in const.OPERATOR_LIMIT_BY_MODE
 
-    config = apply_mode({"MODE": "regular", "OPERATOR_LIMIT": 14})
-    assert config["OPERATOR_LIMIT"] == 14
     config = apply_mode({"MODE": "theme-regular", "OPERATOR_LIMIT": 14})
     assert config["OPERATOR_LIMIT"] == 14
+
+    config = apply_mode({"MODE": "theme-regular", "OPERATOR_LIMIT": 12})
+    assert config["OPERATOR_LIMIT"] == 12
 
 
 def test_the_mode_theme_overrides_the_operator_limit():

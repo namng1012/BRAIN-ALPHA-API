@@ -6118,3 +6118,17 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Impact on reported results:** Một run có `ALPHA_COUNT` không bị nâng thì không đổi gì. Một run bị nâng thì có **nhiều alpha hơn** so với operator yêu cầu — và con số đó nằm trong log, không phải trong bảng kết quả.
 
 **Tags:** multi vs single simulation, batch-alignment
+
+## 2026-12-09T08:27:57Z | methodology | score: 7
+
+**Decision:** Ba mode khác nhau ở bốn điểm: 7 knob thu hẹp, trần FIELD_COUNTS, ngân sách operator và uniform arm.
+
+**Alternatives considered:**
+- Chỉ khác ở ngưỡng sharpe — bỏ, vì `theme` là Power Pool (8 operator, ≤ 3 field) còn route Regular không có giới hạn đó.
+- Ép `OPERATOR_LIMIT=14` cho `theme-regular` — bỏ, vì config mới là nguồn sự thật; 14 chỉ là giá trị mặc định.
+
+**Rationale:** `theme` khai thác weights (uniform arm 0) và bám luật Power Pool; `regular` là mẫu thuần uniform để học bảng weights; `theme-regular` là mode trung gian theo knob nhưng chấm theo platform.
+
+**Impact on reported results:** Đổi trần FIELD_COUNTS hoặc ngân sách operator sẽ đổi tập alpha sinh ra, nên mọi so sánh với run cũ phải nêu mode.
+
+**Sentiment:** 7 - reviewer sẽ hỏi vì sao ba mode khác nhau ở đúng bốn điểm này.
