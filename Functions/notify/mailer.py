@@ -44,22 +44,22 @@ class Mailer:
     LLM_TIMEOUT = 10.0
     SEND_TIMEOUT = 60.0
 
-    SUBJECT_TEMPLATE = "[BRAIN] Cần xác minh persona để session còn sống"
+    SUBJECT_TEMPLATE = "[BRAIN] Persona verification needed to keep the session alive"
     INTRO_TEMPLATE = (
-        "Session BRAIN của run này sắp hết hạn. Mở link bên dưới trong "
-        "trình duyệt và xác minh persona; run sẽ tiếp tục ngay sau đó."
+        "The BRAIN session of this run is about to expire. Open the link below "
+        "in your browser and verify the persona; the run continues right after."
     )
-    SUMMARY_SUBJECT = "[BRAIN] Tổng kết run"
-    NOTICE_SUBJECT = "[BRAIN] Run không chạy được"
-    ANSWER_SUBJECT = "[BRAIN] Trả lời trigger"
+    SUMMARY_SUBJECT = "[BRAIN] Run summary"
+    NOTICE_SUBJECT = "[BRAIN] The run could not run"
+    ANSWER_SUBJECT = "[BRAIN] Trigger reply"
 
     # The first line of the body of each mail of a run. The subject is
     # the same for all of them, so the body is what tells the operator
     # which mail he is reading.
-    PERSONA_TAG = "xác minh persona"
-    SUMMARY_TAG = "tổng kết run"
-    NOTICE_TAG = "run không chạy được"
-    ANSWER_TAG = "trả lời trigger"
+    PERSONA_TAG = "persona verification"
+    SUMMARY_TAG = "run summary"
+    NOTICE_TAG = "the run could not run"
+    ANSWER_TAG = "trigger reply"
 
     # The line that names the run. The subject is the same for every mail
     # of a run, so the name is what tells the operator which run a mail
@@ -79,13 +79,13 @@ class Mailer:
         "{run_line}"
         "{intro}\n"
         "\n"
-        "Link xác minh persona (mở trong trình duyệt):\n"
+        "Persona verification link (open it in your browser):\n"
         "{link}\n"
         "\n"
         "---\n"
         "{expiry_line}"
-        "Login đã dùng hôm nay: {logins_used}/{login_limit}\n"
-        "Link chỉ dùng được trong: {link_ttl}s\n"
+        "Logins used today: {logins_used}/{login_limit}\n"
+        "The link is only usable for: {link_ttl}s\n"
     )
 
     # The line about the life left on the session. It is left out when the
@@ -93,20 +93,20 @@ class Mailer:
     # login is still waiting for the confirmation, so there is no session
     # to count down — a line that said "Session còn: 0s" would tell the
     # operator the session was dead, when in fact it did not exist yet.
-    EXPIRY_LINE = "Session còn: {expiry}s\n"
+    EXPIRY_LINE = "Session left: {expiry}s\n"
 
     # The opening of the persona mail. The model is not asked for it on a
     # second occasion: there is no second occasion — the link is mailed
     # once, and the next renewal asks the platform for a new link.
     PROMPT = (
-        "Bạn viết đoạn mở đầu của một email báo cho người vận hành của một "
-        "chương trình nghiên cứu định lượng rằng nền tảng BRAIN đang chờ một "
-        "xác nhận trình duyệt (xác minh persona).\n"
-        "Trả lời bằng tiếng Việt, văn xuôi, không markdown.\n"
-        "intro: tối đa {intro_max} ký tự, hai hoặc ba câu, nói rằng chương "
-        "trình đang chờ xác nhận và sẽ tiếp tục ngay khi có. Không tự bịa "
-        "số liệu, tên file hay đường dẫn — những thứ đó do chương trình "
-        "tự thêm vào.\n"
+        "You write the opening of an email that tells the operator of a "
+        "quant research program that the BRAIN platform is waiting for a "
+        "browser confirmation (persona verification).\n"
+        "Answer in English, prose, no markdown.\n"
+        "intro: at most {intro_max} characters, two or three sentences, saying "
+        "the program is waiting for the confirmation and continues as soon as "
+        "it has it. Do not invent numbers, file names or paths — the program "
+        "adds those itself.\n"
     )
 
     def __init__(self, transport=None, llm=None, recipient=None, sender=None,

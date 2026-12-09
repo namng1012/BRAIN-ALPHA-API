@@ -78,17 +78,20 @@ Run dùng **tối đa 15** trong 25 ⇒ 10 login dự phòng cho một run sẽ 
 
 | Mail | Dòng đầu của body | Khi nào |
 |---|---|---|
-| Persona | `[xác minh persona]` | ngay khi platform viết link xác minh |
-| Tổng kết | `[tổng kết run]` | run kết thúc |
-| Notice | `[run không chạy được]` | run không khởi động được (login fail) |
+| Persona | `[persona verification]` | ngay khi platform viết link xác minh |
+| Tổng kết | `[run summary]` | run kết thúc |
+| Notice | `[the run could not run]` | run không khởi động được (login fail) |
+| Trả lời trigger | `[trigger reply]` | server trả lời một mail lệnh (status, stop, lỗi knob) |
+
+Nội dung các mail (subject, tag, body template, kể cả prompt của model viết intro) là **tiếng Anh**; prose trong `Docs/` vẫn là tiếng Việt.
 
 **Subject là của thread, không phải của loại mail.** Mọi mail của một run mang **cùng một subject**: subject của mail trigger, thêm tiền tố `Re:`. Ví dụ mail trigger có subject `BRAIN RUN` ⇒ persona link, notice và tổng kết đều là `Re: BRAIN RUN`. Nếu mỗi loại mail mang subject riêng, mỗi mail là **một thread riêng** trong mailbox ⇒ đúng cái spam mà người vận hành không muốn.
 
 Header `In-Reply-To` (message-id của mail trigger) + `References` (chuỗi `References` cũ + message-id) làm mail client gom về **một cuộc hội thoại**. `run` mới ⇒ thread mới.
 
-### 3.1 Dòng `Session còn: Ns` bị **ẩn** khi chưa có session
+### 3.1 Dòng `Session left: Ns` bị **ẩn** khi chưa có session
 
-Mail persona đầu tiên đi ra **khi login vẫn đang chờ** người vận hành xác minh persona ⇒ lúc đó **chưa có** session. Dòng `Session còn: 0s` đọc ra như "session của bạn đã chết", trong khi sự thật là session **chưa tồn tại**.
+Mail persona đầu tiên đi ra **khi login vẫn đang chờ** người vận hành xác minh persona ⇒ lúc đó **chưa có** session. Dòng `Session left: 0s` đọc ra như "session của bạn đã chết", trong khi sự thật là session **chưa tồn tại**.
 
 Vì vậy `stats()` trả thêm cờ `has_session`, và `_expiry_line()` bỏ hẳn dòng đó khi cờ tắt. `expiry == 0` **không** suy ra được "chưa có session" — đó là hai trạng thái khác nhau, nên phải tách.
 
@@ -478,7 +481,7 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 | `DATASET` | list | `DATASET=model109` | 297 `datasetid` của `config/taxonomy.yaml` |
 | `NEUTRALIZATION` | list | `NEUTRALIZATION=MARKET,INDUSTRY` | 11 mode của `ExpressionBuilder.NEUTRALIZATIONS` |
 | `MODE` | enum | `MODE=theme` / `MODE=regular` / `MODE=theme-regular` | `theme`, `regular` hoặc `theme-regular` |
-| `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | 1..3, trần theo mode: `theme` ≤ 3, `regular` ≤ 2, `theme-regular` ≤ 64 |
+| `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 |
 | `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..5000 (mỗi alpha tốn 1 slot simulate) |
 | `WORKERS` | int | `WORKERS=8` | 1..16 |
 
@@ -494,9 +497,9 @@ Lý do từ chối chứ không bỏ qua: knob bị bỏ qua là knob mà run **
 |---|---|---|---|---|---|
 | `theme` (mặc định) | theo knob | 1.0 (mọi delay) | 8 | 0 | chạy theo các knob đó; knob rỗng = không lọc gì cả |
 | `regular` | bị ép về `[]` | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | trần platform 64 | 1 | **mọi** region, **mọi** category, **mọi** neutralization |
-| `theme-regular` | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | `OPERATOR_LIMIT` của config | `UNIFORM_ARM_PROBABILITY` | chạy theo các knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
+| `theme-regular` | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | `8 < operators ≤ OPERATOR_LIMIT` của config | `UNIFORM_ARM_PROBABILITY` | chạy theo các knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
 
-`FIELD_COUNTS` cũng theo mode: `theme` ≤ 3, `regular` ≤ 2, `theme-regular` ≤ 64.
+`FIELD_COUNTS` cũng theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64.
 
 Mode **thắng** knob: `MODE=regular` cùng `REGION=USA` ⇒ chạy mọi region, không phải USA. Mode là quyết định về cả run, nên nó quyết định luôn các knob nó phủ.
 
@@ -648,7 +651,7 @@ Hệ quả phụ: watcher không còn **tự** đánh dấu mail đã đọc. Ma
 
 ## 14.5 Server **trả lời** trong thread của mail trigger
 
-Mỗi mail trigger được server **trả lời lại trong đúng thread của nó** (`In-Reply-To` + `References` + subject `Re: {subject của trigger}`), tag `[trả lời trigger]`:
+Mỗi mail trigger được server **trả lời lại trong đúng thread của nó** (`In-Reply-To` + `References` + subject `Re: {subject của trigger}`), tag `[trigger reply]`:
 
 | Tình huống | Nội dung câu trả lời |
 |---|---|

@@ -856,7 +856,7 @@ SUBMIT_SLOTS = 8
 # So the alphas of a run are buffered per (region, delay) pair, and only the
 # alphas of ONE pair ever share a batch. A run over `REGION = USA, EUR` and
 # two delays therefore makes FOUR batches at a time, never one mixed batch.
-MULTI_SIMULATION_MODES = ("theme",)
+MULTI_SIMULATION_MODES = ("theme", "theme-regular")
 
 # How many alphas one batch carries. 10 is the maximum of the platform.
 MULTI_BATCH_SIZE_DEFAULT = 10

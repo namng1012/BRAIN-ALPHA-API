@@ -66,14 +66,15 @@ class SubmitDispatcher:
         # The mode of the run: it decides the threshold of |sharpe| an alpha
         # has to clear, and the branch its row is written into.
         self.mode = mode
-        # The mode `theme` posts its alphas as MULTI-SIMULATIONS: one POST
-        # /simulations carrying a LIST of payloads, which the platform runs as
-        # ONE batch. The alphas are buffered per (region, delay) pair, because
-        # the platform LOCKS those two settings of a batch: every alpha of a
-        # batch shares them, everything else may differ.
+        # The modes of MULTI_SIMULATION_MODES (`theme`, `theme-regular`) post
+        # their alphas as MULTI-SIMULATIONS: one POST /simulations carrying a
+        # LIST of payloads, which the platform runs as ONE batch. The alphas
+        # are buffered per (region, delay) pair, because the platform LOCKS
+        # those two settings of a batch: every alpha of a batch shares them,
+        # everything else may differ.
         #
-        # The other modes keep the single-simulation path: one POST, one
-        # alpha, one slot of the platform.
+        # `regular` keeps the single-simulation path: one POST, one alpha,
+        # one slot of the platform.
         #
         # `multi` overrides the decision when it is given: None means "the
         # mode decides", True or False force one of the two paths. The

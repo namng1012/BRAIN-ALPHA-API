@@ -223,9 +223,56 @@ def test_the_numbers_are_counted_from_the_trace(tmp_path):
     metrics = progress_report.run_metrics(trace_path=trace)
 
     assert metrics["posted"] == 2
+    assert metrics["posted_batches"] == 2
     assert metrics["finished"] == 1
     assert metrics["verdicts"]["sharpe_below_threshold"] == 1
     assert metrics["errors"] == 1
+
+
+MULTI_TRACE = """2026-12-09T22:41:57+07:00 [POST] multi batch region=ASI delay=1 n=8 -> HTTP 201 location=yes sim=a1
+2026-12-09T22:45:33+07:00 [POST] multi batch region=ASI delay=1 n=10 -> HTTP 201 location=yes sim=a2
+2026-12-09T22:46:00+07:00 [POST] multi batch region=ASI delay=1 n=10 -> HTTP 429 location=no sim=-
+2026-12-09T22:50:00+07:00 [POLL] multi done status=COMPLETE children=8 sim=a1
+2026-12-09T22:55:00+07:00 [POLL] multi done status=COMPLETE children=9 sim=a2
+2026-12-09T23:11:08+07:00 -> x1 sharpe=0.280 outcome=sharpe_below_threshold (original) -> fail_alphas
+2026-12-09T23:11:09+07:00 -> x2 sharpe=1.900 outcome=potential (original) -> theme_potential
+2026-12-09T23:12:00+07:00 [ERROR] - sharpe=None (original): Child simulation của batch không sinh ra alpha (status=FAIL): boom
+2026-12-09T23:13:00+07:00 [ERROR] - sharpe=None (original): Child simulation của batch không sinh ra alpha (status=FAIL): boom
+"""
+
+
+def test_a_batch_counts_its_alphas_not_its_request(tmp_path):
+    """One accepted batch of ten is TEN alphas, and a refused one is none."""
+    trace = tmp_path / "measured_trace.log"
+    trace.write_text(MULTI_TRACE, encoding="utf-8")
+
+    metrics = progress_report.run_metrics(trace_path=trace)
+
+    assert metrics["posted"] == 18       # 8 + 10, the 429 does not count
+    assert metrics["posted_batches"] == 2
+    assert metrics["finished"] == 17      # 8 + 9 children
+    assert sum(metrics["verdicts"].values()) == 2
+    assert metrics["errors"] == 2
+    assert metrics["error_reasons"][
+        "Child simulation của batch không sinh ra alpha"] == 2
+
+
+def test_the_answer_counts_the_same_alphas_as_the_breakdown(tmp_path):
+    """The "có kết quả" line and the breakdown come from the same count."""
+    trace = tmp_path / "measured_trace.log"
+    trace.write_text(MULTI_TRACE, encoding="utf-8")
+
+    joined = "\n".join(progress_report.status_lines({
+        "state": "running",
+        "started_at": "2026-12-09T22:00:00+07:00",
+        "log_path": None,
+    }, trace_path=trace))
+
+    assert "Alphas posted to the platform: 18 (2 batch)" in joined
+    assert "Alphas answered: 2" in joined
+    assert "Alphas still on the platform: 1" in joined
+    assert "Results: sharpe_below_threshold 1, potential 1" in joined
+    assert "  - Child simulation của batch không sinh ra alpha: 2" in joined
 
 
 def test_the_lines_of_the_run_are_the_only_ones_counted(tmp_path):
@@ -253,16 +300,16 @@ def test_the_answer_says_how_far_the_simulation_got(tmp_path):
     }, trace_path=trace)
 
     joined = "\n".join(lines)
-    assert "đang chạy" in joined
-    assert "Alphas đã đưa lên platform: 2" in joined
-    assert "Đã có kết quả: 1" in joined
-    assert "Đang chạy trên platform: 1" in joined
+    assert "Run is going" in joined
+    assert "Alphas posted to the platform: 2 (2 batch)" in joined
+    assert "Alphas answered: 1" in joined
+    assert "Alphas still on the platform: 1" in joined
 
 
 def test_the_answer_of_an_idle_server_says_so():
     lines = progress_report.status_lines({"state": "idle"})
 
-    assert "Không có run nào đang chạy" in "\n".join(lines)
+    assert "No run is going" in "\n".join(lines)
 
 
 def test_the_generation_bar_is_read_from_the_log(tmp_path):

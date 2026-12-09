@@ -3218,7 +3218,7 @@ Ví dụ đầy đủ cho file mới (hai đường dẫn `/home/YOUR_USER/...` 
 ```json
 {
   "mcpServers": {
-    "fast-anything": {
+"fast-anything": {
       "command": "/home/YOUR_USER/.nvm/versions/node/v24.22.1/bin/node",
       "args": [
         "/home/YOUR_USER/.nvm/versions/node/v24.22.1/lib/node_modules/@el4cteo/fast-anything/bin/fast-anything.js",

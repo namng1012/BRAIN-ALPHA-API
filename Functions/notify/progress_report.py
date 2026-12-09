@@ -8,9 +8,15 @@ say how far the simulation got.
 The counters are read from `measured_trace.log`, the file the run flushes
 on every line:
 
-- `[POST] ... -> HTTP 201` — a simulation was put on the platform;
-- `[POLL] done status=... alpha=...` — the platform finished it;
-- `-> <id> sharpe=... outcome=...` — the verdict on the alpha.
+- `[POST] ... -> HTTP 201` / `[POST] multi batch ... n=10 -> HTTP 201` — a
+  simulation was put on the platform. The multi line carries `n`, the
+  number of alphas of the batch, so the count is in ALPHAS, not requests:
+  one accepted batch of ten is ten alphas;
+- `[POLL] done status=...` / `[POLL] multi done ... children=10` — the
+  platform finished it, and the children of a batch are its alphas;
+- `-> <id> sharpe=... outcome=...` — the verdict on one alpha. A batch of
+  ten produces ten of these lines, one per child;
+- `[ERROR] ...` — a failure of the run, grouped by its first clause.
 
 The file holds every run of the day, so the lines are filtered by the
 moment the run started: the numbers of a run are the numbers of ITS
@@ -27,11 +33,18 @@ from Functions import constants as const
 # The timestamp every line of the trace starts with.
 _STAMP = re.compile(r"^(\S+)\s")
 # A simulation was put on the platform. The status code is the HTTP one.
-_POST = re.compile(r"\[POST\] \w+ -> HTTP (\d+)")
-# The platform finished a simulation.
-_POLL = re.compile(r"\[POLL\] done status=(\S+)")
+# The multi line has a `n=` (the alphas of the batch); the single one does
+# not, and stands for one alpha.
+_POST = re.compile(r"\[POST\] .*?-> HTTP (\d+)")
+_POST_ALPHAS = re.compile(r"\bn=(\d+)")
+# The platform finished a simulation. The children of a batch are its
+# alphas; a single simulation has no `children=`, and is one alpha.
+_POLL = re.compile(r"\[POLL\] (?:multi )?done status=(\S+)")
+_POLL_CHILDREN = re.compile(r"\bchildren=(\d+)")
 # The verdict on an alpha: which branch it landed in.
 _VERDICT = re.compile(r"-> \S+ sharpe=\S+ outcome=(\S+)")
+# The reason of an error line, after the id and the sharpe.
+_ERROR = re.compile(r"\[ERROR\] [^:]*?: (.*)")
 # The generation bar of the log of the run: "Generating: 10%|...| 1/90 [".
 _GENERATED = re.compile(r"(\d+)/(\d+)\s*\[")
 # The progress line of a run whose output is a file: "Generating [...]: 12/90".
@@ -70,17 +83,26 @@ def _stamp(line):
 def run_metrics(started_at=None, trace_path=None):
     """What the simulation of the run did, counted from its trace.
 
-    `posted` is the number of simulations the platform accepted, `finished`
-    the number it answered, and `verdicts` the branches the alphas landed
-    in. The simulations that are still on the platform are the difference
-    between the two.
+    Every count is in ALPHAS, not in requests: `posted` is the number of
+    alphas the platform accepted (a batch of ten counts ten), `finished`
+    the number whose simulation ended (the children of a batch), and
+    `verdicts` the branches the alphas landed in. The alphas still on the
+    platform are the difference between the two.
+
+    `posted_batches` is the number of POSTs that were accepted, so the
+    answer can say "1000 alpha (111 batch)".
+
+    `error_reasons` groups the error lines by their first clause: the
+    same failure written hundreds of times is one line of the answer.
     """
     path = Path(trace_path) if trace_path is not None else _trace_path(started_at)
     metrics = {
         "posted": 0,
+        "posted_batches": 0,
         "finished": 0,
         "verdicts": Counter(),
         "errors": 0,
+        "error_reasons": Counter(),
     }
     if not path.exists():
         return metrics
@@ -98,10 +120,14 @@ def run_metrics(started_at=None, trace_path=None):
         post = _POST.search(line)
         if post:
             if 200 <= int(post.group(1)) < 300:
-                metrics["posted"] += 1
+                alphas = _POST_ALPHAS.search(line)
+                metrics["posted"] += int(alphas.group(1)) if alphas else 1
+                metrics["posted_batches"] += 1
             continue
-        if _POLL.search(line):
-            metrics["finished"] += 1
+        poll = _POLL.search(line)
+        if poll:
+            children = _POLL_CHILDREN.search(line)
+            metrics["finished"] += int(children.group(1)) if children else 1
             continue
         verdict = _VERDICT.search(line)
         if verdict:
@@ -109,6 +135,9 @@ def run_metrics(started_at=None, trace_path=None):
             continue
         if "[ERROR]" in line:
             metrics["errors"] += 1
+            reason = _ERROR.search(line)
+            if reason:
+                metrics["error_reasons"][reason.group(1).split("(")[0].strip()] += 1
     return metrics
 
 
@@ -181,33 +210,40 @@ def status_lines(status, log_path=None, trace_path=None):
     if state == "running":
         elapsed = _elapsed(started_at)
         lines.append(
-            f"Run đang chạy, bắt đầu {started_at}"
-            + (f" (đã chạy {elapsed})" if elapsed else "")
+            f"Run is going, started {started_at}"
+            + (f" (elapsed {elapsed})" if elapsed else "")
         )
     elif state == "finished":
         lines.append(
-            f"Run đã kết thúc, bắt đầu {started_at}"
-            f", xong lúc {status.get('finished_at') or 'không rõ'}"
+            f"Run is over, started {started_at}"
+            f", finished at {status.get('finished_at') or 'unknown'}"
         )
     else:
-        lines.append("Không có run nào đang chạy.")
+        lines.append("No run is going.")
         return lines
 
     metrics = run_metrics(started_at, trace_path=trace_path)
     progress = generation_progress(log_path or status.get("log_path"))
     if progress:
         done, total = progress
-        lines.append(f"Expression đã sinh: {done}/{total}")
-    lines.append(f"Alphas đã đưa lên platform: {metrics['posted']}")
-    lines.append(f"Đã có kết quả: {metrics['finished']}")
-    waiting = metrics["posted"] - metrics["finished"]
-    lines.append(f"Đang chạy trên platform: {max(0, waiting)}")
+        lines.append(f"Expressions generated: {done}/{total}")
+    lines.append(f"Alphas posted to the platform: {metrics['posted']} "
+                 f"({metrics['posted_batches']} batch)")
+    # The verdict is the one count that is per alpha: a batch of ten writes
+    # ten of them, so it is what "answered" means, and the breakdown
+    # below is its split.
+    answered = sum(metrics["verdicts"].values())
+    lines.append(f"Alphas answered: {answered}")
+    lines.append(f"Alphas still on the platform: "
+                 f"{max(0, metrics['posted'] - metrics['finished'])}")
     if metrics["verdicts"]:
         breakdown = ", ".join(
             f"{name} {count}"
             for name, count in metrics["verdicts"].most_common()
         )
-        lines.append(f"Kết quả: {breakdown}")
+        lines.append(f"Results: {breakdown}")
     if metrics["errors"]:
-        lines.append(f"Lỗi trong lúc chạy: {metrics['errors']}")
+        lines.append(f"Errors during the run: {metrics['errors']}")
+        for reason, count in metrics["error_reasons"].most_common(5):
+            lines.append(f"  - {reason}: {count}")
     return lines

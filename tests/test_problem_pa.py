@@ -456,7 +456,7 @@ def test_the_summary_says_how_many_alphas_were_skipped():
     RunSummary(FakeNotify(), None, FakeGuard(), _a_start()).mail()
 
     body = "\n".join(sent[0])
-    assert "Alphas bị skip: 45" in body
+    assert "Alphas skipped: 45" in body
     assert "no_fields_in_scope (USA_1_TOP3000)" in body
 
 

@@ -15,10 +15,11 @@ from Functions.generation.alpha_worker import AlphaWorker
 class _Expressions:
     PLATFORM_OPERATOR_LIMIT = 64
 
-    def __init__(self, profiles, operator_limit=8, skip_reason=None):
+    def __init__(self, profiles, operator_limit=8, skip_reason=None, mode=None):
         self._profiles = list(profiles)
         self.operator_limit = operator_limit
         self._skip_reason = skip_reason
+        self.mode = mode
         self.draws = 0
 
     def draw_arm(self):
@@ -109,3 +110,43 @@ def test_a_scope_with_no_field_is_still_a_skip(_worker_state):
     assert profile is None
     assert skip.startswith("no_fields_in_scope")
     assert expressions.draws == 1
+
+
+def test_theme_regular_needs_more_than_eight_operators(_worker_state):
+    """The band of `theme-regular` is 9 <= operators <= OPERATOR_LIMIT."""
+    expressions = _Expressions(
+        [_profile(8), _profile(14)], operator_limit=14, mode="theme-regular",
+    )
+    _worker_state(expressions)
+
+    n, profile, skip = AlphaWorker.generate(3)
+
+    assert skip is None
+    assert profile["operator_count_effective"] == 14
+    assert expressions.draws == 2
+
+
+def test_theme_regular_is_bounded_by_the_operator_limit(_worker_state):
+    expressions = _Expressions(
+        [_profile(15), _profile(12)], operator_limit=14, mode="theme-regular",
+    )
+    _worker_state(expressions)
+
+    n, profile, skip = AlphaWorker.generate(3)
+
+    assert skip is None
+    assert profile["operator_count_effective"] == 12
+
+
+def test_theme_regular_exhausts_the_retry_when_it_never_fits(_worker_state):
+    over = AlphaWorker.MAX_OPERATOR_RETRIES
+    expressions = _Expressions(
+        [_profile(8) for _ in range(over)], operator_limit=14,
+        mode="theme-regular",
+    )
+    _worker_state(expressions)
+
+    n, profile, skip = AlphaWorker.generate(3)
+
+    assert profile is None
+    assert "operator_limit_retry_exhausted (9 < operators <= 14)" in skip

@@ -197,8 +197,8 @@ def test_a_stop_mail_ends_the_run_and_the_run_still_mails_its_csvs(
     # The run ended because it was told to, not because it crashed: the
     # reason of the stop is in the summary mail.
     assert smtp.wait_for(1, timeout=30), f"no summary mail:\n{text}"
-    assert "[BRAIN] Tổng kết run" in smtp.subjects()
-    assert "Lý do dừng: stopped" in "\n".join(smtp.bodies()), text
+    assert "[BRAIN] Run summary" in smtp.subjects()
+    assert "Stop reason: stopped" in "\n".join(smtp.bodies()), text
 
     # The CSVs of the run are on disk.
     # The folder of the day is the one named like a date: the state folder

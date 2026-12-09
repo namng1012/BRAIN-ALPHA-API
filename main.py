@@ -192,8 +192,9 @@ class RunDisplay:
     def aligned_total(alignment):
         """The total of the run, when it was raised to a whole number of batches.
 
-        The mode `theme` posts its alphas in batches, so a total that does
-        not fill whole batches is raised to the next one that does. The
+        The modes that post in batches (`theme`, `theme-regular`) have a
+        total that does not fill whole batches raised to the next one that
+        does. The
         operator asked for a number, and the run uses another one: the
         difference is printed, so it is never a silent change.
         """

@@ -357,7 +357,7 @@ def test_a_second_run_mail_while_a_run_goes_is_answered_in_its_own_thread(
     watcher.poll_once()
 
     assert mailer.kinds() == ["answer"]
-    assert "đang chạy" in mailer.body_of("answer")
+    assert "already going" in mailer.body_of("answer")
 
 
 # -- 2. the session that was already alive ---------------------------------
@@ -474,7 +474,7 @@ def test_a_stop_in_the_thread_stops_the_run(monkeypatch, tmp_path):
 
     assert watcher.poll_once() is True
     assert trigger.stops == 1
-    assert "dừng" in mailer.body_of("answer").lower()
+    assert "stop received" in mailer.body_of("answer").lower()
 
 
 # -- 5. one conversation ----------------------------------------------------

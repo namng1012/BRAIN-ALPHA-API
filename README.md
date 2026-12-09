@@ -102,8 +102,8 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 
 | Knob | Mặc định | Ý nghĩa |
 |---|---|---|
-| `FIELD_COUNTS` | `(2, 3)` | số field mỗi expression, theo từng batch. Trần theo mode: `theme` ≤ 3, `regular` ≤ 2, `theme-regular` ≤ 64 (trần platform) |
-| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy |
+| `FIELD_COUNTS` | `(2, 3)` | số field mỗi expression, theo từng batch. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform) |
+| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy. Ở `theme` và `theme-regular` nó được nâng lên để tổng alpha chia hết cho kích thước batch (10, hoặc 4 với GLB, LCM khi trộn region) |
 | `WORKERS` | `4` | số tiến trình sinh expression |
 | `OPERATOR_LIMIT` | `14` | ngân sách operator của một FASTEXPR (trần platform: 64). `theme` dùng 8, `regular` dùng 64, `theme-regular` dùng đúng giá trị này |
 | `JOIN_COST` | `2` | chi phí operator của một join (thực tế là 3) |
@@ -124,11 +124,12 @@ Ba mode khác nhau ở bốn điểm, không chỉ ở ngưỡng:
 | | `theme` | `regular` | `theme-regular` |
 |---|---|---|---|
 | 7 knob thu hẹp | theo knob | bị ép về rỗng | theo knob |
-| `FIELD_COUNTS` | ≤ 3 | ≤ 2 | trần platform |
-| Ngân sách operator | 8 | trần platform (64) | `OPERATOR_LIMIT` của config |
+| `FIELD_COUNTS` | 1..3 | 1..2 | 3..64 |
+| Ngân sách operator | 8 | trần platform (64) | `8 < operators ≤ OPERATOR_LIMIT` của config |
 | Uniform arm | 0 (khai thác weights) | 1 (thuần uniform) | theo `UNIFORM_ARM_PROBABILITY` |
+| Gửi simulation | multi-simulation | single | multi-simulation |
 
-Một alpha vượt ngân sách operator không làm dừng run: nó được rút lại tối đa `AlphaWorker.MAX_OPERATOR_RETRIES` lần; hết lượt thì bị bỏ qua với lý do `operator_limit_retry_exhausted`.
+Một alpha nằm ngoài dải operator của mode không làm dừng run: nó được rút lại tối đa `AlphaWorker.MAX_OPERATOR_RETRIES` lần; hết lượt thì bị bỏ qua với lý do `operator_limit_retry_exhausted`.
 
 Ngưỡng `abs(sharpe)` của mỗi mode (`const.MODE_SHARPE_THRESHOLDS`), biên inclusive (`>=`):
 

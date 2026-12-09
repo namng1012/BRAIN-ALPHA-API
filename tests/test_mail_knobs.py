@@ -279,6 +279,24 @@ def test_theme_regular_has_no_project_cap_on_the_field_count():
     assert knobs["FIELD_COUNTS"] == (3,)
 
 
+def test_theme_regular_needs_at_least_three_fields():
+    """The mode that spends the budget asks for three leaves or more."""
+    knobs, error = main.parse_mail_knobs("MODE=theme-regular\nFIELD_COUNTS=2")
+
+    assert knobs is None
+    assert "at least 3" in error
+
+    knobs, error = main.parse_mail_knobs("FIELD_COUNTS=2,3\nMODE=theme-regular")
+
+    assert knobs is None
+    assert "at least 3" in error
+
+    knobs, error = main.parse_mail_knobs("MODE=theme-regular\nFIELD_COUNTS=3,4")
+
+    assert error is None
+    assert knobs["FIELD_COUNTS"] == (3, 4)
+
+
 def test_an_empty_region_means_every_region():
     """An empty value is not a missing value: it narrows nothing down."""
     knobs, error = main.parse_mail_knobs("REGION=")

@@ -88,12 +88,16 @@ class AlphaWorker:
         scope. The `skip_reason` says WHICH of the reasons it was, so a
         run that skips every alpha can say why in its summary mail.
 
-        An expression that cannot fit the mode's operator limit is redrawn
-        up to twenty times. Other builder errors propagate through
+        An expression that cannot fit the operator band of the mode is
+        redrawn up to twenty times. Other builder errors propagate through
         `future.result()` to the parent.
         """
         worker = cls.state
         operator_limit = worker.expressions.operator_limit
+        # `theme-regular` is the mode that spends the budget: it asks for
+        # more than the Power Pool's 8 operators and never more than
+        # OPERATOR_LIMIT.
+        floor = 9 if worker.expressions.mode == "theme-regular" else 0
 
         for _ in range(cls.MAX_OPERATOR_RETRIES):
             worker.expressions.draw_arm()
@@ -112,6 +116,9 @@ class AlphaWorker:
                 if "OPERATOR_LIMIT" not in str(error):
                     raise
                 continue
-            if profile["operator_count_effective"] <= operator_limit:
+            count = profile["operator_count_effective"]
+            if floor < count <= operator_limit:
                 return n, profile, None
-        return n, None, f"operator_limit_retry_exhausted ({operator_limit})"
+        return n, None, (
+            f"operator_limit_retry_exhausted ({floor} < operators <= {operator_limit})"
+        )

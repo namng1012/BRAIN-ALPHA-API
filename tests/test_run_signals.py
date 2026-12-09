@@ -138,10 +138,10 @@ def test_a_run_that_is_stopped_with_sigterm_still_mails_its_csvs(
 
     # The summary mail went out, with the CSVs of the run attached.
     assert smtp.wait_for(1, timeout=30), f"no summary mail:\n{text}"
-    assert "[BRAIN] Tổng kết run" in smtp.subjects()
+    assert "[BRAIN] Run summary" in smtp.subjects()
 
     # The run stopped because it was told to, not because it crashed.
-    assert "Lý do dừng: stopped" in "\n".join(smtp.bodies()), text
+    assert "Stop reason: stopped" in "\n".join(smtp.bodies()), text
 
     # The CSVs of the run are on disk.
     # The folder of the day is the one named like a date: the state folder
@@ -203,4 +203,4 @@ def test_a_run_that_is_stopped_twice_still_mails_its_csvs(
     text = output.decode(errors="replace")
 
     assert smtp.wait_for(1, timeout=30), f"no summary mail:\n{text}"
-    assert "Lý do dừng: stopped" in "\n".join(smtp.bodies()), text
+    assert "Stop reason: stopped" in "\n".join(smtp.bodies()), text

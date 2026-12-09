@@ -8530,3 +8530,46 @@ Docs/research/concept/multi-simulation-open-questions.md
 **Open questions:** `tests/test_evolve_ledger.py::test_a_run_that_collects_keeps_the_share_of_the_constant` cần xem lại vì nó khẳng định cả `theme-regular` luôn uniform, trong khi mode này nay theo `UNIFORM_ARM_PROBABILITY`. `tests/test_run_signals.py::test_a_run_that_is_stopped_with_sigterm_still_mails_its_csvs` đã hỏng ở HEAD, không do phiên này.
 
 **Sentiment:** 6 - thay đổi cắt ngang parser, worker và tài liệu của ba mode; lỗi arm 0.7 bị bắt bởi test cũ.
+
+## 2026-12-09T15:36:33Z | chat-summary | score: 5
+
+**Request:** "mode = theme-regular, bắt buộc phải có field_counts >= 3 và tổng số lượng operator luôn luôn > 8 và nhỏ hơn OPERATOR_LIMIT".
+
+**Outcome:** Thêm sàn FIELD_COUNTS 3 cho theme-regular (`MIN_FIELD_COUNT_BY_MODE`, kiểm sau khi parse cả mail). Worker của theme-regular chỉ nhận alpha có `8 < operator_count_effective <= OPERATOR_LIMIT`, rút lại tối đa `MAX_OPERATOR_RETRIES` lần rồi skip. Thêm test cho cả sàn field count và dải operator; cập nhật README, email-template.md, notify.md.
+
+**Files touched:**
+- `Functions/trigger/knobs.py`
+- `Functions/generation/alpha_worker.py`
+- `tests/test_mail_knobs.py`
+- `tests/test_alpha_worker_retry.py`
+- `README.md`
+- `Docs/system/email-template.md`
+- `Docs/system/notify.md`
+
+**Open questions:** Dải operator chỉ được kiểm trong worker, nên alpha lọt qua dispatcher từ đường khác (recovery sweep) không bị chặn lại.
+
+**Sentiment:** 5 - mở rộng tự nhiên của retry đã có; phần đáng chú ý là kiểm FIELD_COUNTS phải đứng sau khi parse toàn mail.
+
+## 2026-12-09T16:15:26Z | chat-summary | score: 6
+
+**Request:** "tôi muốn hành vi multi-simulation của mode = theme-regular phải y hệt như multi-simulation của mode = theme".
+
+**Outcome:** Thêm `"theme-regular"` vào `MULTI_SIMULATION_MODES`; alignment tổng alpha áp dụng cho cả hai mode; dispatcher comment, docstring `_align_batch_total` và `RunDisplay.aligned_total` sửa theo. Test cũ khẳng định ngược lại được thay: `theme-regular` giờ gửi body list giống `theme`, giữ branch riêng `theme_regular_potential_D{0,1}`, được align giống hệt `theme` trên 4 cấu hình. `regular` vẫn single.
+
+**Files touched:** `Functions/constants.py`, `Functions/submit/dispatcher.py` (chỉ comment), `Functions/trigger/knobs.py` (chỉ docstring), `main.py` (docstring), `tests/test_multi_simulation.py`, `README.md`, `Docs/system/email-template.md`.
+
+**Open questions:** `tests/test_run_signals.py::test_a_run_that_is_stopped_with_sigterm_still_mails_its_csvs` fail cả khi stash thay đổi của tôi — lỗi có sẵn, không liên quan.
+
+**Sentiment:** 6 - thay đổi nhỏ nhưng đụng tới alignment số alpha, tức đổi số alpha thực sự được mô phỏng.
+
+## 2026-12-09T17:51:04Z | chat-summary | score: 6
+
+**Request:** Hiểu 3 dòng status mail (posted 0, có kết quả 4, đang chạy 0), rồi cho đề xuất, rồi làm 5 mục, rồi "chuyển các reply thông báo của email sang tiếng Anh".
+
+**Outcome:** `run_metrics` đếm theo alpha (dòng POST multi cộng `n=`, dòng POLL multi cộng `children=`), thêm `posted_batches` và `error_reasons`; `status_lines` in "Alphas posted to the platform: N (M batch)", "Alphas answered: N" (= tổng verdict, cùng nguồn với breakdown), "Alphas still on the platform: N", và top 5 lý do lỗi. Toàn bộ reply của email (trigger + status + summary) và subject/tag/body template/prompt chuyển sang tiếng Anh. Test cũ khớp chữ tiếng Việt được sửa theo, kể cả assert khớp nhầm thông báo "mail lạ" thay vì "run đang chạy".
+
+**Files touched:** `Functions/notify/progress_report.py`, `Functions/trigger/mail_trigger.py`, `Functions/notify/mailer.py`, `Functions/notify/summary.py`, `Docs/system/notify.md`, 7 file test.
+
+**Open questions:** không.
+
+**Sentiment:** 6 - sửa bộ đếm làm mail nói đúng số alpha thật thay vì 0.

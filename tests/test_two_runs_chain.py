@@ -329,4 +329,4 @@ def test_a_second_run_mail_while_the_first_run_goes_is_refused(monkeypatch,
                 message_ids=["<run2@test>"])
     assert watcher.poll_once() is False
     assert len(trigger.started) == 1
-    assert any("đang chạy" in line for answer in mailer.answers for line in answer)
+    assert any("A run is going" in line for answer in mailer.answers for line in answer)

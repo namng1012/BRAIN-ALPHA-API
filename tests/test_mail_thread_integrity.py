@@ -224,7 +224,7 @@ def test_a_reply_of_the_run_never_starts_a_second_run(monkeypatch, state_dir,
     assert trigger.calls == 1
     # The thread of the run that is going is untouched by the refusal.
     assert read_mail_thread()["in_reply_to"] == "<trigger@test>"
-    assert "không tạo run mới" in sent[0][1][0]
+    assert "starts no new run" in sent[0][1][0]
 
 
 # -- thread của run xong: run sau có thread riêng ----------------------------
@@ -304,4 +304,4 @@ def test_a_run_without_a_thread_protects_nothing(monkeypatch, state_dir, sent):
 
     assert len(sent) == 1
     # The answer is the refusal of the trigger: a run is already going.
-    assert "không tạo run mới" in sent[0][1][0]
+    assert "starts no new run" in sent[0][1][0]

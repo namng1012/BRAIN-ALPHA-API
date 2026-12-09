@@ -227,7 +227,7 @@ def test_a_run_mail_that_arrives_while_the_run_unwinds_is_refused(monkeypatch,
                 message_ids=["<run2@test>"])
     assert watcher.poll_once() is False
     assert len(trigger.started) == 1
-    assert any("đang chạy" in line for answer in mailer.answers for line in answer)
+    assert any("A run is going" in line for answer in mailer.answers for line in answer)
 
     # Run chết xong: lần poll sau thì run thứ hai chạy được.
     trigger.finish()
@@ -260,7 +260,7 @@ def test_a_second_run_mail_replaces_the_first_and_says_so(monkeypatch,
     assert watcher.poll_once() is True
     # Chỉ mail mới chạy: mail cũ bị ghi đè.
     assert trigger.started == [{"ALPHA_COUNT": 20}]
-    assert any("ghi đè" in line for answer in mailer.answers for line in answer)
+    assert any("Superseded" in line for answer in mailer.answers for line in answer)
 
 
 def test_a_single_run_mail_says_nothing_about_overwriting(monkeypatch,
@@ -275,4 +275,4 @@ def test_a_single_run_mail_says_nothing_about_overwriting(monkeypatch,
                 message_ids=["<run1@test>"])
 
     assert watcher.poll_once() is True
-    assert not any("ghi đè" in line for answer in mailer.answers for line in answer)
+    assert not any("Superseded" in line for answer in mailer.answers for line in answer)

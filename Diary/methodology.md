@@ -6132,3 +6132,31 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Impact on reported results:** Đổi trần FIELD_COUNTS hoặc ngân sách operator sẽ đổi tập alpha sinh ra, nên mọi so sánh với run cũ phải nêu mode.
 
 **Sentiment:** 7 - reviewer sẽ hỏi vì sao ba mode khác nhau ở đúng bốn điểm này.
+
+## 2026-12-09T15:36:33Z | methodology | score: 6
+
+**Decision:** theme-regular là mode "đốt ngân sách": FIELD_COUNTS >= 3 và 8 < tổng operator hiệu lực <= OPERATOR_LIMIT.
+
+**Alternatives considered:**
+- Chặn ở dispatcher thay vì worker — bỏ, vì retry phải xảy ra trước khi tốn slot simulate.
+- Cứng 14 thay vì OPERATOR_LIMIT của config — bỏ, config là nguồn sự thật.
+
+**Rationale:** theme-regular theo knob như theme nhưng chấm theo platform; đặt nó trên ngưỡng Power Pool 8 tách nó khỏi pool theme, còn trần OPERATOR_LIMIT giữ chi phí trong ngân sách dự án.
+
+**Impact on reported results:** Đổi sàn field count sẽ đổi tập alpha của mode; so sánh với run theme-regular cũ phải nêu rõ.
+
+**Sentiment:** 6 - ranh giới 8 là quyết định của dự án, không phải hằng số platform.
+
+## 2026-12-09T16:15:26Z | methodology | score: 7
+
+**Decision:** `theme-regular` dùng cùng đường multi-simulation như `theme`; chỉ `regular` giữ single.
+
+**Alternatives considered:**
+- Multi có điều kiện (chỉ khi số bucket nhỏ) — bỏ, operator muốn y hệt `theme`.
+- Giữ `theme-regular` single và tối ưu riêng — bỏ, mất lợi ích 1 slot cho cả batch.
+
+**Rationale:** Đường multi đã mode-agnostic (buffer theo region/delay, trần batch theo region, wave 429, drain, `_process_completed` dùng chung); sự khác biệt giữa hai mode là ở cách chấm, không ở cách gửi. Đặt chúng cùng một định nghĩa tránh hai bản logic phải sửa song song.
+
+**Impact on reported results:** `ALPHA_COUNT` của `theme-regular` có thể tăng để chia hết cho kích thước batch (tới 20 với run trộn GLB + non-GLB, hơn nữa khi `FIELD_COUNTS` dài). So sánh với run `theme-regular` cũ phải nêu rõ.
+
+**Sentiment:** 7 - reviewer sẽ hỏi vì sao tổng alpha bị đổi; câu trả lời là batch lock của platform.

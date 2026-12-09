@@ -303,7 +303,7 @@ def test_a_run_that_is_already_going_is_answered(monkeypatch):
 
     assert watcher.poll_once() is False
     assert len(mailers) == 1
-    assert "đang chạy" in " ".join(mailers[0].answers[0])
+    assert "already going" in " ".join(mailers[0].answers[0])
 
 
 def test_a_stop_is_answered(monkeypatch):
@@ -321,7 +321,7 @@ def test_a_stop_is_answered(monkeypatch):
 
     assert watcher.poll_once() is True
     assert trigger.stops == 1
-    assert "dừng" in " ".join(mailers[0].answers[0])
+    assert "Stop received" in " ".join(mailers[0].answers[0])
 
 
 def test_the_answer_carries_the_thread_of_the_mail_it_answers(monkeypatch):
@@ -369,7 +369,7 @@ def test_a_run_that_cannot_be_started_is_answered_and_retried(monkeypatch):
     assert watcher.poll_once() is False
     # The mail is NOT remembered as handled: the next poll tries again.
     assert read_handled_mails() == []
-    assert "Không khởi động được run" in " ".join(mailers[0].answers[0])
+    assert "Could not start the run" in " ".join(mailers[0].answers[0])
 
 
 def test_a_run_that_cannot_be_started_is_retried_on_the_next_poll(monkeypatch):

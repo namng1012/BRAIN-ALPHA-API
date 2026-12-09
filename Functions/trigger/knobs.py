@@ -183,6 +183,11 @@ MAX_FIELD_COUNT_BY_MODE = {
     "theme": 3,
     "regular": 2,
 }
+# The floor of FIELD_COUNTS of a mode. `theme-regular` is the mode that
+# spends the operator budget, so it asks for at least three leaves.
+MIN_FIELD_COUNT_BY_MODE = {
+    "theme-regular": 3,
+}
 MAX_WORKERS = 8
 
 
@@ -244,9 +249,10 @@ def apply_mode(config):
 def _align_batch_total(config):
     """Make the total count of the alphas fill whole batches.
 
-    The mode `theme` posts its alphas in MULTI-SIMULATIONS, and a batch
-    carries a fixed number of them (10, or 4 for GLB). A total that does
-    not fill whole batches leaves a partial batch at the end of the run.
+    The modes of `const.MULTI_SIMULATION_MODES` (`theme`, `theme-regular`)
+    post their alphas in MULTI-SIMULATIONS, and a batch carries a fixed
+    number of them (10, or 4 for GLB). A total that does not fill whole
+    batches leaves a partial batch at the end of the run.
 
     The total of a run is `len(FIELD_COUNTS) * ALPHA_COUNT`, and both
     knobs are the operator's. So the total is raised to the next count
@@ -257,8 +263,8 @@ def _align_batch_total(config):
     a run over USA (10) are aligned to different numbers, and a run over
     both is aligned to the number that works for both.
 
-    The other modes are NOT touched: they post one simulation per alpha
-    and have no batch to fill.
+    `regular` is NOT touched: it posts one simulation per alpha and has no
+    batch to fill.
     """
     if config.get("MODE") not in const.MULTI_SIMULATION_MODES:
         return config
@@ -634,6 +640,14 @@ class TriggerKnobs:
             if field_counts and any(n > max_field_count for n in field_counts):
                 return None, (
                     f"FIELD_COUNTS must be between 1 and {max_field_count} "
+                    f"for MODE={knobs['MODE']}"
+                )
+        min_field_count = MIN_FIELD_COUNT_BY_MODE.get(knobs.get("MODE"))
+        if min_field_count is not None:
+            field_counts = knobs.get("FIELD_COUNTS")
+            if field_counts and any(n < min_field_count for n in field_counts):
+                return None, (
+                    f"FIELD_COUNTS must be at least {min_field_count} "
                     f"for MODE={knobs['MODE']}"
                 )
         # The three scope knobs are checked TOGETHER, against the snapshot

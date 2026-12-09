@@ -770,12 +770,12 @@ class MailTrigger:
                 stopped = self.trigger.stop()
                 if stopped:
                     self._answer(message, [
-                        "Đã nhận lệnh dừng. Run đang dừng dần: "
-                        "các simulation đang chạy được chờ xong rồi gửi tổng kết.",
+                        "Stop received. The run is draining: the simulations "
+                        "still running are waited for, then the summary is sent.",
                     ])
                 else:
                     self._answer(message, [
-                        "Không có run nào đang chạy, nên không có gì để dừng.",
+                        "No run is going, so there is nothing to stop.",
                     ])
                 return stopped
             if action == "status":
@@ -794,8 +794,8 @@ class MailTrigger:
                 # hours (measured on the mailbox, 2026-11-16).
                 print(f"[mail] trigger refused: {error}")
                 self._answer(message, [
-                    f"Không chạy được: {error}.",
-                    "Sửa lại giá trị rồi gửi BRAIN RUN lần nữa.",
+                    f"Cannot run: {error}.",
+                    "Fix the value and send BRAIN RUN again.",
                 ])
                 return False
             # The thread of the conversation is written down before the
@@ -816,9 +816,9 @@ class MailTrigger:
                 restore_mail_thread(previous)
                 print(f"[mail] could not start the run: {error}")
                 self._answer(message, [
-                    f"Không khởi động được run: {error}.",
-                    "Lệnh của bạn chưa bị bỏ qua — thử lại sau vài phút, "
-                    "hoặc kiểm tra server (systemctl --user status brain-trigger).",
+                    f"Could not start the run: {error}.",
+                    "Your command was not dropped — retry in a few minutes, "
+                    "or check the server (systemctl --user status brain-trigger).",
                 ])
                 return False
             if not started:
@@ -829,8 +829,8 @@ class MailTrigger:
                 restore_mail_thread(previous)
                 status = getattr(self.trigger, "status", lambda: {})()
                 self._answer(message, [
-                    "Một run đang chạy, nên lệnh này không tạo run mới.",
-                    f"Run bắt đầu lúc {status.get('started_at') or 'không rõ'}.",
+                    "A run is already going, so this command starts no new run.",
+                    f"The run started at {status.get('started_at') or 'unknown'}.",
                 ])
             elif superseded:
                 # An older action mail of the same window was replaced by
@@ -839,9 +839,10 @@ class MailTrigger:
                 # never start a run — so it is REPORTED, or the operator
                 # waits for a run that is never going to start.
                 self._answer(message, [
-                    f"Đã ghi đè {len(superseded)} lệnh trước đó trong hộp thư "
-                    f"(mail mới là lệnh cuối của bạn).",
-                    "Lệnh cũ không chạy — nếu bạn muốn nó chạy, hãy gửi lại.",
+                    f"Superseded {len(superseded)} earlier command(s) in the "
+                    f"mailbox (the newest mail is your last word).",
+                    "The older command does not run — send it again if you "
+                    "want it to.",
                 ])
             return started
         finally:
@@ -893,9 +894,9 @@ class MailTrigger:
         # answer, once a minute.
         mark_mail_handled(message.get("Message-ID"))
         self._answer(message, [
-            "Một run đang chạy, và mail này không thuộc cuộc hội thoại của run đó.",
-            "Lệnh của bạn không được thực hiện lúc này — hãy gửi lại sau khi run "
-            "xong, hoặc trả lời trong thread của run để nó nhận đúng.",
+            "A run is going, and this mail is not part of its conversation.",
+            "Your command is not executed now — send it again once the run is "
+            "over, or reply inside the thread of the run so it is heard.",
         ])
         return False
 

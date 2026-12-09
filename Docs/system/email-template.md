@@ -47,7 +47,7 @@ Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **
 | `SUB_CATEGORY` | list | 40 giá trị `subcategoryid`, ví dụ `model-mlai-models` | rỗng = mọi subcategory. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
 | `DATASET` | list | 297 giá trị `datasetid`, ví dụ `model109` | rỗng = mọi dataset. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
 | `NEUTRALIZATION` | list | `NONE, MARKET, SECTOR, INDUSTRY, SUBINDUSTRY, STATISTICAL, REVERSION_AND_MOMENTUM, CROWDING, FAST, SLOW, SLOW_AND_FAST` | rỗng = rút đều trong mọi mode region chấp nhận. Có giá trị = **ép đều** 1:1 trong danh sách. |
-| `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. Trần theo mode: `theme` ≤ 3, `regular` ≤ 2, `theme-regular` ≤ 64 (trần platform). |
+| `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform). |
 | `ALPHA_COUNT` | int | `1`..`5000` | **số alpha MỖI entry của `FIELD_COUNTS`**, không phải tổng. |
 | `WORKERS` | int | `1`..`16` | số worker process. |
 
@@ -74,7 +74,9 @@ Mỗi alpha tốn 1 slot simulate của platform (giới hạn đồng thời 3,
 
 `MODE=regular` **bỏ qua cả bảy knob** hoàn toàn. `theme-regular` thì theo knob như `theme` nhưng chấm điểm như `regular`.
 
-Ba mode còn khác nhau ở `FIELD_COUNTS` (trần `theme` 3, `regular` 2, `theme-regular` trần platform), ở ngân sách operator (`theme` 8, `regular` 64, `theme-regular` = `OPERATOR_LIMIT` của config) và ở uniform arm (`theme` 0, `regular` 1, `theme-regular` theo `UNIFORM_ARM_PROBABILITY`).
+Ba mode còn khác nhau ở `FIELD_COUNTS` (`theme` 1..3, `regular` 1..2, `theme-regular` 3..64), ở dải operator (`theme` = 8, `regular` ≤ 64, `theme-regular` là `8 < operators ≤ OPERATOR_LIMIT` của config), ở uniform arm (`theme` 0, `regular` 1, `theme-regular` theo `UNIFORM_ARM_PROBABILITY`) và ở cách gửi simulation: `theme` và `theme-regular` gửi multi-simulation (batch), `regular` gửi single. Tổng alpha của hai mode multi được nâng lên bội số của kích thước batch.
+
+Về region: non-GLB chạy batch 10 alpha với trần 5 batch, GLB chạy 4 alpha với trần 3 batch. Một run trộn cả hai phải có tổng alpha chia hết cho `LCM(10, 4) = 20`, nên `ALPHA_COUNT` có thể bị nâng nhiều hơn so với run một region.
 
 ---
 
@@ -141,6 +143,7 @@ Subject `BRAIN STOP` (riêng một mail), hoặc trả lời trong thread của 
 | `MODE unknown: XXX` | mode không hợp lệ (chỉ 3 mode ở trên) |
 | `knob unknown: XXX` | tên knob không có trong danh sách — viết sai tên, hoặc dùng tên cũ (`THEME_MODE` → dùng `MODE`) |
 | `FIELD_COUNTS must be between 1 and N for MODE=...` | vượt trần của mode (`theme` 3, `regular` 2), hoặc vượt trần platform 64 |
+| `FIELD_COUNTS must be at least 3 for MODE=theme-regular` | `theme-regular` cần ít nhất 3 lá |
 | `ALPHA_COUNT must be between 1 and 5000` | ngoài trần |
 | `WORKERS must be between 1 and 16` | ngoài trần |
 | `No scope left: …` | ba knob scope không khớp nhau — mail bị từ chối, **không** tốn login |

@@ -11,7 +11,8 @@ wrong:
 - a child that dies does not take its siblings' rows with it;
 - the alphas that wait in a partial buffer are not lost at the end of the
   run;
-- the other modes keep the single-simulation path, untouched.
+- `theme-regular` posts exactly like `theme` (same batch, same caps), and
+  only `regular` keeps the single-simulation path.
 """
 
 import threading
@@ -358,8 +359,8 @@ def test_the_run_never_holds_more_batches_than_the_platform_has_slots(mock_brain
 
 # -- 5. The modes that do not change ----------------------------------------
 
-def test_the_other_modes_keep_the_single_simulation_path(mock_brain, results_dir):
-    """`regular` and `theme-regular` post one simulation per alpha."""
+def test_regular_keeps_the_single_simulation_path(mock_brain, results_dir):
+    """`regular` posts one simulation per alpha."""
     mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
     dispatcher = _dispatcher(mock_brain, results_dir, mode="regular")
 
@@ -372,17 +373,40 @@ def test_the_other_modes_keep_the_single_simulation_path(mock_brain, results_dir
     assert len(all_rows(results_dir)) == 5
 
 
-def test_the_theme_regular_mode_keeps_the_single_simulation_path(mock_brain,
-                                                                  results_dir):
-    """`theme-regular` is not `theme`: it keeps the single path."""
+def test_the_theme_regular_mode_posts_the_same_way_as_theme(mock_brain,
+                                                            results_dir):
+    """`theme-regular` posts its alphas in batches, exactly like `theme`.
+
+    The two modes differ in how an alpha is judged, not in how it is sent.
+    """
     mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
+
+    bodies = {}
+    for mode in ("theme", "theme-regular"):
+        mock_brain.requests.clear()
+        dispatcher = _dispatcher(mock_brain, results_dir, mode=mode)
+        _run(dispatcher, [_item(i, region="USA") for i in range(10)])
+        bodies[mode] = [len(r["body"]) for r in mock_brain.requests
+                        if r["method"] == "POST" and r["path"] == "/simulations"
+                        and isinstance(r["body"], list)]
+
+    assert bodies["theme"] == [10]
+    assert bodies["theme-regular"] == bodies["theme"]
+
+
+def test_the_theme_regular_mode_keeps_its_own_branch(mock_brain, results_dir):
+    """The batch is shared, the branch of the row is not.
+
+    A candidate of `theme-regular` goes to `theme_regular_potential_D{delay}`,
+    a candidate of `theme` to `theme_potential`.
+    """
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8, "check": "pass"}
+
     dispatcher = _dispatcher(mock_brain, results_dir, mode="theme-regular")
+    _run(dispatcher, [_item(i, region="USA") for i in range(4)])
 
-    _run(dispatcher, [_item(i, region="USA") for i in range(5)])
-
-    bodies = [r["body"] for r in mock_brain.requests
-              if r["method"] == "POST" and r["path"] == "/simulations"]
-    assert all(not isinstance(body, list) for body in bodies)
+    assert branch_rows(results_dir, "theme_potential") == []
+    assert len(branch_rows(results_dir, "theme_regular_potential_D1")) == 4
 
 
 # -- 6. The alignment of the total ------------------------------------------
@@ -436,12 +460,30 @@ def test_the_run_of_the_theme_mode_aligns_its_total():
     assert config["ALPHA_COUNT"] == 46
 
 
-def test_the_other_modes_are_not_aligned():
-    """`regular` and `theme-regular` have no batch to fill."""
+def test_regular_has_no_batch_to_fill():
+    """`regular` posts one simulation per alpha, so its total is not touched."""
     from Functions.trigger.knobs import apply_mode
 
-    for mode in ("regular", "theme-regular"):
-        config = {"MODE": mode, "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
-                  "ALPHA_COUNT": 45}
-        apply_mode(config)
-        assert config["ALPHA_COUNT"] == 45
+    config = {"MODE": "regular", "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
+              "ALPHA_COUNT": 45}
+    apply_mode(config)
+    assert config["ALPHA_COUNT"] == 45
+    assert "ALPHA_TOTAL_ALIGNED" not in config
+
+
+def test_theme_regular_is_aligned_exactly_like_theme():
+    """Same config, same batch, same aligned total in the two modes."""
+    from Functions.trigger.knobs import apply_mode
+
+    cases = [
+        {"REGION": ["USA"], "FIELD_COUNTS": (2, 3), "ALPHA_COUNT": 23},
+        {"REGION": ["GLB"], "FIELD_COUNTS": (2, 3), "ALPHA_COUNT": 45},
+        {"REGION": ["USA", "GLB"], "FIELD_COUNTS": (3, 4, 5), "ALPHA_COUNT": 7},
+        {"REGION": [], "FIELD_COUNTS": (2, 3), "ALPHA_COUNT": 45},
+    ]
+    for case in cases:
+        theme = apply_mode({"MODE": "theme", **case})
+        theme_regular = apply_mode({"MODE": "theme-regular", **case})
+        assert theme_regular["ALPHA_COUNT"] == theme["ALPHA_COUNT"], case
+        assert (theme_regular.get("ALPHA_TOTAL_ALIGNED")
+                == theme.get("ALPHA_TOTAL_ALIGNED")), case

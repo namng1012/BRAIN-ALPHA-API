@@ -29,7 +29,7 @@ class RunSummary:
         report = SessionReport(self.session_start)
         rows = report.rows()
         attachments = list(report.attachments().items())
-        lines.append(f"Alphas của run: {len(rows)}")
+        lines.append(f"Alphas of the run: {len(rows)}")
         # The alphas the run SKIPPED, and why. A skipped alpha is not an
         # error — the scope simply could not serve the field count — but a
         # run that skipped every alpha says "Alphas của run: 0" and stops
@@ -38,15 +38,15 @@ class RunSummary:
         # the reason itself, so the same scope is not counted twice.
         skips = notify.run_state.skips
         if skips:
-            lines.append(f"Alphas bị skip: {sum(skips.values())}")
+            lines.append(f"Alphas skipped: {sum(skips.values())}")
             for reason, count in sorted(skips.items(), key=lambda item: -item[1]):
                 lines.append(f"    {count:4d}  {reason}")
         lines.append(f"Session re-logins: {getattr(self.guard, 'refresh_count', 0)}")
-        lines.append(f"401 gặp: {getattr(self.guard, 'count_401', 0)}")
+        lines.append(f"401 seen: {getattr(self.guard, 'count_401', 0)}")
         lines.append(f"Persona failed: {getattr(self.guard, 'persona_failed', False)}")
-        lines.append(f"Login hôm nay: {notify.counter.used()}/{notify.counter.limit}")
+        lines.append(f"Logins today: {notify.counter.used()}/{notify.counter.limit}")
         if notify.run_state.reason:
-            lines.append(f"Lý do dừng: {notify.run_state.reason}")
+            lines.append(f"Stop reason: {notify.run_state.reason}")
         notify.mailer.send_summary(lines, attachments=attachments)
         # The conversation of the run is over: the thread is forgotten, so
         # the next run starts its own thread instead of answering the
