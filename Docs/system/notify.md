@@ -690,6 +690,18 @@ Cơ chế chống reply-loop không bị đụng tới: mail của server đã b
 
 **Đã kiểm:** offline (`tests/test_mail_reply_correction.py`, 8 test) + **online trên mailbox thật**: gửi config sai → server từ chối → reply trong thread với config đúng → run khởi động với đúng knob của reply (`REGION=['USA'], DELAY=[1], UNIVERSE=['TOP3000']`), và các mail của run nằm trong thread của reply.
 
+### 14.7 Reply `report` — potential tính tới thời điểm hiện tại, giữa run
+
+Reply trong thread của run đang chạy với một dòng đúng `report` (mọi kiểu chữ) là lệnh lấy **snapshot**: server trả lời ngay trong thread với các file `session_*_potential*.csv` của run hiện tại (chỉ dòng thuộc run đó, lọc theo `simulated_at`), kèm số potential từng file và dòng tiến độ như lệnh status. Đây là đường để operator lấy `alpha_id` tự check/submit thủ công trên BRAIN trong lúc run hàng nghìn alpha vẫn đang mô phỏng dở.
+
+Ba ràng buộc cứng:
+
+- **Chỉ khi run đang chạy.** Không có run thì trả `No run is going.` — snapshot của run đã kết thúc là việc của mail tổng kết cuối run, không phải của lệnh này.
+- **Chỉ đọc.** Lệnh không đụng dispatcher, không đánh dấu alpha đã lấy; gọi lặp lại cho snapshot đầy đủ hơn, không mất dòng nào.
+- **Chống đọc dở:** file được đọc toàn bộ một lần; dòng cuối không kết thúc bằng newline (đang được ghi) bị bỏ nguyên dòng, không parse nửa vời. Chưa có potential nào thì không đính kèm file — một đính kèm rỗng đọc như mail lỗi.
+
+Thứ tự ưu tiên trong một reply: `STOP` trước, `report` trước status ask, vì `report` là lệnh cụ thể hơn. Helper đọc snapshot là `SessionReport.potential_attachments()`, thân mail dựng bởi `progress_report.potential_report_lines()`, và `send_answer` nhận thêm `attachments`.
+
 ## 15. Run bị dừng vẫn trả lại CSV (SIGTERM)
 
 `RunTrigger.stop()` gửi `SIGTERM` cho **cả nhóm** tiến trình. Python xử lý SIGTERM bằng cách **chết ngay** — `finally` không chạy ⇒ không có mail tổng kết, không có CSV.

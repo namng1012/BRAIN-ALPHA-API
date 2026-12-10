@@ -32,7 +32,7 @@ class RunSummary:
         lines.append(f"Alphas of the run: {len(rows)}")
         # The alphas the run SKIPPED, and why. A skipped alpha is not an
         # error — the scope simply could not serve the field count — but a
-        # run that skipped every alpha says "Alphas của run: 0" and stops
+        # run that skipped every alpha says "Run alphas: 0" and stops
         # there, and the operator cannot tell a run that was stopped from
         # a run that had nothing to draw from. The reasons are counted by
         # the reason itself, so the same scope is not counted twice.

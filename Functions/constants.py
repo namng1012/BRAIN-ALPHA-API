@@ -388,7 +388,7 @@ FITNESS_LIMITS_BY_DELAY = {0: 1.5, 1: 1.0}
 LOW_TURNOVER_LIMIT = 0.01
 HIGH_TURNOVER_LIMIT = 0.7
 # The region whose turnover cap of the platform is lower than the standard
-# one (BRAIN Consultant, mục 5.1: "IND — Turnover cap 40%").
+# one (BRAIN Consultant, section 5.1: "IND — Turnover cap 40%").
 HIGH_TURNOVER_LIMIT_BY_REGION = {"IND": 0.4}
 
 # The operator budget of each mode, counted with the rule of the project
@@ -396,8 +396,8 @@ HIGH_TURNOVER_LIMIT_BY_REGION = {"IND": 0.4}
 # `ExpressionBuilder.effective_operator_count`).
 #
 # `theme` is the mode of the Power Pool Alpha, and the Power Pool counts
-# at most 8 operators (BRAIN Consultant, "Power Pool Alpha", mục 3.1:
-# "Tổng số lần sử dụng operator được tính <= 8"). The two other modes
+# at most 8 operators (BRAIN Consultant, "Power Pool Alpha", section 3.1:
+# "Total operator uses counted <= 8"). The two other modes
 # follow the route Regular, which has no operator limit of its own, so they
 # keep the budget the project has always used.
 #
@@ -413,7 +413,7 @@ OPERATOR_LIMIT_BY_MODE = {
 #
 # What counts is the unique MATRIX and VECTOR fields the expression reads.
 # The GROUPING fields do not count (BRAIN Consultant, "Power Pool Alpha",
-# mục 3.1: "Grouping fields được loại khỏi phép đếm field") — they say what
+# section 3.1: "Grouping fields excluded from the field count") — they say what
 # the stocks are grouped into, they are not an input of the alpha. The GROUP
 # field of an expression is such a grouping field, whether it is a builtin
 # one or a custom one, so it never counts.
@@ -1127,62 +1127,62 @@ METRICS_CSV_COLUMNS = [
 # The default human-readable reason of every outcome. The `reason` column of
 # the CSV comes from here.
 OUTCOME_REASON = {
-    "potential": "Sharpe vượt ngưỡng của mode — alpha có tiềm năng về độ lớn của Sharpe. Dấu của Sharpe vẫn được giữ nguyên trong cột `sharpe`. Ở các region ngoài CHN, alpha đang thua vẫn là một ứng viên, nhưng người đọc phải tự nhìn dấu trước khi dùng. Ở CHN thì không: alpha đang thua không vượt ngưỡng, nên nó đã bị loại.",
-    "sharpe_below_threshold": "|Sharpe| không vượt ngưỡng của mode nên không đủ điều kiện làm ứng viên.",
-    "simulation_error": "Simulation thất bại ở bước POST /simulations hoặc platform báo lỗi — không tạo được alpha_id nên không có metrics.",
-    "simulation_cancelled": "Simulation đã bị huỷ trên platform (DELETE /simulations) trước khi sinh ra alpha — không có alpha_id, không có metrics, ngày mai sẽ sinh expression khác chứ không thử lại alpha này.",
-    "measurement_error": "Alpha đã được tạo nhưng chưa đọc được metrics (lỗi hệ thống) — cần đo lại, chưa có kết luận nào về alpha.",
-    "fitness_unmeasured": "Platform đã tạo alpha nhưng không đo được fitness (`LOW_FITNESS` = ERROR, toàn bộ metric bằng 0) — chưa có kết luận nào về alpha, không phải alpha bị loại.",
-    "fitness_below_threshold": "Fitness không vượt ngưỡng của platform (`LOW_FITNESS`) nên không đủ điều kiện làm ứng viên.",
-    "turnover_out_of_band": "Turnover nằm ngoài dải của platform (`LOW_TURNOVER` < turnover < `HIGH_TURNOVER`) nên không đủ điều kiện làm ứng viên.",
-    "pp_shape_violation": "|Sharpe| đạt ngưỡng của mode nhưng hình dạng expression không đủ điều kiện Power Pool (operator hiệu lực vượt ngân sách của mode, hoặc nhiều hơn 3 unique MATRIX/VECTOR data field) — không phải ứng viên của mode theme.",
+    "potential": "Sharpe clears the mode threshold — the alpha has potential by Sharpe magnitude. The sign of Sharpe is kept as-is in the `sharpe` column. Outside CHN a losing alpha is still a candidate, but the reader must check the sign before using it. In CHN it is not: a losing alpha does not clear the threshold, so it is ruled out.",
+    "sharpe_below_threshold": "|Sharpe| does not clear the mode threshold, so it is not eligible as a candidate.",
+    "simulation_error": "Simulation failed at the POST /simulations step or the platform reported an error — no alpha_id was created, so there are no metrics.",
+    "simulation_cancelled": "Simulation was cancelled on the platform (DELETE /simulations) before producing an alpha — no alpha_id, no metrics; tomorrow a different expression will be generated instead of retrying this alpha.",
+    "measurement_error": "Alpha was created but its metrics could not be read (system error) — it needs to be measured again; no verdict on the alpha yet.",
+    "fitness_unmeasured": "The platform created the alpha but could not measure fitness (`LOW_FITNESS` = ERROR, all metrics are 0) — no verdict on the alpha yet; the alpha is not ruled out.",
+    "fitness_below_threshold": "Fitness does not clear the platform threshold (`LOW_FITNESS`), so it is not eligible as a candidate.",
+    "turnover_out_of_band": "Turnover is outside the platform band (`LOW_TURNOVER` < turnover < `HIGH_TURNOVER`), so it is not eligible as a candidate.",
+    "pp_shape_violation": "|Sharpe| clears the mode threshold but the expression shape does not meet the Power Pool requirements (effective operators over the mode budget, or more than 3 unique MATRIX/VECTOR data fields) — not a theme-mode candidate.",
 }
 
 # The reason written when a measurement comes back without the alpha (or the
 # metric) it was supposed to carry. Kept here so the wording of every row of
 # the CSV lives next to the outcome it belongs to.
 MEASUREMENT_ERROR_REASON = (
-    "Alpha đã được tạo nhưng chưa đo được metrics (lỗi hệ thống): {error}"
+    "Alpha was created but its metrics could not be measured (system error): {error}"
 )
 BROKEN_METRICS_REASON = (
-    "Metric của platform bị lỗi (sharpe không phải số hữu hạn hoặc turnover=null) "
-    "— chưa kết luận được alpha có hợp lệ hay không. Alpha vẫn tốt, đo lại được."
+    "Platform metrics are broken (sharpe is not a finite number or turnover=null) "
+    "— cannot yet conclude whether the alpha is valid. The alpha may still be fine; measure it again."
 )
 FITNESS_UNMEASURED_REASON = (
-    "Platform không đo được fitness của alpha này (`LOW_FITNESS` = ERROR) — "
-    "chưa có kết luận nào về alpha, không phải alpha bị loại."
+    "The platform could not measure the fitness of this alpha (`LOW_FITNESS` = ERROR) — "
+    "no verdict on the alpha yet; the alpha is not ruled out."
 )
 NEGATIVE_FITNESS_HINT = (
-    "Lưu ý: check `LOW_FITNESS` của platform FAIL (platform so sánh fitness có dấu, "
-    "dự án so sánh |fitness|) — cần xem lại trên web."
+    "Note: the platform `LOW_FITNESS` check FAILs (the platform compares signed fitness, "
+    "the project compares |fitness|) — check it again on the web."
 )
 # The reasons of the alphas that were cancelled on the platform instead of
 # being measured. `{status}` is the HTTP status of the DELETE, `{deadline}`
 # the deadline in seconds, `{error}` what the platform said.
 BATCH_EXPIRED_REASON = (
-    "Batch {expired_by} đã hết hạn ({deadline}s kể từ lúc POST) — nền tảng không "
-    "hoàn tất trong thời hạn, batch đã bị huỷ (HTTP {status}). Không có alpha nào "
-    "được tạo ra."
+    "Batch expired by {expired_by} ({deadline}s since POST) — the platform did not "
+    "complete it in time; the batch was cancelled (HTTP {status}). No alpha was "
+    "created."
 )
 SIMULATION_EXPIRED_REASON = (
-    "Simulation vượt quá thời hạn của riêng nó ({deadline}s kể từ lúc POST) — đã bị "
-    "huỷ trên platform (HTTP {status}). Không có alpha nào được tạo ra, ngày mai sẽ "
-    "sinh expression khác chứ không thử lại alpha này."
+    "Simulation exceeded its own deadline ({deadline}s since POST) — it was "
+    "cancelled on the platform (HTTP {status}). No alpha was created; tomorrow a "
+    "different expression will be generated instead of retrying this alpha."
 )
 BATCH_DRAIN_CANCELLED_REASON = (
-    "Batch vượt quá thời hạn của riêng nó ({deadline}s kể từ lúc POST) — đã bị huỷ "
-    "trên platform (HTTP {status}). Không có alpha nào được tạo ra, ngày mai sẽ sinh "
-    "expression khác chứ không thử lại các alpha này."
+    "Batch exceeded its own deadline ({deadline}s since POST) — it was cancelled "
+    "on the platform (HTTP {status}). No alpha was created; tomorrow different "
+    "expressions will be generated instead of retrying these alphas."
 )
 SIMULATION_DRAIN_CANCELLED_REASON = (
-    "Run kết thúc trước khi simulation xong — simulation đã bị huỷ trên platform "
-    "(HTTP {status}). Không có alpha nào được tạo ra, ngày mai sẽ sinh expression "
-    "khác chứ không thử lại alpha này."
+    "The run ended before the simulation finished — the simulation was cancelled "
+    "on the platform (HTTP {status}). No alpha was created; tomorrow a different "
+    "expression will be generated instead of retrying this alpha."
 )
 BATCH_RUN_ENDED_REASON = (
-    "Run kết thúc trước khi batch xong — batch đã bị huỷ trên platform (HTTP "
-    "{status}). Không có alpha nào được tạo ra, ngày mai sẽ sinh expression khác "
-    "chứ không thử lại các alpha này."
+    "The run ended before the batch finished — the batch was cancelled on the "
+    "platform (HTTP {status}). No alpha was created; tomorrow different "
+    "expressions will be generated instead of retrying these alphas."
 )
 
 # Every outcome the run can write. A row whose outcome is not one of these

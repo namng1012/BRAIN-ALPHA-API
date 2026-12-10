@@ -56,8 +56,8 @@ class ExpressionBuilder:
     # them is free, however many times the expression uses it.
     #
     # `ts_backfill` and `group_backfill` are the two of them (BRAIN
-    # Consultant, "Power Pool Alpha", mục 3.1: "Operator lặp lại vẫn tính
-    # từng lần; ts_backfill và group_backfill không tính").
+    # Consultant, "Power Pool Alpha", section 3.1: "Repeated operators still count
+    # each time; ts_backfill and group_backfill do not count").
     #
     # They are NOT banned: the rule only says they are free, so they stay in
     # the pools. This constant is not the same thing as `REPEATING`, which
@@ -532,7 +532,7 @@ class ExpressionBuilder:
         """The number of operators the PROJECT charges in `expression`.
 
         The rule of the Power Pool Alpha (BRAIN Consultant, "Power Pool
-        Alpha", mục 3.1): every use of `ts_backfill` or `group_backfill` is
+        Alpha", section 3.1): every use of `ts_backfill` or `group_backfill` is
         free. The count is therefore the platform's count MINUS the number
         of backfill calls in the rendered text.
 
@@ -1647,12 +1647,12 @@ class ExpressionBuilder:
     def _unique_data_fields(self, fields):
         """The number of unique data fields the Power Pool rule counts.
 
-        A field that is read twice counts once ("Field lặp lại chỉ tính một
-        lần" — BRAIN Consultant, "Power Pool Alpha", mục 3.1).
+        A field that is read twice counts once ("A repeated field counts only once"
+        — BRAIN Consultant, "Power Pool Alpha", section 3.1).
 
         The GROUPING fields are not counted at all: they say what the stocks
         are grouped into, they are not an input of the alpha ("Grouping
-        fields được loại khỏi phép đếm field"). The builtin grouping fields
+        fields excluded from the field count"). The builtin grouping fields
         are the ones of `const.PP_GROUPING_FIELDS`.
 
         The GROUP field of the expression — the one the group operators group

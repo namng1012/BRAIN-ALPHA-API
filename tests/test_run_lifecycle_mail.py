@@ -376,7 +376,7 @@ def test_a_run_with_an_alive_session_says_so_and_asks_for_no_persona(
         tracker, notify, True, "2026-01-02T00:00:00+00:00",
     )
 
-    assert "Đã đăng nhập" in mailer.body_of("answer")
+    assert "Already logged in" in mailer.body_of("answer")
     assert "14400" in mailer.body_of("answer")
     # The persona is never asked for: the session was alive, so no link
     # goes out.
@@ -397,7 +397,7 @@ def test_a_run_with_a_new_session_asks_for_the_persona_and_says_nothing_about_lo
         tracker, notify, True, "2026-01-02T00:00:00+00:00",
     )
 
-    assert mailer.body_of("answer") is None or "Đã đăng nhập" not in \
+    assert mailer.body_of("answer") is None or "Already logged in" not in \
         mailer.body_of("answer")
 
 
@@ -462,7 +462,7 @@ def test_a_persona_timeout_sends_a_notice_and_no_csv(monkeypatch, tmp_path):
     )
 
     assert mailer.kinds() == ["notice"]
-    assert "Simulation chưa tồn tại" in mailer.body_of("notice")
+    assert "simulation never existed" in mailer.body_of("notice")
 
 
 def test_a_stop_in_the_thread_stops_the_run(monkeypatch, tmp_path):

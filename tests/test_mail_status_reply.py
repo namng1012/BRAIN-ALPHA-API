@@ -236,8 +236,8 @@ MULTI_TRACE = """2026-12-09T22:41:57+07:00 [POST] multi batch region=ASI delay=1
 2026-12-09T22:55:00+07:00 [POLL] multi done status=COMPLETE children=9 sim=a2
 2026-12-09T23:11:08+07:00 -> x1 sharpe=0.280 outcome=sharpe_below_threshold (original) -> fail_alphas
 2026-12-09T23:11:09+07:00 -> x2 sharpe=1.900 outcome=potential (original) -> theme_potential
-2026-12-09T23:12:00+07:00 [ERROR] - sharpe=None (original): Child simulation của batch không sinh ra alpha (status=FAIL): boom
-2026-12-09T23:13:00+07:00 [ERROR] - sharpe=None (original): Child simulation của batch không sinh ra alpha (status=FAIL): boom
+2026-12-09T23:12:00+07:00 [ERROR] - sharpe=None (original): Child simulation of the batch produced no alpha (status=FAIL): boom
+2026-12-09T23:13:00+07:00 [ERROR] - sharpe=None (original): Child simulation of the batch produced no alpha (status=FAIL): boom
 """
 
 
@@ -254,7 +254,7 @@ def test_a_batch_counts_its_alphas_not_its_request(tmp_path):
     assert sum(metrics["verdicts"].values()) == 2
     assert metrics["errors"] == 2
     assert metrics["error_reasons"][
-        "Child simulation của batch không sinh ra alpha"] == 2
+        "Child simulation of the batch produced no alpha"] == 2
 
 
 def test_the_answer_counts_the_same_alphas_as_the_breakdown(tmp_path):
@@ -272,7 +272,7 @@ def test_the_answer_counts_the_same_alphas_as_the_breakdown(tmp_path):
     assert "Alphas answered: 2" in joined
     assert "Alphas still on the platform: 1" in joined
     assert "Results: sharpe_below_threshold 1, potential 1" in joined
-    assert "  - Child simulation của batch không sinh ra alpha: 2" in joined
+    assert "  - Child simulation of the batch produced no alpha: 2" in joined
 
 
 def test_the_lines_of_the_run_are_the_only_ones_counted(tmp_path):

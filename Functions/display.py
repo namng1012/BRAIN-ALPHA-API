@@ -354,8 +354,8 @@ class RunDisplay:
             above = sum(1 for s, t, reg in sharpes
                         if const.clears_threshold(s, t, reg))
             below = len(sharpes) - above
-            print(f"  sharpe >= ngưỡng của mode : {above}")
-            print(f"  sharpe <  ngưỡng của mode : {below}")
+            print(f"  sharpe >= mode threshold : {above}")
+            print(f"  sharpe <  mode threshold : {below}")
         print(f"  session re-logins: {guard.refresh_count} "
               f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
         print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")

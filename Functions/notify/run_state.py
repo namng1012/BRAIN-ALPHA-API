@@ -29,7 +29,7 @@ class RunState:
         # Why the alphas were skipped, and how many of them each reason
         # skipped. A skipped alpha is not an error, but a run that skipped
         # EVERY alpha has to say why in its summary mail — a summary that
-        # says "Alphas của run: 0" and nothing else is the silence this
+        # says "Run alphas: 0" and nothing else is the silence this
         # count exists to break.
         self._skips = {}
 

@@ -467,7 +467,7 @@ def test_the_run_announces_the_total_it_raised(run):
     text = run(overrides={"ALPHA_COUNT": 2, "FIELD_COUNTS": (2,)})
 
     assert "Total alpha: 2 → 4" in text
-    assert "chia hết cho 4" in text
+    assert "divisible by 4" in text
 
 
 def test_the_run_announces_nothing_when_the_total_was_whole(run):

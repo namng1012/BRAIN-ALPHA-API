@@ -79,6 +79,16 @@ STATUS_PHRASES = (
     "TIẾN TRÌNH SIMULATE",
 )
 
+# The ways the operator asks for the potential alphas SO FAR, in the
+# thread of a run that is still going: he replies "report" and the
+# server mails back the session_*_potential* CSVs of this run, so he
+# can check and submit those alphas on BRAIN by hand while the run
+# simulates the rest. Whole line, like the STOP and the STATUS asks:
+# the word inside a sentence asks for nothing.
+REPORT_PHRASES = (
+    "REPORT",
+)
+
 # The subjects the mailbox is searched for. A STOP written into the
 # thread of the run is titled "Re: BRAIN RUN" and is therefore found by
 # the search of "BRAIN RUN" (IMAP matches the subject as a CONTAINS). A
@@ -276,6 +286,21 @@ class MailTrigger:
         return False
 
     @staticmethod
+    def body_asks_report(body):
+        """Does the body of the mail ask for the potential alphas so far?
+
+        Same whole-line rule as the stop and the status asks: a line
+        that is exactly "report" (any case, punctuation around it
+        stripped) asks; the word inside a sentence does not.
+        """
+        if not body:
+            return False
+        for line in body.splitlines():
+            if line.strip().strip(".!?,;:").upper() in REPORT_PHRASES:
+                return True
+        return False
+
+    @staticmethod
     def imap_host():
         """The host of the mailbox that receives the trigger.
 
@@ -324,7 +349,7 @@ class MailTrigger:
         client.select(self.mailbox)
         return client
 
-    def _answer(self, message, lines):
+    def _answer(self, message, lines, attachments=None):
         """Answer the operator in the thread of the mail that asked.
 
         The operator asked by mail, so the answer goes back by mail. It
@@ -362,6 +387,8 @@ class MailTrigger:
             run_label=read_mail_thread().get("label"),
         )
         try:
+            if attachments:
+                return mailer.send_answer(lines, attachments=attachments)
             return mailer.send_answer(lines)
         finally:
             stop = getattr(mailer, "stop", None)
@@ -639,6 +666,13 @@ class MailTrigger:
             # nothing else: a question does not replace the mails that are
             # older than it, so the superseded list is empty — a "BRAIN RUN"
             # that is waiting must still start.
+            # A "report" ask is answered the same non-destructive way:
+            # potential alphas so far, read from the files, while the
+            # run goes on. It is checked before the status ask because
+            # it is the more specific one.
+            if message.get("In-Reply-To") and self.body_asks_report(
+                    self._body_of(message)):
+                return uid, message, "report", []
             if message.get("In-Reply-To") and self.body_asks_status(
                     self._body_of(message)):
                 return uid, message, "status", []
@@ -778,6 +812,19 @@ class MailTrigger:
                         "No run is going, so there is nothing to stop.",
                     ])
                 return stopped
+            if action == "report":
+                # The potential alphas so far, while the run goes on.
+                # Read-only: nothing in the run is touched. With no run
+                # going there is no fresh snapshot to take, so the ask
+                # is answered the same way a status ask is.
+                status = getattr(self.trigger, "status", lambda: {})()
+                if status.get("state") != "running":
+                    self._answer(message, ["No run is going."])
+                    return False
+                lines, attachments = progress_report.potential_report_lines(
+                    status, status.get("log_path"))
+                self._answer(message, lines, attachments=attachments)
+                return False
             if action == "status":
                 # The question is answered with the state of the run at
                 # this moment. The answer is a reply in the thread of the

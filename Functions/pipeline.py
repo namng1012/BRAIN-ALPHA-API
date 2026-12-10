@@ -173,8 +173,8 @@ class RunPipeline:
                     if notify is not None:
                         reason = notify.run_state.reason or "login_failed"
                         notify.mailer.send_notice([
-                            f"Run không bắt đầu được (lý do: {reason}).",
-                            "Simulation chưa tồn tại nên không có CSV đính kèm.",
+                            f"Run did not start (reason: {reason}).",
+                            "The simulation never existed, so there is no CSV attached.",
                         ])
                     return
                 if notify is not None and getattr(login_for_run, "reused_session", False):
@@ -182,8 +182,8 @@ class RunPipeline:
                     # and the operator is told how much run time the token
                     # still guarantees (the token lives four hours).
                     notify.mailer.send_answer([
-                        "Đã đăng nhập sẵn (dùng lại session đang có), không cần xác minh persona.",
-                        f"Session còn sống: {getattr(login_for_run, 'session_expiry', 0)}s.",
+                        "Already logged in (reusing the existing session); no persona verification needed.",
+                        f"Session still valid for: {getattr(login_for_run, 'session_expiry', 0)}s.",
                     ])
             else:
                 s, expiry = logic.cached_session_expiry(login)
@@ -395,8 +395,8 @@ class RunPipeline:
                 logic.drain_dispatcher(dispatcher, dispatcher_thread, stop_event)
             if notify is not None:
                 notify.mailer.send_notice([
-                    f"Run dừng vì cấu hình không hợp lệ: {error}",
-                    "Các alpha đã tạo được vẫn nằm trong file đính kèm bên dưới.",
+                    f"Run stopped because the configuration is invalid: {error}",
+                    "The alphas already created are in the attached file below.",
                 ])
                 summary(notify, dispatcher, guard, session_start)
             raise

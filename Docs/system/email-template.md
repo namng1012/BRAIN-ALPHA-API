@@ -138,6 +138,10 @@ SIM_MODE=multi
 
 Subject `BRAIN STOP` (riêng một mail), hoặc trả lời trong thread của mail `BRAIN RUN` với body chứa `BRAIN STOP`.
 
+## Lấy kết quả potential giữa run (`report`)
+
+Trả lời **trong thread** của run đang chạy với một dòng đúng `report` (không phân biệt hoa thường) — server gửi lại ngay một mail kèm các file `session_*_potential*.csv` của **run hiện tại** tính tới thời điểm đó, kèm số liệu tiến độ. Nhờ vậy bạn lấy được `alpha_id` để tự check/submit thủ công trên BRAIN trong lúc run vẫn mô phỏng tiếp. Lệnh chỉ đọc file trên đĩa, không dừng và không thay đổi run; không có run đang chạy thì server trả lời `No run is going.` và không đính kèm gì.
+
 ---
 
 ## Lỗi thường gặp

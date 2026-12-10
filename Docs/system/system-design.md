@@ -112,5 +112,6 @@ Toàn bộ hành vi trên được ghim bằng test offline dùng fake platform 
 - `tests/test_multi_simulation_failures.py`: lỗi trong lúc drain/dừng — session chết, poll treo, huỷ batch đang bay, parents rỗng.
 - `tests/test_platform_slot_budget.py`, `tests/test_adaptive_concurrency_limit.py`: bộ đếm slot, DELETE khi bỏ, học trần từ 429.
 - `tests/test_run_lifecycle_mail.py`: mail mở đầu (echo `MODE`/`SIM_MODE`), tổng kết, dừng run.
+- `tests/test_mail_report_reply.py`: reply `report` lấy snapshot potential giữa run (đọc dở khi đang ghi, 0 potential, không có run).
 
 Chạy: `uv run pytest -q`. Số đo thật trên platform (không phải test) nằm ở [`../research/results/`](../research/results/) và luôn kèm ngày đo.

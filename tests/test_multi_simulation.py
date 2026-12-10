@@ -587,7 +587,7 @@ def test_regular_is_refused_when_its_total_does_not_fill_a_batch_of_four():
     # 2 * 45 = 90, and 90 is not a multiple of 4.
     config = {"MODE": "regular", "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
               "ALPHA_COUNT": 45}
-    with pytest.raises(ValueError, match="chia hết cho 4"):
+    with pytest.raises(ValueError, match="divisible by 4"):
         apply_mode(config)
 
     # 2 * 46 = 92 is a multiple of 4: it is left alone.

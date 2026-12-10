@@ -299,9 +299,9 @@ class SubmitDispatcher:
             return
         self._platform_limit = held
         limit = self._platform_limit
-        self._trace_line(f"       [429] giới hạn concurrency của platform thấp hơn "
-                         f"dự kiến: run hạ xuống {limit} simulation song song "
-                         f"(từ {self._initial_limit})")
+        self._trace_line(f"       [429] platform concurrency limit lower than "
+                         f"expected: the run lowers to {limit} parallel simulations "
+                         f"(from {self._initial_limit})")
 
     # -- the wave ------------------------------------------------------------
 
@@ -734,9 +734,9 @@ class SubmitDispatcher:
                 # The run was told to stop: a new simulation is not wanted.
                 return False
             self.queue_normal.append(item)
-        self._trace_line(f"       [429] alpha bị xếp lại hàng đợi "
-                         f"(lần {count}/{const.SUBMIT_THROTTLE_MAX_REQUEUE}) — "
-                         f"platform đang đầy, chưa mô phỏng được")
+        self._trace_line(f"       [429] alpha requeued "
+                         f"(attempt {count}/{const.SUBMIT_THROTTLE_MAX_REQUEUE}) — "
+                         f"platform is full, not simulated yet")
         return True
 
     def begin_drain(self):
@@ -971,11 +971,11 @@ class SubmitDispatcher:
                 self._batch_ended(batch)
                 if self._requeue_throttled_batch(batch):
                     return
-                reason = (f"POST /simulations (multi, {len(batch['items'])} alpha) bị từ "
-                          f"chối vì platform đang đầy (HTTP 429 "
+                reason = (f"POST /simulations (multi, {len(batch['items'])} alpha) refused "
+                          f"because the platform is full (HTTP 429 "
                           f"CONCURRENT_SIMULATION_LIMIT_EXCEEDED) "
-                          f"{batch.get('throttle_count', 0)} lần liên tiếp — "
-                          f"nhóm alpha này không được mô phỏng.")
+                          f"{batch.get('throttle_count', 0)} times in a row — "
+                          f"these alphas were not simulated.")
                 for item in batch["items"]:
                     self._log({"alpha_id": None, "source": item["source"], "error": reason})
                     with self._lock:
@@ -985,7 +985,7 @@ class SubmitDispatcher:
                 self._wave_post_answered(None, sent_at)
                 self._release_post()
                 self._batch_ended(batch)
-                reason = (f"POST /simulations (multi) thất bại với HTTP "
+                reason = (f"POST /simulations (multi) failed with HTTP "
                           f"{response.status_code}: {response.text[:300]}")
                 for item in batch["items"]:
                     self._log({"alpha_id": None, "source": item["source"], "error": reason})
@@ -997,8 +997,8 @@ class SubmitDispatcher:
                 self._wave_post_answered(True, sent_at)
                 self._release_post()
                 self._batch_ended(batch)
-                reason = ("POST /simulations (multi) trả HTTP 2xx nhưng thiếu header "
-                          "Location — không xác định được batch để theo dõi hoặc huỷ.")
+                reason = ("POST /simulations (multi) returned HTTP 2xx but is missing the "
+                          "Location header — the batch cannot be tracked or cancelled.")
                 for item in batch["items"]:
                     self._log({"alpha_id": None, "source": item["source"], "error": reason})
                     with self._lock:
@@ -1018,9 +1018,9 @@ class SubmitDispatcher:
             remaining = (batch["posted_at"]
                          + const.SUBMIT_SIMULATION_DEADLINE_SECONDS
                          - time.monotonic())
-            expired_by = ("thời hạn của riêng nó"
+            expired_by = ("its own deadline"
                           if remaining < const.SUBMIT_POLL_BUDGET_SECONDS
-                          else "ngân sách poll")
+                          else "the poll budget")
             result = self.api.poll_multi_simulation(
                 progress_url,
                 timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
@@ -1044,9 +1044,9 @@ class SubmitDispatcher:
                 self._batch_ended(batch)
                 if result.get("alive"):
                     status = self.api.cancel_simulation(progress_url)
-                    reason = (f"Platform không trả kết quả của batch ({result.get('error')}) "
-                              f"— batch đã bị huỷ trên platform (HTTP {status}) để không "
-                              "giữ slot của nền tảng. Không có alpha nào được tạo ra.")
+                    reason = (f"Platform returned no result for the batch ({result.get('error')}) "
+                              f"— the batch was cancelled on the platform (HTTP {status}) so it does not "
+                              "hold a platform slot. No alpha was created.")
                     outcome = "simulation_cancelled"
                 elif result.get("error") == "poll budget exceeded":
                     status = self.api.cancel_simulation(progress_url)
@@ -1056,7 +1056,7 @@ class SubmitDispatcher:
                         status=status)
                     outcome = "simulation_cancelled"
                 else:
-                    reason = f"Batch không sinh ra alpha: {result.get('error')}"
+                    reason = f"Batch produced no alpha: {result.get('error')}"
                     outcome = "simulation_error"
                 for item in batch["items"]:
                     self._log({"alpha_id": None, "source": item["source"], "error": reason})
@@ -1083,7 +1083,7 @@ class SubmitDispatcher:
             if progress_url is not None:
                 self._simulation_ended()
                 self.api.cancel_simulation(progress_url)
-            reason = f"Lỗi ngoại lệ khi xử lý batch: {exc}"
+            reason = f"Unexpected exception while processing the batch: {exc}"
             for item in batch["items"]:
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
                 with self._lock:
@@ -1123,11 +1123,11 @@ class SubmitDispatcher:
             item = items[position]
             child = self.api.fetch_child_alpha(child_id)
             if not child.get("alpha_id"):
-                reason = (f"Child simulation của batch không sinh ra alpha "
+                reason = (f"Child simulation of the batch produced no alpha "
                           f"(status={child.get('status')}): {child.get('error')} — "
-                          "nền tảng hủy các child khác của batch khi một child "
-                          "thất bại, nên các alpha còn lại của batch đã được ghi "
-                          "riêng. Alpha này không được mô phỏng lại.")
+                          "the platform cancels the other children of the batch when one child "
+                          "fails, so the remaining alphas of the batch were recorded "
+                          "individually. This alpha will not be simulated again.")
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
                 with self._lock:
                     self.store.save_failure(item, simulated_at, reason,
@@ -1156,9 +1156,9 @@ class SubmitDispatcher:
             if self._draining:
                 return False
             self._ready_batches.append(batch)
-        self._trace_line(f"       [429] batch bị xếp lại hàng đợi "
-                         f"(lần {count}/{const.SUBMIT_THROTTLE_MAX_REQUEUE}) — "
-                         f"platform đang đầy, chưa mô phỏng được")
+        self._trace_line(f"       [429] batch requeued "
+                         f"(attempt {count}/{const.SUBMIT_THROTTLE_MAX_REQUEUE}) — "
+                         f"platform is full, not simulated yet")
         return True
 
     def _abandon_batch(self, progress_url, batch, why):
@@ -1177,8 +1177,8 @@ class SubmitDispatcher:
         self._simulation_ended()
         self._batch_ended(batch)
         status = self.api.cancel_simulation(progress_url)
-        reason = (f"Batch bị bỏ rơi ({why}) — đã bị huỷ trên platform (HTTP {status}) "
-                  "để không giữ slot của nền tảng. Không có alpha nào được tạo ra.")
+        reason = (f"Batch abandoned ({why}) — cancelled on the platform (HTTP {status}) "
+                  "so it does not hold a platform slot. No alpha was created.")
         for item in batch["items"]:
             self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
             with self._lock:
@@ -1282,10 +1282,10 @@ class SubmitDispatcher:
                 self._release_post()
                 if self._requeue_throttled(item):
                     return
-                reason = (f"POST /simulations bị từ chối vì platform đang đầy "
+                reason = (f"POST /simulations refused because the platform is full "
                           f"(HTTP 429 CONCURRENT_SIMULATION_LIMIT_EXCEEDED) "
-                          f"{item.get('throttle_count', 0)} lần liên tiếp — "
-                          f"alpha này không được mô phỏng.")
+                          f"{item.get('throttle_count', 0)} times in a row — "
+                          f"this alpha was not simulated.")
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
                 with self._lock:
                     self.store.save_failure(item, simulated_at, reason)
@@ -1297,7 +1297,7 @@ class SubmitDispatcher:
                 # closed and no ceiling is learned from it.
                 self._wave_post_answered(None, sent_at)
                 self._release_post()
-                reason = (f"POST /simulations thất bại với HTTP {response.status_code}: "
+                reason = (f"POST /simulations failed with HTTP {response.status_code}: "
                           f"{response.text[:300]}")
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
                 with self._lock:
@@ -1317,8 +1317,8 @@ class SubmitDispatcher:
                 # accepted: it holds a slot of the platform.
                 self._wave_post_answered(True, sent_at)
                 self._release_post()
-                reason = ("POST /simulations trả HTTP 2xx nhưng thiếu header Location — "
-                          "không xác định được simulation để theo dõi hoặc huỷ.")
+                reason = ("POST /simulations returned HTTP 2xx but is missing the Location header — "
+                          "the simulation cannot be tracked or cancelled.")
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
                 with self._lock:
                     self.store.save_failure(item, simulated_at, reason)
@@ -1370,9 +1370,9 @@ class SubmitDispatcher:
             # the backstop of the loop. The reason has to say it, or the
             # reader cannot tell a simulation that ran out of time from one
             # that the platform stopped answering.
-            expired_by = ("thời hạn của riêng nó"
+            expired_by = ("its own deadline"
                           if remaining < const.SUBMIT_POLL_BUDGET_SECONDS
-                          else "ngân sách poll")
+                          else "the poll budget")
             result = self.api.poll_simulation(
                 progress_url,
                 timeout=const.SUBMIT_POLL_TIMEOUT_SECONDS,
@@ -1419,12 +1419,12 @@ class SubmitDispatcher:
                     # instead of retrying this one. So the row goes to
                     # the fail branch, like every row without an alpha_id.
                     status = self.api.cancel_simulation(progress_url)
-                    reason = (f"Simulation {expired_by} đã hết hạn "
-                              f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s kể từ lúc "
-                              f"POST) — nền tảng không hoàn tất trong thời hạn, "
-                              f"simulation đã bị huỷ (HTTP {status}). Không có alpha "
-                              "nào được tạo ra, ngày mai sẽ sinh expression khác chứ "
-                              "không thử lại alpha này.")
+                    reason = (f"Simulation expired by {expired_by} "
+                              f"({const.SUBMIT_SIMULATION_DEADLINE_SECONDS}s since "
+                              f"POST) — the platform did not finish in time, "
+                              f"the simulation was cancelled (HTTP {status}). No alpha "
+                              "was created; tomorrow a different expression will be generated "
+                              "instead of retrying this alpha.")
                     outcome = "simulation_cancelled"
                 elif result.get("error") == "timeout":
                     # The platform stopped answering the poll. The
@@ -1438,12 +1438,12 @@ class SubmitDispatcher:
                     # So it is CANCELLED here: it never produced an alpha,
                     # and the row says so.
                     status = self.api.cancel_simulation(progress_url)
-                    reason = ("Poll simulation timeout — nền tảng không trả kết quả "
-                              "trong thời hạn. Simulation đã bị huỷ trên platform "
-                              f"(HTTP {status}) để không giữ slot của nền tảng: nó "
-                              "vẫn chạy ở đó và sẽ chặn các simulation mới của "
-                              "run bằng HTTP 429. Không có alpha nào được tạo ra, "
-                              "đây là lỗi hệ thống, không phải lỗi của alpha.")
+                    reason = ("Poll simulation timeout — the platform returned no result "
+                              "in time. The simulation was cancelled on the platform "
+                              f"(HTTP {status}) so it does not hold a platform slot: it "
+                              "is still running there and will block new simulations of "
+                              "the run with HTTP 429. No alpha was created; "
+                              "this is a system error, not an alpha error.")
                     outcome = "simulation_cancelled"
                 elif result.get("error") == "simulation gone (HTTP 404)":
                     # The simulation is gone from the platform: it was
@@ -1452,10 +1452,10 @@ class SubmitDispatcher:
                     # there is nothing to submit tomorrow — the row goes to
                     # the fail branch, like every other row without an
                     # alpha_id.
-                    reason = ("Simulation không còn trên nền tảng (HTTP 404) — đã bị "
-                              "huỷ hoặc bị nền tảng dọn. Không có alpha nào được tạo "
-                              "ra, ngày mai sẽ sinh expression khác chứ không thử lại "
-                              "alpha này.")
+                    reason = ("Simulation is gone from the platform (HTTP 404) — it was "
+                              "cancelled or cleaned up by the platform. No alpha was "
+                              "created; tomorrow a different expression will be generated instead of "
+                              "retrying this alpha.")
                     outcome = "simulation_cancelled"
                 elif result.get("alive"):
                     # The platform did not answer the poll, and the
@@ -1464,14 +1464,14 @@ class SubmitDispatcher:
                     # as the timeout above — a simulation left behind makes
                     # every new simulation of the run pay for it with a 429.
                     status = self.api.cancel_simulation(progress_url)
-                    reason = (f"Platform không trả kết quả của simulation "
-                              f"({result.get('error')}) — simulation đã bị huỷ trên "
-                              f"platform (HTTP {status}) để không giữ slot của nền "
-                              "tảng. Không có alpha nào được tạo ra, đây là lỗi hệ "
-                              "thống, không phải lỗi của alpha.")
+                    reason = (f"Platform returned no result for the simulation "
+                              f"({result.get('error')}) — the simulation was cancelled on "
+                              f"the platform (HTTP {status}) so it does not hold a platform "
+                              "slot. No alpha was created; this is a system "
+                              "error, not an alpha error.")
                     outcome = "simulation_cancelled"
                 else:
-                    reason = f"Simulation không sinh ra alpha: {result.get('error')}"
+                    reason = f"Simulation produced no alpha: {result.get('error')}"
                     outcome = "simulation_error"
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
                 with self._lock:
@@ -1525,7 +1525,7 @@ class SubmitDispatcher:
             progress_url = item.get("progress_url")
             if progress_url is not None and alpha_id is None:
                 if self._abandon_simulation(progress_url, item,
-                                            f"lỗi ngoại lệ: {exc}"):
+                                            f"unexpected exception: {exc}"):
                     # The row of the cancellation is the row of this alpha:
                     # it says why it is gone and that it never produced an
                     # alpha. Writing a second row would break "one row per
@@ -1538,14 +1538,14 @@ class SubmitDispatcher:
             with self._lock:
                 if alpha_id is None:
                     self.store.save_failure(item, simulated_at,
-                                             f"Lỗi ngoại lệ khi xử lý alpha: {exc}")
+                                             f"Unexpected exception while processing the alpha: {exc}")
                 else:
                     # The alpha exists on the platform, so this is a system
                     # error, not a verdict on the alpha: keep its id and put
                     # it in the fail branch with its own outcome (it has no
                     # verdict yet).
                     self.store.save_failure(item, simulated_at,
-                                             f"Alpha đã được tạo nhưng xử lý thất bại (lỗi hệ thống): {exc}",
+                                             f"Alpha was created but processing failed (system error): {exc}",
                                              outcome="measurement_error", alpha_id=alpha_id,
                                              metrics=metrics)
 
@@ -1578,9 +1578,9 @@ class SubmitDispatcher:
         # platform any more.
         self._simulation_ended()
         status = self.api.cancel_simulation(progress_url)
-        reason = (f"Simulation bị bỏ rơi ({why}) — đã bị huỷ trên platform "
-                  f"(HTTP {status}) để không giữ slot của nền tảng. Không có "
-                  "alpha nào được tạo ra.")
+        reason = (f"Simulation abandoned ({why}) — cancelled on the platform "
+                  f"(HTTP {status}) so it does not hold a platform slot. No "
+                  "alpha was created.")
         self._log({"alpha_id": None, "source": item.get("source"), "error": reason})
         with self._lock:
             self.store.save_failure(item, item.get("simulated_at"), reason,
@@ -1637,10 +1637,10 @@ class SubmitDispatcher:
                 # makes every new simulation of the run pay for it with a
                 # 429, and this one already failed to answer its poll.
                 status = self.api.cancel_simulation(progress_url)
-                reason = (f"Simulation không trả kết quả khi được poll lại "
-                          f"({result.get('error')}) — đã bị huỷ trên platform "
-                          f"(HTTP {status}) để không giữ slot của nền tảng. Không có "
-                          "alpha nào được tạo ra.")
+                reason = (f"Simulation returned no result when polled again "
+                          f"({result.get('error')}) — cancelled on the platform "
+                          f"(HTTP {status}) so it does not hold a platform slot. No "
+                          "alpha was created.")
                 outcome = "simulation_cancelled"
             else:
                 reason = f"simulation failed: {result.get('error')}"
@@ -1674,8 +1674,8 @@ class SubmitDispatcher:
         self._simulation_ended()
         self._batch_ended(batch)
         if not result.get("children"):
-            reason = (f"Batch không trả kết quả khi được poll lại "
-                      f"({result.get('error')}) — không có alpha nào được tạo ra.")
+            reason = (f"Batch returned no result when polled again "
+                      f"({result.get('error')}) — no alpha was created.")
             for item in batch["items"]:
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
                 with self._lock:
@@ -1753,10 +1753,10 @@ class SubmitDispatcher:
                     # as everywhere else: a simulation left behind makes
                     # every new simulation of the run pay for it with a 429.
                     status = self.api.cancel_simulation(progress_url)
-                    reason = (f"Simulation sau khi đăng nhập lại không trả kết quả "
-                              f"({result.get('error')}) — đã bị huỷ trên platform "
-                              f"(HTTP {status}) để không giữ slot của nền tảng. Không "
-                              "có alpha nào được tạo ra.")
+                    reason = (f"Simulation returned no result after re-login "
+                              f"({result.get('error')}) — cancelled on the platform "
+                              f"(HTTP {status}) so it does not hold a platform slot. No "
+                              "alpha was created.")
                     outcome = "simulation_cancelled"
                 else:
                     reason = f"recovered simulation failed: {result.get('error')}"
@@ -1787,8 +1787,8 @@ class SubmitDispatcher:
         self._simulation_ended()
         self._batch_ended(batch)
         if not result.get("children"):
-            reason = (f"Batch sau khi đăng nhập lại không trả kết quả "
-                      f"({result.get('error')}) — không có alpha nào được tạo ra.")
+            reason = (f"Batch returned no result after re-login "
+                      f"({result.get('error')}) — no alpha was created.")
             for item in batch["items"]:
                 self._log({"alpha_id": None, "source": item["source"], "error": reason})
                 with self._lock:
@@ -2023,7 +2023,7 @@ class SubmitDispatcher:
             reason = const.OUTCOME_REASON["potential"]
             free = const.free_check_results(metrics.get("checks"))
             if free:
-                reason = f"{reason} Check của platform: {free}."
+                reason = f"{reason} Platform checks: {free}."
             # The platform compares the SIGNED fitness, the project compares its
             # magnitude. An alpha with a negative fitness is a candidate here and
             # a FAIL there, so the row has to say it: the operator opens the
@@ -2217,7 +2217,7 @@ class SubmitDispatcher:
         """Why the alpha is not a candidate of the platform's route, or None.
 
         The route Regular of the platform asks three things of an alpha
-        (BRAIN Consultant, mục 1 — Regular D1 / D0):
+        (BRAIN Consultant, section 1 — Regular D1 / D0):
 
         - `|Sharpe|` clears the `LOW_SHARPE` limit — checked by the
           caller, before this;
@@ -2252,23 +2252,23 @@ class SubmitDispatcher:
         if not const.clears_threshold(fitness, fitness_limit, region, strict=True):
             shown = fitness if region in const.SIGNED_REWARD_REGIONS else abs(fitness)
             return ("fitness_below_threshold",
-                    f"Fitness = {shown:.4f} không vượt ngưỡng của "
-                    f"platform (`LOW_FITNESS` = {fitness_limit}) nên không đủ "
-                    f"điều kiện làm ứng viên.")
+                    f"Fitness = {shown:.4f} does not clear the "
+                    f"platform threshold (`LOW_FITNESS` = {fitness_limit}), so it is not "
+                    f"eligible as a candidate.")
         turnover = metrics.get("turnover")
         low, high = const.turnover_band(checks, region)
         if not (low < turnover < high):
             return ("turnover_out_of_band",
-                    f"Turnover = {turnover:.4f} nằm ngoài dải của platform "
+                    f"Turnover = {turnover:.4f} is outside the platform band "
                     f"(`LOW_TURNOVER` = {low} < turnover < `HIGH_TURNOVER` = "
-                    f"{high}) nên không đủ điều kiện làm ứng viên.")
+                    f"{high}), so it is not eligible as a candidate.")
         return None
 
     def _pp_shape_violation(self, item):
         """Why the alpha is not a Power Pool candidate, or None when it is.
 
         The shape of a Power Pool Alpha (BRAIN Consultant, "Power Pool
-        Alpha", mục 3.1):
+        Alpha", section 3.1):
 
         - at most 8 operators, counting every use of an operator and
           EXEMPTING `ts_backfill` and `group_backfill`;
@@ -2289,14 +2289,14 @@ class SubmitDispatcher:
         budget = const.OPERATOR_LIMIT_BY_MODE["theme"]
         effective = item.get("operator_count_effective")
         if effective is not None and effective > budget:
-            return (f"|Sharpe| đạt ngưỡng của mode theme nhưng expression dùng "
-                    f"{effective} operator hiệu lực (giới hạn Power Pool: {budget}) "
-                    f"— không phải ứng viên Power Pool.")
+            return (f"|Sharpe| clears the theme-mode threshold but the expression uses "
+                    f"{effective} effective operators (Power Pool limit: {budget}) "
+                    f"— not a Power Pool candidate.")
         fields = item.get("unique_data_fields")
         if fields is not None and fields > const.PP_MAX_DATA_FIELDS:
-            return (f"|Sharpe| đạt ngưỡng của mode theme nhưng expression đọc "
-                    f"{fields} unique MATRIX/VECTOR data field (giới hạn Power Pool: "
-                    f"{const.PP_MAX_DATA_FIELDS}) — không phải ứng viên Power Pool.")
+            return (f"|Sharpe| clears the theme-mode threshold but the expression reads "
+                    f"{fields} unique MATRIX/VECTOR data fields (Power Pool limit: "
+                    f"{const.PP_MAX_DATA_FIELDS}) — not a Power Pool candidate.")
         return None
     # -- 5. The log of the run ------------------------------------------------
 
@@ -2407,10 +2407,10 @@ class SubmitDispatcher:
         answer means.
         """
         if getattr(self.guard, "persona_failed", False):
-            return ("Persona verification failed — không xác minh được persona "
-                    "nên không lấy được session mới. Run dừng: nền tảng chỉ cho "
-                    "phép 25 lần đăng nhập/ngày, không thể thử lại. Cần xác nhận "
-                    "persona trong trình duyệt rồi chạy lại.")
+            return ("Persona verification failed — persona could not be verified "
+                    "so no new session could be obtained. Run stopped: the platform allows "
+                    "only 25 logins/day and cannot be retried. Confirm the "
+                    "persona in the browser, then run again.")
         return fallback
 
     @staticmethod

@@ -8615,3 +8615,17 @@ Diary/methodology.md
 **Sentiment:** 7 - tài liệu và diary là điều kiện để run sau đọc lại không phải suy đoán lại từ code.
 
 **Tags:** docs-drift, docs-structure, multi vs single simulation
+
+## 2026-12-10T10:12:33Z | chat-summary | score: 7
+
+**Request:** mỗi khi reply "report"/"Report"/"REPORT" trong thread mail, hệ thống gửi kết quả từ các file session_*_potential tại thời điểm đó; operator tự check/submit thủ công trên BRAIN trong lúc run hàng nghìn simulation chưa xong. Phân tích trước, chưa code ở lượt đầu.
+
+**Outcome:** sau khi operator chốt (chỉ potential, chỉ khi run đang chạy), đã triển khai: REPORT_PHRASES + body_asks_report (khớp cả dòng, không phân biệt hoa thường), action "report" trong MailTrigger (sau STOP, trước status), SessionReport.potential_attachments() lọc đúng dòng của run hiện tại và bỏ dòng cuối đang ghi dở, mailer.send_answer nhận attachments. Mail trả snapshot kèm số potential và tiến độ; không có run thì trả "No run is going.". Test mới tests/test_mail_report_reply.py.
+
+**Files touched:** Functions/trigger/mail_trigger.py, Functions/trigger/__init__.py, Functions/notify/session_report.py, Functions/notify/progress_report.py, Functions/notify/mailer.py, main.py, tests/test_mail_report_reply.py, Docs/system/notify.md, Docs/system/email-template.md, Docs/system/system-design.md, Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 7 - operator submit thủ công được alpha tốt ngay giữa run dài thay vì chờ cuối run.
+
+**Tags:** notification, submit-dispatcher

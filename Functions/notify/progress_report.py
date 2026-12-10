@@ -142,7 +142,7 @@ def run_metrics(started_at=None, trace_path=None):
 
 
 def generation_progress(log_path):
-    """The generation progress of the run: (đã sinh, kế hoạch), or None.
+    """The generation progress of the run: (generated, planned), or None.
 
     The run writes its progress in one of two shapes, and both are read:
     - on a terminal the bar is drawn with a carriage return, so ONE line of
@@ -180,6 +180,40 @@ def generation_progress(log_path):
     if total is None:
         return None
     return done, total
+
+
+def potential_report_lines(status, log_path=None, trace_path=None):
+    """Lines + attachments of a "report" ask: the candidates so far.
+
+    Read-only against the run: it reads the session files the run has
+    written up to this moment. The body carries the moment of the
+    snapshot and one count per potential file, then the progress lines
+    of `status_lines`, so the operator sees both what can be submitted
+    now and how far the run got.
+
+    Returns (lines, attachments) where attachments is a list of
+    (filename, text) pairs — empty when no potential alpha exists yet.
+    """
+    from Functions.notify.session_report import SessionReport
+
+    started_at = status.get("started_at")
+    lines = ["Potential report (snapshot of the run at this moment)."]
+    attachments = []
+    if started_at:
+        try:
+            files, counts = SessionReport(started_at).potential_attachments()
+        except ValueError:
+            files, counts = {}, {}
+        total = sum(counts.values())
+        lines.append(f"Snapshot taken at {datetime.now(const.TZ).isoformat()}")
+        lines.append(f"Potential alphas so far: {total}")
+        for name, count in counts.items():
+            lines.append(f"  - {name}: {count}")
+        if total == 0:
+            lines.append("No potential alpha yet — nothing is attached.")
+        attachments = list(files.items())
+    lines += status_lines(status, log_path, trace_path=trace_path)
+    return lines, attachments
 
 
 def _elapsed(started_at):

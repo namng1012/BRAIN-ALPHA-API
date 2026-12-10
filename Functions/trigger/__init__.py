@@ -29,6 +29,7 @@ from Functions.trigger.knobs import (
 from Functions.trigger.mail_trigger import (
     MAIL_POLL_SECONDS,
     MAIL_SCAN_LIMIT,
+    REPORT_PHRASES,
     STATUS_PHRASES,
     STOP_PHRASES,
     STOP_SEARCH_SUBJECTS,
@@ -61,6 +62,7 @@ __all__ = [
     "MODE_THEME",
     "MODE_THEME_REGULAR",
     "RUN_OVERRIDES_ENV",
+    "REPORT_PHRASES",
     "STATUS_PHRASES",
     "STOP_PHRASES",
     "STOP_SEARCH_SUBJECTS",

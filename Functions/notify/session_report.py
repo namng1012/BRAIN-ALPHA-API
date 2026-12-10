@@ -101,6 +101,59 @@ class SessionReport:
                         files[path.name] = path.read_text(encoding="utf-8")
         return files
 
+    def potential_attachments(self):
+        """The potential CSVs of this run, as (filename, text) pairs + counts.
+
+        Only the `session_*_potential*` files: a "report" ask while the
+        run is going wants the candidates so far, not the fail branch
+        and not the total files of the day. A file with no row of this
+        run carries no attachment — an empty attachment reads as a
+        broken mail. The reader tolerates a row being appended at this
+        moment: a last line without a newline is dropped whole, never
+        parsed half-written.
+
+        Returns (files, counts): files maps name -> text in branch
+        order, counts maps name -> number of rows of this run.
+        """
+        files, counts = {}, {}
+        for day in self.day_dirs():
+            for branch in BRANCHES:
+                if "potential" not in branch:
+                    continue
+                path = day / f"session_{branch}.csv"
+                if not path.exists():
+                    continue
+                text, kept = self._snapshot_text(path)
+                if kept:
+                    files[path.name] = text
+                    counts[path.name] = kept
+        return files, counts
+
+    def _snapshot_text(self, path):
+        """The rows of this run in one file, as (text, row_count)."""
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        lines = raw.splitlines()
+        if lines and raw and not raw.endswith("\n"):
+            lines = lines[:-1]  # a row is being written right now
+        if not lines:
+            return "", 0
+        reader = csv.DictReader(lines)
+        fieldnames = reader.fieldnames or const.METRICS_CSV_COLUMNS
+        keep = []
+        for row in reader:
+            stamp = row.get("simulated_at")
+            if stamp and datetime.fromisoformat(stamp) < self.start:
+                continue
+            keep.append(row)
+        if not keep:
+            return "", 0
+        buffer = io.StringIO()
+        writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        for row in keep:
+            writer.writerow(row)
+        return buffer.getvalue(), len(keep)
+
     def _session_text(self, path):
         """The rows of a session file that belong to this run, as text."""
         keep = []

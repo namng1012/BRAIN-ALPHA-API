@@ -251,7 +251,7 @@ def test_a_200_that_is_still_being_written_is_not_reported_as_a_refusal():
     message = str(caught.value)
     # The alpha was never refused: it is still being written.
     assert "answered HTTP 200 after" not in message
-    assert "chưa sẵn sàng" in message
+    assert "not ready after" in message
     # The number of attempts is the same as before: 1 + SUBMIT_RETRY_ATTEMPTS.
     assert guard.calls == const.SUBMIT_RETRY_ATTEMPTS + 1
 
@@ -343,5 +343,5 @@ def test_an_alpha_that_is_still_being_written_is_kept_for_tomorrow(mock_brain,
     assert rows[0]["outcome"] == "measurement_error"
     assert rows[0]["alpha_id"]
     # The reason says the platform was still writing, not that it refused.
-    assert "chưa sẵn sàng" in rows[0]["reason"]
+    assert "not ready after" in rows[0]["reason"]
     assert "answered HTTP 200 after" not in rows[0]["reason"]

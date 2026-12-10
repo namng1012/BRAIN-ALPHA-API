@@ -262,8 +262,8 @@ def test_run_summary_reads_the_result_files_back(tmp_path, monkeypatch):
     assert "sharpe_below_threshold" in text
     # The decision is made on the magnitude outside CHN: |1.5| and |-2.0|
     # both clear the threshold of the mode, |-1.2| does not.
-    assert "sharpe >= ngưỡng của mode" in text
-    assert "sharpe <  ngưỡng của mode" in text
+    assert "sharpe >= mode threshold" in text
+    assert "sharpe <  mode threshold" in text
 
 
 def test_run_summary_counts_the_duplicate_alphas(tmp_path, monkeypatch):
@@ -382,7 +382,7 @@ def test_run_summary_judges_a_delay_one_alpha_by_its_own_limit(tmp_path, monkeyp
 
     text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
 
-    assert "sharpe >= ngưỡng của mode" in text
+    assert "sharpe >= mode threshold" in text
 
 
 def test_run_summary_judges_a_losing_alpha_of_chn_by_its_sign(tmp_path, monkeypatch):
@@ -405,8 +405,8 @@ def test_run_summary_judges_a_losing_alpha_of_chn_by_its_sign(tmp_path, monkeypa
     text = printed(RunDisplay.run_summary, FakeDispatcher(), FakeGuard())
 
     # Two alphas, and only the one of GLB clears its limit.
-    assert "sharpe >= ngưỡng của mode : 1" in text
-    assert "sharpe <  ngưỡng của mode : 1" in text
+    assert "sharpe >= mode threshold : 1" in text
+    assert "sharpe <  mode threshold : 1" in text
 
 
 # -- the class boundary ----------------------------------------------------

@@ -91,7 +91,7 @@ class Mailer:
     # The line about the life left on the session. It is left out when the
     # session does not exist yet: the first persona mail goes out while the
     # login is still waiting for the confirmation, so there is no session
-    # to count down — a line that said "Session còn: 0s" would tell the
+    # to count down — a line that said "Session left: 0s" would tell the
     # operator the session was dead, when in fact it did not exist yet.
     EXPIRY_LINE = "Session left: {expiry}s\n"
 
@@ -324,7 +324,7 @@ class Mailer:
 
         The session of the run does not exist yet while the FIRST persona
         mail goes out: the login is still waiting for the confirmation of
-        the persona. A line that said "Session còn: 0s" would be read as
+        the persona. A line that said "Session left: 0s" would be read as
         "the session is dead", so the line is left out instead.
 
         `has_session` says whether there is a session to count down. A
@@ -364,7 +364,7 @@ class Mailer:
         return self._send(self._reply_subject(self.NOTICE_SUBJECT),
                           self._body(self.NOTICE_TAG, lines))
 
-    def send_answer(self, lines):
+    def send_answer(self, lines, attachments=None):
         """Mail the answer of the server to the mail that triggered it.
 
         The server answers in the thread of the trigger: a mail that
@@ -372,9 +372,17 @@ class Mailer:
         stop. The operator asked a question by mail, so the answer goes
         back by mail — in the same conversation, or it is a mail he has
         to find among the others.
+
+        `attachments` is a list of (filename, text) pairs (or one pair):
+        the snapshot a "report" ask carries back.
         """
+        if attachments is None:
+            attachments = []
+        elif isinstance(attachments, tuple):
+            attachments = [attachments]
         return self._send(self._reply_subject(self.ANSWER_SUBJECT),
-                          self._body(self.ANSWER_TAG, lines))
+                          self._body(self.ANSWER_TAG, lines),
+                          attachments=attachments)
 
     def _body(self, tag, lines):
         """The body of a mail of the run: the tag, the name of the run, the lines.

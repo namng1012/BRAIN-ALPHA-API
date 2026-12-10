@@ -98,6 +98,7 @@ mail_trigger_matches = MailTrigger.subject_starts_run
 mail_stop_matches = MailTrigger.subject_stops_run
 mail_body_stop_matches = MailTrigger.body_stops_run
 mail_body_status_matches = MailTrigger.body_asks_status
+mail_body_report_matches = MailTrigger.body_asks_report
 imap_host = MailTrigger.imap_host
 
 _authorised = TriggerServer.authorised
@@ -206,7 +207,7 @@ class RunDisplay:
             return
         print(f"Total alpha: {alignment['requested_total']} → "
               f"{alignment['aligned_total']} "
-              f"(chia hết cho {alignment['batch_divisor']} — số alpha trong 1 batch)")
+              f"(divisible by {alignment['batch_divisor']} — alphas per batch)")
 
     @staticmethod
     def session_countdown(expiry):
@@ -379,8 +380,8 @@ class RunDisplay:
             above = sum(1 for s, t, reg in sharpes
                         if const.clears_threshold(s, t, reg))
             below = len(sharpes) - above
-            print(f"  sharpe >= ngưỡng của mode : {above}")
-            print(f"  sharpe <  ngưỡng của mode : {below}")
+            print(f"  sharpe >= mode threshold : {above}")
+            print(f"  sharpe <  mode threshold : {below}")
         print(f"  session re-logins: {guard.refresh_count} "
               f"(401 seen: {guard.count_401}, after a refresh: {guard.count_401_after_refresh})")
         print(f"  persona failed   : {getattr(guard, 'persona_failed', False)}")
@@ -686,7 +687,7 @@ class RunLogic:
                             if run_state is None or not run_state.halted:
                                 raise
                             break
-                        # KHOAN update progress.update_simulated() ở đây — chỉ count khi POST thành công
+                        # Do not update progress.update_simulated() here — count only after a successful POST
                         # (moved to the dispatcher slot, right after HTTP 2xx)
                         if profile is None:
                             RunDisplay.skipped_alpha(pbar, done, n, skip_reason)

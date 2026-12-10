@@ -278,10 +278,10 @@ def _align_batch_total(config):
         divisor = const.REGULAR_BATCH_SIZE
         if total % divisor or total % field_count:
             raise ValueError(
-                f"MODE=regular mô phỏng {divisor} alpha mỗi batch: "
-                f"tổng alpha = len(FIELD_COUNTS) * ALPHA_COUNT = {total} "
-                f"phải chia hết cho {divisor}. "
-                f"Sửa ALPHA_COUNT hoặc FIELD_COUNTS rồi gửi lại.")
+                f"MODE=regular simulates {divisor} alphas per batch: "
+                f"total alpha = len(FIELD_COUNTS) * ALPHA_COUNT = {total} "
+                f"must be divisible by {divisor}. "
+                f"Fix ALPHA_COUNT or FIELD_COUNTS and send it again.")
         return config
     new_total, per_entry = const.align_alpha_total(total, regions, field_count,
                                                    mode=mode)
@@ -405,7 +405,7 @@ class TriggerKnobs:
         parts = [f"No scope left: {named} select no (region, delay, "
                  f"universe) the platform accepts."]
         if pruned:
-            parts.append(f"Region bị lọc hết scope: {', '.join(pruned)}.")
+            parts.append(f"Regions whose scopes were all pruned: {', '.join(pruned)}.")
         # The scopes the named regions DO have, whatever the delay and the
         # universe knobs say: the operator needs to see what the platform
         # offers for that region to know what to write instead of guessing.
@@ -420,7 +420,7 @@ class TriggerKnobs:
             shown = ", ".join(available[:12])
             if len(available) > 12:
                 shown += "…"
-            parts.append(f"Scope có sẵn của region đó: {shown}.")
+            parts.append(f"Scopes available for those regions: {shown}.")
         return " ".join(parts)
 
     @staticmethod

@@ -567,9 +567,9 @@ class BrainAPI:
                 # was still being written. Saying "answered HTTP 200 after
                 # N attempts" would report a success as a refusal.
                 raise MeasurementError(
-                    f"GET /alphas/{alpha_id} answered HTTP {last_status} nhưng body "
-                    f"chưa sẵn sàng sau {const.SUBMIT_RETRY_ATTEMPTS + 1} lần hỏi — "
-                    f"alpha vẫn đang được ghi trên platform.")
+                    f"GET /alphas/{alpha_id} answered HTTP {last_status} but the body "
+                    f"was not ready after {const.SUBMIT_RETRY_ATTEMPTS + 1} attempts — "
+                    f"the alpha is still being written on the platform.")
             raise MeasurementError(
                 f"GET /alphas/{alpha_id} answered HTTP {last_status} after "
                 f"{const.SUBMIT_RETRY_ATTEMPTS + 1} attempts: "
