@@ -1,6 +1,6 @@
 # Trọng số neutralization: số đo, nguồn gốc và lý do bỏ
 
-Tài liệu ghi lại các số đo đã dùng để đặt trọng số `NEUTRALIZATION_WEIGHTS` (trước đây) và lý do trọng số đó được thay bằng phân phối đều. Cấu hình draw hiện tại nằm ở `Functions/generation/expression_builder.py` (`_draw_neutralization`, `NEUTRALIZATIONS_BY_REGION`, `NEUTRALIZATION_WEIGHTS`).
+Tài liệu ghi lại các số đo đã dùng để đặt trọng số `NEUTRALIZATION_WEIGHTS` (trước đây) và lý do trọng số đó được thay bằng phân phối đều. Cấu hình draw hiện tại nằm ở `Functions/generation/expression_builder.py` (`_draw_neutralization`, `NEUTRALIZATIONS_BY_REGION`, `NEUTRALIZATION_WEIGHT_RANGE`): từ 2026-12-10 trọng số không còn là bảng cố định nữa mà được rút ngẫu nhiên mới cho mỗi lần gọi (mỗi mode hợp lệ nhận một trọng số float đều trong 0.9..1.1 qua `FloatSampler` — các mode chỉ nhỉnh/thua nhau một chút trong một lượt rút, không chênh lệch gấp nhiều lần), nên kỳ vọng dài hạn vẫn đều nhưng không còn mode nào giữ lợi thế cố định qua cả run.
 
 Mọi con số dưới đây lấy từ `Diary/methodology.md` (mục ghi ngày được nêu) và từ lịch sử git của `Functions/generation/expression_builder.py`. Chưa chạy lại đo nào để kiểm lại các con số này.
 

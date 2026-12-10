@@ -318,20 +318,13 @@ class ExpressionBuilder:
     }
 
     # How often each neutralization is drawn, relative to the others.
-    # Equal weights: every mode is drawn with the same probability.
-    NEUTRALIZATION_WEIGHTS = {
-        "NONE": 1,
-        "MARKET": 1,
-        "SECTOR": 1,
-        "INDUSTRY": 1,
-        "SUBINDUSTRY": 1,
-        "STATISTICAL": 1,
-        "REVERSION_AND_MOMENTUM": 1,
-        "CROWDING": 1,
-        "FAST": 1,
-        "SLOW": 1,
-        "SLOW_AND_FAST": 1,
-    }
+    # There is no fixed table: at each call every allowed mode gets a fresh
+    # weight drawn uniformly from this range (see `_neutralization_weights`),
+    # so the emphasis of one draw is not frozen for the whole run. The range
+    # is narrow and centred on 1.0, so in any one call the modes differ only
+    # slightly — the largest weight is at most 1.1/0.9 of the smallest — while
+    # still never giving an allowed mode zero chance.
+    NEUTRALIZATION_WEIGHT_RANGE = (0.9, 1.1)
 
     # The entropy streams of the three draws. They are separate from the
     # operator streams (generation/operator_builders.py) and from each other, so a
@@ -407,6 +400,11 @@ class ExpressionBuilder:
     # The stream of the draw that picks the subcategory of one leaf, out of
     # the subcategories of its category.
     SUBCATEGORY_STREAM = 90
+
+    # The stream of the per-call neutralization weights: every call of
+    # `_draw_neutralization` draws a fresh weight for every allowed mode
+    # from this stream, so no mode keeps a fixed advantage across calls.
+    NEUTRALIZATION_WEIGHT_STREAM = 91
 
     # Max trade caps the size of a single trade. It is not one value for the
     # project: it follows the region. China is a market where a single trade
@@ -1228,20 +1226,24 @@ class ExpressionBuilder:
         removes the market beta, INDUSTRY and SUBINDUSTRY remove the exposure
         to peers, and the statistical modes remove structure the platform
         estimates. Which one is right depends on the alpha, so the draw picks
-        among them — with the weights the archive measured (see
-        `NEUTRALIZATION_WEIGHTS`), not uniformly.
+        among them. There is no fixed weight table: every call draws a fresh
+        weight for every allowed mode from `NEUTRALIZATION_WEIGHT_RANGE`
+        (see `_neutralization_weights`), so the emphasis changes per call
+        instead of favouring the same modes for the whole run. Over many
+        calls every mode has the same expected weight, because the weights
+        themselves are drawn from the same range; within one call the draw
+        is weighted by that call's weights.
 
         The draw is narrowed by the REGION of the scope: the platform does
         not offer the same modes everywhere, and a mode it does not offer
         is refused before the simulation is created (HTTP 400, measured
         2026-11-28). AMR accepts six of the eleven modes of the project
         (see `NEUTRALIZATIONS_BY_REGION`); every other region accepts all
-        of them. The weights are the measured ones of the modes that are
-        left, so the draw keeps its shape inside the region.
+        of them. Only the allowed modes receive weights in that call.
 
         A configured `NEUTRALIZATION` FORCES the mode: the draw then picks
-        among the modes it names, UNIFORMLY — the measured weights are the
-        weights of the archive, and an archive drawn with them is not the
+        among the modes it names, UNIFORMLY — the per-call weights are
+        weights of the moment, and an archive drawn with them is not the
         experiment the operator asked for when they named two modes to
         compare. A mode the region does not accept is dropped, and a knob
         that names ONLY such modes is a configuration error: the platform
@@ -1260,17 +1262,38 @@ class ExpressionBuilder:
                     f"the platform accepts in region {region}: it accepts "
                     f"{list(allowed)}."
                 )
-        else:
-            modes = [
-                name
-                for name in allowed
-            for _ in range(self.NEUTRALIZATION_WEIGHTS[name])
-        ]
-        return modes[
-            IntegerSampler.sample(
-                (0, len(modes) - 1), None,
-                self.NEUTRALIZATION_STREAM, distribution="uniform",
+            return modes[
+                IntegerSampler.sample(
+                    (0, len(modes) - 1), None,
+                    self.NEUTRALIZATION_STREAM, distribution="uniform",
+                )
+            ]
+        weights = self._neutralization_weights(allowed)
+        ticket = FloatSampler.sample(
+            (0.0, sum(weights)), None,
+            self.NEUTRALIZATION_STREAM, distribution="uniform",
+        )
+        for name, weight in zip(allowed, weights):
+            if ticket < weight:
+                return name
+            ticket -= weight
+        return allowed[-1]
+
+    def _neutralization_weights(self, allowed):
+        """Fresh random weights for one neutralization draw, one per mode.
+
+        Drawn anew on every call from `NEUTRALIZATION_WEIGHT_RANGE`, so a
+        mode's advantage lasts exactly one draw. The range is narrow
+        (0.9..1.1), so the weights in one call differ only slightly and no
+        allowed mode is ever excluded by its weight.
+        """
+        low, high = self.NEUTRALIZATION_WEIGHT_RANGE
+        return [
+            FloatSampler.sample(
+                (low, high), None,
+                self.NEUTRALIZATION_WEIGHT_STREAM, distribution="uniform",
             )
+            for _ in allowed
         ]
 
     def _draw_truncation(self, family):

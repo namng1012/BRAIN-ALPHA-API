@@ -234,7 +234,7 @@ HTTP 400 "Neutralization CROWDING is not available for instrument type EQUITY, r
 
 `COUNTRY` của AMR là mode hợp lệ nhưng dự án **không** rút nó — xem `test_an_unknown_neutralization_is_refused` trong `tests/test_mail_knobs.py`: một alpha phải so sánh được với alpha khác, nên cả 11 mode phải có ở mọi region.
 
-Vì vậy `ExpressionBuilder._draw_neutralization(scope)` **lọc theo region**: `NEUTRALIZATIONS_BY_REGION` giữ 6 mode hợp lệ của AMR (trong 7 mode platform cho, bỏ `COUNTRY`), các region còn lại dùng đủ 11. Trọng số hiện tại của mọi mode là đều nhau (`NEUTRALIZATION_WEIGHTS` = 1), nên một alpha AMR rút đều trong 6 mode hợp lệ. Trước đây, khi trọng số còn lệch, 5 mode bị platform từ chối mang 36.8 % lượt rút; lượt rút đều không còn đo được con số đó.
+Vì vậy `ExpressionBuilder._draw_neutralization(scope)` **lọc theo region**: `NEUTRALIZATIONS_BY_REGION` giữ 6 mode hợp lệ của AMR (trong 7 mode platform cho, bỏ `COUNTRY`), các region còn lại dùng đủ 11. Trọng số hiện tại được rút ngẫu nhiên mới cho mỗi lần gọi (`NEUTRALIZATION_WEIGHT_RANGE` = 0.9..1.1 qua `FloatSampler` (mode nặng nhất chỉ nặng hơn mode nhẹ nhất tối đa 1.1/0.9 lần), qua `_neutralization_weights`): không có bảng trọng số cố định, mỗi mode hợp lệ của region nhận một trọng số tươi trong mỗi lượt rút, nên kỳ vọng dài hạn là đều nhau nhưng một lượt rút đơn lẻ có nhấn lệch. Trước đây, khi trọng số còn lệch cố định, 5 mode bị platform từ chối mang 36.8 % lượt rút ở AMR.
 
 **Trong thực tế dự án không dùng mặc định:** `ExpressionBuilder.build` rút một bộ riêng cho mỗi expression và ghi vào `profile["settings"]` — `decay` uniform `0`–`20`, `neutralization` rút đều trong các mode mà region chấp nhận, `truncation` balanced `0.01`–`0.15`. Payload dùng đúng bộ đó:
 

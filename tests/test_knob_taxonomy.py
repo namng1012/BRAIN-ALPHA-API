@@ -211,20 +211,32 @@ def _neutralization_builder(catalog, pool, neutralization):
 
 
 def test_an_empty_neutralization_keeps_the_measured_draw(builder):
-    """An empty NEUTRALIZATION keeps the weights of the archive."""
+    """An empty NEUTRALIZATION draws with fresh per-call random weights."""
     pool = _pool(builder)
     b = _neutralization_builder(builder, pool, [])
 
     counts = Counter(b._draw_neutralization() for _ in range(5000))
 
     assert set(counts) == set(ExpressionBuilder.NEUTRALIZATIONS)
-    # The measured draw is NOT uniform: the rarest mode of the archive
-    # stays the rarest of the draw.
-    weights = ExpressionBuilder.NEUTRALIZATION_WEIGHTS
-    total = sum(weights[name] for name in ExpressionBuilder.NEUTRALIZATIONS)
-    rarest = min(ExpressionBuilder.NEUTRALIZATIONS,
-                 key=lambda name: weights[name])
-    assert abs(counts[rarest] / 5000 - weights[rarest] / total) < 0.03
+    # Weights are redrawn every call from the same range for every mode, so
+    # over many calls no mode keeps a fixed advantage: the draw is uniform
+    # in expectation.
+    for name in ExpressionBuilder.NEUTRALIZATIONS:
+        assert abs(counts[name] / 5000 - 1 / len(ExpressionBuilder.NEUTRALIZATIONS)) < 0.03
+
+
+def test_neutralization_weights_are_redrawn_each_call(builder):
+    """Each call gets fresh weights; no table is frozen across calls."""
+    pool = _pool(builder)
+    b = _neutralization_builder(builder, pool, [])
+    allowed = ExpressionBuilder.NEUTRALIZATIONS
+
+    draws = [b._neutralization_weights(allowed) for _ in range(20)]
+
+    low, high = ExpressionBuilder.NEUTRALIZATION_WEIGHT_RANGE
+    assert all(len(w) == len(allowed) for w in draws)
+    assert all(low <= weight <= high for w in draws for weight in w)
+    assert len({tuple(w) for w in draws}) > 1
 
 
 def test_a_named_neutralization_forces_one_of_the_named_modes(builder):

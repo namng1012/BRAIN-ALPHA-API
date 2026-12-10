@@ -827,8 +827,8 @@ def main(overrides=None):
         # naming one narrows the subcategory and the category too.
         "DATASET": [],
         # Neutralization modes the alpha is measured with (see
-        # ExpressionBuilder.NEUTRALIZATIONS). Empty keeps the measured
-        # draw: the weights of NEUTRALIZATION_WEIGHTS. A non-empty list
+        # ExpressionBuilder.NEUTRALIZATIONS). Empty keeps the random draw:
+        # fresh weights per call from NEUTRALIZATION_WEIGHT_RANGE. A non-empty list
         # FORCES the neutralization to one of the modes it names, and the
         # decay and the truncation follow the family of that mode.
         "NEUTRALIZATION": [],
