@@ -4388,3 +4388,17 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 7 - reviewer sẽ hỏi vì sao không dùng một trần cố định lớn hơn; câu trả lời là trần theo cặp đã gặp vừa đủ và không cần seal sớm.
 
 **Tags:** submit-dispatcher, multi vs single simulation
+
+## 2026-12-10T14:56:59Z | code-technique | score: 7
+
+**Where:** `Functions/submit/spa_store.py` (`SpaStore.append`, `_Table._grow`)
+
+**Pattern:** Bảng ba file thẳng hàng theo row index — `sharpe.dat`/`fitness.dat` mmap float64 + `expression.txt` append cùng lock, flush sau mỗi row; mở lại bảng thì count suy từ số dòng txt.
+
+**Why:** Giữ các cột số đọc bằng mmap nhanh mà expression biến thiên vẫn là txt thuần; append đồng bộ dưới một lock ngăn dispatcher song song làm lệch hàng giữa ba file, và suy count từ txt khiến mở lại không cần file metadata riêng.
+
+**Reusable in:** Mọi kho append-only cần cột số mmap đi cùng cột văn bản dài theo cùng thứ tự row.
+
+**Sentiment:** 7 — reviewer sẽ hỏi vì sao không lưu một file nhị phân chung; câu trả lời là txt giữ expression đọc/sửa được và count tự suy.
+
+**Tags:** spa-store, txt-mmap

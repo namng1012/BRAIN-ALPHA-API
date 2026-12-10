@@ -54,6 +54,7 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [Login.md](system/Login.md) | đăng nhập BRAIN, persona, cache session, ngưỡng re-login |
 | [email-template.md](system/email-template.md) | mẫu mail và các lỗi mà operator gặp |
 | [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, mọi nhánh bỏ rơi một simulation, và đường multi-simulation của mọi mode |
+| [spa-store.md](system/spa-store.md) | kho `SPAlphas/`: ngưỡng SPA, bảng theo `region_delay_universe`, định dạng mmap+txt, điểm gắn sau đo metrics |
 | [system-design.md](system/system-design.md) | **thiết kế hệ thống end-to-end**: các tầng của một run, invariant theo tầng, và đường đi của một alpha từ mail tới dòng CSV |
 
 ## research/ — nghiên cứu

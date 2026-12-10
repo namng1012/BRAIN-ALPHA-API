@@ -96,6 +96,7 @@ Current tags:
 | `cache-format` | Định dạng lưu trữ của cache trên đĩa |
 | `model-selection` | Chọn model LLM cho worker (gate chất lượng trên payload thật) |
 | `batch-alignment` | Căn tổng alpha theo bội số của LCM các batch size |
+| `spa-store` | Kho `SPAlphas/` — alpha đạt ngưỡng SPA lưu mmap+txt theo bảng scope |
 
 ## Tra cứu
 

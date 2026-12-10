@@ -35,6 +35,8 @@ cache/
 # (`WeightCache.rebuild_from_ledger`).
 /Evolve/*
 !/Evolve/README.md
+/SPAlphas/*
+!/SPAlphas/.gitkeep
 .pytest_cache/
 .ruff_cache/
 .coverage

@@ -8629,3 +8629,25 @@ Diary/methodology.md
 **Sentiment:** 7 - operator submit thủ công được alpha tốt ngay giữa run dài thay vì chờ cuối run.
 
 **Tags:** notification, submit-dispatcher
+
+## 2026-12-10T14:56:59Z | chat-summary | score: 7
+
+**Request:** Tạo folder `SPAlphas` chứa alpha đạt `[abs(sharpe) > 1.58 hoặc abs(sharpe) > 1.4 và abs(fitness) > 1.0]` theo bảng `region x delay x UNIVERSE`, lưu mmap+txt 3 cột sharpe/fitness/expression gốc, tự khởi tạo khi cài trên máy khác; sau đó hạ ngưỡng xuống `1.3 / 1.1 / 1.0` và move lại từ `results/`.
+
+**Outcome:** Đã hiện thực `SpaStore` gắn sau khi đo metrics hợp lệ và trước verdict mode, `SPAlphas/.gitkeep` để máy mới có sẵn folder. Move lịch sử bằng script tạm (đã xóa): 554 alpha đạt ngưỡng mới vào 18 bảng, kiểm chứng thẳng hàng mmap/txt.
+
+**Files touched:**
+- `Functions/constants.py`
+- `Functions/submit/spa_store.py`
+- `Functions/submit/dispatcher.py`
+- `SPAlphas/.gitkeep`
+- `.gitignore`
+- `tests/test_spa_store.py`
+- `tests/conftest.py`
+- `Docs/system/spa-store.md`
+
+**Open questions:** none
+
+**Sentiment:** 7 — kho SPA tách khỏi verdict mode là quyết định reviewer sẽ hỏi; số đo move kèm ngày và ngưỡng.
+
+**Tags:** spa-store, submit-dispatcher

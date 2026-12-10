@@ -143,6 +143,7 @@ def isolated_results(tmp_path, monkeypatch):
     monkeypatch.setattr(const, "ALPHA_DIR", const.alpha_dir(root=root))
     monkeypatch.setattr(const, "MEASURED_LOG_PATH", day / "measured_alphas.jsonl")
     monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", day / "measured_trace.log")
+    monkeypatch.setattr(const, "SPA_DIR", tmp_path / "SPAlphas")
     return root
 
 
@@ -156,6 +157,7 @@ def results_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(const, "ALPHA_DIR", const.alpha_dir(root=root))
     monkeypatch.setattr(const, "MEASURED_LOG_PATH", day / "measured_alphas.jsonl")
     monkeypatch.setattr(const, "MEASURED_TRACE_LOG_PATH", day / "measured_trace.log")
+    monkeypatch.setattr(const, "SPA_DIR", tmp_path / "SPAlphas")
     # The retry waits are 30 s and 60 s in production; a test must not
     # spend a minute waiting for a 500.
     monkeypatch.setattr(const, "SUBMIT_RETRY_WAIT_SECONDS", 0)

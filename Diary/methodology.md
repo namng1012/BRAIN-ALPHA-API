@@ -6196,3 +6196,19 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 8 - đổi đồng thời là đổi điều kiện đo của mọi số liệu throughput về sau; reviewer sẽ hỏi vì sao trần không còn là 8.
 
 **Tags:** concurrency-limit, multi vs single simulation, submit-dispatcher
+
+## 2026-12-10T14:56:59Z | methodology | score: 7
+
+**Decision:** Ngưỡng SPA là `abs(sharpe) > 1.3` hoặc (`abs(sharpe) > 1.1` và `abs(fitness) > 1.0`), check độc lập với verdict mode ngay sau khi đo metrics hợp lệ.
+
+**Alternatives considered:**
+- Giữ `1.58 / 1.4 / 1.0` ban đầu — bị operator đánh giá quá khắt khe, chỉ giữ 416 alpha trên lịch sử hiện có
+- Chỉ ghi alpha đạt mode — loại mất alpha bị mode loại nhưng vẫn mạnh theo SPA
+
+**Rationale:** Ngưỡng là lựa chọn của project, không phải ngưỡng platform; hạ xuống `1.3 / 1.1` giữ 554 alpha trên cùng lịch sử `results/` (đo 2026-12-10, 10.391 dòng quét) và SPA độc lập với mode để kho không bị verdict của một mode quyết định.
+
+**Impact on reported results:** Đổi ngưỡng đổi tập alpha trong `SPAlphas/` và mọi thống kê suy từ kho này; không đổi verdict/CSV của run.
+
+**Sentiment:** 7 — ngưỡng là lựa chọn có chủ đích và đổi được, số đo đi kèm ngày đo.
+
+**Tags:** spa-store

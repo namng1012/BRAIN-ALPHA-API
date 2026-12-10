@@ -34,6 +34,7 @@ from Functions.submit.brain_api import (
 )
 from Functions.submit.result_store import ResultStore
 from Functions.submit.simulation_registry import SimulationRegistry
+from Functions.submit.spa_store import SpaStore
 
 
 class SubmitDispatcher:
@@ -56,7 +57,7 @@ class SubmitDispatcher:
 
     def __init__(self, guard, slots=None, progress_tracker=None, api=None,
                  store=None, trace_path=None, measured_log_path=None,
-                 mode="theme", multi=None):
+                 mode="theme", multi=None, spa_store=None):
         self.guard = guard
         self.slots = const.SUBMIT_SLOTS if slots is None else slots
         self.queue_normal = deque()
@@ -117,6 +118,7 @@ class SubmitDispatcher:
         self.pbar = None
         # Where the results are written, and the calls to the platform.
         self.store = (ResultStore(mode=mode) if store is None else store)
+        self.spa_store = (SpaStore() if spa_store is None else spa_store)
         self.api = BrainAPI(guard, trace=self._trace_line) if api is None else api
         self.trace_path = trace_path if trace_path is not None else const.MEASURED_TRACE_LOG_PATH
         self.measured_log_path = (measured_log_path if measured_log_path is not None
@@ -1901,6 +1903,14 @@ class SubmitDispatcher:
                 self._log(row)
                 outcome = "measurement_error"
                 return outcome
+
+
+            # -- SPA. Independent of the mode verdict below: past the SPA bar
+            # the alpha is copied into SPAlphas/ whatever the mode decides.
+            # It stands after the broken-metrics check, so an incomplete
+            # measurement is never stored as a SPA row.
+            self.spa_store.append(item["scope"], sharpe, metrics.get("fitness"),
+                                  item["expression"])
 
             # -- 1. The mode `theme` is the threshold pool of the Power Pool: it
             # asks nothing but the sharpe. The two modes that follow the platform

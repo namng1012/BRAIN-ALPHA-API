@@ -110,6 +110,90 @@ RESULTS_ROOT = Path(os.environ.get("BRAIN_RESULTS_DIR", REPO_ROOT / "results"))
 # instead of failing: the folder is created on the first write.
 EVOLVE_DIR = Path(os.environ.get("BRAIN_EVOLVE_DIR", REPO_ROOT / "Evolve"))
 
+# The SPA store: every measured alpha that clears the SPA bar (below) is
+# copied into `SPAlphas/`, one table per (region, delay, universe), whatever
+# the mode verdict was. A table is three aligned files — `sharpe.dat` and
+# `fitness.dat` (float64, memory-mapped) and `expression.txt` (one raw
+# expression per line) — row i of each file is the same alpha.
+#
+# BRAIN_SPA_DIR moves the store somewhere else. The folder is created on
+# first use, so a fresh clone on another machine starts with it in place.
+SPA_DIR = Path(os.environ.get("BRAIN_SPA_DIR", REPO_ROOT / "SPAlphas"))
+
+# Each table also carries `count.txt`: real count; this minimum; reached (see SpaStore).
+SPA_COUNT_MIN = 30
+
+# The SPA bar: sharpe above the strong threshold alone, or above the
+# with-fitness threshold together with fitness above the fitness minimum.
+# The bar differs by delay (see `spa_qualifies`): the constants below are
+# the delay-1 bar; the delay-0 bar is `SPA_*_DELAY0`.
+#
+# The comparison is on the MAGNITUDE everywhere but the regions of
+# SIGNED_REWARD_REGIONS (CHN), where it is on the SIGNED value with its own
+# higher bar — the same convention `clears_threshold` follows, because a
+# wrong-signed alpha of CHN cannot be negated and traded the other way.
+SPA_SHARPE_STRONG = 1.3
+SPA_SHARPE_WITH_FITNESS = 1.1
+SPA_FITNESS_MIN = 1.0
+SPA_SHARPE_STRONG_BY_REGION = {"CHN": 1.9}
+SPA_SHARPE_WITH_FITNESS_BY_REGION = {"CHN": 1.6}
+
+SPA_SHARPE_STRONG_DELAY0 = 1.7
+SPA_SHARPE_WITH_FITNESS_DELAY0 = 1.5
+SPA_FITNESS_MIN_DELAY0 = 1.3
+SPA_SHARPE_STRONG_DELAY0_BY_REGION = {"CHN": 3.0}
+SPA_SHARPE_WITH_FITNESS_DELAY0_BY_REGION = {"CHN": 2.8}
+SPA_FITNESS_MIN_DELAY0_BY_REGION = {"CHN": 1.5}
+# CHN delay-0 second route additionally asks sharpe > 2.6 (redundant next
+# to > 2.8, kept because the stated bar carries it).
+SPA_SHARPE_WITH_FITNESS_DELAY0_EXTRA_BY_REGION = {"CHN": 2.6}
+
+
+def spa_qualifies(sharpe, fitness, region=None, delay=None):
+    """Whether a measured alpha belongs in the SPA store.
+
+    `delay` selects the bar: 0 uses the `SPA_*_DELAY0` thresholds, anything
+    else (including None and 1) uses the delay-1 ones. `region` selects the
+    bar and the sign convention: CHN is judged on its SIGNED sharpe and
+    fitness with its own higher thresholds; every other region (or no
+    region) on the magnitude with the default ones.
+
+    Both numbers must be finite; a missing or NaN fitness only disqualifies
+    the second route, never the first.
+    """
+    import math
+
+    if sharpe is None or not math.isfinite(sharpe):
+        return False
+    signed = region in SIGNED_REWARD_REGIONS
+    value = sharpe if signed else abs(sharpe)
+    try:
+        is_delay0 = int(delay) == 0
+    except (TypeError, ValueError):
+        is_delay0 = False
+    if is_delay0:
+        strong = SPA_SHARPE_STRONG_DELAY0_BY_REGION.get(region, SPA_SHARPE_STRONG_DELAY0)
+        with_fitness = SPA_SHARPE_WITH_FITNESS_DELAY0_BY_REGION.get(
+            region, SPA_SHARPE_WITH_FITNESS_DELAY0
+        )
+        fitness_min = SPA_FITNESS_MIN_DELAY0_BY_REGION.get(region, SPA_FITNESS_MIN_DELAY0)
+        extra = SPA_SHARPE_WITH_FITNESS_DELAY0_EXTRA_BY_REGION.get(region)
+    else:
+        strong = SPA_SHARPE_STRONG_BY_REGION.get(region, SPA_SHARPE_STRONG)
+        with_fitness = SPA_SHARPE_WITH_FITNESS_BY_REGION.get(region, SPA_SHARPE_WITH_FITNESS)
+        fitness_min = SPA_FITNESS_MIN
+        extra = None
+    if value > strong:
+        return True
+    if fitness is None or not math.isfinite(fitness):
+        return False
+    fitness_value = fitness if signed else abs(fitness)
+    return (
+        value > with_fitness
+        and (extra is None or value > extra)
+        and fitness_value > fitness_min
+    )
+
 # The prefix of the ledger files. The month is appended to it, so a run that
 # crosses midnight does not write into yesterday's file.
 EVOLVE_LEDGER_PREFIX = "field_ledger"
@@ -346,7 +430,7 @@ FAIL_BRANCH = "fail_alphas"
 # strong it is. The sign is kept in the CSV. CHN compares the SIGNED
 # sharpe — see `SIGNED_REWARD_REGIONS` and `clears_threshold`.
 MODE_SHARPE_THRESHOLDS = {
-    "theme": {0: 1.0, 1: 1.0},
+    "theme": {0: 1.2, 1: 1.2},
     "regular": {0: 2.69, 1: 1.58},
     "theme-regular": {0: 2.69, 1: 1.58},
 }
