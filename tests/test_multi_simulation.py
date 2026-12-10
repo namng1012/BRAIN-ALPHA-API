@@ -1,6 +1,6 @@
-"""The multi-simulation path of the mode `theme`.
+"""The multi-simulation path of the modes `theme` and `regular`.
 
-The mode `theme` posts its alphas in BATCHES: one POST /simulations with a
+A multi mode posts its alphas in BATCHES: one POST /simulations with a
 LIST of payloads, which the platform runs as one simulation with a list of
 children. The rules these tests pin are the ones that are easy to get
 wrong:
@@ -12,7 +12,7 @@ wrong:
 - the alphas that wait in a partial buffer are not lost at the end of the
   run;
 - `theme-regular` posts exactly like `theme` (same batch, same caps), and
-  only `regular` keeps the single-simulation path.
+  `regular` posts 4 x 4 with one batch per (region, delay) pair.
 """
 
 import threading
@@ -284,23 +284,23 @@ def test_a_lone_alpha_is_posted_as_a_single_simulation(mock_brain, results_dir):
 
 # -- 4b. The concurrency of the batches --------------------------------------
 
-def _peak_batches_by_region(dispatcher, regions):
-    """The highest number of batches that ran at the same time, per region.
+def _peak_batches_by_pair(dispatcher, pairs):
+    """The highest number of batches that ran at the same time, per pair.
 
     The dispatcher keeps the count of the batches that are running of each
-    region — that IS the cap of the region. The test watches it and keeps
-    the highest number it ever saw.
+    (region, delay) pair — that IS the cap of the pair. The test watches it
+    and keeps the highest number it ever saw.
     """
-    peak = {region: 0 for region in regions}
+    peak = {pair: 0 for pair in pairs}
     stop = threading.Event()
 
     def watch():
         while not stop.is_set():
             with dispatcher._lock:
-                for region in regions:
-                    running = dispatcher._running_by_region.get(region, 0)
-                    if running > peak[region]:
-                        peak[region] = running
+                for pair in pairs:
+                    running = dispatcher._running_by_pair.get(pair, 0)
+                    if running > peak[pair]:
+                        peak[pair] = running
             time.sleep(0.005)
 
     thread = threading.Thread(target=watch, daemon=True)
@@ -315,62 +315,174 @@ def test_a_region_never_runs_more_than_five_batches_at_once(mock_brain,
                        "response_delay": {"0": 0.4, "1": 0.4, "2": 0.4}}
     dispatcher = _dispatcher(mock_brain, results_dir, slots=8)
 
-    peak, stop = _peak_batches_by_region(dispatcher, ["USA"])
+    peak, stop = _peak_batches_by_pair(dispatcher, [("USA", 1)])
     items = [_item(i, region="USA") for i in range(60)]
     _run(dispatcher, items)
     stop.set()
 
-    assert peak["USA"] > 1, "the batches did not run at the same time"
-    assert peak["USA"] <= const.multi_concurrent_batches("USA") == 5
+    assert peak[("USA", 1)] > 1, "the batches did not run at the same time"
+    assert peak[("USA", 1)] <= const.multi_concurrent_batches("USA") == 5
 
 
-def test_glb_never_runs_more_than_three_batches_at_once(mock_brain, results_dir):
-    """GLB runs 3 batches at the same time — never a fourth."""
+def test_glb_never_runs_more_than_four_batches_at_once(mock_brain, results_dir):
+    """GLB runs 4 batches at the same time — never a fifth."""
     mock_brain.plan = {"simulate": "ok", "sharpe": 1.8,
                        "response_delay": {"0": 0.4, "1": 0.4, "2": 0.4}}
     dispatcher = _dispatcher(mock_brain, results_dir, slots=8)
 
-    peak, stop = _peak_batches_by_region(dispatcher, ["GLB"])
+    peak, stop = _peak_batches_by_pair(dispatcher, [("GLB", 1)])
     items = [_item(i, region="GLB") for i in range(24)]
     _run(dispatcher, items)
     stop.set()
 
-    assert peak["GLB"] > 1, "the batches did not run at the same time"
-    assert peak["GLB"] <= const.multi_concurrent_batches("GLB") == 3
+    assert peak[("GLB", 1)] > 1, "the batches did not run at the same time"
+    assert peak[("GLB", 1)] <= const.multi_concurrent_batches("GLB") == 4
 
 
 def test_the_run_never_holds_more_batches_than_the_platform_has_slots(mock_brain,
                                                                          results_dir):
-    """The global ceiling holds: the batches of two regions together never
-    go over the number of slots of the platform.
+    """The global ceiling holds: the batches running at one instant never
+    go over the ceiling asked for (here 4 threads / 4 platform slots).
     """
     mock_brain.plan = {"simulate": "ok", "sharpe": 1.8,
                        "response_delay": {"0": 0.4, "1": 0.4, "2": 0.4}}
     dispatcher = _dispatcher(mock_brain, results_dir, slots=4)
 
-    peak, stop = _peak_batches_by_region(dispatcher, ["USA", "EUR"])
+    peak = [0]
+    stop = threading.Event()
+
+    def watch():
+        while not stop.is_set():
+            with dispatcher._lock:
+                total = sum(dispatcher._running_by_pair.values())
+                if total > peak[0]:
+                    peak[0] = total
+            time.sleep(0.005)
+
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
     items = ([_item(i, region="USA") for i in range(60)]
              + [_item(i + 100, region="EUR") for i in range(60)])
     _run(dispatcher, items)
     stop.set()
 
-    assert peak["USA"] + peak["EUR"] <= 4, "the run went over the ceiling"
+    assert peak[0] > 1, "the batches did not run at the same time"
+    assert peak[0] <= 4, "the run went over the ceiling"
 
 
 # -- 5. The modes that do not change ----------------------------------------
 
-def test_regular_keeps_the_single_simulation_path(mock_brain, results_dir):
-    """`regular` posts one simulation per alpha."""
+def test_regular_posts_its_alphas_in_batches_of_four(mock_brain, results_dir):
+    """`regular` posts 4 alphas per batch, whatever the region.
+
+    The bucket is sealed into batches of `multi_batch_size`: a full buffer of
+    8 makes two batches of 4, for USA as for GLB.
+    """
+    dispatcher = _dispatcher(mock_brain, results_dir, mode="regular")
+    for region in ("USA", "GLB"):
+        dispatcher._buckets = {
+            (region, 1): [_item(i, region=region) for i in range(8)]}
+        dispatcher._ready_batches = []
+        dispatcher._seal_full_buckets()
+        sizes = [len(batch["items"]) for batch in dispatcher._ready_batches]
+        assert sizes == [4, 4], (region, sizes)
+
+
+def test_regular_never_posts_a_batch_of_more_than_four(mock_brain, results_dir):
+    """In a whole run, every list body carries at most 4 alphas."""
     mock_brain.plan = {"simulate": "ok", "sharpe": 1.8}
     dispatcher = _dispatcher(mock_brain, results_dir, mode="regular")
 
-    _run(dispatcher, [_item(i, region="USA") for i in range(5)])
+    _run(dispatcher, [_item(i, region="USA") for i in range(40)])
 
     bodies = [r["body"] for r in mock_brain.requests
               if r["method"] == "POST" and r["path"] == "/simulations"]
-    assert len(bodies) == 5
-    assert all(not isinstance(body, list) for body in bodies)
-    assert len(all_rows(results_dir)) == 5
+    assert all(len(body) <= 4 for body in bodies if isinstance(body, list))
+    assert len(all_rows(results_dir)) == 40
+
+
+def test_regular_picks_a_free_pair_before_a_busy_one(mock_brain, results_dir):
+    """The picker takes a batch of a pair that runs nothing, when one exists."""
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8, mode="regular")
+    dispatcher._ready_batches = [
+        dispatcher._make_batch(("USA", 1), [_item(0, region="USA")]),
+        dispatcher._make_batch(("EUR", 1), [_item(1, region="EUR")]),
+    ]
+    dispatcher._running_by_pair = {("USA", 1): 1}
+
+    for _ in range(5):
+        dispatcher._ready_batches = [
+            dispatcher._make_batch(("USA", 1), [_item(0, region="USA")]),
+            dispatcher._make_batch(("EUR", 1), [_item(1, region="EUR")]),
+        ]
+        batch = dispatcher._pick_batch()
+        assert dispatcher._batch_key(batch) == ("EUR", 1)
+
+
+def test_regular_waits_when_every_pair_is_busy(mock_brain, results_dir):
+    """Every pair at its cap: the picker returns None, never a duplicate."""
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8, mode="regular")
+    dispatcher._ready_batches = [
+        dispatcher._make_batch(("USA", 1), [_item(0, region="USA")]),
+        dispatcher._make_batch(("EUR", 1), [_item(1, region="EUR")]),
+    ]
+    dispatcher._running_by_pair = {("USA", 1): 1, ("EUR", 1): 1}
+
+    assert dispatcher._pick_batch() is None
+    assert len(dispatcher._ready_batches) == 2
+
+
+def test_regular_does_not_post_past_its_cap_of_four(mock_brain, results_dir):
+    """Four batches already running: the picker returns None."""
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8, mode="regular")
+    dispatcher._running_by_pair = {("USA", 1): 1, ("EUR", 1): 1,
+                                   ("ASI", 1): 1, ("CHN", 1): 1}
+    dispatcher._ready_batches = [
+        dispatcher._make_batch(("AMR", 1), [_item(0, region="AMR")])]
+
+    assert dispatcher._pick_batch() is None
+    assert len(dispatcher._ready_batches) == 1
+
+
+def test_regular_runs_at_most_four_batches_at_once(mock_brain, results_dir):
+    """`regular` holds at most 4 batches of the platform."""
+    mock_brain.plan = {"simulate": "ok", "sharpe": 1.8,
+                       "response_delay": {"0": 0.4, "1": 0.4, "2": 0.4}}
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8, mode="regular")
+
+    pairs = [("USA", 1), ("EUR", 1), ("ASI", 1), ("CHN", 1)]
+    peak, stop = _peak_batches_by_pair(dispatcher, pairs)
+    items = []
+    for index, (region, _) in enumerate(pairs):
+        items.extend(_item(index * 100 + i, region=region) for i in range(8))
+    _run(dispatcher, items)
+    stop.set()
+
+    total_peak = sum(peak.values())
+    assert total_peak > 1, "the batches did not run at the same time"
+    assert total_peak <= const.REGULAR_CONCURRENT_BATCHES == 4
+
+
+def test_regular_spreads_batches_over_distinct_pairs(mock_brain, results_dir):
+    """With more pairs than the cap, every running batch is on its own pair.
+
+    The duplicate of a pair is the fallback for a run whose every pair is
+    busy (see `_pick_batch`); a run with plenty of pairs never needs it.
+    """
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8, mode="regular")
+    pairs = [("USA", 1), ("EUR", 1), ("ASI", 1), ("CHN", 1),
+             ("AMR", 1), ("JPN", 1), ("KOR", 1), ("TWN", 1)]
+    dispatcher._ready_batches = [
+        dispatcher._make_batch(pair, [_item(index, region=pair[0])])
+        for index, pair in enumerate(pairs)]
+
+    for _ in range(4):
+        batch = dispatcher._pick_batch()
+        key = dispatcher._batch_key(batch)
+        dispatcher._running_by_pair[key] = (
+            dispatcher._running_by_pair.get(key, 0) + 1)
+
+    assert sorted(dispatcher._running_by_pair.values()) == [1, 1, 1, 1]
 
 
 def test_the_theme_regular_mode_posts_the_same_way_as_theme(mock_brain,
@@ -421,6 +533,8 @@ def test_the_total_is_raised_to_a_whole_number_of_batches():
     assert const.align_alpha_total(45, ["USA", "GLB"], 1) == (60, 60)
     # Two entries of FIELD_COUNTS: the count per entry has to stay an integer.
     assert const.align_alpha_total(45, ["USA"], 2) == (50, 25)
+    # `regular` carries 4 whatever the region: 45 becomes 48, even for USA.
+    assert const.align_alpha_total(45, ["USA"], 1, mode="regular") == (48, 48)
 
 
 def test_the_divisor_is_the_least_common_multiple_of_the_batch_sizes():
@@ -460,14 +574,27 @@ def test_the_run_of_the_theme_mode_aligns_its_total():
     assert config["ALPHA_COUNT"] == 46
 
 
-def test_regular_has_no_batch_to_fill():
-    """`regular` posts one simulation per alpha, so its total is not touched."""
+def test_regular_is_refused_when_its_total_does_not_fill_a_batch_of_four():
+    """`regular` posts 4 alphas per batch: a total that is not a multiple of
+    4 is a configuration error, not something to raise silently.
+
+    The operator asked for an exact number of alphas; simulating more of
+    them without saying so is not what he asked for.
+    """
+    import pytest
     from Functions.trigger.knobs import apply_mode
 
+    # 2 * 45 = 90, and 90 is not a multiple of 4.
     config = {"MODE": "regular", "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
               "ALPHA_COUNT": 45}
+    with pytest.raises(ValueError, match="chia hết cho 4"):
+        apply_mode(config)
+
+    # 2 * 46 = 92 is a multiple of 4: it is left alone.
+    config = {"MODE": "regular", "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
+              "ALPHA_COUNT": 46}
     apply_mode(config)
-    assert config["ALPHA_COUNT"] == 45
+    assert config["ALPHA_COUNT"] == 46
     assert "ALPHA_TOTAL_ALIGNED" not in config
 
 

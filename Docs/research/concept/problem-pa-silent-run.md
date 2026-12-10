@@ -4,14 +4,14 @@
 
 ## 1. Vấn đề
 
-Một run được khởi động từ mail (`BRAIN RUN`) có thể **chết mà không gửi mail nào nói lý do**. Người vận hành thấy "Bắt đầu simulate." rồi im lặng — đúng cái silence mà feature notify sinh ra để chấm dứt.
+Một run được khởi động từ mail (`BRAIN RUN`) có thể **chết mà không gửi mail nào nói lý do**. Người vận hành thấy "Starting simulation." rồi im lặng — đúng cái silence mà feature notify sinh ra để chấm dứt.
 
 Có **ba mức**, tất cả đều do bảy knob thu hẹp quá hẹp so với scope:
 
 | Mức | Khi nào | Operator thấy gì | Login tốn |
 |---|---|---|---|
-| **P.A.a** | pool scope rỗng: `REGION`/`DELAY`/`UNIVERSE` không khớp nhau | **không có mail nào** — kể cả "Bắt đầu simulate." | 1 |
-| **P.A.b** | scope có, nhưng scope đó **không chứa** `DATASET`/`SUB_CATEGORY` | "Bắt đầu simulate." rồi **im lặng**; không có mail kết thúc, không có mail lỗi | 1 |
+| **P.A.a** | pool scope rỗng: `REGION`/`DELAY`/`UNIVERSE` không khớp nhau | **không có mail nào** — kể cả "Starting simulation." | 1 |
+| **P.A.b** | scope có, nhưng scope đó **không chứa** `DATASET`/`SUB_CATEGORY` | "Starting simulation." rồi **im lặng**; không có mail kết thúc, không có mail lỗi | 1 |
 | **P.A.c** | scope chứa dataset, nhưng **pool quá nhỏ** | summary mail nói "Alphas của run: 0", **không nói lý do** | 1 |
 
 Cả ba mức đều tốn **1 login** của ngân sách 15/ngày: `open_session` chạy ở bước 2 (`pipeline.py`), còn các lỗi này nổ ra ở bước 5 và bước 8.
@@ -20,11 +20,11 @@ Cả ba mức đều tốn **1 login** của ngân sách 15/ngày: `open_session
 
 | Mức | Đường đi của lỗi |
 |---|---|
-| P.A.a | `RunLogic.scope_pool` ném `ValueError` (`main.py`, "No scope left: …"). Bước 5 nằm **trước** mail "Bắt đầu simulate." (bước 8) ⇒ không có mail nào. `pipeline.py` chỉ có `except SystemExit` ⇒ `ValueError` chạy thẳng ra, process chết exit code 1. |
+| P.A.a | `RunLogic.scope_pool` ném `ValueError` (`main.py`, "No scope left: …"). Bước 5 nằm **trước** mail "Starting simulation." (bước 8) ⇒ không có mail nào. `pipeline.py` chỉ có `except SystemExit` ⇒ `ValueError` chạy thẳng ra, process chết exit code 1. |
 | P.A.b | `ExpressionBuilder._check_theme_field` ném `ValueError` ("DATASET=[…] has no field in <scope>"). Lỗi nổ trong worker ⇒ `main.py` `future.result()` ném lại ⇒ không có `except ValueError` ⇒ `pipeline.py` không bắt ⇒ chết im lặng. |
 | P.A.c | Không có lỗi: pool dưới `MIN_POOL_SIZE` (`MATRIX: 1, VECTOR: 3, GROUP: 3`) ⇒ `_draw_leaf` trả `None` ⇒ `draw_fields` trả `field_ids=[]` ⇒ `AlphaWorker.generate` trả `profile=None` ⇒ `RunDisplay.skipped_alpha`. Run exit code 0, summary gửi mail với 0 alpha. |
 
-**Điểm cốt lõi:** `notify` chỉ gửi mail ở ba chỗ — `send_answer` ("Bắt đầu simulate."), `send_notice` (run không khởi động được: login fail), `send_summary` (kết thúc). `summary()` chỉ được gọi trên đường `except SystemExit`. Một `ValueError` không đi qua đường đó ⇒ **không có mail nào cả**.
+**Điểm cốt lõi:** `notify` chỉ gửi mail ở ba chỗ — `send_answer` ("Starting simulation."), `send_notice` (run không khởi động được: login fail), `send_summary` (kết thúc). `summary()` chỉ được gọi trên đường `except SystemExit`. Một `ValueError` không đi qua đường đó ⇒ **không có mail nào cả**.
 
 ## 3. Số liệu đo được
 

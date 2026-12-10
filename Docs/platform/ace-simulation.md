@@ -4,14 +4,14 @@
 
 Phần **đo thật** nằm ở `../research/results/multi-simulation-measurements.md` — đó là nơi có con số, ngày đo và điều kiện. Tài liệu này giữ **cơ chế**.
 
-## 0. Quy ước của dự án: multi cho mode `theme`, single cho các mode khác
+## 0. Quy ước của dự án: multi là mặc định cho mọi mode; single là lối thoát
 
-Dự án dùng **cả hai** đường đi, chọn theo `MODE` của run:
+Đường đi **không** chọn theo `MODE` nữa mà theo knob `SIM_MODE` (mặc định `multi`), độc lập với mode:
 
-| Mode | Đường đi | Body của `POST /simulations` |
+| `SIM_MODE` | Đường đi | Body của `POST /simulations` |
 |---|---|---|
-| `theme` | **multi-simulation** | một `list` các `dict` (2–10 payload) |
-| `regular`, `theme-regular` | **single simulation** | một `dict`, `"type": "REGULAR"` |
+| `multi` (mặc định, mọi mode) | **multi-simulation** | một `list` các `dict` (2–10 payload; thực tế theo batch size của mode/region) |
+| `single` | **single simulation** | một `dict`, `"type": "REGULAR"` |
 
 Khác biệt cơ chế:
 
@@ -33,7 +33,7 @@ Cơ chế của dự án (gom nhóm, trần concurrency, xử lý child lỗi, c
 
 > **Đo ngày 2026-11-26 xác nhận dòng "một alpha lỗi → cả batch hỏng"**: một multi(4) với 3 expression tốt + 1 expression sai cú pháp ⇒ `status=ERROR`, 1 child `ERROR`, 3 child `CANCELLED`. Xem `../research/results/multi-simulation-measurements.md` §4.4. Đường multi của dự án **chấp nhận** chuyện này: các child `CANCELLED` vẫn được poll và mỗi alpha nhận dòng riêng — child chết **không** được POST lại, vì một POST mới sẽ tạo ra alpha ngoài batch và ngoài khoá `(region, delay)` của nó.
 >
-> Đo cũng cho thấy multi **có** tăng tốc thật (70 alpha trong 337 s với 7 multi(10), so với 3 alpha trong 177 s với 3 single) — nên mode `theme` dùng multi. Phần "multi chỉ dùng được khi run có đủ alpha trong **cùng một (region, delay)**" vẫn đúng: dispatcher phân nhóm theo cặp đó, và một nhóm không đủ 2 alpha thì rơi về single. Xem `../research/results/multi-simulation-measurements.md` §2 và §7.
+> Đo cũng cho thấy multi **có** tăng tốc thật (70 alpha trong 337 s với 7 multi(10), so với 3 alpha trong 177 s với 3 single) — nên dự án dùng multi làm đường mặc định cho mọi mode. Phần "multi chỉ dùng được khi run có đủ alpha trong **cùng một (region, delay)**" vẫn đúng: dispatcher phân nhóm theo cặp đó, và một nhóm không đủ 2 alpha thì rơi về single. Xem `../research/results/multi-simulation-measurements.md` §2 và §7.
 
 
 ## 1. Cùng một endpoint, hai hình dạng body
@@ -322,7 +322,7 @@ Response 429 **không** có header `Retry-After` — client phải tự quyết 
 - `_sim_alive`: số simulation đã POST mà chưa xong (đếm lên khi POST 2xx, trừ khi nó xong hoặc bị huỷ).
 - `_posting`: số POST đang bay (đếm lên ngay trong `_take()`, dưới cùng lock với việc pop payload — để hai slot cùng thức dậy không cùng quyết định "còn chỗ").
 
-`_take()` chỉ lấy payload khi `holds_count() < SUBMIT_SLOTS`; nếu đang ở trần thì nó lấy job poll, hoặc trả `None` để slot chờ. Xem `../system/submit-pipeline.md`.
+`_take()` chỉ lấy job mới khi `holds_count() < _platform_limit` (trần khởi tạo của đường đi: `SUBMIT_SLOTS` ở đường single, tổng trần batch ở đường multi; xem `../system/submit-pipeline.md` §2.1 và §7.2); nếu đang ở trần thì nó lấy job poll, hoặc trả `None` để slot chờ.
 
 **Và quan trọng hơn: phải trả lại slot.** Một simulation bị bỏ rơi (poll timeout, body rỗng, session chết) vẫn nằm trong queue của platform và giữ 1 slot cho tới hết ngày. Mọi nhánh bỏ rơi đều gọi `DELETE /simulations/{id}` (`BrainAPI.cancel_simulation`) trước khi đi tiếp — xem §7 và `../system/submit-pipeline.md`.
 
@@ -336,26 +336,24 @@ Code mới của dự án phải tự xử lý 429: nhận diện `detail == "CO
 
 ## 10. Refill reactive: 3 slot, nạp payload khi có slot trống
 
-`main.py` không gửi cả batch cùng lúc. `SubmitDispatcher` chạy `SUBMIT_SLOTS = 3` thread (slot). Mỗi slot lặp: lấy job → `POST /simulations` → poll → xử lý kết quả → lấy job tiếp. Slot nào xong trước thì nhận payload mới trước, nên số simulation đang chạy không bao giờ vượt 3.
-
-> **Cập nhật (2026-11):** phần "refill reactive" này mô tả `main()` ở thời điểm viết. `main.py` hiện đã tách: `RunLogic.generate_alphas()` (sinh + enqueue, trong `ProcessPoolExecutor`) và `RunLogic.drain_dispatcher()` (chờ cả ba hàng đợi rỗng rồi join thread dispatcher). Vòng chờ "sinh tiếp khi hàng đợi xuống dưới 3" vẫn là cơ chế của `enqueue_alpha` trong `RunLogic`.
+`main.py` không gửi cả batch cùng lúc. `SubmitDispatcher` chạy một pool thread (slot): đường `single` là `SUBMIT_SLOTS` (= 8) thread, đường `multi` là tổng trần batch (9 cho `theme`/`theme-regular`, 4 cho `regular`). Mỗi slot lặp: lấy job → `POST /simulations` → poll → xử lý kết quả → lấy job tiếp. Slot nào xong trước thì nhận job mới trước.
 
 ### 10.1 Hai tầng giới hạn
 
-| Tầng | Giới hạn | Cơ chế |
+| Tầng | Đường `single` | Đường `multi` |
 | --- | --- | --- |
-| Simulation đang chạy trên platform | `SUBMIT_SLOTS` (3) | mỗi slot chỉ giữ một job tại một thời điểm |
-| Payload đã sinh, đang chờ slot | `SUBMIT_SLOTS` (3) | `main()` chờ khi `dispatcher.pending_count() >= dispatcher.slots` rồi mới `enqueue` |
+| Simulation/batch đang chạy trên platform | `_platform_limit`, khởi tạo `SUBMIT_SLOTS` = 8, hạ xuống khi gặp 429 | trần cặp + trần nhóm vùng (§7.2 của `submit-pipeline.md`) **và** `_platform_limit` khởi tạo bằng tổng trần batch |
+| Payload đã sinh, đang chờ | `pending_limit` = số slot | `pending_limit` = `Σ(batch_size(cặp) − 1) + 1` theo các cặp đã gặp |
 
-`pending_count()` = `len(queue_normal)`: chỉ đếm payload **chưa** được slot nhận. Payload đang chạy không được đếm. Nó không lấy lock vì `deque.append/popleft` là atomic; `main()` chỉ cần một ước lượng, và đọc lệch một phần tử chỉ làm hàng đợi dài hơn hoặc ngắn hơn một chút.
+`main()` chờ khi `dispatcher.pending_count() >= dispatcher.pending_limit()` rồi mới `enqueue` (`RunLogic.enqueue_alpha`). Ở đường multi, `pending_count()` đếm **mọi** alpha chưa POST: trong buffer, trong batch đã seal và trong hàng đợi single phần dư.
 
 ### 10.2 Luồng
 
 ```
-main(): sinh alpha ─► chờ pending < 3 ─► enqueue(normal)
-                                              │
-slot (x3): _take() ─► normal > poll ─┘
-           _run_slot: POST → poll → fetch_alpha → quyết định
+main(): sinh alpha ─► chờ pending < pending_limit ─► enqueue
+                                                       │
+slot: _take() ─► batch (multi) / payload (single) > poll
+      _run_batch/_run_slot: POST → poll → fetch → quyết định → ghi dòng
 ```
 
 - Vòng chờ trong `main()` ngủ 0.05 s mỗi lần kiểm tra. Slot rảnh gọi `_take()` ngay (cũng ngủ 0.05 s khi không có việc), nên độ trễ nạp lại tối đa cỡ 0.1 s, nhỏ so với thời gian một simulation (phút).

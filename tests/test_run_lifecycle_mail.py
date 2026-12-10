@@ -319,7 +319,7 @@ def patch_the_pipeline(monkeypatch, tmp_path):
             "universes_by_pair": {("GLB", 1): ["MINVOL1M"]},
             "pruned_regions": [],
         }),
-        "start_dispatcher": staticmethod(lambda guard, progress, mode="theme": (None, None, None)),
+        "start_dispatcher": staticmethod(lambda guard, progress, mode="theme", sim_mode=None: (None, None, None)),
         "generate_alphas": staticmethod(lambda *a, **k: None),
         "drain_dispatcher": staticmethod(lambda *a, **k: None),
     }))
@@ -418,7 +418,7 @@ def test_the_run_says_that_the_simulation_starts_with_its_knobs(
     )
 
     body = mailer.body_of("answer")
-    assert "Bắt đầu simulate" in body
+    assert "Starting simulation" in body
     assert "ALPHA_COUNT=45" in body
     assert "FIELD_COUNTS=(2, 3)" in body
 
@@ -441,6 +441,7 @@ def test_the_run_says_which_mode_it_uses(monkeypatch, tmp_path):
     )
 
     assert "MODE=theme-regular" in mailer.body_of("answer")
+    assert "SIM_MODE=multi" in mailer.body_of("answer")
 
 
 # -- 4. the three endings --------------------------------------------------
@@ -562,7 +563,7 @@ def test_a_folded_subject_does_not_break_the_mail_of_the_answer():
     )
 
     try:
-        assert mailer.send_answer(["Bắt đầu simulate."]) is True
+        assert mailer.send_answer(["Starting simulation."]) is True
     finally:
         mailer.stop()
     assert sent[0]["Subject"] == (

@@ -181,22 +181,26 @@ class RunDisplay:
 
         Every narrowing knob is printed, not only the two the run used to
         have: a knob that is not echoed is a knob whose loss nobody can see.
+        The simulation mode is printed too, because it decides how every
+        alpha reaches the platform.
         """
+        sim_mode = knobs.get("SIM_MODE", const.SIM_MODE_DEFAULT)
         if mode == "regular":
-            print("Run mode: regular → every region, every category")
+            print(f"Run mode: regular → every region, every category "
+                  f"(sim: {sim_mode})")
             return
         parts = ", ".join(f"{name}={knobs[name]}" for name in RunLogic.NARROWING_KNOBS)
-        print(f"Run mode: {mode} → {parts}")
+        print(f"Run mode: {mode} → {parts} (sim: {sim_mode})")
 
     @staticmethod
     def aligned_total(alignment):
         """The total of the run, when it was raised to a whole number of batches.
 
-        The modes that post in batches (`theme`, `theme-regular`) have a
-        total that does not fill whole batches raised to the next one that
-        does. The
-        operator asked for a number, and the run uses another one: the
-        difference is printed, so it is never a silent change.
+        The modes that post in batches have a total that does not fill
+        whole batches raised to the next one that does (`regular` is
+        refused instead). The operator asked for a number, and the run
+        uses another one: the difference is printed, so it is never a
+        silent change.
         """
         if not alignment:
             return
@@ -542,7 +546,7 @@ class RunLogic:
         }
 
     @staticmethod
-    def start_dispatcher(guard, progress, mode="theme"):
+    def start_dispatcher(guard, progress, mode="theme", sim_mode=None):
         """Start the simulation pipeline in its own thread.
 
         The slots run in parallel, sharing ONE session through the
@@ -556,10 +560,10 @@ class RunLogic:
         """
         dispatcher = SubmitDispatcher(
             guard,
-            slots=const.SUBMIT_SLOTS,
             progress_tracker=progress,
             store=ResultStore(mode=mode),
             mode=mode,
+            multi=sim_mode,
         )
         stop_event = threading.Event()
         dispatcher_thread = threading.Thread(
@@ -845,6 +849,10 @@ def main(overrides=None):
         # `REGION=USA` together with `MODE=regular` is a run over every
         # region.
         "MODE": "theme",
+        # How the simulations are posted: `multi` (the default) sends them in
+        # batches, `single` sends one simulation per alpha. It is independent
+        # of MODE, and the webmail can set it with a `SIM_MODE=` line.
+        "SIM_MODE": const.SIM_MODE_DEFAULT,
         # Master switch for reaching the platform. True may log in and
         # refetch; False keeps the run entirely on disk, reusing snapshots even
         # after they age out.

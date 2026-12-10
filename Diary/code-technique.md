@@ -4374,3 +4374,17 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Reusable in:** Mọi worker có draw ngẫu nhiên phải thỏa một ràng buộc cứng (scope pool, dataset filter).
 
 **Sentiment:** 6 - phân loại lỗi theo message là mẹo dễ vỡ nếu builder đổi câu chữ; một exception class riêng sẽ bền hơn.
+
+## 2026-12-10T09:21:35Z | code-technique | score: 7
+
+**Where:** `Functions/submit/dispatcher.py` (`pending_limit`, `_seen_pairs`, `_pick_batch`, `_pair_has_room`, `concurrent_batches_cap`), `Functions/constants.py` (`multi_submit_batches`)
+
+**Pattern:** sizing hàng đợi chờ theo **khoá đã gặp** thay vì một hằng số toàn cục: `pending_limit = Σ(batch_size(cặp) − 1) + 1` trên mọi cặp `(region, delay)` từng xuất hiện.
+
+**Why:** giới hạn cũ (`slots + batch_size`) hoặc phải đoán số cặp (quá nhỏ thì generator dừng trước khi buffer đầy — deadlock), hoặc đóng thùng non giữa run để phá deadlock (batch `n=2` lặt vặt). Với công thức theo cặp đã gặp, mọi buffer đều thiếu đúng một alpha mà generator vẫn còn chỗ cho alpha làm đầy buffer đầu tiên; tại trần thì một batch đầy đã chờ sẵn nên run vẫn tiến triển. Hệ quả kèm theo: buffer giữa run **chỉ** seal khi đủ batch chuẩn, phần dư chỉ seal ở `close_input()`; và `_pick_batch` không còn bốc trùng cặp khi mọi cặp bận (trả `None` để chờ) vì bốc trùng phá trần cặp.
+
+**Reusable in:** mọi pipeline gom nhóm theo khoá mà tốc độ sản xuất bị chặn bởi dung lượng hàng đợi — trần phải suy từ số khoá đang mở, không từ một hằng số.
+
+**Sentiment:** 7 - reviewer sẽ hỏi vì sao không dùng một trần cố định lớn hơn; câu trả lời là trần theo cặp đã gặp vừa đủ và không cần seal sớm.
+
+**Tags:** submit-dispatcher, multi vs single simulation

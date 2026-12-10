@@ -560,3 +560,27 @@ def test_a_mail_with_a_bad_knob_starts_no_run(monkeypatch):
 
     assert watcher.poll_once() is False
     assert trigger.calls == 0
+
+
+def test_the_mail_can_switch_the_simulation_mode(monkeypatch):
+    """`SIM_MODE` is a knob of the mail, and `multi` is the default."""
+    from tests.test_mail_trigger import FakeTrigger, make_watcher
+
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(
+        monkeypatch, ["BRAIN RUN"], trigger,
+        bodies=["SIM_MODE=single\n"])
+
+    assert watcher.poll_once() is True
+    assert trigger.overrides == [{"SIM_MODE": "single"}]
+
+
+def test_a_mail_with_an_unknown_simulation_mode_starts_no_run(monkeypatch):
+    from tests.test_mail_trigger import FakeTrigger, make_watcher
+
+    trigger = FakeTrigger()
+    watcher, client = make_watcher(
+        monkeypatch, ["BRAIN RUN"], trigger, bodies=["SIM_MODE=triple\n"])
+
+    assert watcher.poll_once() is False
+    assert trigger.calls == 0

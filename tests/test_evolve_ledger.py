@@ -426,11 +426,10 @@ def test_every_alpha_of_a_run_is_an_arm_uniform_alpha():
 
 
 def test_a_run_that_collects_keeps_the_share_of_the_constant():
-    """The modes of the route Regular keep the share the constant says."""
-    for mode in ("regular", "theme-regular"):
-        builder = _builder(mode=mode)
-        draws = [builder.draw_arm() for _ in range(2000)]
-        assert set(draws) == {"uniform"}
+    """The modes that do not exploit the weights keep the share."""
+    builder = _builder(mode="regular")
+    draws = [builder.draw_arm() for _ in range(2000)]
+    assert set(draws) == {"uniform"}
 
 
 def test_a_run_that_exploits_the_weights_has_no_uniform_alpha():

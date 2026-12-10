@@ -27,6 +27,7 @@ NEUTRALIZATION=
 FIELD_COUNTS=2
 ALPHA_COUNT=20
 WORKERS=8
+SIM_MODE=multi
 ```
 
 Dòng trống là **ý nghĩa**: *không lọc gì cả*. Bỏ hẳn dòng thì run dùng mặc định của config — với `DELAY`, `UNIVERSE`, `THEME_FIELD`, `SUB_CATEGORY`, `DATASET`, `NEUTRALIZATION` mặc định cũng là `[]` nên không khác, nhưng `REGION` thì có khác (mặc định là `['GLB']`).
@@ -40,6 +41,7 @@ Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **
 | Knob | Kiểu | Giá trị hợp lệ | Ghi chú |
 |---|---|---|---|
 | `MODE` | enum | `theme` / `regular` / `theme-regular` | `theme_regular` và `THEME_MODE` cũng chạy (alias). Xem bảng mode bên dưới. |
+| `SIM_MODE` | enum | `multi` / `single` | Cách gửi simulation, **độc lập với `MODE`**. Mặc định `multi` (batch, một batch một slot của platform). `single` = mỗi alpha một simulation (lối thoát khi platform từ chối batch). |
 | `REGION` | list | `AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA` | nhiều region cách nhau bằng dấu phẩy. Rỗng = mọi region. |
 | `DELAY` | list int | `0`, `1` | rỗng = mọi delay. `ASI`, `GLB`, `HKG`, `IND`, `KOR` **chỉ có D1** — ép `DELAY=0` sẽ prune chúng. |
 | `UNIVERSE` | list | `TOP3000, TOP1000, TOP500, MINVOL1M, MINVOL10M, TOP600, TOP700, TOPDIV3000, ILLIQUID_MINVOL1M` | rỗng = mọi universe. Tên **không unique toàn cục** (`TOP3000` là của cả USA và GLB). |
@@ -58,7 +60,7 @@ Tổng alpha của run = `len(FIELD_COUNTS) × ALPHA_COUNT`.
 - `FIELD_COUNTS=2` + `ALPHA_COUNT=20` ⇒ **20 alpha**
 - `FIELD_COUNTS=2,3` + `ALPHA_COUNT=20` ⇒ **40 alpha**
 
-Mỗi alpha tốn 1 slot simulate của platform (giới hạn đồng thời 3, quota 5000 simulation/ngày). Gửi mail thiếu `ALPHA_COUNT` ⇒ run dùng mặc định `45` ⇒ với `FIELD_COUNTS=2,3` là **90 alpha**.
+Mỗi batch multi tốn **1 slot** của platform (platform giữ tối đa 8 simulation đồng thời, đo 2026-11-26; quota 5000 simulation/ngày). Ở đường `single` thì mỗi alpha là một simulation. Gửi mail thiếu `ALPHA_COUNT` ⇒ run dùng mặc định `45` ⇒ với `FIELD_COUNTS=2,3` là **90 alpha**.
 
 **Trần của `ALPHA_COUNT` là 5000 — quota ngày của platform.** Nhưng `ALPHA_COUNT` là số alpha *mỗi* entry của `FIELD_COUNTS`, nên trần nằm trên **một entry**, không phải trên tổng của run: `FIELD_COUNTS=2,3` + `ALPHA_COUNT=5000` ⇒ **10000 alpha**, gấp đôi quota. Khi muốn tổng ≤ 5000 thì đặt `ALPHA_COUNT ≤ 2500` (với 2 entry của `FIELD_COUNTS`).
 
@@ -74,9 +76,9 @@ Mỗi alpha tốn 1 slot simulate của platform (giới hạn đồng thời 3,
 
 `MODE=regular` **bỏ qua cả bảy knob** hoàn toàn. `theme-regular` thì theo knob như `theme` nhưng chấm điểm như `regular`.
 
-Ba mode còn khác nhau ở `FIELD_COUNTS` (`theme` 1..3, `regular` 1..2, `theme-regular` 3..64), ở dải operator (`theme` = 8, `regular` ≤ 64, `theme-regular` là `8 < operators ≤ OPERATOR_LIMIT` của config), ở uniform arm (`theme` 0, `regular` 1, `theme-regular` theo `UNIFORM_ARM_PROBABILITY`) và ở cách gửi simulation: `theme` và `theme-regular` gửi multi-simulation (batch), `regular` gửi single. Tổng alpha của hai mode multi được nâng lên bội số của kích thước batch.
+Ba mode còn khác nhau ở `FIELD_COUNTS` (`theme` 1..3, `regular` 1..2, `theme-regular` 3..64), ở dải operator (`theme` = 8, `regular` ≤ 64, `theme-regular` là `8 < operators ≤ OPERATOR_LIMIT` của config), ở uniform arm (`theme` và `theme-regular` = 0 — cả hai thuộc `EXPLOIT_MODES`, khai thác bảng weights và không ghi `weights.csv`; `regular` = 1, thuần uniform) và ở cách gửi simulation: cả ba mode đều gửi multi-simulation (batch). `regular` cố định 4 alpha/batch và 4 batch đồng thời, mỗi batch một cặp `(region, delay)` khác nhau; `theme`/`theme-regular` dùng 10 alpha/batch (4 cho GLB). Tổng alpha của `theme`/`theme-regular` được nâng lên bội số của kích thước batch, còn `regular` bị từ chối nếu tổng không chia hết cho 4.
 
-Về region: non-GLB chạy batch 10 alpha với trần 5 batch, GLB chạy 4 alpha với trần 3 batch. Một run trộn cả hai phải có tổng alpha chia hết cho `LCM(10, 4) = 20`, nên `ALPHA_COUNT` có thể bị nâng nhiều hơn so với run một region.
+Về region: non-GLB chạy batch 10 alpha với trần 5 batch/cặp và 5 batch toàn run theo nhóm; GLB chạy 4 alpha với trần 4 batch/cặp và 4 batch toàn run theo nhóm. `regular` chạy 4 alpha/batch và tối đa 4 batch toàn run. Một run trộn cả hai phải có tổng alpha chia hết cho `LCM(10, 4) = 20`, nên `ALPHA_COUNT` có thể bị nâng nhiều hơn so với run một region.
 
 ---
 
@@ -90,6 +92,7 @@ THEME_FIELD=earnings
 FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 WORKERS=8
+SIM_MODE=multi
 ```
 
 **Mọi region, mọi category (mode `regular`):**
@@ -98,6 +101,7 @@ MODE=regular
 FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 WORKERS=8
+SIM_MODE=multi
 ```
 
 **Ví dụ đầy đủ — mọi knob đều có giá trị (ép tất cả):**
@@ -113,6 +117,7 @@ NEUTRALIZATION=MARKET,SUBINDUSTRY
 FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 WORKERS=8
+SIM_MODE=multi
 ```
 
 Cặp scope ở ví dụ này là `USA` + `1` + `TOP3000` — một scope có thật. `model109` có ở `USA_1_*` nhưng **không có ở `USA_0_*`**, nên `DELAY=1` là bắt buộc ở đây: bỏ nó đi thì scope `USA_0_TOP3000` sẽ không còn dataset nào và run dừng bằng `ValueError`. Ba tầng catalog lồng đúng chiều (`model` ⊃ `model-valuation-models` ⊃ `model109`), nên không có xung đột giữa chúng.
@@ -124,6 +129,7 @@ THEME_FIELD=model
 FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 WORKERS=8
+SIM_MODE=multi
 ```
 
 ---
@@ -141,6 +147,7 @@ Subject `BRAIN STOP` (riêng một mail), hoặc trả lời trong thread của 
 | `region unknown: XXX` | region không có trong `config/scopes.yaml` |
 | `theme field unknown: XXX` | categoryid không có trong [platform/categoryid.md](../platform/categoryid.md) |
 | `MODE unknown: XXX` | mode không hợp lệ (chỉ 3 mode ở trên) |
+| `SIM_MODE unknown: XXX` | cách gửi không hợp lệ (chỉ `multi` / `single`) |
 | `knob unknown: XXX` | tên knob không có trong danh sách — viết sai tên, hoặc dùng tên cũ (`THEME_MODE` → dùng `MODE`) |
 | `FIELD_COUNTS must be between 1 and N for MODE=...` | vượt trần của mode (`theme` 3, `regular` 2), hoặc vượt trần platform 64 |
 | `FIELD_COUNTS must be at least 3 for MODE=theme-regular` | `theme-regular` cần ít nhất 3 lá |

@@ -103,7 +103,7 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | Knob | Mặc định | Ý nghĩa |
 |---|---|---|
 | `FIELD_COUNTS` | `(2, 3)` | số field mỗi expression, theo từng batch. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform) |
-| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy. Ở `theme` và `theme-regular` nó được nâng lên để tổng alpha chia hết cho kích thước batch (10, hoặc 4 với GLB, LCM khi trộn region) |
+| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy. Ở `theme` và `theme-regular` nó được nâng lên để tổng alpha chia hết cho kích thước batch (10, hoặc 4 với GLB, LCM khi trộn region); ở `regular` tổng alpha phải chia hết cho 4, nếu không run bị từ chối |
 | `WORKERS` | `4` | số tiến trình sinh expression |
 | `OPERATOR_LIMIT` | `14` | ngân sách operator của một FASTEXPR (trần platform: 64). `theme` dùng 8, `regular` dùng 64, `theme-regular` dùng đúng giá trị này |
 | `JOIN_COST` | `2` | chi phí operator của một join (thực tế là 3) |
@@ -118,6 +118,7 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | `DATASET` | `[]` | giới hạn datasetid của field được rút (rỗng = đều) |
 | `NEUTRALIZATION` | `[]` | ép mode neutralization (rỗng = theo trọng số đo được) |
 | `MODE` | `'theme'` | `'theme'` theo 7 knob; `'regular'` ⇒ mọi region, mọi category, mọi neutralization; `'theme-regular'` theo knob nhưng chấm như `regular` |
+| `SIM_MODE` | `'multi'` | cách gửi simulation, độc lập với `MODE`: `multi` = batch (mặc định), `single` = mỗi alpha một simulation |
 
 Ba mode khác nhau ở bốn điểm, không chỉ ở ngưỡng:
 
@@ -126,8 +127,8 @@ Ba mode khác nhau ở bốn điểm, không chỉ ở ngưỡng:
 | 7 knob thu hẹp | theo knob | bị ép về rỗng | theo knob |
 | `FIELD_COUNTS` | 1..3 | 1..2 | 3..64 |
 | Ngân sách operator | 8 | trần platform (64) | `8 < operators ≤ OPERATOR_LIMIT` của config |
-| Uniform arm | 0 (khai thác weights) | 1 (thuần uniform) | theo `UNIFORM_ARM_PROBABILITY` |
-| Gửi simulation | multi-simulation | single | multi-simulation |
+| Uniform arm | 0 (khai thác weights, không ghi `weights.csv`) | 1 (thuần uniform) | 0 (như `theme`) |
+| Gửi simulation (`SIM_MODE=multi`) | multi: 10/batch (GLB 4) | multi: 4/batch mọi vùng | multi: 10/batch (GLB 4) |
 
 Một alpha nằm ngoài dải operator của mode không làm dừng run: nó được rút lại tối đa `AlphaWorker.MAX_OPERATOR_RETRIES` lần; hết lượt thì bị bỏ qua với lý do `operator_limit_retry_exhausted`.
 

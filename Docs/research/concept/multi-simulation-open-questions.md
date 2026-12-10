@@ -5,13 +5,13 @@
 > **Cơ chế của dự án**: [`../../system/submit-pipeline.md`](../../system/submit-pipeline.md) §7.
 > Tài liệu này ghi những gì **chưa chốt** — các quyết định cần người quyết, và những số chưa đo.
 >
-> **Cập nhật 08/12/2026:** mode `theme` **đã dùng** multi-simulation. Các quyết định §4.2, §4.3, §4.4 đã chốt và được ghi tại chỗ. Phần còn mở: §3.1 (tỉ lệ child lỗi), §3.3 (đo phương án "cứu" child), §4.5 (`SUBMIT_SLOTS`), §5.
+> **Cập nhật 10/12/2026:** multi-simulation là đường **mặc định của cả ba mode** (`SIM_MODE=multi`); `single` chỉ còn là lối thoát theo knob. Các quyết định §4.2, §4.3, §4.4 đã chốt và được ghi tại chỗ. Phần còn mở: §3.1 (tỉ lệ child lỗi), §3.3 (đo phương án "cứu" child), §5. §4.5 (`SUBMIT_SLOTS`) đã bị thay bằng thiết kế trần batch của §7.2 trong `submit-pipeline.md`.
 
 ## 1. Tóm tắt tình hình
 
 Đo trên platform cho thấy multi-simulation **tăng tốc thật**: 70 alpha trong 337 s (7 multi(10)) so với 3 alpha trong 177 s (3 single). Cơ chế: platform xử lý một batch trong thời gian gần bằng một alpha đơn lẻ.
 
-Vì vậy mode `theme` **dùng multi** (từ 08/12/2026), còn `regular` và `theme-regular` giữ đường single. Rủi ro cũ — một child lỗi làm cả batch hỏng — **được chấp nhận có chủ ý**: các alpha sống sót vẫn được đo, alpha chết nhận dòng riêng, và không alpha nào được POST lại ngoài batch.
+Vì vậy từ 08/12/2026 mode `theme` **dùng multi**; từ 10/12/2026 **cả ba mode đều multi theo mặc định** (`theme`/`theme-regular`: 10 alpha/batch, GLB 4; `regular`: 4 alpha/batch ở mọi vùng), còn đường single giữ lại sau knob `SIM_MODE=single`. Rủi ro cũ — một child lỗi làm cả batch hỏng — **được chấp nhận có chủ ý**: các alpha sống sót vẫn được đo, alpha chết nhận dòng riêng, và không alpha nào được POST lại ngoài batch.
 
 
 ## 2. Những gì đã biết chắc (không cần đo lại)
@@ -105,17 +105,15 @@ Phương án B vẫn **chưa đo** (§3.3) — nó là một câu hỏi mở, kh
 Ngân sách poll của một batch tính từ **POST của chính nó** (`SUBMIT_SIMULATION_DEADLINE_SECONDS`), y hệt đường single. Hết hạn thì **cả batch** bị huỷ (`DELETE`) và mọi alpha của nó nhận dòng `simulation_cancelled`. Câu hỏi "có bỏ 9 alpha còn tốt chỉ vì 1 child kẹt không" **không còn**: trong multi, một child kẹt giữ cả batch — đó là điều kiện của cơ chế, không phải lựa chọn được.
 
 
-### 4.5 `SUBMIT_SLOTS` nên tăng không
+### 4.5 `SUBMIT_SLOTS` nên tăng không — **ĐÃ ĐÓNG 10/12/2026**
 
-Đo 2026-11-26 cho thấy platform chịu **8** slot, không phải 7 — dự án dùng 3 là **dưới mức**. Tăng `SUBMIT_SLOTS` lên 7 (chừa 1 cho multi) có thể tăng throughput của single ngay lập tức, **không cần multi**.
+Câu hỏi này thuộc thời chưa có multi. Thiết kế hiện tại tách hai trần: `SUBMIT_SLOTS` (= 8) chỉ còn thuộc đường `single`; đường `multi` dùng trần batch riêng (theo cặp `(region, delay)` và theo nhóm vùng, xem `../../system/submit-pipeline.md` §7.2), và mọi trần đều hạ xuống khi platform trả 429. Không còn quyết định "tăng `SUBMIT_SLOTS` lên mấy" cho đường mặc định.
 
-Đây là thay đổi rẻ nhất trong toàn bộ câu hỏi. Nhưng: nó tăng rủi ro đụng 429 (client phải xử lý 429 đúng), và chưa đo ảnh hưởng của việc tăng concurrency lên bản thân platform (có thể queue dài hơn ⇒ latency mỗi alpha tăng).
-> **Ràng buộc mới, đo được 26/11:** trần 8 slot của platform **không chỉ trả 429 mà còn trả `504 Gateway Time-out`**. Đo 8 luồng song song đã thấy 504 và `status=ERROR` 0/10 alpha ở 4 scope; đo lại tuần tự thì 10/10. ⇒ **mức 8 đã ở rìa quá tải.** Tăng `SUBMIT_SLOTS` từ 3 lên 7 có lẽ an toàn hơn 8, nhưng phải xử lý cả 504 (HTML) chứ không chỉ 429. Xem `../results/multi-simulation-measurements.md` §9.3.
+> **Ràng buộc vẫn còn, đo được 26/11:** trần 8 slot của platform **không chỉ trả 429 mà còn trả `504 Gateway Time-out`**. Đo 8 luồng song song đã thấy 504 và `status=ERROR` 0/10 alpha ở 4 scope; đo lại tuần tự thì 10/10. ⇒ **mức 8 đã ở rìa quá tải** — đây là lý do trần khởi tạo giữ nguyên mức đã đo thay vì nâng. Xem `../results/multi-simulation-measurements.md` §9.3.
 
 ## 5. Việc chưa làm
 
 - [ ] Đếm tỉ lệ lỗi hệ thống (`simulation_error`, `measurement_error`) trong các run thật — con số quyết định toàn bộ.
 - [x] Đo độ trễ backtest theo region (đo 26/11, đủ 17 cặp — xem §3.2).
-- [ ] Đo `SUBMIT_SLOTS = 7` với single: throughput có tăng không, latency có tăng không.
-- [ ] Đo throughput thật của mode `theme` ở đường multi (multi(10) cho USA, multi(4) cho GLB) trên platform thật — hiện mới có đo offline.
+- [ ] Đo throughput thật ở đường multi trên platform thật (multi(10) cho USA, multi(4) cho GLB/`regular`) theo cùng một giao thức với các số đo 2026-11-26 — hiện mới có đo offline và các run vận hành.
 

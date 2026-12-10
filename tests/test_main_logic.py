@@ -645,8 +645,9 @@ def test_start_dispatcher_starts_the_thread():
     """The dispatcher runs in its own thread."""
     class FakeSubmitDispatcher:
         def __init__(self, guard, slots=None, progress_tracker=None, store=None,
-                     mode="theme"):
+                     mode="theme", multi=None):
             self.guard = guard
+            self.multi = multi
             self.ran = False
 
         def run(self, stop_event):

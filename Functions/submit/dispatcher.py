@@ -66,31 +66,49 @@ class SubmitDispatcher:
         # The mode of the run: it decides the threshold of |sharpe| an alpha
         # has to clear, and the branch its row is written into.
         self.mode = mode
-        # The modes of MULTI_SIMULATION_MODES (`theme`, `theme-regular`) post
-        # their alphas as MULTI-SIMULATIONS: one POST /simulations carrying a
-        # LIST of payloads, which the platform runs as ONE batch. The alphas
-        # are buffered per (region, delay) pair, because the platform LOCKS
-        # those two settings of a batch: every alpha of a batch shares them,
-        # everything else may differ.
+        # How the run posts its simulations, from the `SIM_MODE` knob:
+        # `multi` (the default) posts them as MULTI-SIMULATIONS — one POST
+        # /simulations carrying a LIST of payloads, which the platform runs
+        # as ONE batch; `single` posts one simulation per alpha.
         #
-        # `regular` keeps the single-simulation path: one POST, one alpha,
-        # one slot of the platform.
+        # In the multi path the alphas are buffered per (region, delay) pair,
+        # because the platform LOCKS those two settings of a batch: every
+        # alpha of a batch shares them, everything else may differ.
         #
-        # `multi` overrides the decision when it is given: None means "the
-        # mode decides", True or False force one of the two paths. The
-        # override exists for the tests of the single path — the mechanics
-        # of the 429 wave, of the anti-hang deadline — which are the
-        # mechanics of the OTHER modes now.
-        self.multi = (mode in const.MULTI_SIMULATION_MODES) if multi is None else multi
+        # `multi` is the knob's value ("multi" or "single"), or None for the
+        # default. True or False are accepted too: the tests of the single
+        # path (the mechanics of the 429 wave, of the anti-hang deadline) ask
+        # for it explicitly.
+        if multi is None:
+            multi = const.SIM_MODE_DEFAULT
+        if isinstance(multi, str):
+            multi = multi == "multi"
+        self.multi = multi
+        if slots is None and self.multi:
+            # Threads for the multi path, counted in BATCHES: the whole-run
+            # caps of the two region groups (`theme`/`theme-regular`), or
+            # the `regular` cap. `SUBMIT_SLOTS` belongs only to the single
+            # path, where one thread is one simulation.
+            if self.mode == "regular":
+                self.slots = const.REGULAR_CONCURRENT_BATCHES
+            else:
+                self.slots = (const.MULTI_SUBMIT_BATCHES_DEFAULT
+                              + const.MULTI_SUBMIT_BATCHES_BY_REGION["GLB"])
+        elif slots is None:
+            self.slots = const.SUBMIT_SLOTS
 
         # The buffers of the multi path: (region, delay) -> the alphas that
         # wait for their batch.
         self._buckets = {}
+        # Every (region, delay) pair an alpha has ever arrived on, even
+        # after its bucket was sealed empty: `pending_limit` is sized from
+        # it, and a sealed pair must not shrink the limit back down.
+        self._seen_pairs = set()
         # The batches that are full and wait for a free slot of the platform.
         self._ready_batches = []
-        # The batches of every region that are on the platform right now: the
-        # cap of a region is on the BATCHES, not on the alphas.
-        self._running_by_region = {}
+        # The batches of every (region, delay) pair that are on the platform
+        # right now: the cap of a pair is on the BATCHES, not on the alphas.
+        self._running_by_pair = {}
         # No more alphas will come, so the partial buffers are flushed.
         self._input_closed = False
         # The progress bar of the run, set by main() once it exists. The
@@ -154,6 +172,7 @@ class SubmitDispatcher:
         # in RAM for the run: a new run starts from the ceiling again, because
         # the platform may have room again by then.
         self._platform_limit = self.slots
+        self._initial_limit = self.slots
         # The bookkeeping of the WAVE — the group of POSTs the run had in
         # flight at the same time.
         #
@@ -282,7 +301,7 @@ class SubmitDispatcher:
         limit = self._platform_limit
         self._trace_line(f"       [429] giới hạn concurrency của platform thấp hơn "
                          f"dự kiến: run hạ xuống {limit} simulation song song "
-                         f"(từ {self.slots})")
+                         f"(từ {self._initial_limit})")
 
     # -- the wave ------------------------------------------------------------
 
@@ -462,14 +481,28 @@ class SubmitDispatcher:
         """How many alphas may wait before the generator is asked to wait.
 
         The single path waits for the slots: the limit is the number of
-        slots. The multi path has to allow a BATCH to be filled, so the
-        limit is the slots plus one batch — without that headroom the
-        generator would stop before the buffer of a bucket was full, and
-        the bucket would never become a batch.
+        slots. The multi path sizes the wait buffer from the (region,
+        delay) pairs seen so far: every bucket may hold one alpha short of
+        a full batch and the generator still has to fit the alpha that
+        fills the first bucket, so the limit is
+        `sum(batch_size(pair) - 1) + 1` over the seen pairs. Below that
+        limit a full bucket always forms before the generator stops; at
+        the limit a full batch is already waiting, so the run makes
+        progress and the generator resumes — no partial bucket is sealed
+        early to break the wait.
         """
-        if self.multi:
-            return self.slots + const.MULTI_BATCH_SIZE_DEFAULT
-        return self.slots
+        if not self.multi:
+            return self.slots
+        with self._lock:
+            pairs = set(self._seen_pairs)
+            pairs.update(self._buckets)
+            pairs.update(self._running_by_pair)
+            for batch in self._ready_batches:
+                pairs.add(self._batch_key(batch))
+        if not pairs:
+            return 1
+        return sum(const.multi_batch_size(region, self.mode) - 1
+                   for region, _delay in pairs) + 1
 
     def enqueue(self, item):
         """Put a payload on the queue.
@@ -488,9 +521,9 @@ class SubmitDispatcher:
                 return
             if self.multi:
                 key = self._bucket_key(item)
+                self._seen_pairs.add(key)
                 self._buckets.setdefault(key, []).append(item)
                 self._seal_full_buckets()
-                self._flush_under_pressure()
                 return
             self.queue_normal.append(item)
 
@@ -516,16 +549,15 @@ class SubmitDispatcher:
     def _seal_full_buckets(self):
         """Turn every full buffer into a batch that waits for a free slot.
 
-        A buffer becomes a batch when it holds as many alphas as the region
-        allows. The batch is put on the ready list — it is not posted yet:
-        a batch needs a slot of the platform, and the region cap says how
-        many of them may run at the same time.
+        A buffer becomes a batch when it holds as many alphas as the mode and
+        region allow. The batch is put on the ready list — it is not posted
+        yet: a batch needs a slot of the platform.
 
         INLINE: the lock of the dispatcher is already held by the caller.
         """
         for key, items in list(self._buckets.items()):
             region = key[0]
-            size = const.multi_batch_size(region)
+            size = const.multi_batch_size(region, self.mode)
             while len(items) >= size:
                 self._ready_batches.append(self._make_batch(key, items[:size]))
                 items = items[size:]
@@ -566,7 +598,7 @@ class SubmitDispatcher:
         key = max(self._buckets, key=lambda k: len(self._buckets[k]))
         items = self._buckets.pop(key)
         region = key[0]
-        size = const.multi_batch_size(region)
+        size = const.multi_batch_size(region, self.mode)
         groups = [items[i:i + size] for i in range(0, len(items), size)]
         for group in groups:
             if len(group) >= const.MULTI_SIM_MIN_BATCH:
@@ -589,37 +621,87 @@ class SubmitDispatcher:
             while self._buckets:
                 self._seal_one_partial_bucket()
 
-    def _flush_under_pressure(self):
-        """Seal a buffer when the pending alphas are above the limit.
+    def _group_running(self, region):
+        """Batches of one region group running now: GLB alone, the rest together."""
+        if region == "GLB":
+            return sum(n for (r, _d), n in self._running_by_pair.items() if r == "GLB")
+        return sum(n for (r, _d), n in self._running_by_pair.items() if r != "GLB")
 
-        The generator waits while the pending alphas are above the limit,
-        so a run whose buffers are all half full would stop producing
-        before any of them could be sealed — and the run would wait for
-        ever. The pressure is what breaks the deadlock: the biggest buffer
-        becomes a batch, even when it is not full.
+    def _pair_has_room(self, key):
+        """May a new batch of this (region, delay) pair start?
 
-        INLINE: the lock of the dispatcher is already held by the caller.
-        """
-        if not self._buckets:
-            return
-        pending = (len(self.queue_normal)
-                   + sum(len(b) for b in self._buckets.values())
-                   + sum(len(b["items"]) for b in self._ready_batches))
-        if pending >= self.pending_limit():
-            self._seal_one_partial_bucket()
-
-    def _region_has_room(self, region):
-        """May a new batch of this region start?
-
-        The cap is per region: the community configuration runs 5 batches of
-        a normal region and 3 of GLB at the same time. The batches of two
-        regions do not share the cap — the global ceiling of the platform
-        is what stops them from going over the top together.
+        Two caps hold. The pair holds at most
+        `multi_concurrent_batches(region, mode)` batches (1 for `regular`,
+        5 of a normal region and 4 of GLB for the others). And its region
+        group holds at most `concurrent_batches_cap(region)` batches
+        (5 for non-GLB, 4 for GLB in `theme`/`theme-regular`; 4 in total
+        for `regular`, four different pairs).
 
         INLINE: the lock of the dispatcher is already held by the caller.
         """
-        running = self._running_by_region.get(region, 0)
-        return running < const.multi_concurrent_batches(region)
+        region = key[0]
+        if self._running_by_pair.get(key, 0) >= const.multi_concurrent_batches(region, self.mode):
+            return False
+        return self._group_running(region) < self.concurrent_batches_cap(region)
+
+    def concurrent_batches_cap(self, region=None):
+        """The most batches one region group holds at the same time.
+
+        `regular` is capped at `REGULAR_CONCURRENT_BATCHES` in total.
+        `theme`/`theme-regular` are capped per group by
+        `multi_submit_batches`: 5 non-GLB batches and 4 GLB batches.
+        With no region given, the cap of the whole run (the platform
+        ceiling learned from a 429, at most the initial batch caps).
+        """
+        if self.mode == "regular":
+            return const.REGULAR_CONCURRENT_BATCHES
+        if region is None:
+            return self._platform_limit
+        return min(const.multi_submit_batches(region, self.mode), self._platform_limit)
+
+    def _pick_batch(self):
+        """The batch to post next, or None when every pair is busy.
+
+        A batch is a (region, delay) pair, and the candidates are the
+        batches whose pair AND region group have room (see
+        `_pair_has_room`). They are shuffled with the project's sampler
+        and the first one is taken: a pair that is picked by order would
+        starve the ones behind it.
+
+        When NO pair has room, None is returned and the ready batches
+        wait for one of the running ones to end. Posting a duplicate of
+        a busy pair instead would break the per-pair cap, so the run
+        idles a thread rather than exceed it.
+
+        INLINE: the lock of the dispatcher is already held by the caller.
+        """
+        if not self._ready_batches:
+            return None
+        order = self._shuffled(range(len(self._ready_batches)))
+        for position in order:
+            if self._pair_has_room(self._batch_key(self._ready_batches[position])):
+                return self._ready_batches.pop(position)
+        return None
+
+    def _shuffled(self, positions):
+        """The positions in a random order, from the project's sampler.
+
+        `IntegerSampler` with fresh entropy is the source of randomness the
+        rest of the draw uses. One integer per position is drawn from its
+        stream and the positions are sorted by it: a shuffle without a new
+        dependency, and every position equally likely to come first.
+        """
+        from Functions.utils.random import IntegerSampler
+
+        return sorted(
+            positions,
+            key=lambda position: IntegerSampler.sample(
+                (0, 2 ** 31 - 1), None, stream=position))
+
+    @staticmethod
+    def _batch_key(batch):
+        """The (region, delay) pair of a batch."""
+        return (batch["region"], batch["delay"])
 
     def _requeue_throttled(self, item):
         """Put a throttled payload back on the queue, or give it up.
@@ -763,15 +845,12 @@ class SubmitDispatcher:
                     self._wave_open(sent_at)
                     job = ("payload", item, sent_at)
                 elif self._ready_batches and not at_limit and not refusal_pending:
-                    batch = None
-                    for position, candidate in enumerate(self._ready_batches):
-                        if self._region_has_room(candidate["region"]):
-                            batch = self._ready_batches.pop(position)
-                            break
+                    batch = self._pick_batch()
                     if batch is not None:
                         self._posting += 1
-                        self._running_by_region[batch["region"]] = (
-                            self._running_by_region.get(batch["region"], 0) + 1)
+                        key = self._batch_key(batch)
+                        self._running_by_pair[key] = (
+                            self._running_by_pair.get(key, 0) + 1)
                         sent_at = time.monotonic()
                         self._wave_open(sent_at)
                         job = ("batch", batch, sent_at)
@@ -1011,16 +1090,17 @@ class SubmitDispatcher:
                     self.store.save_failure(item, simulated_at, reason)
 
     def _batch_ended(self, batch):
-        """Give the slot of the region back.
+        """Give the slot of the (region, delay) pair back.
 
-        The cap of a region counts the BATCHES that are running, so a batch
-        that is over has to give its place back — otherwise the region
-        would stop posting batches while the platform is free.
+        The cap of a pair counts the BATCHES that are running, so a batch
+        that is over has to give its place back — otherwise the pair would
+        stop posting batches while the platform is free.
         """
         with self._lock:
-            running = self._running_by_region.get(batch["region"], 0)
+            key = self._batch_key(batch)
+            running = self._running_by_pair.get(key, 0)
             if running > 0:
-                self._running_by_region[batch["region"]] = running - 1
+                self._running_by_pair[key] = running - 1
 
     def _process_batch_children(self, batch, children, simulated_at):
         """Measure every child of a batch that produced an alpha.

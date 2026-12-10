@@ -8573,3 +8573,45 @@ Docs/research/concept/multi-simulation-open-questions.md
 **Open questions:** không.
 
 **Sentiment:** 6 - sửa bộ đếm làm mail nói đúng số alpha thật thay vì 0.
+
+## 2026-12-10T01:07:30Z | chat-summary | score: 6
+
+**Request:** thêm knob `SIM_MODE` (`single` | `multi`, mặc định `multi`) ở main.py và cho webmail kích hoạt được; trước đó chuyển `regular` sang multi-simulation 4x4.
+
+**Outcome:** `SIM_MODE` là knob của mail (`MAIL_KNOBS`), của config (`main.main`), của `RunDisplay.run_mode` và của `SubmitDispatcher(multi=...)`; `regular` chạy 4 alpha/batch, tối đa 4 batch, mỗi cặp `(region, delay)` 1 batch, picker xáo bằng `IntegerSampler`. Tổng alpha của `regular` không chia hết cho 4 thì từ chối.
+
+**Files touched:** `Functions/constants.py`, `Functions/submit/dispatcher.py`, `Functions/trigger/knobs.py`, `Functions/pipeline.py`, `main.py`, `README.md`, `Docs/system/email-template.md`, `tests/test_multi_simulation.py`, `tests/test_mail_knobs.py`, `tests/test_knob_run_offline.py`, `tests/test_main_logic.py`, `tests/test_main_run.py`, `tests/test_problem_pa.py`, `tests/test_run_lifecycle_mail.py`.
+
+**Verified:** full suite 881 passed, 1 skipped. Server restarted.
+
+**Open:** chưa commit.
+
+## 2026-12-10T09:21:35Z | chat-summary | score: 7
+
+**Request:** rà soát lại toàn bộ Docs (chuẩn hoá quy trình của project, các bước thiết kế hệ thống), cập nhật Diary đã lâu chưa ghi, rồi commit toàn bộ.
+
+**Outcome:** sửa drift Docs theo code hiện tại (SIM_MODE độc lập với MODE, trần batch theo cặp/nhóm vùng tách khỏi SUBMIT_SLOTS, regular multi 4x4 và bị từ chối khi tổng không chia hết cho 4, EXPLOIT_MODES gồm theme + theme-regular); viết mới Docs/system/system-design.md làm bản đồ end-to-end của một run; mail mở đầu run echo thêm SIM_MODE. Toàn suite xanh trước khi commit.
+
+**Files touched:**
+Docs/system/system-design.md
+Docs/system/submit-pipeline.md
+Docs/system/email-template.md
+Docs/system/notify.md
+Docs/platform/ace-simulation.md
+Docs/research/concept/multi-simulation-open-questions.md
+Docs/research/concept/evolve-field-attribution.md
+Docs/research/concept/problem-pa-silent-run.md
+Docs/README.md
+README.md
+Functions/pipeline.py
+main.py
+tests/test_run_lifecycle_mail.py
+Diary/conversation-log.md
+Diary/code-technique.md
+Diary/methodology.md
+
+**Open questions:** tỉ lệ child lỗi và phương án cứu child vẫn chưa đo trên platform thật (ghi ở Docs/research/concept/multi-simulation-open-questions.md).
+
+**Sentiment:** 7 - tài liệu và diary là điều kiện để run sau đọc lại không phải suy đoán lại từ code.
+
+**Tags:** docs-drift, docs-structure, multi vs single simulation

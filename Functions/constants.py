@@ -136,17 +136,19 @@ WEIGHTS_CACHE_PATH = Path(
 # and `theme-regular` uses this project share.
 UNIFORM_ARM_PROBABILITY = 1.0
 
-# The mode that exploits the weights and does not teach the table from its run.
-EXPLOIT_MODES = ("theme",)
+# The modes that only READ the weights table and never write it: a run of
+# them does not teach the table from its own alphas.
+EXPLOIT_MODES = ("theme", "theme-regular")
 
 
 def uniform_arm_probability(mode=None):
     """The share of the uniform arm of a run of this mode.
 
-    `theme` exploits the weights. `regular` collects uniform samples. The
-    remaining mode follows the project share.
+    The modes of `EXPLOIT_MODES` (`theme`, `theme-regular`) exploit the
+    weights: every alpha is drawn with the table. `regular` collects
+    uniform samples. Any other mode follows the project share.
     """
-    if mode == "theme":
+    if mode in EXPLOIT_MODES:
         return 0.0
     if mode == "regular":
         return 1.0
@@ -856,7 +858,21 @@ SUBMIT_SLOTS = 8
 # So the alphas of a run are buffered per (region, delay) pair, and only the
 # alphas of ONE pair ever share a batch. A run over `REGION = USA, EUR` and
 # two delays therefore makes FOUR batches at a time, never one mixed batch.
-MULTI_SIMULATION_MODES = ("theme", "theme-regular")
+MULTI_SIMULATION_MODES = ("theme", "regular", "theme-regular")
+
+# How a run posts its simulations, whatever its mode: `multi` (the default)
+# posts them in batches, `single` posts one simulation per alpha. The operator
+# picks it with the `SIM_MODE` knob (mail or environment); `single` is the
+# escape hatch for a platform that refuses batches, not a per-mode decision.
+SIM_MODES = ("single", "multi")
+SIM_MODE_DEFAULT = "multi"
+
+# The mode `regular` is configured on its own: four alphas per batch and four
+# batches at a time, whatever the region. A batch is locked on its
+# (region, delay) pair and a pair runs ONE batch, so the four batches are four
+# DIFFERENT pairs.
+REGULAR_BATCH_SIZE = 4
+REGULAR_CONCURRENT_BATCHES = 4
 
 # How many alphas one batch carries. 10 is the maximum of the platform.
 MULTI_BATCH_SIZE_DEFAULT = 10
@@ -865,12 +881,20 @@ MULTI_BATCH_SIZE_DEFAULT = 10
 # the batch stays smaller and fewer of them run at the same time.
 MULTI_BATCH_SIZE_BY_REGION = {"GLB": 4}
 
-# How many batches of ONE region run at the same time. The limit is per
-# region, so a run over two non-GLB regions may hold 5 + 5 batches — the
-# global ceiling of the platform (`SUBMIT_SLOTS`, and whatever the run has
-# learned from a 429) is what stops that from going over the top.
+# How many batches of ONE (region, delay) pair run at the same time.
 MULTI_CONCURRENT_BATCHES_DEFAULT = 5
-MULTI_CONCURRENT_BATCHES_BY_REGION = {"GLB": 3}
+MULTI_CONCURRENT_BATCHES_BY_REGION = {"GLB": 4}
+
+# In the multi path, how many batches the WHOLE run holds at the same time,
+# by region group. `SUBMIT_SLOTS` above belongs only to the single path (one
+# slot is one simulation); a multi batch is one POST carrying several
+# alphas, so its ceiling is counted in batches, not simulations: at most 5
+# batches of non-GLB regions and at most 4 batches of GLB together for
+# `theme`/`theme-regular`, and `REGULAR_CONCURRENT_BATCHES` for `regular`.
+# A 429 from the platform lowers the run's ceiling below these figures (see
+# `SubmitDispatcher._learn_limit`).
+MULTI_SUBMIT_BATCHES_DEFAULT = 5
+MULTI_SUBMIT_BATCHES_BY_REGION = {"GLB": 4}
 
 # The platform refuses a multi-simulation of ONE alpha (HTTP 400), so a
 # batch carries at least two. A group that cannot fill a batch is posted as
@@ -878,34 +902,60 @@ MULTI_CONCURRENT_BATCHES_BY_REGION = {"GLB": 3}
 MULTI_SIM_MIN_BATCH = 2
 
 
-def multi_batch_size(region):
-    """How many alphas one batch of this region carries."""
+def multi_batch_size(region, mode=None):
+    """How many alphas one batch of this region carries.
+
+    `regular` carries `REGULAR_BATCH_SIZE` whatever the region; the other
+    modes carry 10, or 4 for GLB.
+    """
+    if mode == "regular":
+        return REGULAR_BATCH_SIZE
     return MULTI_BATCH_SIZE_BY_REGION.get(region, MULTI_BATCH_SIZE_DEFAULT)
 
 
-def multi_concurrent_batches(region):
-    """How many batches of this region run at the same time."""
+def multi_concurrent_batches(region, mode=None):
+    """How many batches of ONE (region, delay) pair run at the same time.
+
+    `regular` runs ONE batch per pair: its four batches are four different
+    pairs, and the total of them is capped at `REGULAR_CONCURRENT_BATCHES`.
+    The other modes run 5 batches of a normal region and 4 of GLB.
+    """
+    if mode == "regular":
+        return 1
     return MULTI_CONCURRENT_BATCHES_BY_REGION.get(
         region, MULTI_CONCURRENT_BATCHES_DEFAULT)
 
 
-def multi_batch_divisor(regions=None):
+def multi_submit_batches(region, mode=None):
+    """How many batches ONE region group holds on the platform at once.
+
+    The group is GLB alone against every other region: a run over GLB and
+    USA may hold 4 GLB batches and 5 non-GLB batches at the same time.
+    `regular` ignores the group and holds `REGULAR_CONCURRENT_BATCHES`
+    batches in total.
+    """
+    if mode == "regular":
+        return REGULAR_CONCURRENT_BATCHES
+    return MULTI_SUBMIT_BATCHES_BY_REGION.get(
+        region, MULTI_SUBMIT_BATCHES_DEFAULT)
+
+
+def multi_batch_divisor(regions=None, mode=None):
     """The number the total count of alphas has to be divisible by.
 
-    A run of `theme` posts its alphas in batches, and a batch of a region
-    carries `multi_batch_size(region)` of them. So the total count of the
-    alphas has to be divisible by the size of the batch, or the run ends
-    with a partial batch that has to be flushed on its own.
-
-    Several regions in one run mean several batch sizes, and the total
-    count has to be divisible by ALL of them: the least common multiple of
-    the sizes is the number that works for every one of them. An empty
-    `regions` means every region of the platform, so the divisor is the
-    least common multiple of every size there is.
+    A run that posts its alphas in batches ends with a partial batch unless
+    the total count is divisible by the size of a batch. `regular` carries
+    `REGULAR_BATCH_SIZE` in every region, so its divisor is that size. The
+    other modes carry 10, or 4 for GLB: several regions mean several sizes,
+    and the total has to be divisible by ALL of them, so the divisor is
+    their least common multiple. An empty `regions` means every region of
+    the platform.
     """
     import math
 
-    if regions:
+    if mode == "regular":
+        sizes = {REGULAR_BATCH_SIZE}
+    elif regions:
         sizes = {multi_batch_size(region) for region in regions}
     else:
         sizes = set(MULTI_BATCH_SIZE_BY_REGION.values()) | {MULTI_BATCH_SIZE_DEFAULT}
@@ -915,12 +965,12 @@ def multi_batch_divisor(regions=None):
     return divisor
 
 
-def align_alpha_total(total, regions=None, field_count=1):
+def align_alpha_total(total, regions=None, field_count=1, mode=None):
     """The next total that fills whole batches of every region of the run.
 
-    `total` is the number of alphas the run asks for. The run of `theme`
-    posts them in batches, so a total that does not fill whole batches
-    leaves a partial batch at the end of the run.
+    `total` is the number of alphas the run asks for. A run that posts in
+    batches leaves a partial batch at the end when the total does not fill
+    whole batches.
 
     The number that fills whole batches is the next multiple of the batch
     divisor. It also has to be a multiple of `field_count`, because the
@@ -932,7 +982,7 @@ def align_alpha_total(total, regions=None, field_count=1):
     """
     import math
 
-    divisor = multi_batch_divisor(regions)
+    divisor = multi_batch_divisor(regions, mode)
     field_count = max(1, int(field_count))
     step = divisor * field_count // math.gcd(divisor, field_count)
     new_total = -(-total // step) * step

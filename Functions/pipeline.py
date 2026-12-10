@@ -308,7 +308,7 @@ class RunPipeline:
                 else:
                     guard = guard_class(login, s)
                 dispatcher, dispatcher_thread, stop_event = logic.start_dispatcher(
-                    guard, progress, mode)
+                    guard, progress, mode, config.get("SIM_MODE"))
                 if notify is not None:
                     notify.run_state.attach(dispatcher=dispatcher, stop_event=stop_event)
 
@@ -325,8 +325,9 @@ class RunPipeline:
                 # loss nobody can see: the run goes on with its default and
                 # the operator is told nothing.
                 notify.mailer.send_answer([
-                    "Bắt đầu simulate.",
+                    "Starting simulation.",
                     f"MODE={config.get('MODE', 'theme')}, "
+                    f"SIM_MODE={config.get('SIM_MODE', 'multi')}, "
                     f"REGION={config['REGION']}, DELAY={config['DELAY']}, "
                     f"UNIVERSE={config['UNIVERSE']}, "
                     f"THEME_FIELD={config['THEME_FIELD']}, "

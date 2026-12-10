@@ -497,7 +497,7 @@ Lý do từ chối chứ không bỏ qua: knob bị bỏ qua là knob mà run **
 |---|---|---|---|---|---|
 | `theme` (mặc định) | theo knob | 1.0 (mọi delay) | 8 | 0 | chạy theo các knob đó; knob rỗng = không lọc gì cả |
 | `regular` | bị ép về `[]` | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | trần platform 64 | 1 | **mọi** region, **mọi** category, **mọi** neutralization |
-| `theme-regular` | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | `8 < operators ≤ OPERATOR_LIMIT` của config | `UNIFORM_ARM_PROBABILITY` | chạy theo các knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
+| `theme-regular` | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | `8 < operators ≤ OPERATOR_LIMIT` của config | 0 (khai thác weights, như `theme`) | chạy theo các knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
 
 `FIELD_COUNTS` cũng theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64.
 
@@ -513,7 +513,7 @@ Tên mode cũng có alias: `theme_regular` và `theme-regular` là **cùng một
 
 **Giá trị sai bị từ chối ngay**, không chạy run: region không có trong `scopes.yaml`, theme field không có trong `categoryid.md`, subcategory/dataset không có trong `config/taxonomy.yaml`, neutralization không có trong danh sách 11 mode, `ALPHA_COUNT` vượt 5000, `FIELD_COUNTS` vượt 3, và **tên knob không có trong danh sách**. Lý do: lỗi đó nếu bỏ qua sẽ nổ ra hàng giờ sau, bên trong platform, khó đọc hơn nhiều.
 
-**Mail mở đầu run báo cả bảy knob.** Chúng *quyết định* run: mode là ngưỡng mà alpha bị chấm, các knob còn lại là pool mà expression được rút ra. Mail "Bắt đầu simulate." ghi `MODE=…, REGION=…, DELAY=…, UNIVERSE=…, THEME_FIELD=…, SUB_CATEGORY=…, DATASET=…, NEUTRALIZATION=…, FIELD_COUNTS=…, ALPHA_COUNT=…, WORKERS=…` — đó là nơi duy nhất người vận hành thấy được run thực sự chạy mode nào và trên phạm vi nào.
+**Mail mở đầu run báo cả bảy knob.** Chúng *quyết định* run: mode là ngưỡng mà alpha bị chấm, các knob còn lại là pool mà expression được rút ra. Mail "Starting simulation." ghi `MODE=…, SIM_MODE=…, REGION=…, DELAY=…, UNIVERSE=…, THEME_FIELD=…, SUB_CATEGORY=…, DATASET=…, NEUTRALIZATION=…, FIELD_COUNTS=…, ALPHA_COUNT=…, WORKERS=…` — đó là nơi duy nhất người vận hành thấy được run thực sự chạy mode nào và trên phạm vi nào.
 
 **Đường đi của knob:** mail → `parse_mail_knobs()` → `RunTrigger.start(overrides=...)` → biến môi trường `BRAIN_RUN_OVERRIDES` của tiến trình con (JSON) → `main()` đọc lúc khởi động qua `run_overrides_from_env()` → `config.update(...)`.
 
@@ -672,7 +672,7 @@ Từ 2026-11-27: một mail có `In-Reply-To` **không** bị bỏ qua nữa —
 | Mail | Có `In-Reply-To` | Mang knob | Kết quả |
 |---|---|---|---|
 | Mail của server (persona link, tổng kết) | có | không (đã bị loại bằng `X-Brain-Trigger`) | bỏ qua |
-| Mail của server | có | có (`MODE=…` trong mail "Bắt đầu simulate") | bỏ qua (header) |
+| Mail của server | có | có (`MODE=…` trong mail "Starting simulation") | bỏ qua (header) |
 | Reply của operator, **không** có knob | có | không | bỏ qua |
 | **Reply của operator, sửa config** | có | **có** | **chạy run** |
 | Mail mới `BRAIN RUN` | không | có | chạy run |

@@ -4,6 +4,16 @@ Tài liệu này mô tả **cách hệ thống submit dùng slot của platform*
 
 Cơ chế của platform (giới hạn 8 slot, `DELETE /simulations/{id}`, không có endpoint báo busy) nằm ở [`../platform/ace-simulation.md`](../platform/ace-simulation.md) §7 và §9.5. File này chỉ nói về **dự án**.
 
+## Mục lục
+
+- [1. Vì sao 429 xảy ra](#1-vì-sao-429-xảy-ra)
+- [2. Bộ đếm: `holds_count()`](#2-bộ-đếm-holds_count)
+- [3. Mọi nhánh bỏ rơi đều phải DELETE](#3-mọi-nhánh-bỏ-rơi-đều-phải-delete)
+- [4. 429: xếp lại hàng đợi, không bỏ alpha](#4-429-xếp-lại-hàng-đợi-không-bỏ-alpha)
+- [5. Test](#5-test)
+- [6. Điều KHÔNG làm được](#6-điều-không-làm-được)
+- [7. Multi-simulation](#7-multi-simulation-mọi-mode-sim_modesingle)
+
 ## 1. Vì sao 429 xảy ra
 
 Platform giữ **một slot cho mỗi simulation đang chạy trên nó** — kể cả simulation mà client đã bỏ rơi. Giới hạn là **8** (đo 2026-11-26, [`../research/results/multi-simulation-measurements.md`](../research/results/multi-simulation-measurements.md) §3.1). Khi đủ 8 slot, mọi `POST /simulations` mới bị từ chối:
@@ -33,7 +43,7 @@ Hai nguyên nhân, và cả hai đều là lỗi của client:
 
 ### 2.1 Chỗ đặt bộ đếm: trong `_take()`, dưới cùng lock với việc pop
 
-`_take()` chỉ lấy payload khi `holds_count() < self._platform_limit`; nếu đang ở trần thì nó lấy job poll, hoặc trả `None` để slot ngủ 0.05 s rồi thử lại. `_platform_limit` bắt đầu bằng `SUBMIT_SLOTS` (= 8) và chỉ đi xuống (§4.1).
+`_take()` chỉ lấy payload khi `holds_count() < self._platform_limit`; nếu đang ở trần thì nó lấy job poll, hoặc trả `None` để slot ngủ 0.05 s rồi thử lại. `_platform_limit` bắt đầu bằng trần khởi tạo của đường đi hiện tại rồi chỉ đi xuống (§4.1): đường `single` bắt đầu ở `SUBMIT_SLOTS` (= 8, mỗi thread là một simulation); đường `multi` bắt đầu ở tổng trần batch (9 cho `theme`/`theme-regular` = 5 non-GLB + 4 GLB; 4 cho `regular`) và trần hiệu lực của từng nhóm vùng là `min(multi_submit_batches(vùng), _platform_limit)`.
 
 Việc `self._posting += 1` nằm **trong cùng lock** với `self.queue_normal.popleft()`. Nếu không, hai slot cùng thức dậy có thể cùng đọc `holds_count() == 2` rồi cùng POST → 4 slot trong khi giới hạn là 3.
 
@@ -94,7 +104,7 @@ Vì sao đếm **số POST được nhận** mà không đếm "số slot run gi
 
 ### 4.2 Trần chỉ đi xuống, và sống trong RAM
 
-`_learn_limit` chỉ ghi đè khi con số mới **thấp hơn** trần hiện tại. Trần sống trong RAM của process: run mới bắt đầu lại từ `SUBMIT_SLOTS` (= 8), vì platform có thể đã có chỗ trống.
+`_learn_limit` chỉ ghi đè khi con số mới **thấp hơn** trần hiện tại. Trần sống trong RAM của process: run mới bắt đầu lại từ trần khởi tạo của đường đi của nó (đường `single`: `SUBMIT_SLOTS` = 8; đường `multi`: tổng trần batch như §2.1), vì platform có thể đã có chỗ trống.
 
 ## 5. Test
 
@@ -106,7 +116,7 @@ Vì sao đếm **số POST được nhận** mà không đếm "số slot run gi
 
 `tests/test_adaptive_concurrency_limit.py` (5 test) ghim phần học trần:
 
-1. Run bắt đầu ở `SUBMIT_SLOTS` (= 8).
+1. Run (đường `single`) bắt đầu ở `SUBMIT_SLOTS` (= 8).
 2. Một lần từ chối hạ trần xuống dưới 8, không alpha nào bị mất.
 3. **Một** lần từ chối là đủ để học đúng trần (3, không phải 3 bước từ 8 xuống).
 4. Sau khi học, run không vượt trần nữa.
@@ -120,9 +130,9 @@ Platform **không có endpoint** báo các simulation đang chạy của account
 
 Hệ quả: nếu một run bị `kill -9`, các simulation của nó vẫn chiếm slot của platform tới hết ngày, và client không có cách nào biết để DELETE chúng. Run kế tiếp sẽ gặp 429 cho tới khi platform tự dọn. Xem [`../platform/ace-simulation.md`](../platform/ace-simulation.md) §9.5.
 
-## 7. Multi-simulation (mode `theme`)
+## 7. Multi-simulation (mọi mode, `SIM_MODE=multi`)
 
-Mode `theme` post alpha theo **batch**: một `POST /simulations` mang một `list` payload, platform chạy nó thành một simulation cha với danh sách `children`. Một batch chiếm **1 slot** của platform dù mang 10 alpha.
+Đường mặc định của **cả ba mode**: alpha được post theo **batch** — một `POST /simulations` mang một `list` payload, platform chạy nó thành một simulation cha với danh sách `children`. Một batch chiếm **1 slot** của platform dù mang 10 alpha. `SIM_MODE=single` là lối thoát khi platform từ chối batch: mỗi alpha một simulation, một thread là một slot (`SUBMIT_SLOTS`), không có buffer/batch/pending theo cặp.
 
 Cơ chế ở `Functions/submit/dispatcher.py`; đường đi của platform ở [`../platform/ace-simulation.md`](../platform/ace-simulation.md) §0 và §4.
 
@@ -132,19 +142,23 @@ Platform **khoá** `region` và `delay` của một batch — sai là `400 multi
 
 Trong một batch thì `universe`, `neutralization`, `decay`, `truncation`, `testPeriod` và `expression` **được khác nhau** — đó là điều kiện cho phép của platform.
 
-Kích thước buffer theo region: 10 alpha cho mọi region trừ GLB (4).
+Kích thước batch theo mode và region (`multi_batch_size(region, mode)`): `theme`/`theme-regular` — 10 alpha, GLB 4 alpha; `regular` — 4 alpha ở **mọi** region.
 
-### 7.2 Trần concurrency: theo vùng, và theo cả platform
+Giữa run buffer **chỉ** được seal khi đủ batch chuẩn — không còn đóng thùng non do áp lực hàng đợi (`_flush_under_pressure` đã bỏ). Phần dư chỉ được seal ở cuối run, tại `close_input()`: còn ≥ 2 alpha thì thành batch nhỏ, còn đúng 1 alpha thì rơi về single.
 
-| Hạn mức | Giá trị | Nguồn |
-|---|---:|---|
-| Batch đồng thời của một region (non-GLB) | 5 | cấu hình vận hành của cộng đồng, chưa phải hard limit của platform |
-| Batch đồng thời của GLB | 3 | cấu hình vận hành của cộng đồng |
-| Slot của platform (toàn cục) | 8 | đo 2026-11-26 |
+Áp lực lên generator (`pending_limit` của đường multi) được tính theo các cặp `(region, delay)` **đã gặp**: `Σ(batch_size(cặp) − 1) + 1`. Nghĩa là mọi buffer đều có thể thiếu đúng một alpha mà generator vẫn còn chỗ cho alpha làm đầy buffer đầu tiên — dưới trần đó một batch đầy luôn kịp hình thành trước khi generator phải dừng, nên không cần seal sớm để chống deadlock. Ví dụ: `theme` ở USA với hai delay ⇒ `2×9+1 = 19`; chỉ GLB ⇒ `4`; `regular` với 17 cặp ⇒ `17×3+1 = 52`. Đường `single` giữ nguyên `pending_limit` = số slot.
 
-Trần theo vùng là **mỗi vùng một bộ đếm riêng** (`_running_by_region`): một run trên hai vùng có thể giữ 5 + 5 batch. Trần toàn cục của platform (`_platform_limit`) là thứ chặn việc đó vượt quá 8 slot.
+### 7.2 Trần concurrency: theo cặp, theo nhóm vùng, và trần học từ 429
 
-Batch đồng thời **không** phải số alpha đồng thời: một batch của GLB (4 alpha) vẫn chỉ là 1 slot.
+| Hạn mức | `theme` / `theme-regular` | `regular` |
+|---|---|---|
+| Một cặp `(region, delay)` (`multi_concurrent_batches`) | non-GLB: **5** batch; GLB: **4** batch | **1** batch/cặp |
+| Toàn run theo nhóm vùng (`multi_submit_batches`) | non-GLB: **5** batch; GLB: **4** batch | **4** batch toàn run |
+| Trần học từ 429 (`_platform_limit`) | khởi tạo = tổng trần batch (**9**), chỉ hạ xuống | khởi tạo = **4**, chỉ hạ xuống |
+
+Bộ đếm theo cặp là `_running_by_pair`; nhóm vùng đếm qua `_group_running(region)` (GLB riêng, mọi region khác gộp chung). `_pick_batch()` chỉ lấy batch khi **cả** trần cặp và trần nhóm còn chỗ; khi mọi cặp đều bận nó trả `None` để batch chờ — **không** bốc trùng cặp nữa, vì bốc trùng phá trần cặp. Số thread của đường multi cũng tính theo batch (tổng trần batch), không vay `SUBMIT_SLOTS`.
+
+Batch đồng thời **không** phải số alpha đồng thời: một batch của GLB (4 alpha) vẫn chỉ là 1 slot. Giới hạn vật lý của platform vẫn là **8 simulation đồng thời** (đo 2026-11-26) — vì một batch chỉ là một simulation, các trần trên đều nằm dưới ngưỡng đó.
 
 ### 7.3 429: cả batch quay lại hàng đợi
 
@@ -167,9 +181,10 @@ Tổng alpha của một run là `len(FIELD_COUNTS) * ALPHA_COUNT`. Mode `theme`
 
 | Vùng của run | Số phải chia hết cho |
 |---|---:|
-| Chỉ non-GLB | 10 |
-| Chỉ GLB | 4 |
-| Có cả GLB lẫn non-GLB | `LCM(10, 4)` = 20 |
+| Chỉ non-GLB (`theme`/`theme-regular`) | 10 |
+| Chỉ GLB (`theme`/`theme-regular`) | 4 |
+| Có cả GLB lẫn non-GLB (`theme`/`theme-regular`) | `LCM(10, 4)` = 20 |
+| `regular` (mọi vùng) | 4 — nhưng **từ chối** run nếu tổng không chia hết, không tự nâng |
 
 Tổng không chia hết thì **tự động nâng** lên bội số kế tiếp (`Functions/constants.py::align_alpha_total`), và `ALPHA_COUNT` chia lại cho `len(FIELD_COUNTS)` để vẫn là số nguyên. Bội số phải chia hết cho **cả** số batch size của mọi vùng trong run — nên `REGION = USA, EUR, GLB` dùng 20, không phải 10 hay 4.
 
@@ -177,14 +192,14 @@ Run in ra dòng báo khi tổng bị nâng (`Total alpha: X → Y`), vì đó l�
 
 ### 7.6 Test
 
-`tests/test_multi_simulation.py` (20 test) ghim:
+`tests/test_multi_simulation.py` (28 test) ghim:
 
 1. Mọi alpha của một batch cùng region và cùng delay.
 2. Kích thước batch: 10 (non-GLB) và 4 (GLB).
-3. Trần batch đồng thời: 5 (non-GLB), 3 (GLB), và tổng không vượt slot của platform.
+3. Trần batch đồng thời: theo cặp 5 (non-GLB) / 4 (GLB), toàn run theo nhóm vùng 5 / 4, `regular` tối đa 4 batch; tổng tức thời không vượt trần đã cấu hình.
 4. 429 quay lại **cả batch**, tối đa `SUBMIT_THROTTLE_MAX_REQUEUE` lần, rồi mọi alpha nhận dòng.
 5. Child chết: các sibling vẫn được đo, child chết có dòng riêng, batch chỉ POST **một** lần.
 6. Buffer dở được seal khi run kết thúc — không mất alpha nào.
-7. Mode `regular` và `theme-regular` giữ nguyên đường single.
+7. Cả ba mode đều đi đường multi theo mặc định; đường single chỉ chạy khi `SIM_MODE=single` (mọi mode).
 8. Căn A theo batch: 10 / 4 / LCM 20.
 

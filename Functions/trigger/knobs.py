@@ -47,6 +47,7 @@ MAIL_KNOBS = {
     "ALPHA_COUNT": "int",
     "WORKERS": "int",
     "MODE": "mode",
+    "SIM_MODE": "sim_mode",
 }
 
 # The shape of a knob NAME: letters, digits and underscores.
@@ -249,37 +250,48 @@ def apply_mode(config):
 def _align_batch_total(config):
     """Make the total count of the alphas fill whole batches.
 
-    The modes of `const.MULTI_SIMULATION_MODES` (`theme`, `theme-regular`)
-    post their alphas in MULTI-SIMULATIONS, and a batch carries a fixed
-    number of them (10, or 4 for GLB). A total that does not fill whole
-    batches leaves a partial batch at the end of the run.
+    The modes of `const.MULTI_SIMULATION_MODES` post their alphas in
+    MULTI-SIMULATIONS, and a batch carries a fixed number of them (10, or
+    4 for GLB; `regular` always carries 4). A total that does not fill
+    whole batches leaves a partial batch at the end of the run.
 
     The total of a run is `len(FIELD_COUNTS) * ALPHA_COUNT`, and both
     knobs are the operator's. So the total is raised to the next count
     that fills whole batches — and the count per entry of FIELD_COUNTS
     follows, because it has to stay an integer.
 
-    The regions of the run decide the batch size: a run over GLB (4) and
-    a run over USA (10) are aligned to different numbers, and a run over
-    both is aligned to the number that works for both.
+    The regions of the run decide the batch size, except for `regular`
+    whose batch size does not depend on the region.
 
-    `regular` is NOT touched: it posts one simulation per alpha and has no
-    batch to fill.
+    `regular` is REFUSED instead of raised: the operator asked for an exact
+    number of alphas, and silently simulating more of them is not what he
+    asked for. The error names the divisor and the total.
     """
-    if config.get("MODE") not in const.MULTI_SIMULATION_MODES:
+    mode = config.get("MODE")
+    if mode not in const.MULTI_SIMULATION_MODES:
         return config
     field_counts = config.get("FIELD_COUNTS") or (1,)
     field_count = len(field_counts)
     regions = config.get("REGION") or []
     total = field_count * int(config.get("ALPHA_COUNT", 0))
-    new_total, per_entry = const.align_alpha_total(total, regions, field_count)
+    if mode == "regular":
+        divisor = const.REGULAR_BATCH_SIZE
+        if total % divisor or total % field_count:
+            raise ValueError(
+                f"MODE=regular mô phỏng {divisor} alpha mỗi batch: "
+                f"tổng alpha = len(FIELD_COUNTS) * ALPHA_COUNT = {total} "
+                f"phải chia hết cho {divisor}. "
+                f"Sửa ALPHA_COUNT hoặc FIELD_COUNTS rồi gửi lại.")
+        return config
+    new_total, per_entry = const.align_alpha_total(total, regions, field_count,
+                                                   mode=mode)
     if new_total == total:
         return config
     config["ALPHA_COUNT"] = per_entry
     config["ALPHA_TOTAL_ALIGNED"] = {
         "requested_total": total,
         "aligned_total": new_total,
-        "batch_divisor": const.multi_batch_divisor(regions),
+        "batch_divisor": const.multi_batch_divisor(regions, mode=mode),
     }
     return config
 
@@ -614,6 +626,11 @@ class TriggerKnobs:
                 if mode not in MODES:
                     return None, f"{key} unknown: {value.strip()}"
                 knobs[key] = mode
+            elif kind == "sim_mode":
+                sim_mode = value.strip().lower()
+                if sim_mode not in const.SIM_MODES:
+                    return None, f"{key} unknown: {value.strip()}"
+                knobs[key] = sim_mode
             elif kind == "ints":
                 try:
                     items = [int(part.strip()) for part in value.split(",") if part.strip()]
@@ -691,4 +708,6 @@ class TriggerKnobs:
             overrides["FIELD_COUNTS"] = tuple(overrides["FIELD_COUNTS"])
         if isinstance(overrides.get("MODE"), str):
             overrides["MODE"] = canonical_mode(overrides["MODE"].lower())
+        if isinstance(overrides.get("SIM_MODE"), str):
+            overrides["SIM_MODE"] = overrides["SIM_MODE"].lower()
         return overrides

@@ -6160,3 +6160,39 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Impact on reported results:** `ALPHA_COUNT` của `theme-regular` có thể tăng để chia hết cho kích thước batch (tới 20 với run trộn GLB + non-GLB, hơn nữa khi `FIELD_COUNTS` dài). So sánh với run `theme-regular` cũ phải nêu rõ.
 
 **Sentiment:** 7 - reviewer sẽ hỏi vì sao tổng alpha bị đổi; câu trả lời là batch lock của platform.
+
+## 2026-12-09T18:52:46Z | methodology | score: 7
+
+**Decision:** `theme-regular` never writes `weights.csv` and draws every alpha with the table, exactly like `theme` (`EXPLOIT_MODES`, and `uniform_arm_probability` now reads that constant instead of comparing the string `"theme"`).
+
+**Rationale:** `EXPLOIT_MODES` is the single definition of "reads the table, never teaches it"; the arm share and both write guards (`Functions/pipeline.py:253`, `Functions/submit/dispatcher.py:2096`) read it, so a new mode cannot be half-added.
+
+**Impact on reported results:** the alphas of `theme-regular` are now drawn with weights instead of uniformly, so their distribution differs from earlier `theme-regular` runs. The ledger is still written by the platform-side pipeline; only the weights table is not.
+
+**Sentiment:** 7 - changes which distribution the mode samples from, a reviewer would ask.
+
+## 2026-12-09T20:20:14Z | methodology | score: 7
+
+**Decision:** `regular` now posts MULTI-SIMULATIONS, 4 alphas per batch and at most 4 batches at once, whatever the region (GLB included). A batch is locked on its `(region, delay)` pair and a pair runs ONE batch, so the four batches are four different pairs when the run has that many pairs. A total that is not a multiple of 4 is a configuration error (raise), not silently raised.
+
+**Rationale:** the pair is the unit the platform locks; capping by region would let one region hold every slot. The picker shuffles the ready batches with the project's `IntegerSampler` and takes the first free pair; when every pair is busy it still posts on the least-busy pair (a warning in the trace) so a slot is never idle.
+
+**Impact on reported results:** `regular` alphas are now simulated 4 at a time in one POST instead of one per POST. The draw of an alpha is unchanged.
+
+**Sentiment:** 7 - changes how the mode talks to the platform, and the alignment refusal is a behaviour the operator sees.
+
+## 2026-12-10T09:21:35Z | methodology | score: 8
+
+**Decision:** trần concurrency của đường multi được tách khỏi `SUBMIT_SLOTS` của đường single: đếm theo **batch** ở hai tầng — trần một cặp `(region, delay)` (5 non-GLB / 4 GLB; `regular` 1) và trần toàn run theo nhóm vùng (5 non-GLB / 4 GLB; `regular` 4 toàn run) — thay vì mượn trần 8 simulation của đường single.
+
+**Alternatives considered:**
+- Giữ trần toàn cục 8 slot:`theme` ở hai vùng có thể giữ 5+5 batch — vội vượt ngưỡng đã đo gây 504; trần theo simulation cũng không khớp đơn vị mà đường multi tiêu thụ (một batch = một slot).
+- Trần cố định một số batch cho mọi vùng: GLB batch chỉ 4 alpha nên cùng một số batch đã là tải khác hẳn non-GLB (10 alpha/batch); nhóm vùng giữ tải có trọng số alpha gần nhau hơn.
+
+**Rationale:** đơn vị platform cấp phát là một simulation, và một batch là đúng một simulation — nên trần phải đếm batch, ở đúng hai tầng mà khoá của platform tạo ra (cặp bị khoá; nhóm vùng là cấu hình vận hành đã đo). `SUBMIT_SLOTS` giữ nguyên cho đường `single`, nơi một thread đúng là một simulation.
+
+**Impact on reported results:** số batch đồng thời tối đa của một run thay đổi (tối đa 9 batch cho `theme`/`theme-regular` khi có cả hai nhóm vùng, thay vì bị chặn ở 8 simulation), nên đốc độ chạy và thời điểm gặp 429 khác các run cũ; phân phối alpha được rút không đổi.
+
+**Sentiment:** 8 - đổi đồng thời là đổi điều kiện đo của mọi số liệu throughput về sau; reviewer sẽ hỏi vì sao trần không còn là 8.
+
+**Tags:** concurrency-limit, multi vs single simulation, submit-dispatcher
