@@ -51,6 +51,10 @@ htmlcov/
 .cursor/memory.db*
 # Runtime state của hook MemoryGraph (sessionStart/sessionEnd) — sinh lại mỗi lần chạy.
 .cursor/hooks/state/
+# A path that starts with a literal `~` is not a home directory: `Path()` keeps
+# it relative, so anything opening it writes a tree named `~` inside the repo.
+# That tree is a runaway copy of this project (12 MB in one session), never source.
+/~/
 # MCP tools cài từ bên ngoài (Agent Engineering Handbook). Đây là clone có
 # `.git` riêng và `node_modules` (~72 MB) — không phải source của project này.
 # `.cursor/mcp.json` được commit vì nó chỉ chứa đường dẫn tương đối.

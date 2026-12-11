@@ -50,9 +50,9 @@ thẳng hàng theo chỉ số hàng `i`:
 | `sharpe.dat` | mmap `float64` little-endian, 8 byte/row |
 | `fitness.dat` | mmap `float64` little-endian, 8 byte/row |
 | `expression.txt` | một dòng = một expression gốc, không qua LLM |
-| `count.txt` | một dòng `số-thật;30;TRUE/FALSE` — ngăn cách bằng `;`: số expression thật, ngưỡng tối thiểu (`SPA_COUNT_MIN`), đã thỏa chưa (`TRUE` khi số thật `>= 30`). Ghi lại sau mỗi lần append |
+| `count.txt` | một dòng `số-thật;5;TRUE/FALSE` — ngăn cách bằng `;`: số expression thật, ngưỡng tối thiểu (`SPA_COUNT_MIN`), đã thỏa chưa (`TRUE` khi số thật `>= 5`). Ghi lại sau mỗi lần append |
 
-Hàng `i` của ba file dữ liệu là cùng một alpha. `count.txt` không phải dữ liệu alpha: nó được viết lại sau mỗi lần append (kể cả khi mở lại bảng cũ) dưới dạng một dòng `số-thật;SPA_COUNT_MIN;TRUE/FALSE` — bảng có 2 expression ghi `2;30;FALSE`, bảng có từ 30 expression trở lên ghi `TRUE`. Không lưu `alpha_id`, không lưu thêm
+Hàng `i` của ba file dữ liệu là cùng một alpha. `count.txt` không phải dữ liệu alpha: nó được viết lại sau mỗi lần append (kể cả khi mở lại bảng cũ) dưới dạng một dòng `số-thật;SPA_COUNT_MIN;TRUE/FALSE` — bảng có 2 expression ghi `2;5;FALSE`, bảng có từ 5 expression trở lên ghi `TRUE`. Không lưu `alpha_id`, không lưu thêm
 cột nào. Nếu platform không đo được fitness (`None`) mà alpha đạt SPA qua
 nhánh mạnh, fitness lưu `0.0` để cột vẫn đủ số và thẳng hàng.
 
@@ -66,9 +66,12 @@ nhánh mạnh, fitness lưu `0.0` để cột vẫn đủ số và thẳng hàng
    nguyên văn.
 4. `SpaStore.append` kiểm tra `spa_qualifies`; không đạt thì không tạo bảng,
    không ghi gì.
-5. Đạt thì dưới một lock: tạo thư mục bảng nếu thiếu, ghi sharpe/fitness vào
-   đúng offset `row × 8` qua mmap rồi flush, thêm một dòng expression
-   (xuống dòng trong expression được thay bằng space) rồi flush.
+5. Đạt nhưng bảng **đã có** đúng expression đó → không ghi gì, trả `False`.
+   Bảng chỉ chứa một hàng cho mỗi expression, nên chỉ số hàng vẫn là handle
+   của đúng một alpha qua mọi lần đo lại.
+6. Đạt và chưa có thì dưới một lock: tạo thư mục bảng nếu thiếu, ghi
+   sharpe/fitness vào đúng offset `row × 8` qua mmap rồi flush, thêm một dòng
+   expression (xuống dòng trong expression được thay bằng space) rồi flush.
 
 ## Khởi tạo tự động
 

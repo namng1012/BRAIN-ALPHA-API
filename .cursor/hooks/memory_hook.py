@@ -96,7 +96,10 @@ def read_hook_input() -> dict:
 def db_path_for(project: str) -> str:
     if DB_PATH:
         return DB_PATH
-    return str(Path(project) / ".cursor" / "memory.db")
+    # A path that starts with a literal `~` is not a home directory: `Path()`
+    # keeps it relative, so opening it writes a `~` tree under the repository
+    # (a runaway copy of the project, megabytes per session). Expand first.
+    return str(Path(project).expanduser() / ".cursor" / "memory.db")
 
 
 def build_briefing(graph: MemoryGraph, project: str) -> str:
@@ -377,7 +380,7 @@ def main() -> None:
         print(json.dumps({}))
         return
 
-    graph = MemoryGraph(db_path_for(project))
+    graph = MemoryGraph(str(Path(db_path_for(project)).expanduser()))
     try:
         if hook == "sessionStart":
             briefing = build_briefing(graph, project)

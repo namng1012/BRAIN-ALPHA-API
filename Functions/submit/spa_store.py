@@ -4,7 +4,9 @@ Each table is a folder named `{region}_{delay}_{universe}` holding three
 aligned files: `sharpe.dat` and `fitness.dat` (float64 arrays, memory
 mapped) and `expression.txt` (one raw expression per line). Row i of every
 file is the same alpha, so the three files are only ever appended together,
-under one lock, by `append`.
+under one lock, by `append`. An expression is stored at most once per table:
+a second append of the same string is refused, so a re-measured alpha cannot
+grow the table and shift the row index every reader uses as a handle.
 
 Each table also carries `count.txt`, rewritten after every append as a
 single `;`-separated line: the real expression count, the `SPA_COUNT_MIN`
@@ -45,7 +47,9 @@ class _Table:
                 else None
             )
         self._expressions = (self.folder / "expression.txt").open("a", encoding="utf-8")
-        self.count = len(self._expressions_lines())
+        lines = self._expressions_lines()
+        self._stored = {line.rstrip("\n") for line in lines}
+        self.count = len(lines)
         self._write_count()
 
     def _write_count(self):
@@ -79,13 +83,24 @@ class _Table:
         )
 
     def append(self, sharpe, fitness, expression):
+        """Write one row, unless `expression` is already in this table.
+
+        True when the row was written, False when the table already held that
+        expression — a re-measured alpha would otherwise occupy a second row
+        and the row index, which every reader of the table uses as a handle,
+        would name a different alpha.
+        """
+        if expression in self._stored:
+            return False
         offset = self.count * _DOUBLE.size
         self._grow("sharpe", offset, _DOUBLE.pack(sharpe))
         self._grow("fitness", offset, _DOUBLE.pack(fitness))
         self._expressions.write(expression + "\n")
         self._expressions.flush()
+        self._stored.add(expression)
         self.count += 1
         self._write_count()
+        return True
 
     def read(self):
         """The rows of the table as (sharpe, fitness, expression) tuples."""
@@ -139,21 +154,23 @@ class SpaStore:
         return table
 
     def append(self, scope, sharpe, fitness, expression):
-        """Store one alpha if it clears the SPA bar; True when stored.
+        """Store one alpha if it clears the SPA bar and is new to its table; True when stored.
 
         Fitness is stored as 0.0 when the platform did not measure it: the
         alpha only qualified through the strong-sharpe route then, and the
         column has to stay numeric and aligned.
+
+        False has two causes, and both mean "nothing was written": the alpha
+        is below the bar, or the table already holds that expression.
         """
         if not const.spa_qualifies(sharpe, fitness, scope.get("region"), scope.get("delay")):
             return False
         with self._lock:
-            self._table(scope).append(
+            return self._table(scope).append(
                 float(sharpe),
                 float(fitness) if fitness is not None else 0.0,
                 expression.replace("\n", " "),
             )
-        return True
 
     def read(self, scope):
         with self._lock:

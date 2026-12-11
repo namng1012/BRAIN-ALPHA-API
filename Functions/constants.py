@@ -121,7 +121,7 @@ EVOLVE_DIR = Path(os.environ.get("BRAIN_EVOLVE_DIR", REPO_ROOT / "Evolve"))
 SPA_DIR = Path(os.environ.get("BRAIN_SPA_DIR", REPO_ROOT / "SPAlphas"))
 
 # Each table also carries `count.txt`: real count; this minimum; reached (see SpaStore).
-SPA_COUNT_MIN = 30
+SPA_COUNT_MIN = 5
 
 # The SPA bar: sharpe above the strong threshold alone, or above the
 # with-fitness threshold together with fitness above the fitness minimum.

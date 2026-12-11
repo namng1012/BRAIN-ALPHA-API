@@ -72,7 +72,7 @@ def test_append_creates_tables_and_mmap_txt_align(tmp_path):
     assert store.append(scope, 1.2, 0.5, "ts_mean(a, 5)") is False
     assert store.read(scope) == [(-1.9, -1.2, "rank(a)"), (1.2, 1.1, "add(a, b)")]
     folder = root / "USA_1_TOP2000"
-    assert (folder / "count.txt").read_text() == "2;30;FALSE\n"
+    assert (folder / "count.txt").read_text() == "2;5;FALSE\n"
     assert (folder / "sharpe.dat").stat().st_size == 16
     assert (folder / "fitness.dat").stat().st_size == 16
     assert (folder / "expression.txt").read_text() == "rank(a)\nadd(a, b)\n"
@@ -92,18 +92,18 @@ def test_count_txt_real_minimum_reached(tmp_path):
     store = SpaStore(root)
     scope = {"region": "USA", "delay": 1, "universe": "TOP2000"}
     folder = root / "USA_1_TOP2000"
-    for index in range(29):
+    for index in range(4):
         assert store.append(scope, 2.0, 0.0, f"rank(f{index})") is True
-    assert (folder / "count.txt").read_text() == "29;30;FALSE\n"
-    assert store.append(scope, 2.0, 0.0, "rank(f29)") is True
-    assert (folder / "count.txt").read_text() == "30;30;TRUE\n"
-    assert store.append(scope, 2.0, 0.0, "rank(f30)") is True
-    assert (folder / "count.txt").read_text() == "31;30;TRUE\n"
+    assert (folder / "count.txt").read_text() == "4;5;FALSE\n"
+    assert store.append(scope, 2.0, 0.0, "rank(f4)") is True
+    assert (folder / "count.txt").read_text() == "5;5;TRUE\n"
+    assert store.append(scope, 2.0, 0.0, "rank(f5)") is True
+    assert (folder / "count.txt").read_text() == "6;5;TRUE\n"
     store.close()
     reopened = SpaStore(root)
-    assert (folder / "count.txt").read_text() == "31;30;TRUE\n"
-    assert reopened.append(scope, 2.0, 0.0, "rank(f31)") is True
-    assert (folder / "count.txt").read_text() == "32;30;TRUE\n"
+    assert (folder / "count.txt").read_text() == "6;5;TRUE\n"
+    assert reopened.append(scope, 2.0, 0.0, "rank(f6)") is True
+    assert (folder / "count.txt").read_text() == "7;5;TRUE\n"
     reopened.close()
 
 
