@@ -30,6 +30,9 @@ class IntegerSampler:
     over the buckets, not over the points: a balanced draw puts 20 % of its
     mass in each bucket, so it over-weights the short horizon. A draw that
     wants a flat prior over the values themselves must ask for "uniform".
+
+    `sample` defaults to "uniform" here, while `FloatSampler.sample`
+    defaults to "balanced": the two samplers do not share a default.
     """
 
     # The cut points of the five buckets, as fractions of the range size.
@@ -129,6 +132,9 @@ class FloatSampler:
     50.0 % of the range — so the balance is over the buckets and not over the
     points: a balanced draw over-weights the low end of the range. A draw that
     wants a flat prior over the values themselves must ask for "uniform".
+
+    `sample` defaults to "balanced" here, while `IntegerSampler.sample`
+    defaults to "uniform": the two samplers do not share a default.
     """
 
     # The cut points of the five buckets, as fractions of the range size.
@@ -191,7 +197,8 @@ class FloatSampler:
         arguments live in.
 
         `distribution="uniform"`: every point of the range is equally
-        likely.
+        likely. Note that `uniform` is half-open: the upper bound can be
+        drawn only by the rounding that follows.
 
         `distribution="balanced"` (default): one of the five buckets is drawn
         uniformly, then a point inside that bucket is drawn uniformly. Each
