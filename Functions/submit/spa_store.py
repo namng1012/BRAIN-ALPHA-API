@@ -153,17 +153,23 @@ class SpaStore:
             self._tables[name] = table
         return table
 
-    def append(self, scope, sharpe, fitness, expression):
+    def append(self, scope, sharpe, fitness, expression, long_count=None, short_count=None):
         """Store one alpha if it clears the SPA bar and is new to its table; True when stored.
 
         Fitness is stored as 0.0 when the platform did not measure it: the
         alpha only qualified through the strong-sharpe route then, and the
         column has to stay numeric and aligned.
 
+        `long_count`/`short_count` are the two sides of the book, read from the
+        platform payload. They are asked of `const.spa_qualifies` and are NOT
+        written down: the table keeps three aligned columns, and the shape of
+        the book is a condition of the append, not a column of the row.
+
         False has two causes, and both mean "nothing was written": the alpha
         is below the bar, or the table already holds that expression.
         """
-        if not const.spa_qualifies(sharpe, fitness, scope.get("region"), scope.get("delay")):
+        if not const.spa_qualifies(sharpe, fitness, scope.get("region"), scope.get("delay"),
+                                   long_count=long_count, short_count=short_count):
             return False
         with self._lock:
             return self._table(scope).append(

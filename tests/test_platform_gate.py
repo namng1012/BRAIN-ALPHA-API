@@ -229,6 +229,51 @@ def test_the_fitness_is_checked_before_the_turnover(mock_brain, results_dir):
     assert [row["outcome"] for row in rows] == ["fitness_below_threshold"]
 
 
+# -- 3b. The count floor is checked before the sharpe ----------------------
+
+
+def test_a_thin_book_is_not_a_candidate_whatever_the_sharpe(mock_brain, results_dir):
+    """A strong sharpe does not buy a book that is thin on one side.
+
+    The floor stands BEFORE the sharpe gate: a one-sided alpha with a
+    sharpe of 9.0 is not "an alpha at the threshold", it is an alpha whose
+    book cannot be traded as drawn.
+    """
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 9.0, "fitness": 9.0,
+                 "long_count": 249, "short_count": 400})
+
+    assert [row["outcome"] for row in rows] == ["count_below_floor"]
+    assert branch_rows(results_dir, const.FAIL_BRANCH)
+
+
+def test_the_short_side_is_asked_the_same_floor(mock_brain, results_dir):
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 9.0, "fitness": 9.0,
+                 "long_count": 400, "short_count": 249})
+
+    assert [row["outcome"] for row in rows] == ["count_below_floor"]
+
+
+def test_the_count_floor_holds_for_the_theme_mode_too(mock_brain, results_dir):
+    """Every mode asks for the floor, the theme pool included."""
+    rows = _run(mock_brain, results_dir, "theme",
+                {"simulate": "ok", "sharpe": 9.0, "long_count": 10,
+                 "short_count": 10})
+
+    assert [row["outcome"] for row in rows] == ["count_below_floor"]
+
+
+def test_the_floor_is_inclusive_and_a_balanced_book_passes(mock_brain, results_dir):
+    """`COUNT_FLOOR` positions on each side is enough."""
+    floor = const.COUNT_FLOOR
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 3.0, "fitness": 2.0,
+                 "long_count": floor, "short_count": floor})
+
+    assert [row["outcome"] for row in rows] == ["potential"]
+
+
 # -- 4. The mode `theme` is exempt ------------------------------------------
 
 

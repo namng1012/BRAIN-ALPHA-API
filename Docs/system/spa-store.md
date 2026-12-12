@@ -26,22 +26,22 @@ Ngưỡng khác nhau theo `delay`. Ngoài CHN so sánh trên giá trị tuyệt 
 Delay 1 (`SPA_SHARPE_STRONG` / `SPA_SHARPE_WITH_FITNESS` / `SPA_FITNESS_MIN`):
 
 - `abs(sharpe) > 1.3`, hoặc
-- `abs(sharpe) > 1.1` **và** `abs(fitness) > 1.0`.
+- `abs(sharpe) > 1.0` **và** `abs(fitness) > 1.0`.
 
 Delay 0 (`SPA_*_DELAY0`), cao hơn delay 1:
 
 - `abs(sharpe) > 1.7`, hoặc
-- `abs(sharpe) > 1.5` **và** `abs(fitness) > 1.3`.
+- `abs(sharpe) > 1.3` **và** `abs(fitness) > 1.3`.
 
 Riêng CHN (thuộc `SIGNED_REWARD_REGIONS`) so sánh trên giá trị **có dấu**, với
 ngưỡng cao hơn. Delay 1 (`SPA_*_BY_REGION = {"CHN": ...}`): `sharpe > 1.9`, hoặc
-`sharpe > 1.6` **và** `fitness > 1.0`. Delay 0 (`SPA_*_DELAY0_BY_REGION`):
-`sharpe > 3.0`, hoặc `sharpe > 2.8` (đồng thời `> 2.6`) **và** `fitness > 1.5`.
+`sharpe > 1.6` **và** `fitness > 1.0` (`SPA_FITNESS_MIN_BY_REGION`). Delay 0
+(`SPA_*_DELAY0_BY_REGION`): `sharpe > 2.5`, hoặc `sharpe > 2.2` **và**
+`fitness > 1.5`.
 
 Lý do: alpha CHN sai dấu không thể đảo dấu để trade chiều ngược, nên một alpha
-lỗ không đạt, cùng quy ước với `clears_threshold`. Đây là lựa chọn của project
-(operator hạ từ `1.58 / 1.4` xuống `1.3 / 1.1` ngày 2026-12-10, rồi đặt ngưỡng
-CHN riêng cùng ngày), không phải ngưỡng của platform. Số phải hữu hạn
+lỗ không đạt, cùng quy ước với `clears_threshold`. Đây là lựa chọn của project,
+không phải ngưỡng của platform. Số phải hữu hạn
 (`math.isfinite`); fitness thiếu/`NaN` chỉ làm nhánh thứ hai không đạt, nhánh
 thứ nhất vẫn xét độc lập. Dấu của sharpe/fitness được giữ nguyên khi lưu.
 
@@ -67,12 +67,17 @@ nhánh mạnh, fitness lưu `0.0` để cột vẫn đủ số và thẳng hàng
 1. Dispatcher đo metrics (`fetch_alpha` trong `_process_completed`).
 2. Metrics hỏng (sharpe `NaN`/vô hạn hoặc turnover `None`) → nhánh
    `measurement_error`, không ghi SPA.
-3. Metrics hợp lệ → gọi `spa_store.append(scope, sharpe, fitness, expression)`
+3. Metrics hợp lệ → gọi
+   `spa_store.append(scope, sharpe, fitness, expression, long_count, short_count)`
    **trước** mọi verdict của mode, với `expression` là `item["expression"]`
    nguyên văn — **trừ** alpha của mode `spa-regular`, vốn là blend của chính
    kho nên không được ghi ngược lại.
 4. `SpaStore.append` kiểm tra `spa_qualifies`; không đạt thì không tạo bảng,
-   không ghi gì.
+   không ghi gì. `spa_qualifies` hỏi **ba** điều, theo thứ tự: hình dạng sổ
+   (`book_counts_pass`, cả hai phía ≥ `COUNT_FLOOR = 250`), cân bằng sổ
+   (`book_is_balanced`, `long/short` trong `SPA_BALANCE_BAND = (0.8, 1.2)`),
+   rồi ngưỡng sharpe/fitness của delay và region. Hai cổng đầu **không** ghi
+   thành cột — chúng là điều kiện của lần append, kho vẫn giữ ba cột dữ liệu.
 5. Đạt nhưng bảng **đã có** đúng expression đó → không ghi gì, trả `False`.
    Bảng chỉ chứa một hàng cho mỗi expression, nên chỉ số hàng vẫn là handle
    của đúng một alpha qua mọi lần đo lại.

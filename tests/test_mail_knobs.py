@@ -263,7 +263,8 @@ def test_an_empty_field_count_is_accepted_only_for_spa_regular(tmp_path, monkeyp
     store = SpaStore(root=tmp_path / "SPAlphas")
     for index in range(const.SPA_MIN_LEGS):
         store.append({"region": "GLB", "delay": 1, "universe": "TOP3000"},
-                     1.9, 1.2, f"rank(close) + {index}")
+                     1.9, 1.2, f"rank(close) + {index}",
+                     long_count=260, short_count=270)
     store.close()
     monkeypatch.setattr(const, "SPA_DIR", tmp_path / "SPAlphas")
 

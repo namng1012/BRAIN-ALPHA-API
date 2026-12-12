@@ -1914,13 +1914,45 @@ class SubmitDispatcher:
             # It stands after the broken-metrics check, so an incomplete
             # measurement is never stored as a SPA row.
             #
+            # The counts are handed down because the bar of the store asks for
+            # the shape of the book as well as the sharpe: `SPA_MIN_LEGS` rows
+            # are blended two at a time, so a thin or one-sided leg would be
+            # blended into every alpha built from it.
+            #
             # A run of `spa-regular` does NOT write back: its alphas are
             # blends of what the store already holds, so storing them again
             # would let the store feed itself — the next run would blend a
             # blend of a blend.
             if self.mode != const.SPA_MODE:
                 self.spa_store.append(item["scope"], sharpe, metrics.get("fitness"),
-                                      item["expression"])
+                                      item["expression"],
+                                      long_count=metrics.get("long_count"),
+                                      short_count=metrics.get("short_count"))
+
+            # -- 1a. The SHAPE OF THE BOOK. Every mode asks for it, before the
+            # sharpe: an alpha whose book is too thin on one side, or whose
+            # counts the platform did not measure, is not a candidate of any
+            # mode. It stands before the sharpe gate on purpose — a one-sided
+            # alpha with a strong sharpe is not "an alpha at the threshold",
+            # it is an alpha that cannot be traded as drawn.
+            long_count = metrics.get("long_count")
+            short_count = metrics.get("short_count")
+            if not const.book_counts_pass(long_count, short_count):
+                self._attach_description(alpha_id, item)
+                reason = (f"longCount = {long_count} and shortCount = "
+                          f"{short_count} do not both reach the floor of "
+                          f"{const.COUNT_FLOOR} positions, so the book is too "
+                          f"thin on one side to be a candidate of any mode.")
+                with self._lock:
+                    row = self.store.save_results(
+                        metrics, item["source"], item["scope"], item["expression"],
+                        "count_below_floor", simulated_at=simulated_at, reason=reason,
+                        operator_count=item.get("operator_count"),
+                        operator_count_effective=item.get("operator_count_effective"),
+                        sources=item.get("sources"))
+                self._log(row)
+                outcome = "count_below_floor"
+                return outcome
 
             # -- 1. The mode `theme` is the threshold pool of the Power Pool: it
             # asks nothing but the sharpe. The two modes that follow the platform

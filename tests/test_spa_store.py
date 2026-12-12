@@ -4,62 +4,91 @@ from Functions import constants as const
 from Functions.submit.spa_store import SpaStore
 from conftest import FakeLogin, branch_rows, run_dispatcher
 
+# A book that clears both new gates: 260 long and 270 short, ratio 0.963.
+BOOK = {"long_count": 260, "short_count": 270}
+
 
 def test_spa_bar_boundaries():
-    assert const.spa_qualifies(1.3, 0.0) is False
-    assert const.spa_qualifies(-1.3, 0.5) is False
-    assert const.spa_qualifies(-1.3, 2.0) is True
-    assert const.spa_qualifies(1.31, 0.0) is True
-    assert const.spa_qualifies(-2.0, None) is True
-    assert const.spa_qualifies(1.1, 2.0) is False
-    assert const.spa_qualifies(1.11, 1.01) is True
-    assert const.spa_qualifies(-1.11, -1.01) is True
-    assert const.spa_qualifies(1.11, 1.0) is False
-    assert const.spa_qualifies(1.11, 0.99) is False
-    assert const.spa_qualifies(1.11, None) is False
-    assert const.spa_qualifies(None, 2.0) is False
+    assert const.spa_qualifies(1.3, 0.0, **BOOK) is False
+    assert const.spa_qualifies(-1.3, 0.5, **BOOK) is False
+    assert const.spa_qualifies(-1.3, 2.0, **BOOK) is True
+    assert const.spa_qualifies(1.31, 0.0, **BOOK) is True
+    assert const.spa_qualifies(-2.0, None, **BOOK) is True
+    assert const.spa_qualifies(1.0, 2.0, **BOOK) is False
+    assert const.spa_qualifies(1.01, 1.01, **BOOK) is True
+    assert const.spa_qualifies(-1.01, -1.01, **BOOK) is True
+    assert const.spa_qualifies(1.01, 1.0, **BOOK) is False
+    assert const.spa_qualifies(1.01, 0.99, **BOOK) is False
+    assert const.spa_qualifies(1.01, None, **BOOK) is False
+    assert const.spa_qualifies(None, 2.0, **BOOK) is False
 
 
 def test_spa_bar_chn_is_signed_and_higher():
     # CHN compares the SIGNED value against 1.9 / 1.6 and is not satisfied
     # by a strong negative alpha the way a magnitude region is.
-    assert const.spa_qualifies(-2.0, 0.0, "CHN") is False
-    assert const.spa_qualifies(1.9, 0.0, "CHN") is False
-    assert const.spa_qualifies(1.91, 0.0, "CHN") is True
-    assert const.spa_qualifies(1.6, 2.0, "CHN") is False
-    assert const.spa_qualifies(1.61, 1.01, "CHN") is True
-    assert const.spa_qualifies(1.61, 1.0, "CHN") is False
-    assert const.spa_qualifies(1.61, -1.5, "CHN") is False
-    assert const.spa_qualifies(1.5, 0.0, "CHN") is False
+    assert const.spa_qualifies(-2.0, 0.0, "CHN", **BOOK) is False
+    assert const.spa_qualifies(1.9, 0.0, "CHN", **BOOK) is False
+    assert const.spa_qualifies(1.91, 0.0, "CHN", **BOOK) is True
+    assert const.spa_qualifies(1.6, 2.0, "CHN", **BOOK) is False
+    assert const.spa_qualifies(1.61, 1.01, "CHN", **BOOK) is True
+    assert const.spa_qualifies(1.61, 1.0, "CHN", **BOOK) is False
+    assert const.spa_qualifies(1.61, -1.5, "CHN", **BOOK) is False
+    assert const.spa_qualifies(1.5, 0.0, "CHN", **BOOK) is False
     # The same numbers pass outside CHN: 1.5 > 1.3 on the magnitude.
-    assert const.spa_qualifies(1.5, 0.0, "USA") is True
-    assert const.spa_qualifies(-2.0, 0.0, "USA") is True
-    assert const.spa_qualifies(float("nan"), 2.0) is False
-    assert const.spa_qualifies(float("inf"), 2.0) is False
+    assert const.spa_qualifies(1.5, 0.0, "USA", **BOOK) is True
+    assert const.spa_qualifies(-2.0, 0.0, "USA", **BOOK) is True
+    assert const.spa_qualifies(float("nan"), 2.0, **BOOK) is False
+    assert const.spa_qualifies(float("inf"), 2.0, **BOOK) is False
 
 
 def test_spa_bar_delay0():
-    # Delay 0 bar is higher than delay 1: non-CHN 1.7 / 1.5 with fitness 1.3.
-    assert const.spa_qualifies(1.7, 0.0, "USA", 0) is False
-    assert const.spa_qualifies(1.71, 0.0, "USA", 0) is True
-    assert const.spa_qualifies(-1.71, 0.0, "USA", 0) is True
-    assert const.spa_qualifies(1.5, 2.0, "USA", 0) is False
-    assert const.spa_qualifies(1.51, 1.31, "USA", 0) is True
-    assert const.spa_qualifies(1.51, 1.3, "USA", 0) is False
-    assert const.spa_qualifies(-1.51, -1.31, "USA", 0) is True
+    # Delay 0 bar is higher than delay 1: non-CHN 1.7 / 1.3 with fitness 1.3.
+    assert const.spa_qualifies(1.7, 0.0, "USA", 0, **BOOK) is False
+    assert const.spa_qualifies(1.71, 0.0, "USA", 0, **BOOK) is True
+    assert const.spa_qualifies(-1.71, 0.0, "USA", 0, **BOOK) is True
+    assert const.spa_qualifies(1.3, 2.0, "USA", 0, **BOOK) is False
+    assert const.spa_qualifies(1.31, 1.31, "USA", 0, **BOOK) is True
+    assert const.spa_qualifies(1.31, 1.3, "USA", 0, **BOOK) is False
+    assert const.spa_qualifies(-1.31, -1.31, "USA", 0, **BOOK) is True
     # The same alpha is judged by the delay-1 bar when delay is 1 / omitted.
-    assert const.spa_qualifies(1.51, 1.31, "USA", 1) is True
-    assert const.spa_qualifies(1.31, 0.0, "USA", 1) is True
-    assert const.spa_qualifies(1.31, 0.0, "USA", 0) is False
-    # CHN delay 0: signed, 3.0 / 2.8 (and >2.6) with fitness 1.5.
-    assert const.spa_qualifies(-3.1, 2.0, "CHN", 0) is False
-    assert const.spa_qualifies(3.0, 0.0, "CHN", 0) is False
-    assert const.spa_qualifies(3.01, 0.0, "CHN", 0) is True
-    assert const.spa_qualifies(2.8, 2.0, "CHN", 0) is False
-    assert const.spa_qualifies(2.81, 1.51, "CHN", 0) is True
-    assert const.spa_qualifies(2.81, 1.5, "CHN", 0) is False
-    assert const.spa_qualifies(2.81, -1.6, "CHN", 0) is False
-    assert const.spa_qualifies(2.0, 2.0, "CHN", 0) is False
+    assert const.spa_qualifies(1.31, 1.31, "USA", 1, **BOOK) is True
+    assert const.spa_qualifies(1.01, 1.01, "USA", 1, **BOOK) is True
+    assert const.spa_qualifies(1.01, 1.01, "USA", 0, **BOOK) is False
+    # CHN delay 0: signed, 2.5 / 2.2 with fitness 1.5.
+    assert const.spa_qualifies(-3.1, 2.0, "CHN", 0, **BOOK) is False
+    assert const.spa_qualifies(2.5, 0.0, "CHN", 0, **BOOK) is False
+    assert const.spa_qualifies(2.51, 0.0, "CHN", 0, **BOOK) is True
+    assert const.spa_qualifies(2.2, 2.0, "CHN", 0, **BOOK) is False
+    assert const.spa_qualifies(2.21, 1.51, "CHN", 0, **BOOK) is True
+    assert const.spa_qualifies(2.21, 1.5, "CHN", 0, **BOOK) is False
+    assert const.spa_qualifies(2.21, -1.6, "CHN", 0, **BOOK) is False
+
+
+def test_the_count_floor_is_asked_of_every_leg():
+    """Both sides must reach `COUNT_FLOOR`; a missing count fails."""
+    floor = const.COUNT_FLOOR
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, floor) is True
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor - 1, floor) is False
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, floor - 1) is False
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, None, floor) is False
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, None) is False
+    # A sharpe strong enough for the top route does not buy a thin book.
+    assert const.spa_qualifies(9.0, 9.0, "USA", 1, 10, 10) is False
+
+
+def test_the_balance_band_is_asked_only_by_the_store():
+    """`long/short` must sit in `SPA_BALANCE_BAND`; an empty side fails."""
+    low, high = const.SPA_BALANCE_BAND
+    assert const.book_is_balanced(250, 250) is True
+    assert const.book_is_balanced(250, 0) is False
+    assert const.book_is_balanced(0, 250) is False
+    # 260/270 sits inside the band, 260/100 does not.
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, 260, 270) is True
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, 260, 100) is False
+    # The edges of the band are inclusive.
+    assert const.book_is_balanced(high * 1000, 1000) is True
+    assert const.book_is_balanced(low * 1000, 1000) is True
+    assert const.book_is_balanced(high * 1000 + 1, 1000) is False
 
 
 def test_append_creates_tables_and_mmap_txt_align(tmp_path):
@@ -67,9 +96,9 @@ def test_append_creates_tables_and_mmap_txt_align(tmp_path):
     store = SpaStore(root)
     scope = {"region": "USA", "delay": 1, "universe": "TOP2000"}
     assert store.root.exists()
-    assert store.append(scope, -1.9, -1.2, "rank(a)") is True
-    assert store.append(scope, 1.2, 1.1, "add(a, b)") is True
-    assert store.append(scope, 1.2, 0.5, "ts_mean(a, 5)") is False
+    assert store.append(scope, -1.9, -1.2, "rank(a)", **BOOK) is True
+    assert store.append(scope, 1.2, 1.1, "add(a, b)", **BOOK) is True
+    assert store.append(scope, 1.2, 0.5, "ts_mean(a, 5)", **BOOK) is False
     assert store.read(scope) == [(-1.9, -1.2, "rank(a)"), (1.2, 1.1, "add(a, b)")]
     folder = root / "USA_1_TOP2000"
     assert (folder / "count.txt").read_text() == "2;5;FALSE\n"
@@ -77,12 +106,12 @@ def test_append_creates_tables_and_mmap_txt_align(tmp_path):
     assert (folder / "fitness.dat").stat().st_size == 16
     assert (folder / "expression.txt").read_text() == "rank(a)\nadd(a, b)\n"
     other = {"region": "GLB", "delay": 0, "universe": "MINVOL1M"}
-    assert store.append(other, 1.71, None, "sqrt(c)") is True
+    assert store.append(other, 1.71, None, "sqrt(c)", **BOOK) is True
     assert store.read(other) == [(1.71, 0.0, "sqrt(c)")]
     store.close()
     # Reopening reads the persisted rows and keeps appending after them.
     reopened = SpaStore(root)
-    assert reopened.append(scope, 2.0, 0.2, "rank(d)") is True
+    assert reopened.append(scope, 2.0, 0.2, "rank(d)", **BOOK) is True
     assert reopened.read(scope)[-1] == (2.0, 0.2, "rank(d)")
     reopened.close()
 
@@ -93,16 +122,16 @@ def test_count_txt_real_minimum_reached(tmp_path):
     scope = {"region": "USA", "delay": 1, "universe": "TOP2000"}
     folder = root / "USA_1_TOP2000"
     for index in range(4):
-        assert store.append(scope, 2.0, 0.0, f"rank(f{index})") is True
+        assert store.append(scope, 2.0, 0.0, f"rank(f{index})", **BOOK) is True
     assert (folder / "count.txt").read_text() == "4;5;FALSE\n"
-    assert store.append(scope, 2.0, 0.0, "rank(f4)") is True
+    assert store.append(scope, 2.0, 0.0, "rank(f4)", **BOOK) is True
     assert (folder / "count.txt").read_text() == "5;5;TRUE\n"
-    assert store.append(scope, 2.0, 0.0, "rank(f5)") is True
+    assert store.append(scope, 2.0, 0.0, "rank(f5)", **BOOK) is True
     assert (folder / "count.txt").read_text() == "6;5;TRUE\n"
     store.close()
     reopened = SpaStore(root)
     assert (folder / "count.txt").read_text() == "6;5;TRUE\n"
-    assert reopened.append(scope, 2.0, 0.0, "rank(f6)") is True
+    assert reopened.append(scope, 2.0, 0.0, "rank(f6)", **BOOK) is True
     assert (folder / "count.txt").read_text() == "7;5;TRUE\n"
     reopened.close()
 
@@ -110,7 +139,7 @@ def test_count_txt_real_minimum_reached(tmp_path):
 def test_expression_newlines_are_flattened(tmp_path):
     store = SpaStore(tmp_path / "SPAlphas")
     scope = {"region": "EUR", "delay": 0, "universe": "TOP2500"}
-    assert store.append(scope, 1.71, 1.0, "rank(\n a)") is True
+    assert store.append(scope, 1.71, 1.0, "rank(\n a)", **BOOK) is True
     assert store.read(scope) == [(1.71, 1.0, "rank(  a)")]
     store.close()
 

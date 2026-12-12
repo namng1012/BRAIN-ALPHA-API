@@ -13,11 +13,17 @@ Vì sao đáng làm: hai leg đều đã vượt bar SPA của platform, nên ph
 | Ràng buộc | Giá trị | Lý do |
 |---|---|---|
 | Sàn của bảng | `SPA_MIN_LEGS = 9` dòng | Hai leg là một **cặp**. 8 dòng chỉ cho 28 cặp, ít hơn số slot một run tiêu, nên run sẽ đo lại gần như cùng vài blend. 9 dòng cho 36 cặp. |
+| Sàn của sổ | `COUNT_FLOOR = 250` mỗi phía | Một leg chỉ có một phía, hoặc quá mỏng, sẽ được trộn vào **mọi** alpha dựng từ nó. |
+| Cân bằng sổ | `SPA_BALANCE_BAND = (0.8, 1.2)` | Tỉ lệ `long/short` lệch ngoài dải này nghĩa là leg đang bet một chiều; trộn hai leg như vậy không tạo ra alpha hai chiều. |
 | Scope | **pin một scope cho cả run** | Platform khoá `(region, delay)` của một batch, và chỉ số hàng là handle để replay một blend. Run rút scope theo từng alpha sẽ chẻ batch và trỏ sang bảng khác. |
 | Không ghi ngược vào kho | `spa_store.append` bị bỏ qua | Alpha thứ cấp là blend của những gì kho đã có. Ghi lại thì run sau trộn một blend của một blend. |
 | Không ghi ledger | `_write_ledger` trả về sớm | Alpha không rút từ field, nên nó không dạy được gì về dataset. Arm của nó là `secondary`, và cache chỉ học từ nhánh `uniform`. |
 
 `SPA_MIN_LEGS = 9` **không** phải `SPA_COUNT_MIN = 5`: cái thứ nhất là sàn để được **tiêu thụ** (do mode này đặt), cái thứ hai là ngưỡng "bảng đã đủ dùng" mà `count.txt` tự ghi (do kho đặt). Một bảng 6 dòng được coi là đủ với kho nhưng vẫn bị `spa-regular` từ chối.
+
+`COUNT_FLOOR = 250` **không** phải `SPA_MIN_LEGS`: cái thứ nhất là hình dạng của **một** alpha (mỗi phía ít nhất 250 mã), cái thứ hai là số **dòng** của một bảng. Một alpha vi phạm `COUNT_FLOOR` không vào được kho, nên nó cũng không thể trở thành một leg — nhưng nó cũng không phải candidate của **bất kỳ** mode nào (xem `Docs/system/submit-pipeline.md`).
+
+Hai tiêu chí của kho **không** được lưu thành cột: bảng vẫn giữ ba file `sharpe.dat` / `fitness.dat` / `expression.txt`. Hệ quả: các dòng đã lưu trước khi hai tiêu chí này ra đời **không** bị dọn lại — muốn prune phải đo lại từng alpha trên platform, vì kho không giữ `longCount`/`shortCount`.
 
 ## 3. Knob
 
@@ -91,7 +97,7 @@ Ba setting đo (`decay`, `neutralization`, `truncation`) rút bằng **chính** 
 
 ## 8. Đường đi và file kết quả
 
-Verdict giống hệt `regular` (mode thuộc `PLATFORM_THRESHOLD_MODES`): ngưỡng `LOW_SHARPE` của platform, theo region và delay. Alpha là ứng viên vào **nhánh riêng của mode**:
+Verdict giống hệt `regular` (mode thuộc `PLATFORM_THRESHOLD_MODES`): ngưỡng `LOW_SHARPE` của platform, theo region và delay, **sau** cổng hình dạng sổ (`count_below_floor`, xem `Docs/system/submit-pipeline.md`). Alpha là ứng viên vào **nhánh riêng của mode**:
 
 | Delay | Nhánh |
 |---|---|

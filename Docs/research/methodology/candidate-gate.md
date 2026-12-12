@@ -4,6 +4,8 @@
 
 ## 1. Nguyên tắc: một alpha "đạt" là đạt đủ 3 phép, theo đúng thứ tự
 
+**Trước ba phép: hình dạng của sổ.** Mọi mode — `theme` included — đòi `is.longCount >= COUNT_FLOOR` **và** `is.shortCount >= COUNT_FLOOR` (`COUNT_FLOOR = 250`). Một phía không đạt, hoặc count là `None` (platform không đo), ⇒ `count_below_floor` và alpha ra nhánh fail. Cổng này đứng **trước** phép sharpe cố ý: alpha một phía với sharpe 9.0 không phải "alpha sát ngưỡng", nó là alpha không giao dịch được như đã dựng. Xem `Functions/constants.py::book_counts_pass`.
+
 Ba phép của route Regular, theo BRAIN Consultant mục 1:
 
 | # | Phép | Ngưỡng | Nguồn ngưỡng |
@@ -24,6 +26,7 @@ Ngưỡng **đọc từ payload của chính alpha đó**, không hard-code: `li
 
 ```
 metrics lỗi (NaN / turnover null)      → measurement_error      (nhánh fail)
+longCount/shortCount < COUNT_FLOOR     → count_below_floor      (nhánh fail)
 mode platform + fitness is None        → fitness_unmeasured     (nhánh fail)
 abs(sharpe) < ngưỡng của mode          → sharpe_below_threshold (nhánh fail)
 mode platform + abs(fitness) <= limit   → fitness_below_threshold(nhánh fail)

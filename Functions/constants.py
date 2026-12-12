@@ -130,6 +130,24 @@ SPA_COUNT_MIN = 5
 # re-measuring near-copies of a handful of signals.
 SPA_MIN_LEGS = 9
 
+# The fewest long positions and the fewest short positions an alpha must hold on
+# each side. An alpha whose book is one-sided — or too thin — is not a candidate
+# of any mode, and is not stored as a SPA leg either: a blend of two thin books
+# is a thin book.
+#
+# The two counts are read from `is.longCount`/`is.shortCount` of the platform
+# payload. A count the platform did not give is an absence of information, so it
+# fails the floor rather than passing it — the same convention a `None` sharpe
+# follows (`clears_threshold`).
+COUNT_FLOOR = 250
+
+# The band of `long_count / short_count` an alpha must sit in to be STORED as a
+# SPA leg, and only there: the balance of the book says something about a blend
+# fetching two legs of one table, and nothing about a candidate of another mode.
+# `short_count` of 0 fails by construction — the ratio is undefined, and no
+# table of a bilateral market may store a book with one side empty.
+SPA_BALANCE_BAND = (0.8, 1.2)
+
 # The mode that builds SECONDARY alphas by blending what the store already
 # holds. It reads no field catalog and knows no theme. Its alphas are NOT stored
 # back: a blend of blends would let the store feed itself, and the alpha of the
@@ -146,36 +164,75 @@ SPA_MODE = "spa-regular"
 # higher bar — the same convention `clears_threshold` follows, because a
 # wrong-signed alpha of CHN cannot be negated and traded the other way.
 SPA_SHARPE_STRONG = 1.3
-SPA_SHARPE_WITH_FITNESS = 1.1
+SPA_SHARPE_WITH_FITNESS = 1.0
 SPA_FITNESS_MIN = 1.0
 SPA_SHARPE_STRONG_BY_REGION = {"CHN": 1.9}
 SPA_SHARPE_WITH_FITNESS_BY_REGION = {"CHN": 1.6}
+SPA_FITNESS_MIN_BY_REGION = {"CHN": 1.0}
 
 SPA_SHARPE_STRONG_DELAY0 = 1.7
-SPA_SHARPE_WITH_FITNESS_DELAY0 = 1.5
+SPA_SHARPE_WITH_FITNESS_DELAY0 = 1.3
 SPA_FITNESS_MIN_DELAY0 = 1.3
-SPA_SHARPE_STRONG_DELAY0_BY_REGION = {"CHN": 3.0}
-SPA_SHARPE_WITH_FITNESS_DELAY0_BY_REGION = {"CHN": 2.8}
+SPA_SHARPE_STRONG_DELAY0_BY_REGION = {"CHN": 2.5}
+SPA_SHARPE_WITH_FITNESS_DELAY0_BY_REGION = {"CHN": 2.2}
 SPA_FITNESS_MIN_DELAY0_BY_REGION = {"CHN": 1.5}
-# CHN delay-0 second route additionally asks sharpe > 2.6 (redundant next
-# to > 2.8, kept because the stated bar carries it).
-SPA_SHARPE_WITH_FITNESS_DELAY0_EXTRA_BY_REGION = {"CHN": 2.6}
 
 
-def spa_qualifies(sharpe, fitness, region=None, delay=None):
+def book_counts_pass(long_count, short_count):
+    """Whether both sides of the book hold at least `COUNT_FLOOR` positions.
+
+    A count that is not a finite number fails: an alpha the platform did not
+    count on both sides is an alpha whose book shape is unknown, and an unknown
+    shape is not a passing one.
+    """
+    import math
+
+    for count in (long_count, short_count):
+        if count is None or not isinstance(count, (int, float)):
+            return False
+        if not math.isfinite(count) or count < COUNT_FLOOR:
+            return False
+    return True
+
+
+def book_is_balanced(long_count, short_count):
+    """Whether `long_count / short_count` sits inside `SPA_BALANCE_BAND`.
+
+    `short_count` of 0 fails: the ratio is undefined, and no table of a
+    bilateral market may store a book with one side empty.
+    """
+    if not short_count or not long_count:
+        return False
+    low, high = SPA_BALANCE_BAND
+    return low <= long_count / short_count <= high
+
+
+def spa_qualifies(sharpe, fitness, region=None, delay=None,
+                  long_count=None, short_count=None):
     """Whether a measured alpha belongs in the SPA store.
 
     `delay` selects the bar: 0 uses the `SPA_*_DELAY0` thresholds, anything
     else (including None and 1) uses the delay-1 ones. `region` selects the
     bar and the sign convention: CHN is judged on its SIGNED sharpe and
-    fitness with its own higher thresholds; every other region (or no
-    region) on the magnitude with the default ones.
+    fitness with its own thresholds (`SPA_*_BY_REGION`,
+    `SPA_FITNESS_MIN_BY_REGION`); every other region (or no region) on the
+    magnitude with the default ones.
 
     Both numbers must be finite; a missing or NaN fitness only disqualifies
     the second route, never the first.
+
+    The book shape is asked BEFORE the sharpe bar and is not part of it: both
+    sides must hold `COUNT_FLOOR` positions (`book_counts_pass`) and the ratio
+    of the two must sit inside `SPA_BALANCE_BAND` (`book_is_balanced`). A leg
+    whose counts were never read fails, because a missing count is not a
+    passing count.
     """
     import math
 
+    if not book_counts_pass(long_count, short_count):
+        return False
+    if not book_is_balanced(long_count, short_count):
+        return False
     if sharpe is None or not math.isfinite(sharpe):
         return False
     signed = region in SIGNED_REWARD_REGIONS
@@ -190,22 +247,16 @@ def spa_qualifies(sharpe, fitness, region=None, delay=None):
             region, SPA_SHARPE_WITH_FITNESS_DELAY0
         )
         fitness_min = SPA_FITNESS_MIN_DELAY0_BY_REGION.get(region, SPA_FITNESS_MIN_DELAY0)
-        extra = SPA_SHARPE_WITH_FITNESS_DELAY0_EXTRA_BY_REGION.get(region)
     else:
         strong = SPA_SHARPE_STRONG_BY_REGION.get(region, SPA_SHARPE_STRONG)
         with_fitness = SPA_SHARPE_WITH_FITNESS_BY_REGION.get(region, SPA_SHARPE_WITH_FITNESS)
-        fitness_min = SPA_FITNESS_MIN
-        extra = None
+        fitness_min = SPA_FITNESS_MIN_BY_REGION.get(region, SPA_FITNESS_MIN)
     if value > strong:
         return True
     if fitness is None or not math.isfinite(fitness):
         return False
     fitness_value = fitness if signed else abs(fitness)
-    return (
-        value > with_fitness
-        and (extra is None or value > extra)
-        and fitness_value > fitness_min
-    )
+    return value > with_fitness and fitness_value > fitness_min
 
 # The prefix of the ledger files. The month is appended to it, so a run that
 # crosses midnight does not write into yesterday's file.
@@ -1260,6 +1311,7 @@ OUTCOME_REASON = {
     "fitness_below_threshold": "Fitness does not clear the platform threshold (`LOW_FITNESS`), so it is not eligible as a candidate.",
     "turnover_out_of_band": "Turnover is outside the platform band (`LOW_TURNOVER` < turnover < `HIGH_TURNOVER`), so it is not eligible as a candidate.",
     "pp_shape_violation": "|Sharpe| clears the mode threshold but the expression shape does not meet the Power Pool requirements (effective operators over the mode budget, or more than 3 unique MATRIX/VECTOR data fields) — not a theme-mode candidate.",
+    "count_below_floor": f"The alpha does not hold at least {COUNT_FLOOR} long positions AND {COUNT_FLOOR} short positions (`is.longCount`/`is.shortCount`), so its book is too thin on one side — not eligible as a candidate of any mode. A count the platform did not give fails too.",
 }
 
 # The reason written when a measurement comes back without the alpha (or the

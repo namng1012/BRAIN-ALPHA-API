@@ -48,6 +48,7 @@ def _fill(root, name, count, sharpe=1.9):
         store.append(
             {"region": region, "delay": int(delay), "universe": universe},
             sharpe, 1.2, f"rank(close) + {index}",
+            long_count=260, short_count=270,
         )
     store.close()
 

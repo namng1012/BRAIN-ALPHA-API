@@ -428,6 +428,8 @@ class MockBrain:
         if metric_mode not in ("null", "NaN", "fitness_null"):
             fitness = self._metric_for("fitness", fitness, payload, index)
             turnover = self._metric_for("turnover", turnover, payload, index)
+        long_count = self._metric_for("long_count", 260, payload, index)
+        short_count = self._metric_for("short_count", 270, payload, index)
         self._alphas[alpha_id] = {
             "id": alpha_id,
             "dateCreated": _now(),
@@ -435,8 +437,8 @@ class MockBrain:
             "is": {
                 "pnl": 1234.5,
                 "bookSize": 10000000.0,
-                "longCount": 120,
-                "shortCount": 130,
+                "longCount": long_count,
+                "shortCount": short_count,
                 "turnover": turnover,
                 "returns": 0.08,
                 "drawdown": 0.05,
@@ -513,9 +515,11 @@ class MockBrain:
     def _metric_for(self, name, default, payload=None, index=None):
         """The value of a metric of the alpha: the plan's, or the default.
 
-        `plan["fitness"]`, `plan["turnover"]` and their `_by_index` variants
-        let a scenario give one alpha a different fitness or turnover — the
-        two metrics the gate of the platform's route reads beside the sharpe.
+        `plan["fitness"]`, `plan["turnover"]`, `plan["long_count"]`,
+        `plan["short_count"]` and their `_by_index` variants let a scenario
+        give one alpha a different value — the numbers the gate of the
+        platform's route reads beside the sharpe, and the two sides of the
+        book the count floor reads.
         """
         value = self.plan.get(name, default)
         by_index = self.plan.get(f"{name}_by_index") or {}
