@@ -213,7 +213,9 @@ def test_a_blend_carries_the_recipe_of_its_two_legs(template):
     assert len(sources["rows"]) == 2
     assert sources["rows"][0] < sources["rows"][1]
     assert len(sources["sharpe"]) == 2
-    assert sources["parameter"] == SecondaryExpressionBuilder.WEIGHT
+    expected = (None if template.startswith("T5_")
+                else SecondaryExpressionBuilder.WEIGHT)
+    assert sources["parameter"] == expected
 
 
 def test_a_leg_that_lost_money_is_negated():
@@ -235,7 +237,7 @@ def test_a_blend_has_no_tree_to_replay():
 
 def test_a_blend_carries_the_operators_of_its_text():
     """Without `levels` the deterministic description says "no operator"."""
-    profile = _builder(ROWS).build(ROWS, template="A1_mix")
+    profile = _builder(ROWS).build(ROWS, template="T1_A")
     levels = profile["levels"]
     assert set(levels) == {"leaf", "join"}
     assert "add" in levels["join"] or "subtract" in levels["join"]
@@ -256,10 +258,10 @@ def test_a_blend_writes_its_recipe_into_its_own_columns(tmp_path):
                "fitness": 1.1, "raw": {}}
     row = store.save_results(
         metrics, "original", SCOPE, "add(rank(a), 0.6 * rank(b))", "potential",
-        sources={"template": "A1_mix", "parameter": "weight", "value": 0.62,
+        sources={"template": "T1_A", "parameter": "weight", "value": 0.62,
                  "rows": [3, 9], "sharpe": [1.9, 1.7]},
     )
-    assert row["template"] == "A1_mix"
+    assert row["template"] == "T1_A"
     assert row["weight"] == 0.62
     assert row["leg_rows"] == "3;9"
     assert row["leg_sharpe"] == "1.9000;1.7000"

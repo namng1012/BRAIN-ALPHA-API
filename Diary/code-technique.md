@@ -4430,3 +4430,17 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 6 — nhỏ nhưng là loại lỗi chỉ lộ ra khi ai đó mở file bằng công cụ khác.
 
 **Tags:** secondary-alpha
+
+## 2026-12-12T18:20:00Z | code-technique | score: 6
+
+**Where:** `Functions/generation/secondary.py` — `TEMPLATES`
+
+**Pattern:** Dict class-level tham chiếu method của chính class được khai báo **sau** class, bằng `getattr(cls, ...)`, thay vì trong thân class.
+
+**Why:** Một comprehension trong thân class không thấy được các method vừa định nghĩa (scope của comprehension là hàm riêng, không phải namespace của class) — `NameError`. Khai báo sau class thì tên method đã có trong namespace của module.
+
+**Reusable in:** Mọi bảng dispatch dựng bằng comprehension từ method của class.
+
+**Sentiment:** 6 — lỗi scope của comprehension là loại lỗi chỉ lộ ra khi chạy, và cách sửa thì không hiển nhiên từ thông báo lỗi.
+
+**Tags:** secondary-alpha

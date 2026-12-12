@@ -54,27 +54,39 @@ Watcher của mailbox gọi **cùng** hàm (`TriggerKnobs.validate_scope_pool`) 
 
 Scope được chốt **trước bước catalog** (`Functions/pipeline.py`), và ba knob scope được thu về đúng scope đó: run này không đọc field, nên để nguyên thì bước catalog sẽ tải về mọi region operator đã nêu.
 
-## 5. Năm template
+## 5. Hai mươi template
 
-Mỗi template mang **đúng một** weight và tốn **hai** operator trên hai leg. Weight là bắt buộc: template không có tham số chỉ render được một biểu thức cho mỗi cặp, và một bảng 14 dòng có 91 cặp — run 90 alpha sẽ đo lại phần lớn những gì nó vừa đo.
+Một template là một **hình dạng** (shape) nhân với một **gia số** (gate factor): `5 × 4 = 20`.
 
-| Tên | Biểu thức | Dải weight |
+- **4 gia số** (`G`), mỗi cái là hệ số dương trong `[1, 2]` nên không bao giờ cắt 0:
+  - `A` = `add(1, ts_rank(reverse(returns), d))`
+  - `B` = `add(1, rank(reverse(returns)))`
+  - `C` = `add(1, ts_rank(cap, d))`
+  - `D` = `add(1, rank(cap))`
+
+  `d` rút đều từ `[60, 252]`. `returns` và `cap` là field MATRIX của catalog (dataset Earnings Quality Model ở ASI). `-returns` render thành `reverse(returns)` vì không biểu thức lưu trữ nào mang literal âm.
+
+- **5 hình dạng**, `L1`/`L2` là hai leg đã qua `_leg`:
+
+| Hình | Biểu thức | Weight |
 |---|---|---|
-| `A1_mix` | `add(L1, w * L2)` khi `w > 0`; `subtract(L1, \|w\| * L2)` khi `w < 0` | `[0.4, 2.5]` hoặc `[-2.5, -0.4]`, xác suất 1/2 mỗi nhánh |
-| `B1_gate` | `multiply(L1, add(w, L2))` | `[0.5, 1.2]` |
-| `C1_swap` | `multiply(add(w, L1), L2)` | `[0.5, 1.2]` |
-| `D1_inward_power` | `add(L1, signed_power(L2, w))` | `[0.2, 0.85]` |
-| `E1_outward_power` | `add(signed_power(L1, w), L2)` | `[0.2, 0.85]` |
+| `T1` | `add(L1, w * G * L2)` | `[0.4, 2.5]` |
+| `T2` | `multiply(L1, add(w * G, L2))` | `[1, 2]` |
+| `T3` | `multiply(add(w * G, L1), L2)` | `[1, 2]` |
+| `T4` | `add(L1, signed_power(G * L2, w))` | `[0.2, 0.85]` |
+| `T5` | `add(G * L1, subtract(2, G) * L2)` | không có — `G` và `2 - G` là hệ số |
+
+Tên template là `<shape>_<gate>` (`T2_C` = hình `T2`, gia số `C`), và `build` tách nó bằng `name.split("_", 1)`.
 
 Các dải không phủ hết trục một cách tuỳ tiện:
 
-- `w = 0` trên một phép cộng là **đúng leg 1** (corr 1.0000 đo được), nên hai dải của `A1_mix` đều tránh 0.
+- `w = 0` trên một phép cộng là **đúng leg 1** (corr 1.0000 đo được), nên mọi dải đều tránh 0.
 - Quá 2.5 thì blend bám theo leg 2 (corr 0.96 đo được) — không còn là blend của hai leg nữa.
-- `B1`/`C1` giữ `w > 0.5` vì shift nhỏ so với leg trong `[-1, 1]` để leg đẩy gate **qua 0**, đổi dấu vị thế theo từng mã và phá thứ tự mà leg mang.
-- `D1`/`E1` dừng ở 0.85 vì 1.0 là identity, và trên 0.9 là một phép cộng thuần trong sai số đo (corr 0.9998).
-- `A1_mix` nhánh âm render thành `subtract(L1, |w| * L2)` chứ không `add(L1, -w * L2)`: không biểu thức nào trong archive mang literal âm (0/22479 đo được), nên platform chưa được biết là nhận.
+- `T2`/`T3` giữ `w ≥ 1` vì shift nhỏ so với leg trong `[-1, 1]` để leg đẩy gate **qua 0**, đổi dấu vị thế theo từng mã và phá thứ tự mà leg mang.
+- `T4` dừng ở 0.85 vì 1.0 là identity, và trên 0.9 là một phép cộng thuần trong sai số đo (corr 0.9998).
+- `T5` không có weight vì `G ∈ [1, 2]` ⇒ `2 - G ∈ [0, 1]`, cả hai hệ số đều không âm.
 
-Trên bốn tổ hợp dấu của hai leg, **không hai template nào** cho cùng thứ tự cross-section (đo) — đó là lý do cả năm cùng tồn tại.
+Trên bốn tổ hợp dấu của hai leg, **không hai hình dạng nào** cho cùng thứ tự cross-section (đo).
 
 ## 6. Một leg
 
@@ -115,7 +127,7 @@ Bốn cột được **append cuối** `METRICS_CSV_COLUMNS` (không chèn giữ
 
 | Cột | Nội dung |
 |---|---|
-| `template` | tên template, ví dụ `B1_gate` |
+| `template` | tên template, ví dụ `T2_C` |
 | `weight` | weight template đã rút |
 | `leg_rows` | hai chỉ số hàng, cách nhau `;` — ví dụ `3;9` |
 | `leg_sharpe` | sharpe của hai hàng đó, cách nhau `;` |

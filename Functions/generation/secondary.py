@@ -18,7 +18,7 @@ from Functions.catalog.data import DRAW_COLUMNS
 from Functions.catalog.snapshot_cache import CatalogCache
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.generation.llm import readable
-from Functions.utils.random import FloatSampler
+from Functions.utils.random import FloatSampler, IntegerSampler
 
 
 class SecondaryExpressionBuilder:
@@ -109,7 +109,10 @@ class SecondaryExpressionBuilder:
         i, j = self._pair(rows)
         first, second = rows[i], rows[j]
         name = template or random.choice(list(self.TEMPLATES))
-        expression, parameter = self.TEMPLATES[name]["build"](self, first, second)
+        shape, gate = name.split("_", 1)
+        expression, parameter = self.TEMPLATES[name]["build"](
+            self, first, second, gate
+        )
 
         profile = self._profile(expression)
         profile["readable_expression"], profile["description"] = (
@@ -128,118 +131,109 @@ class SecondaryExpressionBuilder:
 
     # -- the templates -----------------------------------------------------
     #
-    # Every template carries ONE weight and costs TWO operators above the two
-    # legs. The bands are not the full line on purpose: `w = 0` on a sum is a
-    # bare leg (measured corr 1.0000 with leg 1), and a constant large against
-    # a leg in [-1, 1] swallows it (measured corr 0.99+). Each band is the part
-    # of the line where the blend is neither leg. Measured on four sign
-    # combinations of the two legs, no two templates ever produce the same
-    # cross-sectional order.
+    # A template is a SHAPE of the blend crossed with a GATE factor. The shape
+    # decides how the two legs are combined, the gate decides which field
+    # scales the second leg. Every shape carries ONE weight, and the bands are
+    # not the full line on purpose: `w = 0` on a sum is a bare leg (measured
+    # corr 1.0000 with leg 1), and a constant large against a leg in [-1, 1]
+    # swallows it (measured corr 0.99+). Each band is the part of the line
+    # where the blend is neither leg. Measured on four sign combinations of
+    # the two legs, no two shapes ever produce the same cross-sectional order.
 
-    def _mix(self, first, second):
-        """A1: one leg plus, or minus, a multiple of the other.
+    # -- the gate factors --------------------------------------------------
+    #
+    # Each one is a positive multiplier in [1, 2], so it can scale a leg or
+    # shift a gate without ever crossing zero. A gate that crosses zero flips
+    # the sign of the position name by name and destroys the ordering the leg
+    # carried.
+    #
+    # `returns` and `cap` are MATRIX fields of the catalog (Earnings Quality
+    # Model in ASI). `-returns` is rendered as `reverse(returns)`: no archived
+    # expression carries a negative literal, so the platform is not known to
+    # accept one.
+    GATES = ("A", "B", "C", "D")
 
-        Two branches, one meaning: a positive weight sums the two signals, a
-        negative one spreads them, which is what a long/short position wants.
-        The negative branch is rendered as `subtract(L1, |w| * L2)` rather than
-        `add(L1, -w * L2)`: no archived expression carries a negative literal
-        (0 of 22479 measured), so the platform is not known to accept one.
+    # The integer window of the time-series gates. 60 is the shortest span a
+    # rank still means something on, 252 is one trading year.
+    WINDOW = (60, 252)
 
-        Both bands stay away from zero, where the blend is leg 1 with noise
-        added on top, and stop at 2.5: past it the blend tracks leg 2
-        (measured corr 0.96) and is no longer a blend of the two.
+    def _gate(self, name):
+        """The gate factor `name`.
+
+        `A`/`C` read one integer window, which travels inside the rendered
+        text; `B`/`D` are cross-sectional and carry no window at all.
         """
-        if random.random() < 0.5:
-            weight = FloatSampler.sample((0.4, 2.5), distribution="uniform")
-            expression = f"add({self._leg(first)}, {weight} * {self._leg(second)})"
+        if name in ("A", "B"):
+            source = "reverse(returns)"
         else:
-            weight = FloatSampler.sample((-2.5, -0.4), distribution="uniform")
-            expression = (
-                f"subtract({self._leg(first)}, "
-                f"{round(-weight, 4)} * {self._leg(second)})"
-            )
-        return expression, weight
+            source = "cap"
+        if name in ("A", "C"):
+            window = IntegerSampler.sample(self.WINDOW, distribution="uniform")
+            return f"add(1, ts_rank({source}, {window}))"
+        return f"add(1, rank({source}))"
 
-    def _gate(self, first, second):
-        """B1: leg 1, gated by a shifted leg 2.
+    # -- the shapes --------------------------------------------------------
 
-        The gate is `w + leg2`, so the position is large where leg 2 is high
-        and small where it is low. The shift keeps the gate away from zero —
-        a gate that crosses zero flips the sign of the position name by name
-        and destroys the ordering the leg carried.
-
-        `w` never goes below 1 because a reversed leg is in [-1, 0]: with
-        `w < 1` the gate `w + leg2` crosses zero, and a gate that crosses zero
-        flips the sign of the position name by name and destroys the ordering
-        the leg carried (measured: at `w = 0.5` the correlation of the blend
-        with leg 1 falls from 0.885 to 0.0). The band stops at 2: past it the
-        gate is nearly constant and the blend tracks leg 1 alone.
-        """
-        weight = FloatSampler.sample((1.0, 2.0), distribution="uniform")
-        expression = (
-            f"multiply({self._leg(first)}, "
-            f"add({weight}, {self._leg(second)}))"
-        )
-        return expression, weight
-
-    def _swap(self, first, second):
-        """C1: leg 2, gated by a shifted leg 1 — B1 with the legs exchanged.
-
-        Kept as its own template because the asymmetry is the point: B1 asks
-        where leg 2 confirms leg 1, C1 asks where leg 1 confirms leg 2. The two
-        never agree on a cross-sectional order (measured, four sign
-        combinations), so neither is redundant.
-        """
-        weight = FloatSampler.sample((1.0, 2.0), distribution="uniform")
-        expression = (
-            f"multiply(add({weight}, {self._leg(first)}), "
-            f"{self._leg(second)})"
-        )
-        return expression, weight
-
-    def _inward_power(self, first, second):
-        """D1: leg 1 plus a `signed_power`-reshaped leg 2.
-
-        `signed_power` with `w < 1` is concave in the magnitude, so the leg's
-        spacing is redistributed rather than its order: it stays monotone in
-        the leg (a call of it is, for every `w > 0`), but the gaps between
-        neighbouring names move — up where the leg sits below 1 in magnitude,
-        down where it sits above. That changes the cross-sectional order of the
-        SUM — unlike a power applied to an already ranked blend, which only
-        rescales it and leaves the alpha identical.
-
-        `w` stops at 0.85 because 1.0 is the identity, and everything above
-        0.9 is a plain sum within measurement noise (measured corr 0.9998).
-        """
-        weight = FloatSampler.sample((0.2, 0.85), distribution="uniform")
+    def _t1(self, first, second, gate):
+        """T1: leg 1 plus a multiple of the gated leg 2."""
+        weight = FloatSampler.sample((0.4, 2.5), distribution="uniform")
+        factor = self._gate(gate)
         expression = (
             f"add({self._leg(first)}, "
-            f"signed_power({self._leg(second)}, {weight}))"
+            f"{weight} * {factor} * {self._leg(second)})"
         )
         return expression, weight
 
-    def _outward_power(self, first, second):
-        """E1: a compressed leg 1 plus leg 2 — D1 with the legs exchanged.
-
-        Same compression, applied to the other leg. It is not D1 read
-        backwards: leg 1 is reversed when its alpha lost money and leg 2 is
-        not, so compressing one and compressing the other are different
-        functions of the pair.
-        """
-        weight = FloatSampler.sample((0.2, 0.85), distribution="uniform")
+    def _t2(self, first, second, gate):
+        """T2: leg 1, gated by a shifted gated leg 2."""
+        weight = FloatSampler.sample((1.0, 2.0), distribution="uniform")
+        factor = self._gate(gate)
         expression = (
-            f"add(signed_power({self._leg(first)}, {weight}), "
+            f"multiply({self._leg(first)}, "
+            f"add({weight} * {factor}, {self._leg(second)}))"
+        )
+        return expression, weight
+
+    def _t3(self, first, second, gate):
+        """T3: leg 2, gated by a shifted gated leg 1 — T2 with the legs exchanged."""
+        weight = FloatSampler.sample((1.0, 2.0), distribution="uniform")
+        factor = self._gate(gate)
+        expression = (
+            f"multiply(add({weight} * {factor}, {self._leg(first)}), "
             f"{self._leg(second)})"
         )
         return expression, weight
 
-    TEMPLATES = {
-        "A1_mix": {"build": _mix, "parameter": WEIGHT},
-        "B1_gate": {"build": _gate, "parameter": WEIGHT},
-        "C1_swap": {"build": _swap, "parameter": WEIGHT},
-        "D1_inward_power": {"build": _inward_power, "parameter": WEIGHT},
-        "E1_outward_power": {"build": _outward_power, "parameter": WEIGHT},
-    }
+    def _t4(self, first, second, gate):
+        """T4: leg 1 plus a `signed_power`-reshaped gated leg 2.
+
+        `signed_power` with `w < 1` is concave in the magnitude, so it
+        redistributes the leg's spacing rather than its order. `w` stops at
+        0.85 because 1.0 is the identity and everything above 0.9 is a plain
+        sum within measurement noise (measured corr 0.9998).
+        """
+        weight = FloatSampler.sample((0.2, 0.85), distribution="uniform")
+        factor = self._gate(gate)
+        expression = (
+            f"add({self._leg(first)}, "
+            f"signed_power({factor} * {self._leg(second)}, {weight}))"
+        )
+        return expression, weight
+
+    def _t5(self, first, second, gate):
+        """T5: the two legs weighted by the gate itself.
+
+        The gate is in [1, 2], so `2 - gate` is in [0, 1]: a high gate tilts
+        the blend to leg 1, a low one to leg 2, and neither coefficient is
+        ever negative.
+        """
+        factor = self._gate(gate)
+        expression = (
+            f"add({factor} * {self._leg(first)}, "
+            f"subtract(2, {factor}) * {self._leg(second)})"
+        )
+        return expression, None
+
 
     # -- the legs ----------------------------------------------------------
 
@@ -352,3 +346,17 @@ class SecondaryExpressionBuilder:
             if positions.size:
                 fields.extend(snapshot.take(positions, columns=DRAW_COLUMNS).to_dict("records"))
         return fields
+
+
+# 5 shapes x 4 gates. The name is `<shape>_<gate>`, and `build` splits it: the
+# gate is the part after the first underscore. `T5` has no weight of its own:
+# the gate is the coefficient.
+_SHAPES = {"T1": "_t1", "T2": "_t2", "T3": "_t3", "T4": "_t4", "T5": "_t5"}
+SecondaryExpressionBuilder.TEMPLATES = {
+    f"{shape}_{gate}": {
+        "build": getattr(SecondaryExpressionBuilder, method),
+        "parameter": (SecondaryExpressionBuilder.WEIGHT if shape != "T5" else None),
+    }
+    for shape, method in _SHAPES.items()
+    for gate in SecondaryExpressionBuilder.GATES
+}

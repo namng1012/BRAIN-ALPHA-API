@@ -15,6 +15,7 @@ Docs/
 ├── LLM_example/      # script mẫu đọc FASTEXPR, bản tham khảo cho readable.py
 ├── Tool-Install.md   # cài đặt môi trường, dependency, MCP
 ├── matrix_head100.csv  # ảnh chụp catalog thô, 100 dòng
+├── trial.py          # script thử blend hai SPA alpha (bản độc lập của mode spa-regular)
 └── test_email.py     # script kiểm tra SMTP
 ```
 
@@ -55,7 +56,7 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [email-template.md](system/email-template.md) | mẫu mail và các lỗi mà operator gặp |
 | [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, mọi nhánh bỏ rơi một simulation, và đường multi-simulation của mọi mode |
 | [spa-store.md](system/spa-store.md) | kho `SPAlphas/`: ngưỡng SPA, bảng theo `region_delay_universe`, định dạng mmap+txt, điểm gắn sau đo metrics |
-| [spa-regular.md](system/spa-regular.md) | **mode thứ tư**: alpha thứ cấp trộn hai alpha đã đo của cùng một scope — sàn `SPA_MIN_LEGS`, pin scope, năm template, bốn cột recipe |
+| [spa-regular.md](system/spa-regular.md) | **mode thứ tư**: alpha thứ cấp trộn hai alpha đã đo của cùng một scope — sàn `SPA_MIN_LEGS`, pin scope, 20 template (5 hình dạng × 4 gia số), bốn cột recipe |
 | [system-design.md](system/system-design.md) | **thiết kế hệ thống end-to-end**: các tầng của một run, invariant theo tầng, và đường đi của một alpha từ mail tới dòng CSV |
 
 ## research/ — nghiên cứu
@@ -104,6 +105,7 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 |---|---|
 | [Tool-Install.md](Tool-Install.md) | cài đặt môi trường, dependency, MCP, systemd unit, trigger |
 | [matrix_head100.csv](matrix_head100.csv) | ảnh chụp 100 dòng đầu của catalog, theo thứ tự alphabet `fieldid` — chỉ đại diện cho 5 categoryid, không phải toàn bộ |
+| [trial.py](trial.py) | script thử blend hai SPA alpha của một scope: đọc `SPAlphas/`, render từng template, in operator count / settings / expression / mô tả. Không được import bởi production — code thật của mode `spa-regular` nằm ở `Functions/generation/secondary.py` |
 | [test_email.py](test_email.py) | script gửi một mail kiểm tra SMTP credential |
 
 ## ACE_API__Gold_/ — code tham khảo, chỉ đọc

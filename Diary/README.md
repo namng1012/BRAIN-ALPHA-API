@@ -98,6 +98,7 @@ Current tags:
 | `batch-alignment` | Căn tổng alpha theo bội số của LCM các batch size |
 | `spa-store` | Kho `SPAlphas/` — alpha đạt ngưỡng SPA lưu mmap+txt theo bảng scope |
 | `secondary-alpha` | Alpha thứ cấp: trộn hai alpha đã đo của cùng một scope bằng một template + một weight |
+| `editor-format-drift` | IDE tự format khi lưu, đổi indent mà không đổi logic — phát hiện bằng `git diff -w` rỗng |
 
 ## Tra cứu
 

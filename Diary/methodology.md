@@ -6230,3 +6230,20 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 8 — quyết định reviewer sẽ hỏi (pin scope, sàn 9, cấm ghi ngược), kèm số đo cho từng band weight và ảnh hưởng trực tiếp tới file kết quả.
 
 **Tags:** secondary-alpha, spa-store, batch-alignment
+
+## 2026-12-12T18:20:00Z | methodology | score: 7
+
+**Decision:** Template của alpha thứ cấp được tách thành **hình dạng × gia số**: 5 hình dạng (cộng có trọng số, nhân-gate hai chiều, `signed_power` hai chiều, và một phép pha hệ số do gate quyết định) × 4 gia số `G ∈ [1, 2]` (`ts_rank`/`rank` trên `reverse(returns)` và trên `cap`) = 20 template.
+
+**Alternatives considered:**
+- Giữ 5 template và chỉ tăng số cặp — số cặp bị chặn bởi số dòng của store, không tăng được.
+- Chỉ nhân bản mỗi hình dạng với nhiều weight rời rạc — weight là biến liên tục, nhưng cùng một hình dạng với weight khác vẫn là cùng một giả thuyết kinh tế, chỉ khác độ lớn.
+- Gate âm hoặc gate vượt `[1, 2]` — gate cắt 0 thì đổi dấu vị thế theo từng mã và phá thứ tự mà leg mang.
+
+**Rationale:** Gia số nằm trong `[1, 2]` nên nó chỉ co giãn, không bao giờ đảo dấu: mỗi template là một alpha "cùng dấu" với leg, và chiều của thông tin mới là thứ phân biệt các template. `returns` và `cap` được đo là hữu dụng và thuộc dataset có sẵn ở mọi scope của ASI.
+
+**Impact on reported results:** Không đổi verdict/ngưỡng/ledger. Cột `template` của CSV có tên mới (`T2_C` thay cho `B1_gate`), nên file cũ và file mới không cùng namespace tên template.
+
+**Sentiment:** 7 — reviewer sẽ hỏi tại sao gate bị giới hạn `[1, 2]` và tại sao `T5` không có weight; đáp án nằm ở dấu và ở `2 - G ≥ 0`.
+
+**Tags:** secondary-alpha

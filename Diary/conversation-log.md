@@ -8697,3 +8697,24 @@ Diary/methodology.md
 **Open questions:** Không. Unit systemd chỉ cho ghi `results/` và `.brain/`, và đó là đủ cho mode này: nó **đọc** `SPAlphas/` và theo thiết kế không ghi ngược lại.
 
 **Sentiment:** 6 — commit tách riêng + tài liệu cho mode mới; phần cơ chế đã ghi ở entry trước, entry này là bản ghi của lần chốt.
+
+## 2026-12-12T18:20:00Z | chat-summary | score: 6
+
+**Request:** `ĐƯỢC HÃY CODE` rồi `@trial.py MOVE VÀO @Docs CẬP NHẬT DOCS VÀ DIARY. SAU ĐÓ RESTART LẠI SERVER`.
+
+**Outcome:** `Functions/generation/secondary.py` chuyển từ 5 template sang **20** (`5 hình dạng × 4 gia số`): `_gate(name)` render `add(1, ts_rank(reverse(returns)|cap, d))` hoặc `add(1, rank(reverse(returns)|cap))`, `d` rút đều từ `[60, 252]`; `_t1`–`_t5` là năm hình dạng; `TEMPLATES` dựng sau class vì tham chiếu method. `build` tách tên bằng `name.split("_", 1)`. Xoá 5 method cũ. Test cập nhật (`T5_*` không có weight), `Docs/system/spa-regular.md` §5 viết lại. `trial.py` chuyển vào `Docs/`, index `Docs/README.md` cập nhật, link sweep 141 link / 0 broken.
+
+**Test:** `test_spa_regular.py` + `test_spa_store.py` + `test_platform_gate.py` = 76 passed. Operator count đo trên 20 template: min 7, max 13 (`T5_A`).
+
+**Files touched:**
+- `Functions/generation/secondary.py`
+- `tests/test_spa_regular.py`
+- `Docs/system/spa-regular.md`
+- `Docs/README.md`
+- `Docs/trial.py` (move từ gốc repo)
+- `.editorconfig` (mới — chặn IDE format lại indent)
+- `Diary/README.md`
+
+**Open questions:** Không. `trial.py` không được file nào import nên move không ảnh hưởng production.
+
+**Sentiment:** 6 — mở rộng template là thay đổi cơ chế đã ghi ở entry methodology trước; entry này ghi lại việc code + di chuyển + tài liệu.
