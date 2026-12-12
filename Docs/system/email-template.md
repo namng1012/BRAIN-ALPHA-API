@@ -40,7 +40,7 @@ Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **
 
 | Knob | Kiểu | Giá trị hợp lệ | Ghi chú |
 |---|---|---|---|
-| `MODE` | enum | `theme` / `regular` / `theme-regular` | `theme_regular` và `THEME_MODE` cũng chạy (alias). Xem bảng mode bên dưới. |
+| `MODE` | enum | `theme` / `regular` / `theme-regular` / `spa-regular` | `theme_regular` và `THEME_MODE` cũng chạy (alias). Xem bảng mode bên dưới. |
 | `SIM_MODE` | enum | `multi` / `single` | Cách gửi simulation, **độc lập với `MODE`**. Mặc định `multi` (batch, một batch một slot của platform). `single` = mỗi alpha một simulation (lối thoát khi platform từ chối batch). |
 | `REGION` | list | `AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA` | nhiều region cách nhau bằng dấu phẩy. Rỗng = mọi region. |
 | `DELAY` | list int | `0`, `1` | rỗng = mọi delay. `ASI`, `GLB`, `HKG`, `IND`, `KOR` **chỉ có D1** — ép `DELAY=0` sẽ prune chúng. |
@@ -49,7 +49,7 @@ Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **
 | `SUB_CATEGORY` | list | 40 giá trị `subcategoryid`, ví dụ `model-mlai-models` | rỗng = mọi subcategory. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
 | `DATASET` | list | 297 giá trị `datasetid`, ví dụ `model109` | rỗng = mọi dataset. Xem [`config/taxonomy.yaml`](../../config/taxonomy.yaml). |
 | `NEUTRALIZATION` | list | `NONE, MARKET, SECTOR, INDUSTRY, SUBINDUSTRY, STATISTICAL, REVERSION_AND_MOMENTUM, CROWDING, FAST, SLOW, SLOW_AND_FAST` | rỗng = rút đều trong mọi mode region chấp nhận. Có giá trị = **ép đều** 1:1 trong danh sách. |
-| `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform). |
+| `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform), `spa-regular` chỉ `1` — và `FIELD_COUNTS=` rỗng được chấp nhận riêng cho `spa-regular` (mode bỏ qua nó), các mode khác bị từ chối. |
 | `ALPHA_COUNT` | int | `1`..`5000` | **số alpha MỖI entry của `FIELD_COUNTS`**, không phải tổng. |
 | `WORKERS` | int | `1`..`16` | số worker process. |
 
@@ -66,19 +66,22 @@ Mỗi batch multi tốn **1 slot** của platform (platform giữ tối đa 8 si
 
 ---
 
-## Ba mode
+## Bốn mode
 
 | Mode | Bảy knob | Ngưỡng sharpe (CHN: có dấu, region khác: độ lớn) | Ứng viên nằm ở file |
 |---|---|---|---|
 | `theme` (mặc định) | theo knob | `1.0` mọi delay | `session_theme_potential.csv` |
 | `regular` | bị ép về rỗng — mọi region, mọi category, mọi neutralization | platform: `2.69` (D0) / `1.58` (D1); CHN `3.49` / `2.07` | `session_regular_potential_D0.csv` / `_D1.csv` |
 | `theme-regular` | theo knob | như `regular` | `session_theme_regular_potential_D0.csv` / `_D1.csv` |
+| `spa-regular` | scope giữ, catalog bị ép về rỗng; `FIELD_COUNTS=1` | như `regular` | `session_spa_regular_potential_D0.csv` / `_D1.csv` |
 
-`MODE=regular` **bỏ qua cả bảy knob** hoàn toàn. `theme-regular` thì theo knob như `theme` nhưng chấm điểm như `regular`.
+`MODE=regular` **bỏ qua cả bảy knob** hoàn toàn. `theme-regular` thì theo knob như `theme` nhưng chấm điểm như `regular`. `spa-regular` **không rút field**: nó trộn hai alpha đã có trong `SPAlphas/` của **một** scope chốt sẵn — chi tiết ở [`spa-regular.md`](spa-regular.md).
 
-Ba mode còn khác nhau ở `FIELD_COUNTS` (`theme` 1..3, `regular` 1..2, `theme-regular` 3..64), ở dải operator (`theme` = 8, `regular` ≤ 64, `theme-regular` là `8 < operators ≤ OPERATOR_LIMIT` của config), ở uniform arm (`theme` và `theme-regular` = 0 — cả hai thuộc `EXPLOIT_MODES`, khai thác bảng weights và không ghi `weights.csv`; `regular` = 1, thuần uniform) và ở cách gửi simulation: cả ba mode đều gửi multi-simulation (batch). `regular` cố định 4 alpha/batch và 4 batch đồng thời, mỗi batch một cặp `(region, delay)` khác nhau; `theme`/`theme-regular` dùng 10 alpha/batch (4 cho GLB). Tổng alpha của `theme`/`theme-regular` được nâng lên bội số của kích thước batch, còn `regular` bị từ chối nếu tổng không chia hết cho 4.
+Bốn mode còn khác nhau ở `FIELD_COUNTS` (`theme` 1..3, `regular` 1..2, `theme-regular` 3..64, `spa-regular` ép về 1), ở dải operator (`theme` = 8, `regular` ≤ 64, `theme-regular` là `8 < operators ≤ OPERATOR_LIMIT` của config, `spa-regular` = 2 operator trên hai leg đã dựng), ở uniform arm (`theme` và `theme-regular` = 0 vì thuộc `EXPLOIT_MODES`; `spa-regular` = 0 vì arm của nó là `secondary`; `regular` = 1, thuần uniform) và ở cách gửi simulation: cả bốn mode đều gửi multi-simulation (batch). `regular` cố định 4 alpha/batch và 4 batch đồng thời, mỗi batch một cặp `(region, delay)` khác nhau; `theme`/`theme-regular`/`spa-regular` dùng 10 alpha/batch (4 cho GLB). Tổng alpha của nhóm sau được nâng lên bội số của kích thước batch, còn `regular` bị từ chối nếu tổng không chia hết cho 4.
 
 Về region: non-GLB chạy batch 10 alpha với trần 5 batch/cặp và 5 batch toàn run theo nhóm; GLB chạy 4 alpha với trần 4 batch/cặp và 4 batch toàn run theo nhóm. `regular` chạy 4 alpha/batch và tối đa 4 batch toàn run. Một run trộn cả hai phải có tổng alpha chia hết cho `LCM(10, 4) = 20`, nên `ALPHA_COUNT` có thể bị nâng nhiều hơn so với run một region.
+
+Riêng `spa-regular`: pool là **các bảng của `SPAlphas/`**, không phải catalog. `REGION`/`DELAY`/`UNIVERSE` thu hẹp pool đó, và run chốt **một** scope trước khi sinh alpha. Không scope nào còn lại (hoặc còn nhưng bảng dưới `SPA_MIN_LEGS = 9` dòng) ⇒ mail bị từ chối ngay, không tốn login.
 
 ---
 
@@ -103,6 +106,19 @@ ALPHA_COUNT=20
 WORKERS=8
 SIM_MODE=multi
 ```
+
+**Trộn alpha đã đo của một scope (mode `spa-regular`):**
+```
+MODE=spa-regular
+REGION=ASI
+DELAY=1
+UNIVERSE=MINVOL1M
+ALPHA_COUNT=20
+WORKERS=8
+SIM_MODE=multi
+```
+
+Ở mode này `FIELD_COUNTS` không cần khai (bị ép về 1). Thiếu `REGION`/`DELAY`/`UNIVERSE` cũng chạy được: run rút đều một scope trong số bảng đã đủ `SPA_MIN_LEGS` dòng.
 
 **Ví dụ đầy đủ — mọi knob đều có giá trị (ép tất cả):**
 ```
@@ -150,11 +166,12 @@ Trả lời **trong thread** của run đang chạy với một dòng đúng `re
 |---|---|
 | `region unknown: XXX` | region không có trong `config/scopes.yaml` |
 | `theme field unknown: XXX` | categoryid không có trong [platform/categoryid.md](../platform/categoryid.md) |
-| `MODE unknown: XXX` | mode không hợp lệ (chỉ 3 mode ở trên) |
+| `MODE unknown: XXX` | mode không hợp lệ (chỉ 4 mode ở trên) |
 | `SIM_MODE unknown: XXX` | cách gửi không hợp lệ (chỉ `multi` / `single`) |
 | `knob unknown: XXX` | tên knob không có trong danh sách — viết sai tên, hoặc dùng tên cũ (`THEME_MODE` → dùng `MODE`) |
-| `FIELD_COUNTS must be between 1 and N for MODE=...` | vượt trần của mode (`theme` 3, `regular` 2), hoặc vượt trần platform 64 |
+| `FIELD_COUNTS must be between 1 and N for MODE=...` | vượt trần của mode (`theme` 3, `regular` 2, `spa-regular` 1), hoặc vượt trần platform 64 |
 | `FIELD_COUNTS must be at least 3 for MODE=theme-regular` | `theme-regular` cần ít nhất 3 lá |
+| `No scope left for MODE=spa-regular: …` | ba knob scope không chọn được bảng nào của `SPAlphas/` đủ `SPA_MIN_LEGS = 9` dòng; thông báo liệt kê riêng scope chưa có bảng, scope dưới sàn, và scope dùng được |
 | `ALPHA_COUNT must be between 1 and 5000` | ngoài trần |
 | `WORKERS must be between 1 and 16` | ngoài trần |
 | `No scope left: …` | ba knob scope không khớp nhau — mail bị từ chối, **không** tốn login |

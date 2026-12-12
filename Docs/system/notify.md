@@ -480,8 +480,8 @@ Thân mail mang các knob của run, **mỗi dòng một `KEY=VALUE`**. Dòng kh
 | `SUB_CATEGORY` | list | `SUB_CATEGORY=model-mlai-models` | 40 `subcategoryid` của `config/taxonomy.yaml` |
 | `DATASET` | list | `DATASET=model109` | 297 `datasetid` của `config/taxonomy.yaml` |
 | `NEUTRALIZATION` | list | `NEUTRALIZATION=MARKET,INDUSTRY` | 11 mode của `ExpressionBuilder.NEUTRALIZATIONS` |
-| `MODE` | enum | `MODE=theme` / `MODE=regular` / `MODE=theme-regular` | `theme`, `regular` hoặc `theme-regular` |
-| `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 |
+| `MODE` | enum | `MODE=theme` / `MODE=regular` / `MODE=theme-regular` / `MODE=spa-regular` | `theme`, `regular`, `theme-regular` hoặc `spa-regular` |
+| `FIELD_COUNTS` | tuple int | `FIELD_COUNTS=2,3` | theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64, `spa-regular` 1 |
 | `ALPHA_COUNT` | int | `ALPHA_COUNT=20` | 1..5000 (mỗi alpha tốn 1 slot simulate) |
 | `WORKERS` | int | `WORKERS=8` | 1..16 |
 
@@ -491,15 +491,18 @@ Phân biệt "tên lạ" với "prose có `=`" bằng **hình dạng tên**: tê
 
 Lý do từ chối chứ không bỏ qua: knob bị bỏ qua là knob mà run **làm bằng giá trị mặc định**, và người vận hành không được báo gì. Mode quyết định ngưỡng chấm điểm ⇒ mất mode là sai toàn bộ kết quả của run. Sự cố đo được ngày 25/11/2026: mail ghi `THEME_MODE=theme-regular` (tên cũ, chưa có alias) bị nuốt ⇒ run chạy mode `theme` (ngưỡng 1.0) thay vì `theme-regular` (2.69/1.58).
 
-**Ba mode của run:**
+**Bốn mode của run:**
 
 | Mode | 7 knob thu hẹp | Ngưỡng sharpe | Ngân sách operator | Uniform arm | Nghĩa là |
 |---|---|---|---|---|---|
 | `theme` (mặc định) | theo knob | 1.0 (mọi delay) | 8 | 0 | chạy theo các knob đó; knob rỗng = không lọc gì cả |
 | `regular` | bị ép về `[]` | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | trần platform 64 | 1 | **mọi** region, **mọi** category, **mọi** neutralization |
 | `theme-regular` | theo knob | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | `8 < operators ≤ OPERATOR_LIMIT` của config | 0 (khai thác weights, như `theme`) | chạy theo các knob đó, nhưng chỉ nhận alpha mà platform chấp nhận |
+| `spa-regular` | scope giữ, catalog ép về `[]` | giới hạn platform: 2.69 (D0) / 1.58 (D1), CHN 3.49 / 2.07 | 2 (một template trên hai leg có sẵn) | 0 | trộn hai alpha đã đo của **một** scope trong `SPAlphas/`, không rút field |
 
-`FIELD_COUNTS` cũng theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64.
+`FIELD_COUNTS` cũng theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64, `spa-regular` ép về 1.
+
+**Bốn mode của run**, và mode quyết định **nguồn alpha** chứ không chỉ ngưỡng: `theme` / `regular` / `theme-regular` rút field từ catalog và dựng expression mới; `spa-regular` trộn hai alpha đã đo của **một** scope trong `SPAlphas/` mà không rút field nào. Đây là khác biệt ở **bước 1** của §4, không phải chỉ ở ngưỡng chấm.
 
 Mode **thắng** knob: `MODE=regular` cùng `REGION=USA` ⇒ chạy mọi region, không phải USA. Mode là quyết định về cả run, nên nó quyết định luôn các knob nó phủ.
 
@@ -532,6 +535,8 @@ Ba knob scope được kiểm **với nhau**, không kiểm riêng lẻ: một s
 **Mode được áp TRƯỚC khi kiểm.** `MODE=regular` xoá cả bảy knob thu hẹp, nên `MODE=regular` + `REGION=ASI` + `DELAY=0` là một run mọi region — **không** phải mail sai. Kiểm trước khi áp mode sẽ từ chối nhầm một mail hợp lệ.
 
 **Cùng một câu chữ ở hai đầu:** `TriggerKnobs.scope_pool_error()` sinh câu báo lỗi, và `RunLogic.scope_pool()` ném `ValueError` **với đúng câu đó** ⇒ người vận hành đọc cùng một câu dù bắt lỗi ở đầu nào.
+
+**`MODE=spa-regular` đổi pool, không đổi cửa kiểm.** `validate_scope_pool` rẽ sang `spa_pool_error` (`Functions/submit/spa_store.py`): pool là các bảng của `SPAlphas/` có ít nhất `SPA_MIN_LEGS = 9` dòng, thay vì các scope của `config/scopes.yaml`. Mail bị từ chối ở **cùng** chỗ, tốn **0** login, với câu mở đầu `No scope left for MODE=spa-regular: …` kèm ba nhóm: scope chưa có bảng, scope dưới sàn, scope dùng được. Chi tiết: [`spa-regular.md`](spa-regular.md).
 
 **Vì sao `NARROWING_KNOBS` và `apply_mode()` nằm trong `Functions/trigger/knobs.py` chứ không ở `main.py`.** Hai tiến trình cần chúng: run áp mode (`RunLogic.apply_mode`) và watcher mailbox áp mode (`parse`). Hai bản sao ⇒ watcher từ chối mail mà run vẫn chạy được, hoặc ngược lại. `main.py` chỉ alias (`RunLogic.NARROWING_KNOBS = _NARROWING_KNOBS`).
 

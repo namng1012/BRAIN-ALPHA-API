@@ -8651,3 +8651,49 @@ Diary/methodology.md
 **Sentiment:** 7 — kho SPA tách khỏi verdict mode là quyết định reviewer sẽ hỏi; số đo move kèm ngày và ngưỡng.
 
 **Tags:** spa-store, submit-dispatcher
+
+## 2026-12-11T18:54:18Z | chat-summary | score: 7
+
+**Request:** `@trial.py sẽ bị chuyển vào folder Docs. chuyện của bạn là edit Functions` — Code thật của mode `spa-regular` phải nằm trong `Functions/`, không phụ thuộc `trial.py`.
+
+**Outcome:** Thêm `Functions/generation/secondary.py` (blend hai leg, 5 template, `levels` parse từ text, `sources` recipe), nối `AlphaWorker` (`spa=(scope, rows, neutralization)`), `main.RunLogic.spa_scope`, `Functions/pipeline.py` (pin scope **trước** bước catalog), guard trong `dispatcher` (không ghi `SPAlphas/`, không ghi ledger), 4 cột recipe trong `result_store`, `validate_scope_pool` route `spa-regular` sang `spa_pool_error`. Thêm `tests/test_spa_regular.py` (27 test) và cập nhật 4 test cũ. `trial.py` trở lại nguyên trạng (không còn phụ thuộc dùng được từ production).
+
+**Files touched:**
+- `Functions/generation/secondary.py` (mới)
+- `Functions/generation/alpha_worker.py`
+- `Functions/pipeline.py`
+- `Functions/submit/dispatcher.py`
+- `Functions/submit/result_store.py`
+- `Functions/submit/spa_store.py`
+- `Functions/trigger/knobs.py`
+- `Functions/constants.py`
+- `Functions/display.py`
+- `main.py`
+- `tests/test_spa_regular.py` (mới)
+- `tests/conftest.py`, `tests/test_main_run.py`, `tests/test_platform_gate.py`, `tests/test_sharpe_thresholds.py`
+
+**Open questions:** 4 test đỏ trong suite là **có sẵn từ trước** (2 `theme` threshold kỳ vọng 1.0 trong khi `constants` ghi 1.2; `test_anti_hang` và `test_evolve_ledger` cũng fail trên cây sạch) — không do phiên này.
+
+**Sentiment:** 7 — wiring nhiều file, có ràng buộc khoa học (pin scope, sàn 9, cấm ghi ngược) và kiểm chứng offline bằng mock platform.
+
+**Tags:** secondary-alpha, spa-store
+
+## 2026-12-12T02:06:00Z | chat-summary | score: 6
+
+**Request:** `CHỈ COMMIT @trial.py VÀ CẬP NHẬT DOCS RỒI RESTART SERVER` — commit riêng `trial.py`, viết tài liệu cho mode thứ tư, khởi động lại server trigger.
+
+**Outcome:** Commit `2e8c4a8` chỉ chứa `trial.py` (357 dòng mới), không kéo theo file nào khác. Thêm `Docs/system/spa-regular.md` (10 mục: mode làm gì, bốn ràng buộc, knob, pin scope, năm template, một leg, profile không `tree`, nhánh CSV, bốn cột recipe, kiểm chứng); cập nhật `Docs/README.md` (index), `Docs/system/{email-template,notify,system-design,submit-pipeline,spa-store}.md`, `Docs/research/methodology/candidate-gate.md`, `Docs/research/concept/multi-simulation-open-questions.md`, `README.md` — gộp "ba mode" thành "bốn mode" ở mọi bảng và sửa bảng threshold/nhánh CSV. Link sweep: 0 broken. Server: process cũ (PID 106212) còn giữ 8770 suốt 4h48 làm unit crash-loop 1531 lần; kill xong restart, `is-active` = active và uvicorn bind thành công.
+
+**Test:** `tests/test_spa_regular.py` 27/27, `test_platform_gate.py` 18/18 pass; 2 fail trong `test_sharpe_thresholds.py` là **có sẵn từ trước** (theme kỳ vọng 1.0, code ghi 1.2).
+
+**Files touched:**
+- `trial.py` (commit 2e8c4a8)
+- `Docs/system/spa-regular.md` (mới)
+- `Docs/README.md`
+- `Docs/system/email-template.md`, `Docs/system/notify.md`, `Docs/system/system-design.md`, `Docs/system/submit-pipeline.md`, `Docs/system/spa-store.md`
+- `Docs/research/methodology/candidate-gate.md`, `Docs/research/concept/multi-simulation-open-questions.md`
+- `README.md`
+
+**Open questions:** Không. Unit systemd chỉ cho ghi `results/` và `.brain/`, và đó là đủ cho mode này: nó **đọc** `SPAlphas/` và theo thiết kế không ghi ngược lại.
+
+**Sentiment:** 6 — commit tách riêng + tài liệu cho mode mới; phần cơ chế đã ghi ở entry trước, entry này là bản ghi của lần chốt.

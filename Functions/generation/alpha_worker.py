@@ -11,6 +11,8 @@ pickled into a worker process.
 
 from langchain_ollama import ChatOllama
 
+from Functions.generation.secondary import SecondaryExpressionBuilder
+
 
 class AlphaWorker:
     """Builds alphas inside a worker process of the process pool.
@@ -34,13 +36,30 @@ class AlphaWorker:
     MAX_OPERATOR_RETRIES = 20
 
     @classmethod
-    def init_worker(cls, expressions, operators):
-        """Prepare one worker process: the builder, the table and the model."""
+    def init_worker(cls, expressions, operators, spa=None):
+        """Prepare one worker process: the builder, the table and the model.
+
+        `spa` is `(scope, rows)` for a run of `spa-regular`, and None for the
+        modes that draw their fields from the catalog. The blend builder is
+        built HERE, in the worker, for the same reason the model is: it holds
+        the model, and the model cannot be pickled into a worker process.
+        The `NEUTRALIZATION` knob of the run travels in the same tuple: a run
+        of this mode keeps that knob, and the blend is measured with it.
+        """
         cls.state = cls(expressions, operators)
+        if spa is not None:
+            scope, rows, neutralization = spa
+            cls.state.secondary = SecondaryExpressionBuilder(
+                scope, operators, cls.state.llm, rows=rows,
+                neutralization=neutralization,
+            )
 
     def __init__(self, expressions, operators):
         self.expressions = expressions
         self.operators = operators
+        # The builder of the blends of a `spa-regular` run; None in every other
+        # mode (see `init_worker`).
+        self.secondary = None
         # reasoning=False: this model is a thinking model, and with reasoning
         # on it spends the whole token budget thinking and returns an empty
         # answer (done=length, content empty). Off, it answers in about 1 s.
@@ -91,8 +110,16 @@ class AlphaWorker:
         An expression that cannot fit the operator band of the mode is
         redrawn up to twenty times. Other builder errors propagate through
         `future.result()` to the parent.
+
+        A run of `spa-regular` takes the first branch and nothing else: there
+        is no field to draw and no budget to fit, because every alpha is a
+        blend of two alphas the store already measured. The blend builder holds
+        the rows of the one scope the run was pinned to, so the two legs are
+        read from that list by index.
         """
         worker = cls.state
+        if worker.secondary is not None:
+            return worker.secondary.generate(n)
         operator_limit = worker.expressions.operator_limit
         # `theme-regular` is the mode that spends the budget: it asks for
         # more than the Power Pool's 8 operators and never more than

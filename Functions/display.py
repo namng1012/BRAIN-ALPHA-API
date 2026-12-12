@@ -341,11 +341,11 @@ class RunDisplay:
             # The line counts the alphas whose sharpe clears the threshold
             # of their mode — NOT the candidates. The two are different
             # numbers since 2026-11-28: the modes that follow the platform
-            # (`regular`, `theme-regular`) also ask for the fitness and the
-            # turnover, so an alpha whose sharpe clears the threshold can
-            # still be written into the fail branch. The count of the
-            # candidates is the count of the outcome `potential` above, and
-            # the label of these two lines does not name it.
+            # (`regular`, `theme-regular`, `spa-regular`) also ask for the
+            # fitness and the turnover, so an alpha whose sharpe clears the
+            # threshold can still be written into the fail branch. The count
+            # of the candidates is the count of the outcome `potential`
+            # above, and the label of these two lines does not name it.
             #
             # The comparison is the one of the region: CHN compares the
             # SIGNED sharpe, every other region compares its magnitude (see

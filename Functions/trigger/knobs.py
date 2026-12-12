@@ -91,7 +91,13 @@ def is_knob_name(name):
 MODE_THEME = "theme"
 MODE_REGULAR = "regular"
 MODE_THEME_REGULAR = "theme-regular"
-MODES = (MODE_THEME, MODE_REGULAR, MODE_THEME_REGULAR)
+# `spa-regular` builds SECONDARY alphas: it blends two alphas the store
+# already measured (`const.SPA_MODE`). It keeps the three scope knobs — the
+# store is read per scope — and empties the three field knobs, because a
+# blend reads no field. Its threshold is the platform limit, like
+# `theme-regular`.
+MODE_SPA_REGULAR = const.SPA_MODE
+MODES = (MODE_THEME, MODE_REGULAR, MODE_THEME_REGULAR, MODE_SPA_REGULAR)
 
 # A mode may also be written with an underscore where the name has a
 # hyphen. The name of the mode is a word, not a path: `theme_regular` and
@@ -99,6 +105,7 @@ MODES = (MODE_THEME, MODE_REGULAR, MODE_THEME_REGULAR)
 # underscore way says the same thing as one that writes the hyphen way.
 MODE_ALIASES = {
     "theme_regular": MODE_THEME_REGULAR,
+    "spa_regular": MODE_SPA_REGULAR,
 }
 
 
@@ -183,6 +190,11 @@ MAX_ALPHA_COUNT = 5000
 MAX_FIELD_COUNT_BY_MODE = {
     "theme": 3,
     "regular": 2,
+    # A `spa-regular` alpha is ONE blend, so a second entry of FIELD_COUNTS
+    # would only multiply the total by a count the mode does not use. The
+    # knob is accepted at 1 and refused above it; `apply_mode` puts it there
+    # when the mail says nothing.
+    const.SPA_MODE: 1,
 }
 # The floor of FIELD_COUNTS of a mode. `theme-regular` is the mode that
 # spends the operator budget, so it asks for at least three leaves.
@@ -218,6 +230,18 @@ NARROWING_KNOBS = (
     "NEUTRALIZATION",
 )
 
+# The value of `REGION` when the run starts and the mail names none: the
+# default of `main()`. It is here, and not only in `main.py`, because the
+# watcher of the mailbox has to validate a mail against the SAME scope the
+# run will draw from. Validated against "every region" a mail is accepted,
+# and the run then pins to this one and refuses.
+DEFAULT_REGION = ("GLB",)
+
+
+def effective_regions(region_codes=()):
+    """The regions a run draws from: the knob, or the default when it is empty."""
+    return list(region_codes) if region_codes else list(DEFAULT_REGION)
+
 
 def apply_mode(config):
     """The narrowing knobs, as the mode of the run decides them.
@@ -226,6 +250,14 @@ def apply_mode(config):
     follows the knobs, and an empty one narrows nothing. `MODE=regular`
     takes everything — every region, every category — so every knob is
     emptied to say so.
+
+    `MODE=spa-regular` empties the FIELD knobs alone: a blend of two
+    measured alphas reads no field of the catalog, so `THEME_FIELD`,
+    `SUB_CATEGORY` and `DATASET` have nothing left to narrow. The three
+    SCOPE knobs stay — the store is read per scope — and so does
+    `NEUTRALIZATION`, which is a setting of the measurement, not a filter
+    of a draw. `FIELD_COUNTS` is forced to `(1,)`: one blend is one alpha,
+    so a second entry would only multiply the total.
 
     The mode also decides the operator budget: `theme` uses 8, `regular`
     uses the platform ceiling, and `theme-regular` keeps the configured
@@ -236,11 +268,16 @@ def apply_mode(config):
     Deciding it in two places would let the scope be drawn from one set of
     regions and the fields from another.
     """
-    if config.get("MODE") == "regular":
+    mode = config.get("MODE")
+    if mode == "regular":
         for knob in NARROWING_KNOBS:
             config[knob] = []
         config["OPERATOR_LIMIT"] = 64
-    budget = const.OPERATOR_LIMIT_BY_MODE.get(config.get("MODE"))
+    elif mode == const.SPA_MODE:
+        for knob in ("THEME_FIELD", "SUB_CATEGORY", "DATASET"):
+            config[knob] = []
+        config["FIELD_COUNTS"] = (1,)
+    budget = const.OPERATOR_LIMIT_BY_MODE.get(mode)
     if budget is not None:
         config["OPERATOR_LIMIT"] = budget
     _align_batch_total(config)
@@ -440,10 +477,34 @@ class TriggerKnobs:
         knobs, so a mail that names `REGION=USA` together with
         `MODE=regular` is a run over every region and NOT a run that is
         refused for naming a region.
+
+        A mail of `MODE=spa-regular` is checked against the SPA STORE and
+        not only against the platform: a scope the platform serves is still
+        unusable when its table holds fewer than `SPA_MIN_LEGS` measured
+        alphas. The two checks say different things and both are kept — a
+        `REGION` the platform does not have is a typo, a `REGION` whose
+        store is thin is a fact about the store.
+
+        An empty `REGION` is validated as `DEFAULT_REGION`, not as every
+        region: the run pins to the default when the mail names none, so a
+        mail validated against every region is accepted and the run then
+        refuses it.
         """
         effective = apply_mode(dict(knobs))
-        return TriggerKnobs.scope_pool_error(
-            effective.get("REGION") or (),
+        regions = effective_regions(effective.get("REGION") or ())
+        pool_error = TriggerKnobs.scope_pool_error(
+            regions,
+            effective.get("DELAY") or (),
+            effective.get("UNIVERSE") or (),
+        )
+        if pool_error is not None:
+            return pool_error
+        if effective.get("MODE") != const.SPA_MODE:
+            return None
+        from Functions.submit.spa_store import spa_pool_error
+
+        return spa_pool_error(
+            regions,
             effective.get("DELAY") or (),
             effective.get("UNIVERSE") or (),
         )
@@ -526,7 +587,10 @@ class TriggerKnobs:
         A list knob with an empty value is NOT a missing value: it is the
         order "do not narrow this down" — `REGION=` draws from every region,
         `THEME_FIELD=` from every category. The run reads an empty list the
-        same way it reads the empty default of the config.
+        same way it reads the empty default of the config. `FIELD_COUNTS=`
+        is the one exception: it is accepted only for `MODE=spa-regular`,
+        which ignores it, and is left out of the knobs there; every other
+        mode refuses it.
 
         An old spelling of a knob (`THEME` for `THEME_FIELD`, `THEME_MODE`
         for `MODE`) is resolved to the current name before the lookup, so a
@@ -637,6 +701,13 @@ class TriggerKnobs:
                 except ValueError:
                     return None, f"{key} is not a list of numbers"
                 if not items:
+                    # `spa-regular` ignores the count (one blend is one alpha,
+                    # `apply_mode` forces it to 1), so an empty line is accepted
+                    # there and left out — storing `()` would override the
+                    # default and leave the run with zero tasks. Every other
+                    # mode refuses it: an empty list would mean "no alpha".
+                    if key == "FIELD_COUNTS" and knobs.get("MODE") == const.SPA_MODE:
+                        continue
                     return None, f"{key} is empty"
                 if any(n < 1 or n > 64 for n in items):
                     return None, f"{key} must be between 1 and 64"

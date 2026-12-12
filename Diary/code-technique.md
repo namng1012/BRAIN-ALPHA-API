@@ -4402,3 +4402,31 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 7 — reviewer sẽ hỏi vì sao không lưu một file nhị phân chung; câu trả lời là txt giữ expression đọc/sửa được và count tự suy.
 
 **Tags:** spa-store, txt-mmap
+
+## 2026-12-11T18:54:18Z | code-technique | score: 7
+
+**Where:** `Functions/generation/secondary.py` — `SecondaryExpressionBuilder._levels`
+
+**Pattern:** Dựng `levels` bằng cách parse chính text sẽ được đo, thay vì bằng cây AST đã sinh ra nó.
+
+**Why:** Mọi profile khác mang `levels` do `ExpressionBuilder._profile` dựng từ cây; alpha thứ cấp không có cây (không rút từ field). Thiếu `levels` thì `operator_facts` rơi vào nhánh mặc định và mô tả deterministic của mọi blend thành "uses no operator the operator table describes" — sai, và sai im lặng vì câu vẫn đọc được. Parse của chính text cũng là thứ đúng hơn: nó mô tả cái sẽ được đo, không phải cái đã được dựng.
+
+**Reusable in:** Bất kỳ builder nào dựng expression từ chuỗi (không qua cây) mà vẫn phải đi qua `operator_facts` / `deterministic description`.
+
+**Sentiment:** 7 — non-obvious, tránh được một lỗi im lặng, và là chỗ reviewer sẽ hỏi "levels lấy từ đâu khi không có tree".
+
+**Tags:** secondary-alpha
+
+## 2026-12-11T18:54:18Z | code-technique | score: 6
+
+**Where:** `Functions/submit/result_store.py` — `save_results(sources=...)`, `_recipe`
+
+**Pattern:** Cột recipe của một alpha thứ cấp là `None`-safe và ghi hai giá trị của một cặp bằng `;`, không bằng `,`.
+
+**Why:** Bốn cột mới nằm cuối `METRICS_CSV_COLUMNS` và phải rỗng với mọi mode khác; ghi `None` xuống `csv.writer` cho chuỗi `"None"` chứ không phải ô trống. Dấu `,` trong một ô sẽ bị reader không quote đọc thành ranh giới cột, nên cặp được nối bằng `;`.
+
+**Reusable in:** Mọi cột CSV ghi một cặp giá trị, và mọi cột thêm sau mà file cũ đã có trên đĩa.
+
+**Sentiment:** 6 — nhỏ nhưng là loại lỗi chỉ lộ ra khi ai đó mở file bằng công cụ khác.
+
+**Tags:** secondary-alpha

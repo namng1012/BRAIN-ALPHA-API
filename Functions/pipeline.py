@@ -149,7 +149,25 @@ class RunPipeline:
         dispatcher_thread = None
         stop_event = None
         guard = None
+        # The one scope a `spa-regular` run blends from, and its rows. It is
+        # resolved BEFORE the catalog so that the knobs echoed in the start
+        # mail are the pinned scope. This does NOT narrow the catalog step:
+        # `CatalogBuilder` reads every scope of `config/scopes.yaml` whatever
+        # the knobs say, so the download is decided by the cache alone.
+        spa = None
         try:
+            # The scope is resolved INSIDE the `try` on purpose: a scope that
+            # leaves no table is a configuration error like any other, and the
+            # `except ValueError` below is what mails the notice and the summary
+            # for it. Outside the `try` it would escape the run in silence.
+            if config.get("MODE") == const.SPA_MODE:
+                spa = logic.spa_scope(
+                    config["REGION"], config["DELAY"], config["UNIVERSE"],
+                )
+                config["REGION"] = [spa[0]["region"]]
+                config["DELAY"] = [spa[0]["delay"]]
+                config["UNIVERSE"] = [spa[0]["universe"]]
+                spa = (spa[0], spa[1], config.get("NEUTRALIZATION") or ())
             # -- 1. The catalog of data fields --------------------------------------
             # The builder knows which fields exist in which scope and which of them
             # are worth drawing. Fetching is its job; this run only asks it to.
@@ -337,10 +355,17 @@ class RunPipeline:
                     f"FIELD_COUNTS={config['FIELD_COUNTS']}, "
                     f"ALPHA_COUNT={config['ALPHA_COUNT']}, WORKERS={config['WORKERS']}.",
                 ])
+            # The one scope a `spa-regular` run blends from, and its rows. The
+            # row list is read ONCE, in this process, and handed to every
+            # worker: the index of a row is the handle a blend is replayed
+            # from, so a list re-read in a worker could name another alpha.
+            if spa is not None:
+                display.spa_scope(spa[0], len(spa[1]))
+
             logic.generate_alphas(
                 expressions, operators, dispatcher, progress, effective_submit_allow,
                 config["FIELD_COUNTS"], config["ALPHA_COUNT"], config["WORKERS"],
-                run_state=run_state,
+                run_state=run_state, spa=spa,
             )
 
             # -- 9. The end of the simulation pipeline --------------------------------

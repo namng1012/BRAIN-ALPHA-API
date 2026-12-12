@@ -250,6 +250,34 @@ def test_a_field_count_beyond_the_platform_limit_is_refused():
     assert "between 1 and" in error
 
 
+def test_an_empty_field_count_is_accepted_only_for_spa_regular(tmp_path, monkeypatch):
+    """`spa-regular` ignores FIELD_COUNTS, so an empty line is left out.
+
+    Storing `()` would override the default and leave the run with zero
+    tasks (`total_futures = len(field_counts) * alpha_count`), so the line
+    is dropped instead. Every other mode still refuses it.
+    """
+    from Functions import constants as const
+    from Functions.submit.spa_store import SpaStore
+
+    store = SpaStore(root=tmp_path / "SPAlphas")
+    for index in range(const.SPA_MIN_LEGS):
+        store.append({"region": "GLB", "delay": 1, "universe": "TOP3000"},
+                     1.9, 1.2, f"rank(close) + {index}")
+    store.close()
+    monkeypatch.setattr(const, "SPA_DIR", tmp_path / "SPAlphas")
+
+    knobs, error = main.parse_mail_knobs("MODE=spa-regular\nREGION=GLB\nUNIVERSE=TOP3000\nFIELD_COUNTS=")
+
+    assert error is None
+    assert "FIELD_COUNTS" not in knobs
+
+    knobs, error = main.parse_mail_knobs("MODE=theme\nFIELD_COUNTS=")
+
+    assert knobs is None
+    assert error == "FIELD_COUNTS is empty"
+
+
 def test_the_field_count_of_theme_is_capped_at_three():
     """The Power Pool allows 3 leaves, in any line order of the mail."""
     knobs, error = main.parse_mail_knobs("FIELD_COUNTS=4\nMODE=theme")

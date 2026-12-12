@@ -414,6 +414,43 @@ def test_the_run_sends_a_notice_when_the_configuration_is_refused():
     assert "ASI" in " ".join(notices[0])
 
 
+def test_the_run_reports_a_scope_the_spa_store_cannot_serve():
+    """`spa-regular`: a scope with no eligible table is a configuration error.
+
+    The scope is resolved before the catalog, and that resolution has to be
+    inside the run's error boundary: a `ValueError` it raises is the same kind
+    of refusal as an empty scope pool, so the operator gets the notice and the
+    summary instead of a run that dies in silence.
+    """
+    from Functions.pipeline import RunPipeline
+
+    events = []
+
+    class FakeLogic(_FakeLogic):
+        @staticmethod
+        def spa_scope(region, delay=(), universe=()):
+            raise ValueError("No scope left for MODE=spa-regular: REGION=['GLB']")
+
+        @staticmethod
+        def drain_dispatcher(dispatcher, thread, event):
+            events.append(("drained", None))
+
+    pipeline = RunPipeline(logic=FakeLogic, display=_FakeDisplay,
+                           summary=lambda *a: events.append(("summary_called", None)),
+                           builder_class=_FakeBuilder)
+    notify = _FakeNotify(events)
+    config = _a_config()
+    config["MODE"] = "spa-regular"
+
+    with pytest.raises(ValueError):
+        pipeline.run(config, None, notify, False, None)
+
+    notices = [lines for name, lines in events if name == "notice"]
+    assert notices
+    assert "spa-regular" in " ".join(notices[0])
+    assert ("summary_called", None) in events
+
+
 # -- P.A.c: the alphas that are skipped --------------------------------------
 
 def test_the_run_state_counts_the_skipped_alphas():

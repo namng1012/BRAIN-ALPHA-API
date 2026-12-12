@@ -6212,3 +6212,21 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 7 — ngưỡng là lựa chọn có chủ đích và đổi được, số đo đi kèm ngày đo.
 
 **Tags:** spa-store
+
+## 2026-12-11T18:54:18Z | methodology | score: 8
+
+**Decision:** Mode thứ tư `spa-regular` sinh **alpha thứ cấp** bằng cách trộn hai alpha đã đo của CÙNG một scope trong `SPAlphas/`. Run bị **pin vào đúng một scope** (chọn một lần từ pool của store, không rút lại theo từng alpha), sàn là `SPA_MIN_LEGS = 9` dòng, và alpha sinh ra **không** ghi lại vào `SPAlphas/` cũng **không** vào evolve ledger.
+
+**Alternatives considered:**
+- Rút scope theo từng alpha (như các mode khác) — platform khoá `(region, delay)` của một batch, nên một run rút nhiều scope sẽ bị chẻ batch và chỉ số dòng của bảng này không còn là handle của bảng kia.
+- Cho phép blend dưới 9 dòng — 8 dòng chỉ có 28 cặp, ít hơn số slot một run tiêu, nên run sẽ đo lại gần như cùng vài blend.
+- Ghi lại alpha thứ cấp vào store — vòng phản hồi: run sau sẽ trộn một blend của một blend.
+- Ghi ledger cho alpha thứ cấp — `arm` là `secondary`, cache của draw chỉ học từ nhánh `uniform`; dòng ledger của một alpha không rút từ field không dạy được gì về dataset.
+
+**Rationale:** Hai leg đều đã vượt bar SPA của platform, nên phần duy nhất chưa biết là **cách trộn**. Mỗi template mang đúng một weight và tốn hai operator trên hai leg — nên ngân sách operator của mode không bao giờ là ràng buộc. Năm template được chọn vì trên bốn tổ hợp dấu của hai leg, không hai template nào cho cùng thứ tự cross-section (đo), và mỗi band weight là phần của trục nơi blend **không** phải một trong hai leg (corr 1.0000 tại `w = 0`, corr 0.96 khi `w > 2.5`).
+
+**Impact on reported results:** Thêm hai branch `spa_regular_potential_D0/D1` và bốn cột `template, weight, leg_rows, leg_sharpe` (append cuối, không chèn giữa) vào CSV kết quả. Các mode khác để bốn cột này rỗng. Không đổi verdict, ngưỡng hay ledger của `theme`, `regular`, `theme-regular`.
+
+**Sentiment:** 8 — quyết định reviewer sẽ hỏi (pin scope, sàn 9, cấm ghi ngược), kèm số đo cho từng band weight và ảnh hưởng trực tiếp tới file kết quả.
+
+**Tags:** secondary-alpha, spa-store, batch-alignment

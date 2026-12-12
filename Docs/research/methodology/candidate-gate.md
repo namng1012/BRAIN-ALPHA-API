@@ -18,7 +18,7 @@ Ngưỡng **đọc từ payload của chính alpha đó**, không hard-code: `li
 
 **Biên của phép 1 là inclusive** (`abs(sharpe) >= ngưỡng`; ở CHN: `sharpe >= ngưỡng`). Biên của phép 2 là **strict** (`abs(fitness) > limit`; ở CHN: `fitness > limit`). Biên của phép 3 là **strict** (`low < turnover < high`), vì đó là cách platform viết: `LOW_TURNOVER` fail khi turnover ≤ limit, `HIGH_TURNOVER` fail khi turnover ≥ limit.
 
-**Phép 2 và 3 chỉ áp cho mode `regular` và `theme-regular`.** Mode `theme` là **theme power pool**, không phải danh sách submit: nó miễn fitness và miễn dải turnover (consultant mục 3.3 — "Fitness; IS Ladder … được miễn"). Mode `theme` chỉ hỏi sharpe ≥ 1.0 **và** hình dạng Power Pool.
+**Phép 2 và 3 chỉ áp cho mode `regular`, `theme-regular` và `spa-regular`.** Mode `theme` là **theme power pool**, không phải danh sách submit: nó miễn fitness và miễn dải turnover (consultant mục 3.3 — "Fitness; IS Ladder … được miễn"). Mode `theme` chỉ hỏi sharpe ≥ 1.0 **và** hình dạng Power Pool. `spa-regular` chấm y hệt `regular` (cùng ba phép, cùng `PLATFORM_THRESHOLD_MODES`), chỉ khác nguồn alpha là hai hàng của `SPAlphas/` (xem `../../system/spa-regular.md`).
 
 ## 2. Thứ tự là một phần của quyết định
 
@@ -31,6 +31,8 @@ mode platform + turnover ngoài dải     → turnover_out_of_band   (nhánh fai
 mode theme + thiếu hình dạng PP        → pp_shape_violation     (nhánh fail)
 còn lại                                → potential              (nhánh ứng viên)
 ```
+
+`mode platform` = `theme-regular`, `regular`, `spa-regular` (`const.PLATFORM_THRESHOLD_MODES`). Nhánh potential tách theo mode và delay, nên `spa-regular` rơi vào `spa_regular_potential_D0/D1` — cùng một phép chấm, khác file.
 
 (Ở CHN, ba phép đầu so giá trị **có dấu** — xem §1.)
 

@@ -94,11 +94,12 @@ class ResultStore:
             outcome, simulated_at=simulated_at, reason=reason,
             operator_count=item.get("operator_count"),
             operator_count_effective=item.get("operator_count_effective"),
+            sources=item.get("sources"),
         )
 
     def save_results(self, metrics, source, scope, expression, outcome,
                      simulated_at=None, reason=None, operator_count=None,
-                     operator_count_effective=None):
+                     operator_count_effective=None, sources=None):
         """Store the result of one alpha in results/.
 
         `simulated_at` is when we posted /simulations — passed in from outside
@@ -113,7 +114,13 @@ class ResultStore:
         backfill operators are free). They are the numbers a reader checks
         the Power Pool shape of a candidate against, so they are written on
         every row, not only on the candidates.
+
+        `sources` is the recipe of a `spa-regular` blend, as the builder wrote
+        it under that key: the template, the weight it drew, the rows of the
+        table and the sharpe of those two rows. It is None for every alpha of
+        every other mode, and then the four columns stay empty.
         """
+        recipe = self._recipe(sources)
         row = {
             "simulated_at": simulated_at or datetime.now(const.TZ).isoformat(timespec="seconds"),
             "alpha_created_at": (metrics.get("raw") or {}).get("dateCreated"),
@@ -139,6 +146,7 @@ class ResultStore:
             "outcome": outcome,
             "reason": reason or const.OUTCOME_REASON[outcome],
             "expression": expression,
+            **recipe,
         }
         row = {key: _one_line(value) for key, value in row.items()}
         delay = scope["delay"]
@@ -153,6 +161,25 @@ class ResultStore:
                 json.dumps(metrics["raw"], indent=2, default=str)
             )
         return row
+
+    @staticmethod
+    def _recipe(sources):
+        """The four columns that say how a blend was made.
+
+        The value is written with `;` between the two of a pair, not with a
+        comma: a comma would be read as a column separator by every reader of
+        the file that does not quote its fields.
+        """
+        if not sources:
+            return {"template": "", "weight": "", "leg_rows": "", "leg_sharpe": ""}
+        rows = sources.get("rows") or []
+        sharpes = sources.get("sharpe") or []
+        return {
+            "template": sources.get("template", ""),
+            "weight": sources.get("value", ""),
+            "leg_rows": ";".join(str(row) for row in rows),
+            "leg_sharpe": ";".join(f"{sharpe:.4f}" for sharpe in sharpes),
+        }
 
     def _paths(self, branch):
         """The session file and the total file of a branch, for today.

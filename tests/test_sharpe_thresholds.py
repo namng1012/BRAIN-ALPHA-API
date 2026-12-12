@@ -22,6 +22,7 @@ import pytest
 from Functions import constants as const
 from Functions.trigger.knobs import (
     MODE_REGULAR,
+    MODE_SPA_REGULAR,
     MODE_THEME,
     MODE_THEME_REGULAR,
     MODES,
@@ -128,7 +129,7 @@ def test_the_clearing_of_a_run_empties_both_delays_of_the_theme_regular_mode(tmp
 def test_the_theme_regular_mode_is_a_mode_of_a_run():
     assert MODE_THEME_REGULAR == "theme-regular"
     assert MODE_THEME_REGULAR in MODES
-    assert MODES == (MODE_THEME, MODE_REGULAR, MODE_THEME_REGULAR)
+    assert MODES == (MODE_THEME, MODE_REGULAR, MODE_THEME_REGULAR, MODE_SPA_REGULAR)
 
 
 def test_the_underscore_spelling_is_the_same_mode():

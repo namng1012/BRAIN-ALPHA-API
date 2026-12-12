@@ -123,6 +123,19 @@ SPA_DIR = Path(os.environ.get("BRAIN_SPA_DIR", REPO_ROOT / "SPAlphas"))
 # Each table also carries `count.txt`: real count; this minimum; reached (see SpaStore).
 SPA_COUNT_MIN = 5
 
+# The fewest rows a table must hold for `spa-regular` to blend from it. A blend
+# needs a PAIR, so this floor is a pair count in disguise: 9 rows give 36 pairs,
+# and the number of distinct blends a run can build from 36 pairs is already far
+# above the number of alphas it asks for. Below it, a run would spend its slots
+# re-measuring near-copies of a handful of signals.
+SPA_MIN_LEGS = 9
+
+# The mode that builds SECONDARY alphas by blending what the store already
+# holds. It reads no field catalog and knows no theme. Its alphas are NOT stored
+# back: a blend of blends would let the store feed itself, and the alpha of the
+# next run would be a blend of a blend of a blend.
+SPA_MODE = "spa-regular"
+
 # The SPA bar: sharpe above the strong threshold alone, or above the
 # with-fitness threshold together with fitness above the fitness minimum.
 # The bar differs by delay (see `spa_qualifies`): the constants below are
@@ -374,13 +387,15 @@ ALPHA_DIR = alpha_dir()
 # The branches of the result files
 # ---------------------------------------------------------------------------
 #
-# A branch is where a row of a result CSV goes. There are six:
+# A branch is where a row of a result CSV goes. There are eight:
 #
 #   theme_potential              — the candidates of a `theme` run
 #   regular_potential_D0         — the candidates of a `regular` run on delay 0
 #   regular_potential_D1         — the candidates of a `regular` run on delay 1
 #   theme_regular_potential_D0   — the candidates of a `theme-regular` run on delay 0
 #   theme_regular_potential_D1   — the candidates of a `theme-regular` run on delay 1
+#   spa_regular_potential_D0     — the candidates of a `spa-regular` run on delay 0
+#   spa_regular_potential_D1     — the candidates of a `spa-regular` run on delay 1
 #   fail_alphas                  — every alpha that did not make it: an error of
 #                                  the system, and an alpha whose |sharpe| stays
 #                                  below the threshold of the mode
@@ -396,7 +411,7 @@ ALPHA_DIR = alpha_dir()
 # The two are written at the same moment, by the same row: a row of the
 # session file is a row of the total file.
 #
-# The list of the six is `all_branches()` below: it is the one place that
+# The list of the eight is `all_branches()` below: it is the one place that
 # knows them, so a branch that is written but never read cannot slip in.
 
 # The branch of the alphas that did not make it.
@@ -413,6 +428,10 @@ FAIL_BRANCH = "fail_alphas"
 #             would refuse is not a candidate.
 #   theme-regular — the same limits as `regular`, but the run still FOLLOWS
 #             `REGION` and `THEME_FIELD` (see `knobs.MODE_THEME_REGULAR`).
+#   spa-regular — the same limits as `regular`, and the same scope knobs, but
+#             the alphas are BLENDS of the alphas the store already holds.
+#             The blend costs two operators, so the operator budget of the
+#             mode is never the constraint.
 #
 # The two numbers are not invented: they are read out of the `limit` field
 # of the platform's own `is.checks[]` payload, on every alpha of the
@@ -433,6 +452,7 @@ MODE_SHARPE_THRESHOLDS = {
     "theme": {0: 1.2, 1: 1.2},
     "regular": {0: 2.69, 1: 1.58},
     "theme-regular": {0: 2.69, 1: 1.58},
+    SPA_MODE: {0: 2.69, 1: 1.58},
 }
 
 # The regions whose `LOW_SHARPE` limit is higher than the standard one.
@@ -455,7 +475,7 @@ MODE_SHARPE_THRESHOLDS_BY_REGION = {
 
 # The modes whose threshold follows the platform. A mode that is not in
 # this set uses `MODE_SHARPE_THRESHOLDS` alone.
-PLATFORM_THRESHOLD_MODES = ("regular", "theme-regular")
+PLATFORM_THRESHOLD_MODES = ("regular", "theme-regular", SPA_MODE)
 
 # The fallback limits of the fitness and turnover gates, used when the
 # payload of the alpha carries no check to read them from.
@@ -649,9 +669,16 @@ def free_check_results(checks):
     return "; ".join(results)
 
 
+# The modes whose candidates get a branch of their own, per delay. The other
+# modes share `theme_potential`. A mode that draws a delay per alpha needs a
+# branch per delay, or two alphas of one run with different delays would land
+# in the same file under a name that says otherwise.
+POTENTIAL_MODES = ("regular", "theme-regular", SPA_MODE)
+
+
 def potential_branch(mode, delay):
     """The name of the branch that holds the candidates of a mode/delay pair."""
-    if mode in ("regular", "theme-regular"):
+    if mode in POTENTIAL_MODES:
         return f"{mode.replace('-', '_')}_potential_D{delay}"
     return "theme_potential"
 
@@ -663,7 +690,7 @@ def all_branches():
     here, so a branch that is written but not read cannot go unnoticed.
     """
     branches = [potential_branch("theme", 0)]
-    for mode in ("regular", "theme-regular"):
+    for mode in POTENTIAL_MODES:
         branches += [potential_branch(mode, delay) for delay in (0, 1)]
     return branches + [FAIL_BRANCH]
 
@@ -698,15 +725,15 @@ def clear_session_files(mode, root=None):
     is cleared when the run starts: a file left over from the run of
     yesterday would be read as the alphas of this one.
 
-    The delay of an alpha is drawn per alpha, so a run of the `regular` or
-    `theme-regular` mode can hold alphas of BOTH delays: every branch of
-    the mode is cleared, not the one of a delay that happened to be picked.
+    The delay of an alpha is drawn per alpha, so a run of a mode of
+    `POTENTIAL_MODES` can hold alphas of BOTH delays: every branch of the
+    mode is cleared, not the one of a delay that happened to be picked.
 
     The total file is NOT touched: it holds the day, and it is only ever
     appended to.
     """
     day = daily_results_dir(root=root)
-    if mode in ("regular", "theme-regular"):
+    if mode in POTENTIAL_MODES:
         branches = [potential_branch(mode, delay) for delay in (0, 1)]
     else:
         branches = [potential_branch(mode, 0)]
@@ -942,7 +969,7 @@ SUBMIT_SLOTS = 8
 # So the alphas of a run are buffered per (region, delay) pair, and only the
 # alphas of ONE pair ever share a batch. A run over `REGION = USA, EUR` and
 # two delays therefore makes FOUR batches at a time, never one mixed batch.
-MULTI_SIMULATION_MODES = ("theme", "regular", "theme-regular")
+MULTI_SIMULATION_MODES = ("theme", "regular", "theme-regular", SPA_MODE)
 
 # How a run posts its simulations, whatever its mode: `multi` (the default)
 # posts them in batches, `single` posts one simulation per alpha. The operator
@@ -1199,6 +1226,18 @@ SUBMIT_SIMULATION_DEADLINE_SECONDS = 2700
 # charges, with the backfill operators (`ts_backfill`, `group_backfill`)
 # exempted. Both are there because the reader has to check the Power Pool
 # shape of a candidate, and the effective one is the number that decides it.
+#
+# The last four columns carry the RECIPE of a `spa-regular` alpha, which is
+# the only mode whose expression is a blend of two alphas the store already
+# measured: the template that blended them, the weight it drew, the rows of
+# the table it read (`i;j`) and the sharpe of those two rows (`s1;s2`). The
+# row index is the handle every reader of the table uses, and the table is
+# append-only, so the recipe can be replayed from it. Every other mode leaves
+# them empty.
+#
+# They are APPENDED, not inserted: a reader of an older file keys the columns
+# by name (`csv.DictReader`), and a column inserted in the middle would shift
+# every column after it.
 METRICS_CSV_COLUMNS = [
     "simulated_at", "alpha_created_at", "alpha_id", "source",
     "mode", "region", "delay", "universe",
@@ -1206,6 +1245,7 @@ METRICS_CSV_COLUMNS = [
     "pnl", "book_size", "long_count", "short_count", "start_date",
     "operator_count", "operator_count_effective",
     "outcome", "reason", "expression",
+    "template", "weight", "leg_rows", "leg_sharpe",
 ]
 
 # The default human-readable reason of every outcome. The `reason` column of

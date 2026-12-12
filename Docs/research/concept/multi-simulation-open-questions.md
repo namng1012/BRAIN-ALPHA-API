@@ -6,6 +6,8 @@
 > Tài liệu này ghi những gì **chưa chốt** — các quyết định cần người quyết, và những số chưa đo.
 >
 > **Cập nhật 10/12/2026:** multi-simulation là đường **mặc định của cả ba mode** (`SIM_MODE=multi`); `single` chỉ còn là lối thoát theo knob. Các quyết định §4.2, §4.3, §4.4 đã chốt và được ghi tại chỗ. Phần còn mở: §3.1 (tỉ lệ child lỗi), §3.3 (đo phương án "cứu" child), §5. §4.5 (`SUBMIT_SLOTS`) đã bị thay bằng thiết kế trần batch của §7.2 trong `submit-pipeline.md`.
+>
+> **Cập nhật 11/12/2026:** mode thứ tư `spa-regular` cũng đi multi theo mặc định (10 alpha/batch, GLB 4), nên câu "cả ba mode" ở dưới đọc là "mọi mode". Mode này chốt một scope trước khi sinh alpha, nên run của nó không bao giờ trộn vùng — xem [`../../system/spa-regular.md`](../../system/spa-regular.md).
 
 ## 1. Tóm tắt tình hình
 

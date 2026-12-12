@@ -179,8 +179,126 @@ class SpaStore:
                 return []
             return self._table(scope).read()
 
+    def counts(self):
+        """The row count of every table on disk, keyed by its folder name.
+
+        Read from `count.txt` and not from the tables: opening a table CREATES
+        its folder and its three files, and a run that only asks "what is
+        stored" must not litter the store with empty ones.
+        """
+        counts = {}
+        if not self.root.exists():
+            return counts
+        for folder in self.root.iterdir():
+            path = folder / "count.txt"
+            if not folder.is_dir() or not path.exists():
+                continue
+            try:
+                counts[folder.name] = int(path.read_text(encoding="utf-8").split(";")[0])
+            except (OSError, ValueError):
+                continue
+        return counts
+
     def close(self):
         with self._lock:
             for table in self._tables.values():
                 table.close()
             self._tables.clear()
+
+
+def _scope_pairs():
+    """The (region, delay, universe) triples of the platform, and their universes."""
+    import yaml
+
+    return yaml.safe_load(const.SCOPES_PATH.read_text(encoding="utf-8"))["scopes"]
+
+
+def spa_pool(regions=(), delays=(), universes=(), pairs=None, root=None):
+    """The scopes a `spa-regular` run may blend from, and the ones it may not.
+
+    A scope is eligible when the platform serves it (`config/scopes.yaml`), the
+    three scope knobs keep it, and its table holds at least `SPA_MIN_LEGS`
+    measured alphas. The floor is a count of PAIRS in disguise: two legs are
+    drawn from the table, so a table below the floor offers too few distinct
+    blends for the slots the run would spend on them.
+
+    An empty knob does not narrow, exactly as in `TriggerKnobs.scope_pool`: an
+    empty `REGION` means every region of the platform, and so on.
+
+    Returns a dict with four keys, and the three that are not `scopes` are what
+    the operator needs to read to know what to write instead:
+
+    - `scopes`: `[(region, delay, universe, count)]`, eligible, sorted;
+    - `not_stored`: the names of the scopes the knobs keep that have no table
+      at all — the region has never produced an alpha past the SPA bar, or the
+      scope has never been run;
+    - `below_floor`: `[(name, count)]`, tables that exist but are too small;
+    - `pairs`: the triples the knobs keep, eligible or not.
+    """
+    if pairs is None:
+        pairs = _scope_pairs()
+    want_regions = set(regions)
+    want_delays = set(delays)
+    want_universes = set(universes)
+    counts = SpaStore(root=root).counts()
+    scopes, not_stored, below_floor, kept = [], [], [], []
+    for pair in pairs:
+        region = pair["region"]
+        if want_regions and region not in want_regions:
+            continue
+        if want_delays and pair["delay"] not in want_delays:
+            continue
+        for universe in pair["universes"]:
+            if want_universes and universe not in want_universes:
+                continue
+            name = f"{region}_{pair['delay']}_{universe}"
+            kept.append(name)
+            count = counts.get(name)
+            if count is None:
+                not_stored.append(name)
+            elif count < const.SPA_MIN_LEGS:
+                below_floor.append((name, count))
+            else:
+                scopes.append((region, pair["delay"], universe, count))
+    return {
+        "scopes": scopes,
+        "not_stored": not_stored,
+        "below_floor": below_floor,
+        "pairs": kept,
+    }
+
+
+def spa_pool_error(regions=(), delays=(), universes=(), pairs=None, root=None):
+    """Why a `spa-regular` mail leaves no scope, or None when one is left.
+
+    One wording, used by BOTH ends — the watcher of the mailbox, which refuses
+    the mail before a run spends a login, and the run itself. The three
+    reasons a scope is missing are listed apart, because they ask the operator
+    for three different actions: run the mode elsewhere, run it again on a
+    table that is filling up, or accept that the platform has no such scope.
+    """
+    pool = spa_pool(regions, delays, universes, pairs, root)
+    if pool["scopes"]:
+        return None
+    named = ", ".join(
+        f"{name}={list(value)}" for name, value in (
+            ("REGION", regions), ("DELAY", delays), ("UNIVERSE", universes))
+        if value
+    ) or "REGION=[], DELAY=[], UNIVERSE=[]"
+    parts = [
+        f"No scope left for MODE={const.SPA_MODE}: {named} select no scope of "
+        f"the store with at least SPA_MIN_LEGS={const.SPA_MIN_LEGS} measured alphas."
+    ]
+    if pool["not_stored"]:
+        parts.append(f"Not stored yet: {', '.join(pool['not_stored'][:12])}.")
+    if pool["below_floor"]:
+        parts.append("Below the floor: " + ", ".join(
+            f"{name} ({count})" for name, count in pool["below_floor"][:12]) + ".")
+    store = SpaStore(root=root)
+    available = sorted(
+        f"{name} ({count})" for name, count in store.counts().items()
+        if count >= const.SPA_MIN_LEGS
+    )
+    if available:
+        parts.append(f"Scopes available: {', '.join(available)}.")
+    return " ".join(parts)

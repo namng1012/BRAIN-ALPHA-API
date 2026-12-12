@@ -97,6 +97,7 @@ Current tags:
 | `model-selection` | Chọn model LLM cho worker (gate chất lượng trên payload thật) |
 | `batch-alignment` | Căn tổng alpha theo bội số của LCM các batch size |
 | `spa-store` | Kho `SPAlphas/` — alpha đạt ngưỡng SPA lưu mmap+txt theo bảng scope |
+| `secondary-alpha` | Alpha thứ cấp: trộn hai alpha đã đo của cùng một scope bằng một template + một weight |
 
 ## Tra cứu
 

@@ -34,7 +34,7 @@ FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 ```
 
-Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config). Giá trị **có** nghĩa là *ép*: chỉ rút trong phạm vi đó. `MODE=regular` bỏ qua cả bảy knob thu hẹp hoàn toàn — mọi region, mọi category, mọi neutralization. `MODE=theme-regular` thì **theo** các knob đó như `theme`, nhưng chỉ nhận alpha nào vượt giới hạn `LOW_SHARPE` của platform (như `regular`). `MODE=theme_regular` là alias của `theme-regular`.
+Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config). Giá trị **có** nghĩa là *ép*: chỉ rút trong phạm vi đó. `MODE=regular` bỏ qua cả bảy knob thu hẹp hoàn toàn — mọi region, mọi category, mọi neutralization. `MODE=theme-regular` thì **theo** các knob đó như `theme`, nhưng chỉ nhận alpha nào vượt giới hạn `LOW_SHARPE` của platform (như `regular`). `MODE=spa-regular` **không rút field**: nó trộn hai alpha đã đo của **một** scope trong `SPAlphas/` (scope chốt một lần trước khi sinh alpha; bảng phải có ít nhất `SPA_MIN_LEGS = 9` dòng). `MODE=theme_regular` là alias của `theme-regular`.
 
 Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme field không có trong `Docs/platform/categoryid.md`, dataset không có trong `config/taxonomy.yaml`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/system/notify.md` §13.
 
@@ -102,8 +102,8 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 
 | Knob | Mặc định | Ý nghĩa |
 |---|---|---|
-| `FIELD_COUNTS` | `(2, 3)` | số field mỗi expression, theo từng batch. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform) |
-| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy. Ở `theme` và `theme-regular` nó được nâng lên để tổng alpha chia hết cho kích thước batch (10, hoặc 4 với GLB, LCM khi trộn region); ở `regular` tổng alpha phải chia hết cho 4, nếu không run bị từ chối |
+| `FIELD_COUNTS` | `(2, 3)` | số field mỗi expression, theo từng batch. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform), `spa-regular` ép về 1 |
+| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy. Ở `theme`, `theme-regular` và `spa-regular` nó được nâng lên để tổng alpha chia hết cho kích thước batch (10, hoặc 4 với GLB, LCM khi trộn region); ở `regular` tổng alpha phải chia hết cho 4, nếu không run bị từ chối |
 | `WORKERS` | `4` | số tiến trình sinh expression |
 | `OPERATOR_LIMIT` | `14` | ngân sách operator của một FASTEXPR (trần platform: 64). `theme` dùng 8, `regular` dùng 64, `theme-regular` dùng đúng giá trị này |
 | `JOIN_COST` | `2` | chi phí operator của một join (thực tế là 3) |
@@ -117,18 +117,19 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | `SUB_CATEGORY` | `[]` | giới hạn subcategoryid của field được rút (rỗng = đều) |
 | `DATASET` | `[]` | giới hạn datasetid của field được rút (rỗng = đều) |
 | `NEUTRALIZATION` | `[]` | ép mode neutralization (rỗng = theo trọng số đo được) |
-| `MODE` | `'theme'` | `'theme'` theo 7 knob; `'regular'` ⇒ mọi region, mọi category, mọi neutralization; `'theme-regular'` theo knob nhưng chấm như `regular` |
+| `MODE` | `'theme'` | `'theme'` theo 7 knob; `'regular'` ⇒ mọi region, mọi category, mọi neutralization; `'theme-regular'` theo knob nhưng chấm như `regular`; `'spa-regular'` trộn hai alpha đã đo của một scope trong `SPAlphas/` |
 | `SIM_MODE` | `'multi'` | cách gửi simulation, độc lập với `MODE`: `multi` = batch (mặc định), `single` = mỗi alpha một simulation |
 
-Ba mode khác nhau ở bốn điểm, không chỉ ở ngưỡng:
+Bốn mode khác nhau ở năm điểm, không chỉ ở ngưỡng:
 
-| | `theme` | `regular` | `theme-regular` |
-|---|---|---|---|
-| 7 knob thu hẹp | theo knob | bị ép về rỗng | theo knob |
-| `FIELD_COUNTS` | 1..3 | 1..2 | 3..64 |
-| Ngân sách operator | 8 | trần platform (64) | `8 < operators ≤ OPERATOR_LIMIT` của config |
-| Uniform arm | 0 (khai thác weights, không ghi `weights.csv`) | 1 (thuần uniform) | 0 (như `theme`) |
-| Gửi simulation (`SIM_MODE=multi`) | multi: 10/batch (GLB 4) | multi: 4/batch mọi vùng | multi: 10/batch (GLB 4) |
+| | `theme` | `regular` | `theme-regular` | `spa-regular` |
+|---|---|---|---|---|
+| 7 knob thu hẹp | theo knob | bị ép về rỗng | theo knob | scope giữ, catalog ép rỗng |
+| `FIELD_COUNTS` | 1..3 | 1..2 | 3..64 | ép về 1 |
+| Ngân sách operator | 8 | trần platform (64) | `8 < operators ≤ OPERATOR_LIMIT` của config | 2 (một template trên hai leg có sẵn) |
+| Uniform arm | 0 (khai thác weights, không ghi `weights.csv`) | 1 (thuần uniform) | 0 (như `theme`) | 0 (arm `secondary`) |
+| Nguồn alpha | catalog | catalog | catalog | hai hàng của `SPAlphas/` |
+| Gửi simulation (`SIM_MODE=multi`) | multi: 10/batch (GLB 4) | multi: 4/batch mọi vùng | multi: 10/batch (GLB 4) | multi: 10/batch (GLB 4) |
 
 Một alpha nằm ngoài dải operator của mode không làm dừng run: nó được rút lại tối đa `AlphaWorker.MAX_OPERATOR_RETRIES` lần; hết lượt thì bị bỏ qua với lý do `operator_limit_retry_exhausted`.
 
@@ -141,10 +142,12 @@ Ngưỡng `abs(sharpe)` của mỗi mode (`const.MODE_SHARPE_THRESHOLDS`), biên
 | `regular` | 1 | `1.58` (giới hạn `LOW_SHARPE` của platform) |
 | `theme-regular` | 0 | `2.69` |
 | `theme-regular` | 1 | `1.58` |
+| `spa-regular` | 0 | `2.69` |
+| `spa-regular` | 1 | `1.58` |
 
-Hai mode sau theo platform, nên ngưỡng còn **theo region** (`const.MODE_SHARPE_THRESHOLDS_BY_REGION`): **CHN** có ngưỡng cao hơn — `3.49` ở delay 0, `2.07` ở delay 1. Con số đọc thẳng từ trường `limit` của payload `is.checks[]` mà platform trả về (xem `Docs/platform/ace-simulation.md` §10.7).
+Ba mode sau theo platform, nên ngưỡng còn **theo region** (`const.MODE_SHARPE_THRESHOLDS_BY_REGION`): **CHN** có ngưỡng cao hơn — `3.49` ở delay 0, `2.07` ở delay 1. Con số đọc thẳng từ trường `limit` của payload `is.checks[]` mà platform trả về (xem `Docs/platform/ace-simulation.md` §10.7).
 
-Nhánh CSV theo mode/delay: `theme_potential`, `regular_potential_D0`, `regular_potential_D1`, `theme_regular_potential_D0`, `theme_regular_potential_D1`; mọi lỗi hệ thống và alpha dưới ngưỡng vào `fail_alphas`. Mỗi nhánh có file `session_` (run hiện tại, bị truncate lúc bắt đầu) và `total_` (cả ngày, chỉ append).
+Nhánh CSV theo mode/delay: `theme_potential`, `regular_potential_D0`, `regular_potential_D1`, `theme_regular_potential_D0`, `theme_regular_potential_D1`, `spa_regular_potential_D0`, `spa_regular_potential_D1`; mọi lỗi hệ thống và alpha dưới ngưỡng vào `fail_alphas`. Mỗi nhánh có file `session_` (run hiện tại, bị truncate lúc bắt đầu) và `total_` (cả ngày, chỉ append). Riêng nhánh của `spa-regular` mang thêm bốn cột recipe (`template`, `weight`, `leg_rows`, `leg_sharpe`); mọi mode khác để trống. Chi tiết mode này: [`Docs/system/spa-regular.md`](Docs/system/spa-regular.md).
 | `LOGIN_ALLOW` | `True` | `False` ⇒ offline, chỉ đọc cache |
 | `LOGIN_DAILY_LIMIT` | `15` | số login tối đa của ngày (platform cho 25) |
 

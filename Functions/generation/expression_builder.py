@@ -1263,10 +1263,10 @@ class ExpressionBuilder:
                     f"{list(allowed)}."
                 )
             return modes[
-                IntegerSampler.sample(
+            IntegerSampler.sample(
                     (0, len(modes) - 1), None,
-                    self.NEUTRALIZATION_STREAM, distribution="uniform",
-                )
+                self.NEUTRALIZATION_STREAM, distribution="uniform",
+            )
             ]
         weights = self._neutralization_weights(allowed)
         ticket = FloatSampler.sample(

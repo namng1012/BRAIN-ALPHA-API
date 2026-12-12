@@ -1844,14 +1844,17 @@ class SubmitDispatcher:
           |sharpe| < threshold        → fail branch (below the threshold)
           |sharpe| >= threshold       → potential (the candidate branch)
 
-        The two modes that follow the platform (`regular`, `theme-regular`)
-        insert two more branches between the sharpe and the candidate: the
-        fitness and the turnover of the platform. The mode `theme` does not
-        — it is a threshold pool, not a submission list.
+        The two modes that follow the platform (`regular`, `theme-regular`,
+        `spa-regular`) insert two more branches between the sharpe and the
+        candidate: the fitness and the turnover of the platform. The mode
+        `theme` does not — it is a threshold pool, not a submission list.
 
         Every alpha that has an `alpha_id` leaves a line in the evolve
-        ledger, whatever the branch was. The `finally` block writes it, so
-        the line is written exactly once on every path out of this method.
+        ledger, whatever the branch was — except an alpha of `spa-regular`,
+        which is a blend of what the store already holds and teaches the
+        cache of the draw nothing (see `_write_ledger`). The `finally` block
+        writes the line, so the line is written exactly once on every path
+        out of this method.
         """
         outcome = "unknown"
         metrics = None
@@ -1899,7 +1902,8 @@ class SubmitDispatcher:
                                                   item["expression"], "measurement_error",
                                                   simulated_at=simulated_at, reason=reason,
                                                   operator_count=item.get("operator_count"),
-                                                  operator_count_effective=item.get("operator_count_effective"))
+                                                  operator_count_effective=item.get("operator_count_effective"),
+                                                  sources=item.get("sources"))
                 self._log(row)
                 outcome = "measurement_error"
                 return outcome
@@ -1909,8 +1913,14 @@ class SubmitDispatcher:
             # the alpha is copied into SPAlphas/ whatever the mode decides.
             # It stands after the broken-metrics check, so an incomplete
             # measurement is never stored as a SPA row.
-            self.spa_store.append(item["scope"], sharpe, metrics.get("fitness"),
-                                  item["expression"])
+            #
+            # A run of `spa-regular` does NOT write back: its alphas are
+            # blends of what the store already holds, so storing them again
+            # would let the store feed itself — the next run would blend a
+            # blend of a blend.
+            if self.mode != const.SPA_MODE:
+                self.spa_store.append(item["scope"], sharpe, metrics.get("fitness"),
+                                      item["expression"])
 
             # -- 1. The mode `theme` is the threshold pool of the Power Pool: it
             # asks nothing but the sharpe. The two modes that follow the platform
@@ -1936,7 +1946,8 @@ class SubmitDispatcher:
                             "fitness_unmeasured", simulated_at=simulated_at,
                             reason=const.FITNESS_UNMEASURED_REASON,
                             operator_count=item.get("operator_count"),
-                            operator_count_effective=item.get("operator_count_effective"))
+                            operator_count_effective=item.get("operator_count_effective"),
+                            sources=item.get("sources"))
                     self._log(row)
                     outcome = "fitness_unmeasured"
                     return outcome
@@ -1964,7 +1975,8 @@ class SubmitDispatcher:
                                                   item["expression"], "sharpe_below_threshold",
                                                   simulated_at=simulated_at,
                                                   operator_count=item.get("operator_count"),
-                                                  operator_count_effective=item.get("operator_count_effective"))
+                                                  operator_count_effective=item.get("operator_count_effective"),
+                                                  sources=item.get("sources"))
                 self._log(row)
                 outcome = "sharpe_below_threshold"
                 return outcome
@@ -1988,7 +2000,8 @@ class SubmitDispatcher:
                                                       item["expression"], outcome,
                                                       simulated_at=simulated_at, reason=reason,
                                                       operator_count=item.get("operator_count"),
-                                                      operator_count_effective=item.get("operator_count_effective"))
+                                                      operator_count_effective=item.get("operator_count_effective"),
+                                                      sources=item.get("sources"))
                     self._log(row)
                     return outcome
 
@@ -2014,7 +2027,8 @@ class SubmitDispatcher:
                                                   item["expression"], "pp_shape_violation",
                                                   simulated_at=simulated_at, reason=shape,
                                                   operator_count=item.get("operator_count"),
-                                                  operator_count_effective=item.get("operator_count_effective"))
+                                                  operator_count_effective=item.get("operator_count_effective"),
+                                                  sources=item.get("sources"))
                 self._log(row)
                 outcome = "pp_shape_violation"
                 return outcome
@@ -2045,7 +2059,8 @@ class SubmitDispatcher:
                                               item["expression"], "potential",
                                               simulated_at=simulated_at, reason=reason,
                                               operator_count=item.get("operator_count"),
-                                              operator_count_effective=item.get("operator_count_effective"))
+                                              operator_count_effective=item.get("operator_count_effective"),
+                                              sources=item.get("sources"))
             self._log(row)
             outcome = "potential"
             return outcome
@@ -2071,7 +2086,14 @@ class SubmitDispatcher:
             `metrics` is None for an alpha that was never measured; the line
             then says so, and the fields it read are still recorded — they are
             a fact about the draw, not about the measurement.
+
+            A run of `spa-regular` writes NO line at all, and the guard is
+            here rather than at each caller: the cache of the draw is
+            updated from this method, so one return keeps the ledger and the
+            weights table free of alphas the mode did not draw from fields.
             """
+            if self.mode == const.SPA_MODE:
+                return
             if not alpha_id:
                 return
             fields = item.get("data_fields") or []

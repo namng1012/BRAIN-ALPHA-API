@@ -4,6 +4,12 @@ Kho lưu các alpha đã đo đạt ngưỡng SPA, tách theo `region × delay �
 độc lập với verdict của mode. Code: `Functions/submit/spa_store.py` (`SpaStore`),
 hằng số và bộ lọc: `Functions/constants.py` (`SPA_DIR`, `spa_qualifies`).
 
+Kho có hai người đọc. Mode `spa-regular` **tiêu thụ** nó: mỗi alpha của mode đó
+là một blend của hai hàng trong một bảng (xem [`spa-regular.md`](spa-regular.md)),
+nên bảng phải đủ `SPA_MIN_LEGS = 9` dòng mới được dùng. Và người vận hành
+**tra cứu** nó theo scope. Cả hai đều đọc qua chỉ số hàng, nên bảng chỉ được
+append và mỗi expression chỉ có đúng một hàng.
+
 ## Vì sao có kho này
 
 Verdict của mode (`theme` / `regular` / `theme-regular`) quyết định alpha có
@@ -63,7 +69,8 @@ nhánh mạnh, fitness lưu `0.0` để cột vẫn đủ số và thẳng hàng
    `measurement_error`, không ghi SPA.
 3. Metrics hợp lệ → gọi `spa_store.append(scope, sharpe, fitness, expression)`
    **trước** mọi verdict của mode, với `expression` là `item["expression"]`
-   nguyên văn.
+   nguyên văn — **trừ** alpha của mode `spa-regular`, vốn là blend của chính
+   kho nên không được ghi ngược lại.
 4. `SpaStore.append` kiểm tra `spa_qualifies`; không đạt thì không tạo bảng,
    không ghi gì.
 5. Đạt nhưng bảng **đã có** đúng expression đó → không ghi gì, trả `False`.

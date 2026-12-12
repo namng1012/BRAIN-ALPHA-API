@@ -6,7 +6,7 @@ Tài liệu này là **bản đồ duy nhất** của hệ thống đang chạy:
 
 - [1. Ba điểm vào, một pipeline](#1-ba-điểm-vào-một-pipeline)
 - [2. Các tầng của một run](#2-các-tầng-của-một-run)
-- [3. Ba mode và hai cách gửi](#3-ba-mode-và-hai-cách-gửi)
+- [3. Bốn mode và hai cách gửi](#3-bốn-mode-và-hai-cách-gửi)
 - [4. Đường đi của một alpha](#4-đường-đi-của-một-alpha)
 - [5. Invariant toàn hệ thống](#5-invariant-toàn-hệ-thống)
 - [6. Trạng thái trên đĩa](#6-trạng-thái-trên-đĩa)
@@ -46,29 +46,32 @@ trigger (mail / HTTP / CLI)
 
 Thứ tự các bước trong `RunPipeline.run` là cố định và có ý nghĩa: session và dispatcher được dựng **trước** mail mở đầu, và mail mở đầu chỉ gửi ngay trước khi sinh alpha đầu tiên (`Functions/pipeline.py` bước 8). Một lỗi cấu hình nổ ra trước bước đó sẽ không có mail mở đầu — đó là nguồn gốc của lớp run chết im lặng đã phân tích ở [`../research/concept/problem-pa-silent-run.md`](../research/concept/problem-pa-silent-run.md).
 
-## 3. Ba mode và hai cách gửi
+## 3. Bốn mode và hai cách gửi
 
-**Mode** quyết định *chấm* alpha thế nào; **`SIM_MODE`** quyết định *gửi* alpha thế nào. Hai trục này độc lập:
+**Mode** quyết định *chấm* alpha thế nào — và với `spa-regular`, cả *lấy alpha từ đâu*; **`SIM_MODE`** quyết định *gửi* alpha thế nào. Hai trục này độc lập:
 
-| | `theme` | `regular` | `theme-regular` |
-|---|---|---|---|
-| 7 knob thu hẹp | theo knob | bị ép về rỗng | theo knob |
-| `FIELD_COUNTS` | 1..3 | 1..2 | 3..64 |
-| Ngân sách operator | 8 (Power Pool) | trần platform 64 | `8 < operators ≤ OPERATOR_LIMIT` |
-| Uniform arm | 0 — khai thác weights | 1 — thuần uniform | 0 — khai thác như `theme` |
-| Ghi `weights.csv` | không (`EXPLOIT_MODES`) | có | không (`EXPLOIT_MODES`) |
-| Ngưỡng sharpe | 1.0 | ngưỡng platform theo delay/region | như `regular` |
+| | `theme` | `regular` | `theme-regular` | `spa-regular` |
+|---|---|---|---|---|
+| 7 knob thu hẹp | theo knob | bị ép về rỗng | theo knob | scope giữ, catalog ép rỗng |
+| `FIELD_COUNTS` | 1..3 | 1..2 | 3..64 | ép về 1 |
+| Ngân sách operator | 8 (Power Pool) | trần platform 64 | `8 < operators ≤ OPERATOR_LIMIT` | 2 (một template trên hai leg sẵn có) |
+| Uniform arm | 0 — khai thác weights | 1 — thuần uniform | 0 — khai thác như `theme` | 0 — arm `secondary` |
+| Ghi `weights.csv` | không (`EXPLOIT_MODES`) | có | không (`EXPLOIT_MODES`) | không: cache chỉ được ghi khi file thiếu và dựng lại từ ledger, như mọi mode không thuộc `EXPLOIT_MODES`; alpha của run không dạy cache (arm `secondary`, không ghi ledger) |
+| Ngưỡng sharpe | 1.0 | ngưỡng platform theo delay/region | như `regular` | như `regular` |
+| Nguồn alpha | catalog | catalog | catalog | hai hàng của `SPAlphas/` |
 
 | `SIM_MODE` | Cơ chế | Trần đồng thời |
 |---|---|---|
 | `multi` (mặc định, mọi mode) | gom theo `(region, delay)`, một `POST` mang cả batch | theo cặp + theo nhóm vùng; `regular`: 4 alpha/batch, tối đa 4 batch |
 | `single` | mỗi alpha một simulation | `SUBMIT_SLOTS` = 8 thread |
 
-Chi tiết trần, buffer và 429: [`submit-pipeline.md`](submit-pipeline.md) §7. Tổng alpha `A = len(FIELD_COUNTS) × ALPHA_COUNT`: ở `theme`/`theme-regular` được nâng lên bội số của batch size (LCM khi trộn vùng); ở `regular` **bị từ chối** nếu không chia hết cho 4 — không tự nâng một con số operator đã chốt.
+Chi tiết trần, buffer và 429: [`submit-pipeline.md`](submit-pipeline.md) §7. Tổng alpha `A = len(FIELD_COUNTS) × ALPHA_COUNT`: ở `theme`/`theme-regular`/`spa-regular` được nâng lên bội số của batch size (LCM khi trộn vùng); ở `regular` **bị từ chối** nếu không chia hết cho 4 — không tự nâng một con số operator đã chốt.
+
+Riêng `spa-regular`, bước **draw** ở §4 không chạy: scope được chốt một lần trước bước catalog (`RunLogic.spa_scope`), và mỗi alpha là một template áp lên một cặp hàng của bảng đó. Chi tiết: [`spa-regular.md`](spa-regular.md).
 
 ## 4. Đường đi của một alpha
 
-1. **Draw**: worker rút scope, field và template → `ExpressionBuilder` dựng FASTEXPR + `profile` (arm, operator count, scope). Pool quá nhỏ thì alpha bị *skip* có lý do, không phải lỗi.
+1. **Draw**: worker rút scope, field và template → `ExpressionBuilder` dựng FASTEXPR + `profile` (arm, operator count, scope). Pool quá nhỏ thì alpha bị *skip* có lý do, không phải lỗi. (`spa-regular` thay bước này bằng một template trên hai hàng của `SPAlphas/`.)
 2. **Buffer**: dispatcher gom alpha theo `(region, delay)` — cặp mà platform khoá cho một batch. Buffer chỉ seal khi đủ batch chuẩn; phần dư seal ở `close_input()` cuối run (≥2 alpha thành batch nhỏ, 1 alpha rơi về single).
 3. **POST**: `_take()` chỉ lấy job khi còn chỗ theo **cả** trần của cặp, trần nhóm vùng (đường multi) hoặc trần platform đã học (mọi đường). Một batch = 1 slot của platform.
 4. **Poll**: slot poll simulation cha (multi) hoặc simulation đơn (single) tới trạng thái cuối hoặc hết ngân sách thời gian — ngân sách được kiểm ở **mọi** nhánh, kể cả nhánh lỗi liên tiếp.

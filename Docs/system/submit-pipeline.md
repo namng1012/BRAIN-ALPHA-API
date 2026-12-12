@@ -132,7 +132,7 @@ Hệ quả: nếu một run bị `kill -9`, các simulation của nó vẫn chi�
 
 ## 7. Multi-simulation (mọi mode, `SIM_MODE=multi`)
 
-Đường mặc định của **cả ba mode**: alpha được post theo **batch** — một `POST /simulations` mang một `list` payload, platform chạy nó thành một simulation cha với danh sách `children`. Một batch chiếm **1 slot** của platform dù mang 10 alpha. `SIM_MODE=single` là lối thoát khi platform từ chối batch: mỗi alpha một simulation, một thread là một slot (`SUBMIT_SLOTS`), không có buffer/batch/pending theo cặp.
+Đường mặc định của **cả bốn mode**: alpha được post theo **batch** — một `POST /simulations` mang một `list` payload, platform chạy nó thành một simulation cha với danh sách `children`. Một batch chiếm **1 slot** của platform dù mang 10 alpha. `SIM_MODE=single` là lối thoát khi platform từ chối batch: mỗi alpha một simulation, một thread là một slot (`SUBMIT_SLOTS`), không có buffer/batch/pending theo cặp.
 
 Cơ chế ở `Functions/submit/dispatcher.py`; đường đi của platform ở [`../platform/ace-simulation.md`](../platform/ace-simulation.md) §0 và §4.
 
@@ -142,7 +142,7 @@ Platform **khoá** `region` và `delay` của một batch — sai là `400 multi
 
 Trong một batch thì `universe`, `neutralization`, `decay`, `truncation`, `testPeriod` và `expression` **được khác nhau** — đó là điều kiện cho phép của platform.
 
-Kích thước batch theo mode và region (`multi_batch_size(region, mode)`): `theme`/`theme-regular` — 10 alpha, GLB 4 alpha; `regular` — 4 alpha ở **mọi** region.
+Kích thước batch theo mode và region (`multi_batch_size(region, mode)`): `theme`/`theme-regular`/`spa-regular` — 10 alpha, GLB 4 alpha; `regular` — 4 alpha ở **mọi** region.
 
 Giữa run buffer **chỉ** được seal khi đủ batch chuẩn — không còn đóng thùng non do áp lực hàng đợi (`_flush_under_pressure` đã bỏ). Phần dư chỉ được seal ở cuối run, tại `close_input()`: còn ≥ 2 alpha thì thành batch nhỏ, còn đúng 1 alpha thì rơi về single.
 
@@ -150,7 +150,7 @@ Giữa run buffer **chỉ** được seal khi đủ batch chuẩn — không cò
 
 ### 7.2 Trần concurrency: theo cặp, theo nhóm vùng, và trần học từ 429
 
-| Hạn mức | `theme` / `theme-regular` | `regular` |
+| Hạn mức | `theme` / `theme-regular` / `spa-regular` | `regular` |
 |---|---|---|
 | Một cặp `(region, delay)` (`multi_concurrent_batches`) | non-GLB: **5** batch; GLB: **4** batch | **1** batch/cặp |
 | Toàn run theo nhóm vùng (`multi_submit_batches`) | non-GLB: **5** batch; GLB: **4** batch | **4** batch toàn run |
@@ -181,10 +181,12 @@ Tổng alpha của một run là `len(FIELD_COUNTS) * ALPHA_COUNT`. Mode `theme`
 
 | Vùng của run | Số phải chia hết cho |
 |---|---:|
-| Chỉ non-GLB (`theme`/`theme-regular`) | 10 |
-| Chỉ GLB (`theme`/`theme-regular`) | 4 |
-| Có cả GLB lẫn non-GLB (`theme`/`theme-regular`) | `LCM(10, 4)` = 20 |
+| Chỉ non-GLB (`theme`/`theme-regular`/`spa-regular`) | 10 |
+| Chỉ GLB (`theme`/`theme-regular`/`spa-regular`) | 4 |
+| Có cả GLB lẫn non-GLB (`theme`/`theme-regular`/`spa-regular`) | `LCM(10, 4)` = 20 |
 | `regular` (mọi vùng) | 4 — nhưng **từ chối** run nếu tổng không chia hết, không tự nâng |
+
+`spa-regular` chốt **một** scope trước bước sinh alpha, nên run của mode này luôn rơi vào một dòng đơn vùng ở trên — không có chuyện trộn GLB với non-GLB.
 
 Tổng không chia hết thì **tự động nâng** lên bội số kế tiếp (`Functions/constants.py::align_alpha_total`), và `ALPHA_COUNT` chia lại cho `len(FIELD_COUNTS)` để vẫn là số nguyên. Bội số phải chia hết cho **cả** số batch size của mọi vùng trong run — nên `REGION = USA, EUR, GLB` dùng 20, không phải 10 hay 4.
 
@@ -200,6 +202,6 @@ Run in ra dòng báo khi tổng bị nâng (`Total alpha: X → Y`), vì đó l�
 4. 429 quay lại **cả batch**, tối đa `SUBMIT_THROTTLE_MAX_REQUEUE` lần, rồi mọi alpha nhận dòng.
 5. Child chết: các sibling vẫn được đo, child chết có dòng riêng, batch chỉ POST **một** lần.
 6. Buffer dở được seal khi run kết thúc — không mất alpha nào.
-7. Cả ba mode đều đi đường multi theo mặc định; đường single chỉ chạy khi `SIM_MODE=single` (mọi mode).
+7. Cả bốn mode đều đi đường multi theo mặc định; đường single chỉ chạy khi `SIM_MODE=single` (mọi mode).
 8. Căn A theo batch: 10 / 4 / LCM 20.
 

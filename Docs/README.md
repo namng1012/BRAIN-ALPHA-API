@@ -55,6 +55,7 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [email-template.md](system/email-template.md) | mẫu mail và các lỗi mà operator gặp |
 | [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, mọi nhánh bỏ rơi một simulation, và đường multi-simulation của mọi mode |
 | [spa-store.md](system/spa-store.md) | kho `SPAlphas/`: ngưỡng SPA, bảng theo `region_delay_universe`, định dạng mmap+txt, điểm gắn sau đo metrics |
+| [spa-regular.md](system/spa-regular.md) | **mode thứ tư**: alpha thứ cấp trộn hai alpha đã đo của cùng một scope — sàn `SPA_MIN_LEGS`, pin scope, năm template, bốn cột recipe |
 | [system-design.md](system/system-design.md) | **thiết kế hệ thống end-to-end**: các tầng của một run, invariant theo tầng, và đường đi của một alpha từ mail tới dòng CSV |
 
 ## research/ — nghiên cứu
@@ -94,7 +95,7 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 | [data-field-sampling-open-questions.md](research/concept/data-field-sampling-open-questions.md) | bias field chưa ai dùng, phân phối mẫu, quyết định còn mở |
 | [notify-open-questions.md](research/concept/notify-open-questions.md) | các đề xuất của notify chưa làm |
 | [problem-pa-silent-run.md](research/concept/problem-pa-silent-run.md) | **P.A** — run chết im lặng khi knob hẹp: ba mức im lặng, số đo, và cách xử lý đã áp dụng |
-| [multi-simulation-open-questions.md](research/concept/multi-simulation-open-questions.md) | multi đã là đường mặc định của cả ba mode; còn mở: tỉ lệ child lỗi, đo phương án "cứu" child, throughput thật trên platform |
+| [multi-simulation-open-questions.md](research/concept/multi-simulation-open-questions.md) | multi đã là đường mặc định của mọi mode (kể cả `spa-regular`); còn mở: tỉ lệ child lỗi, đo phương án "cứu" child, throughput thật trên platform |
 | [session-renewal-ladder.md](research/concept/session-renewal-ladder.md) | ý tưởng của operator về thang gia hạn session, đối chiếu với code |
 
 ## Ở gốc Docs/

@@ -115,7 +115,7 @@ class FakeWorker:
     profiles = []
 
     @classmethod
-    def init_worker(cls, expressions, operators):
+    def init_worker(cls, expressions, operators, spa=None):
         pass
 
     @classmethod

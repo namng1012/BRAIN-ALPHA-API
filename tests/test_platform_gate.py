@@ -305,6 +305,8 @@ def test_the_names_of_the_branches_do_not_change(mock_brain, results_dir):
         "regular_potential_D1",
         "theme_regular_potential_D0",
         "theme_regular_potential_D1",
+        "spa_regular_potential_D0",
+        "spa_regular_potential_D1",
         const.FAIL_BRANCH,
     ]
 

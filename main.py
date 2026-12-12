@@ -21,6 +21,7 @@ that replaces one of them here replaces it everywhere it is used.
 
 import csv
 import io
+import random
 import sys
 import threading
 import time
@@ -45,6 +46,7 @@ from Functions.auth.login import BrainLogin
 from Functions.catalog.operator_table import OperatorTable
 from Functions.submit.result_store import ResultStore
 from Functions.submit.dispatcher import SubmitDispatcher
+from Functions.submit.spa_store import SpaStore, spa_pool, spa_pool_error
 from Functions.auth.session_guard import SessionGuard
 
 # The notify feature lives in its own package. The names are imported here
@@ -71,6 +73,7 @@ from Functions.trigger.knobs import (
     RUN_OVERRIDES_ENV,
     TriggerKnobs,
     apply_mode as _apply_mode,
+    effective_regions,
 )
 from Functions.trigger.mail_trigger import (
     MAIL_SCAN_LIMIT,
@@ -254,6 +257,17 @@ class RunDisplay:
         print(f"\nPool in {scope_key} (theme_field={theme_field}): {pools}")
 
     @staticmethod
+    def spa_scope(scope, rows):
+        """The one scope a `spa-regular` run blends from, and its size.
+
+        Printed once, before the generation: the scope is drawn out of the
+        store, so the operator has to see which table the run was pinned to —
+        the pool line below shows the catalog, which this mode never reads.
+        """
+        print(f"\nSPA scope: {scope['region']}_{scope['delay']}_{scope['universe']}"
+              f" ({rows} measured alphas)")
+
+    @staticmethod
     def no_session():
         print("No session — simulation cannot be submitted.")
 
@@ -367,11 +381,11 @@ class RunDisplay:
             # The line counts the alphas whose sharpe clears the threshold
             # of their mode — NOT the candidates. The two are different
             # numbers since 2026-11-28: the modes that follow the platform
-            # (`regular`, `theme-regular`) also ask for the fitness and the
-            # turnover, so an alpha whose sharpe clears the threshold can
-            # still be written into the fail branch. The count of the
-            # candidates is the count of the outcome `potential` above, and
-            # the label of these two lines does not name it.
+            # (`regular`, `theme-regular`, `spa-regular`) also ask for the
+            # fitness and the turnover, so an alpha whose sharpe clears the
+            # threshold can still be written into the fail branch. The count
+            # of the candidates is the count of the outcome `potential`
+            # above, and the label of these two lines does not name it.
             #
             # The comparison is the one of the region: CHN compares the
             # SIGNED sharpe, every other region compares its magnitude (see
@@ -574,6 +588,39 @@ class RunLogic:
         return dispatcher, dispatcher_thread, stop_event
 
     @staticmethod
+    def spa_scope(region_codes, delay_codes, universe_names):
+        """The one scope a `spa-regular` run blends from, and its rows.
+
+        The run is pinned to ONE scope for its whole length. It has to be: the
+        platform locks the (region, delay) of a batch, and the rows of a table
+        are read by index, so a run that drew a scope per alpha would split its
+        batches and index into a different table every time.
+
+        The pool is the store's, not the platform's: only a table that holds
+        `SPA_MIN_LEGS` measured alphas can offer a pair. One scope left is used
+        as it is; several are drawn uniformly. No scope at all raises with the
+        message of `spa_store.spa_pool_error`, which lists why each scope the
+        knobs kept was refused.
+
+        An empty `REGION` means `DEFAULT_REGION` here, exactly as the watcher
+        of the mailbox read it before accepting the mail: the two ends have to
+        resolve the knobs to the same scope, or a mail is accepted and the run
+        refuses it.
+        """
+        region_codes = effective_regions(region_codes or ())
+        pool = spa_pool(region_codes, delay_codes or (), universe_names or ())
+        if not pool["scopes"]:
+            raise ValueError(
+                spa_pool_error(region_codes, delay_codes or (), universe_names or ())
+            )
+        region, delay, universe, _ = random.choice(pool["scopes"])
+        scope = {"region": region, "delay": delay, "universe": universe}
+        store = SpaStore()
+        rows = store.read(scope)
+        store.close()
+        return scope, rows
+
+    @staticmethod
     def build_payloads(profile, expression, online):
         """Build the simulation payload of one alpha.
 
@@ -626,11 +673,16 @@ class RunLogic:
             "data_fields": profile.get("data", {}).get("fields", []),
             "settings": profile.get("settings", {}),
             "arm": profile.get("arm"),
+            # The recipe of a blend: the template, the weight, the two rows of
+            # the table and their sharpe. The row is written by the slot, far
+            # from the builder, so this travels with the alpha. None — and then
+            # four empty columns — for every alpha of every other mode.
+            "sources": profile.get("sources"),
         })
 
     @staticmethod
     def generate_alphas(expressions, operators, dispatcher, progress, online,
-                        field_counts, alpha_count, workers, run_state=None):
+                        field_counts, alpha_count, workers, run_state=None, spa=None):
         """Generate the alphas in the process pool and hand them to the dispatcher.
 
         Each alpha is printed the moment its worker finishes it (first done,
@@ -639,6 +691,11 @@ class RunLogic:
         The run_state is asked before every new task: a run that was told to
         stop (the login budget is gone, the persona failed) does not keep
         submitting work to a platform it can no longer reach.
+
+        `spa` is `(scope, rows, neutralization)` for a run of `spa-regular` and
+        None otherwise. It is handed to every worker, so the two legs of every
+        blend are read from the same list: the run is pinned to one scope, and
+        the rows are read once here rather than once per worker.
 
         The pool is shut down by hand rather than by the `with` block alone.
         The `with` block waits for every task, and the tasks that have not
@@ -650,7 +707,8 @@ class RunLogic:
         """
         total_futures = len(field_counts) * alpha_count
         with ProcessPoolExecutor(
-            workers, initializer=AlphaWorker.init_worker, initargs=(expressions, operators)
+            workers, initializer=AlphaWorker.init_worker,
+            initargs=(expressions, operators, spa),
         ) as pool:
             try:
                 # The run state is asked BEFORE the first task is submitted: a
@@ -695,7 +753,14 @@ class RunLogic:
                                 run_state.note_skip(skip_reason or "unknown")
                             continue
                         expression = profile["expression"]
-                        identical = ExpressionBuilder.replicate(profile) == expression
+                        # A blend has no `tree` to replay, so the "identical"
+                        # check has nothing to compare with. It is not a doubt
+                        # about the alpha: the blend was rendered from the
+                        # template, and there is no second rendering of it.
+                        identical = (
+                            ExpressionBuilder.replicate(profile) == expression
+                            if "tree" in profile else True
+                        )
                         RunDisplay.generated_alpha(
                             pbar, done, n, profile, expression, identical, progress, online
                         )
