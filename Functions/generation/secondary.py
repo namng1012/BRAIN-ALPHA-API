@@ -49,6 +49,12 @@ class SecondaryExpressionBuilder:
     # draws from lives in its own method, next to the reason for it.
     WEIGHT = "weight"
 
+    # The entropy stream of the per-alpha draw of the UNIVERSE, in a worker of
+    # a `spa-regular` run whose (region, delay) holds several tables. Each
+    # builder class keeps its own streams, so the number only has to be unused
+    # within this class.
+    UNIVERSE_STREAM = 90
+
     def __init__(self, scope, operators, llm, rows=None, neutralization=()):
         self.scope = scope
         self.operators = operators
@@ -81,6 +87,18 @@ class SecondaryExpressionBuilder:
         to the one the builder holds.
         """
         return n, self.build(rows), None
+
+    def use_scope(self, scope, rows):
+        """Point the builder at another table of the same (region, delay).
+
+        A `spa-regular` run pins the (region, delay) but draws the UNIVERSE per
+        alpha (see `AlphaWorker.generate`), so the scope and its rows change
+        between two blends of the same run. The settings draw reads the scope
+        (the neutralization is narrowed by the region), so both are replaced
+        together.
+        """
+        self.scope = scope
+        self.rows = rows
 
     def _pair(self, rows):
         """Two row indices `(i, j)` of two different alphas, `i < j`.
@@ -150,7 +168,7 @@ class SecondaryExpressionBuilder:
     # `returns`, `cap`, `volume` and `adv20` are MATRIX fields of the catalog.
     # `-returns` is rendered as `reverse(returns)`: no archived expression
     # carries a negative literal, so the platform is not known to accept one.
-    GATES = ("A", "B", "C", "D", "E", "F", "G")
+    GATES = ("A", "B", "C", "D", "E", "F", "G", "H", "I", "J")
 
     # The integer window of the time-series gates. 60 is the shortest span a
     # rank still means something on, 252 is one trading year.
@@ -159,28 +177,33 @@ class SecondaryExpressionBuilder:
     def _gate(self, name):
         """The gate factor `name`.
 
-        `A`/`C`/`E`/`G` read one integer window, which travels inside the
-        rendered text; `B`/`D`/`F` are cross-sectional and carry no window.
+        `A`/`C`/`E`/`G`/`I` read one integer window, which travels inside the
+        rendered text; `B`/`D`/`H`/`J` are cross-sectional and carry no window.
 
-        `ts_rank`, `ts_scale` and `rank` return a value in [0, 1] (the platform
-        table), so `1 + ...` is in [1, 2]. `quantile` is a rank shifted onto a
-        distribution, so it is read through `rank` first: its sign is not
-        guaranteed by the table, and a gate that crossed zero would flip the
-        position name by name.
+        Every source is read through a call whose range the platform's table
+        states as [0, 1] (`ts_rank`, `ts_scale`, `rank`), so `1 + ...` is in
+        [1, 2] and the gate never crosses zero: a gate that crossed zero would
+        flip the position name by name. `F` is `ts_scale` of `cap` and not
+        `rank(quantile(cap, ...))` any more: `quantile` is a monotone map of a
+        rank, so the old `F` carried the very same cross-sectional order as
+        `D` (measured rho of `1 + ts_scale(cap, d)` against `1 + rank(cap)` is
+        at most 0.95 over d in 60..252, so the two are not the same gate).
         """
         if name in ("A", "B", "E"):
             source = "reverse(returns)"
-        elif name == "G":
+        elif name in ("G", "H"):
             source = "volume"
+        elif name in ("I", "J"):
+            source = "adv20"
         else:
             source = "cap"
-        if name in ("A", "C", "E", "G"):
+        if name in ("A", "C", "E", "G", "I"):
             window = IntegerSampler.sample(self.WINDOW, distribution="uniform")
             if name == "E":
                 return f"add(1, ts_scale({source}, {window}))"
+            if name == "F":
+                return f"add(1, ts_scale({source}, {window}))"
             return f"add(1, ts_rank({source}, {window}))"
-        if name == "F":
-            return "add(1, rank(quantile(cap, driver='gaussian', sigma=1.0)))"
         return f"add(1, rank({source}))"
 
     # -- the shapes --------------------------------------------------------
@@ -328,6 +351,44 @@ class SecondaryExpressionBuilder:
         )
         return expression, weight
 
+    def _t11(self, first, second, gate):
+        """T11: the leg that was stronger over the window, whole day.
+
+        `if_else` compares the two rolling ranks and picks one leg for the
+        whole cross-section, so the choice of the day is one regime, not a
+        per-name maximum: T7 takes the larger value name by name, this one
+        takes the larger HISTORY. The two are not the same map (measured rho
+        0.91 at the middle of the bands).
+        """
+        factor = self._gate(gate)
+        window = IntegerSampler.sample(self.WINDOW, distribution="uniform")
+        expression = (
+            f"if_else(ts_rank({self._leg(first)}, {window}) > "
+            f"ts_rank({factor} * {self._leg(second)}, {window}), "
+            f"{self._leg(first)}, {factor} * {self._leg(second)})"
+        )
+        return expression, None
+
+    def _t12(self, first, second, gate):
+        """T12: leg 2 scaled down by the realised risk of leg 1.
+
+        The multiplier is `1 / (0.5 + ts_std_dev(leg 1))`, which is in (0, 2],
+        so the term shrinks when leg 1 is volatile. T9 smooths leg 2 over time;
+        this one keeps it instant and divides by the risk instead.
+
+        The band stops at 1.0: above it the risk term carries as much as a
+        full leg (measured rho with leg 2 is 0.90 at w = 1.0, 0.94 at w = 2.0).
+        """
+        weight = FloatSampler.sample((0.2, 1.0), distribution="uniform")
+        factor = self._gate(gate)
+        window = IntegerSampler.sample(self.WINDOW, distribution="uniform")
+        expression = (
+            f"add({self._leg(first)}, {weight} * multiply("
+            f"{factor} * {self._leg(second)}, "
+            f"inverse(add(0.5, ts_std_dev({self._leg(first)}, {window})))))"
+        )
+        return expression, weight
+
 
     # -- the legs ----------------------------------------------------------
 
@@ -442,12 +503,13 @@ class SecondaryExpressionBuilder:
         return fields
 
 
-# 10 shapes x 7 gates. The name is `<shape>_<gate>`, and `build` splits it: the
+# 12 shapes x 10 gates. The name is `<shape>_<gate>`, and `build` splits it: the
 # gate is the part after the first underscore. `T5` has no weight of its own:
 # the gate is the coefficient.
 _SHAPES = {
     "T1": "_t1", "T2": "_t2", "T3": "_t3", "T4": "_t4", "T5": "_t5",
     "T6": "_t6", "T7": "_t7", "T8": "_t8", "T9": "_t9", "T10": "_t10",
+    "T11": "_t11", "T12": "_t12",
 }
 SecondaryExpressionBuilder.TEMPLATES = {
     f"{shape}_{gate}": {

@@ -257,15 +257,17 @@ class RunDisplay:
         print(f"\nPool in {scope_key} (theme_field={theme_field}): {pools}")
 
     @staticmethod
-    def spa_scope(scope, rows):
-        """The one scope a `spa-regular` run blends from, and its size.
+    def spa_scope(scope, rows, universes=()):
+        """The (region, delay) a `spa-regular` run is pinned to, and its tables.
 
-        Printed once, before the generation: the scope is drawn out of the
-        store, so the operator has to see which table the run was pinned to —
-        the pool line below shows the catalog, which this mode never reads.
+        Printed once, before the generation: the pair is drawn out of the
+        store, so the operator has to see which market the run was pinned to
+        and which universes its alphas will draw from — the pool line below
+        shows the catalog, which this mode never reads.
         """
-        print(f"\nSPA scope: {scope['region']}_{scope['delay']}_{scope['universe']}"
-              f" ({rows} measured alphas)")
+        drawn = ", ".join(universes) if universes else scope["universe"]
+        print(f"\nSPA scope: {scope['region']}_{scope['delay']} "
+              f"({rows} measured alphas) — UNIVERSE drawn per alpha from: {drawn}")
 
     @staticmethod
     def no_session():
@@ -591,16 +593,22 @@ class RunLogic:
     def spa_scope(region_codes, delay_codes, universe_names):
         """The one scope a `spa-regular` run blends from, and its rows.
 
-        The run is pinned to ONE scope for its whole length. It has to be: the
-        platform locks the (region, delay) of a batch, and the rows of a table
-        are read by index, so a run that drew a scope per alpha would split its
-        batches and index into a different table every time.
+        The run is pinned to ONE (region, delay) for its whole length. It has
+        to be: the platform locks those two settings of a batch, so a run that
+        drew them per alpha would split its batches.
+
+        The UNIVERSE is NOT pinned: it is not locked by the platform, it
+        travels in the payload of each alpha, and each table is a table of its
+        own. So the run draws the universe per alpha out of the tables that
+        share the drawn (region, delay), and only the FIRST scope's rows are
+        read here, for the display line. A universe knob that names one
+        universe leaves one table, and then every alpha reads it.
 
         The pool is the store's, not the platform's: only a table that holds
-        `SPA_MIN_LEGS` measured alphas can offer a pair. One scope left is used
-        as it is; several are drawn uniformly. No scope at all raises with the
-        message of `spa_store.spa_pool_error`, which lists why each scope the
-        knobs kept was refused.
+        `SPA_MIN_LEGS` measured alphas can offer a pair. The (region, delay)
+        is drawn uniformly over the pairs that have at least one such table.
+        No scope at all raises with the message of `spa_store.spa_pool_error`,
+        which lists why each scope the knobs kept was refused.
 
         An empty `REGION` means `DEFAULT_REGION` here, exactly as the watcher
         of the mailbox read it before accepting the mail: the two ends have to
@@ -613,12 +621,17 @@ class RunLogic:
             raise ValueError(
                 spa_pool_error(region_codes, delay_codes or (), universe_names or ())
             )
-        region, delay, universe, _ = random.choice(pool["scopes"])
-        scope = {"region": region, "delay": delay, "universe": universe}
+        pairs = sorted({(region, delay) for region, delay, _, _ in pool["scopes"]})
+        region, delay = random.choice(pairs)
+        universes = sorted(
+            universe for r, d, universe, _ in pool["scopes"]
+            if (r, d) == (region, delay)
+        )
+        scope = {"region": region, "delay": delay, "universe": universes[0]}
         store = SpaStore()
         rows = store.read(scope)
         store.close()
-        return scope, rows
+        return scope, rows, universes
 
     @staticmethod
     def build_payloads(profile, expression, online):
@@ -692,10 +705,10 @@ class RunLogic:
         stop (the login budget is gone, the persona failed) does not keep
         submitting work to a platform it can no longer reach.
 
-        `spa` is `(scope, rows, neutralization)` for a run of `spa-regular` and
-        None otherwise. It is handed to every worker, so the two legs of every
-        blend are read from the same list: the run is pinned to one scope, and
-        the rows are read once here rather than once per worker.
+        `spa` is `(scope, rows, universes, neutralization)` for a run of
+        `spa-regular` and None otherwise. It is handed to every worker: the
+        (region, delay) is pinned, and the universe of each alpha is drawn in
+        the worker out of `universes`, reading that table's rows there.
 
         The pool is shut down by hand rather than by the `with` block alone.
         The `with` block waits for every task, and the tasks that have not

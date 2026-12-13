@@ -12,6 +12,8 @@ pickled into a worker process.
 from langchain_ollama import ChatOllama
 
 from Functions.generation.secondary import SecondaryExpressionBuilder
+from Functions.submit.spa_store import SpaStore
+from Functions.utils.random import IntegerSampler
 
 
 class AlphaWorker:
@@ -39,16 +41,23 @@ class AlphaWorker:
     def init_worker(cls, expressions, operators, spa=None):
         """Prepare one worker process: the builder, the table and the model.
 
-        `spa` is `(scope, rows)` for a run of `spa-regular`, and None for the
-        modes that draw their fields from the catalog. The blend builder is
-        built HERE, in the worker, for the same reason the model is: it holds
-        the model, and the model cannot be pickled into a worker process.
-        The `NEUTRALIZATION` knob of the run travels in the same tuple: a run
-        of this mode keeps that knob, and the blend is measured with it.
+        `spa` is `(scope, rows, universes, neutralization)` for a run of
+        `spa-regular`, and None for the modes that draw their fields from the
+        catalog. The blend builder is built HERE, in the worker, for the same
+        reason the model is: it holds the model, and the model cannot be
+        pickled into a worker process. The `NEUTRALIZATION` knob of the run
+        travels in the same tuple: a run of this mode keeps that knob, and the
+        blend is measured with it.
+
+        The (region, delay) is pinned but the UNIVERSE is not: `universes`
+        lists the tables of that pair, and `self.spa_universes` keeps them for
+        the per-alpha draw of `generate`.
         """
         cls.state = cls(expressions, operators)
         if spa is not None:
-            scope, rows, neutralization = spa
+            scope, rows, universes, neutralization = spa
+            cls.state.spa_scope = scope
+            cls.state.spa_universes = list(universes) or [scope["universe"]]
             cls.state.secondary = SecondaryExpressionBuilder(
                 scope, operators, cls.state.llm, rows=rows,
                 neutralization=neutralization,
@@ -58,8 +67,11 @@ class AlphaWorker:
         self.expressions = expressions
         self.operators = operators
         # The builder of the blends of a `spa-regular` run; None in every other
-        # mode (see `init_worker`).
+        # mode (see `init_worker`). `spa_universes` is the list of tables of the
+        # pinned (region, delay) the universe of each alpha is drawn from.
         self.secondary = None
+        self.spa_scope = None
+        self.spa_universes = []
         # reasoning=False: this model is a thinking model, and with reasoning
         # on it spends the whole token budget thinking and returns an empty
         # answer (done=length, content empty). Off, it answers in about 1 s.
@@ -113,12 +125,24 @@ class AlphaWorker:
 
         A run of `spa-regular` takes the first branch and nothing else: there
         is no field to draw and no budget to fit, because every alpha is a
-        blend of two alphas the store already measured. The blend builder holds
-        the rows of the one scope the run was pinned to, so the two legs are
-        read from that list by index.
+        blend of two alphas the store already measured. The (region, delay) of
+        the run is pinned, and the UNIVERSE is drawn here, per alpha, out of
+        the tables of that pair: each table is read in the worker that uses it,
+        and the blend builder is pointed at that table before the blend is
+        built.
         """
         worker = cls.state
         if worker.secondary is not None:
+            if len(worker.spa_universes) > 1:
+                universe = worker.spa_universes[IntegerSampler.sample(
+                    (0, len(worker.spa_universes) - 1), None,
+                    SecondaryExpressionBuilder.UNIVERSE_STREAM,
+                )]
+                scope = dict(worker.spa_scope, universe=universe)
+                store = SpaStore()
+                rows = store.read(scope)
+                store.close()
+                worker.secondary.use_scope(scope, rows)
             return worker.secondary.generate(n)
         operator_limit = worker.expressions.operator_limit
         # `theme-regular` is the mode that spends the budget: it asks for
