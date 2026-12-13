@@ -8739,3 +8739,24 @@ Diary/methodology.md
 **Open questions:** Throughput và chất lượng của `hf.co/LiquidAI/LFM2.5-230M-GGUF:Q4_K_M` cho hai call của worker chưa được đo trên pool thật; bảng throughput cũ trong `alpha-description.md` là lịch sử của quyết định chọn model, không còn là cấu hình hiện tại.
 
 **Sentiment:** 6 — thay đổi cấu hình gọn, nhưng đổi model của worker là thay đổi ảnh hưởng chất lượng văn bản sinh ra ở mọi mode, nên cần đo lại.
+
+## 2026-12-13T08:12:04Z | chat-summary | score: 8
+
+**Request:** "CÓ HÃY CẢI THIỆN VÀ TEST LIÊN TỤC" rồi đưa spec "Refactor Alpha Description into AST-Guided Constrained Generation" và "CODE".
+
+**Outcome:** Comment readable-alpha chuyển từ free-form (model viết cả đoạn) sang tất định từ AST + một call chọn có ràng buộc: `readable.ast_facts` / `render_facts` dựng IMPLEMENTATION bằng Python, `hypothesis_candidates` sinh candidate chỉ từ field metadata thật, model chỉ chọn id qua schema enum (`num_predict` 32 cho hypothesis, 8 cho hint), lỗi thì dùng default ngay. Thêm `Docs/bench_readable.py` để so A/B/C. Trên 6 template: grounded comment 1/6 → 6/6, grounded hypothesis 0/6 → 6/6, độ trễ 0.29 s → 0.92 s mỗi alpha (đường B, không gọi LLM, giữ 6/6 grounded và gần như miễn phí). Test 51 passed. Thử thêm gateway Kilo qua `ChatOpenAI` (langchain-openai 1.8.9, key trong `.env`): trả lời đúng, ~1.2 s mỗi câu ngắn, script `Docs/kilo_trial.py`.
+
+**Files touched:**
+- `Functions/generation/llm/readable.py`
+- `Functions/generation/llm/builder.py`
+- `Functions/generation/llm/prompts.py`
+- `Functions/generation/llm/description.py`
+- `Docs/bench_readable.py` (new)
+- `Docs/kilo_trial.py` (new)
+- `Docs/README.md`
+- `Docs/research/methodology/readable-alpha.md`
+- `Diary/methodology.md`
+
+**Open questions:** Đường C chậm hơn B ~0.9 s/alpha mà chỉ thêm phần chọn hypothesis; chưa đo trên pool thật để biết throughput. Gateway Kilo đã thử được nhưng chưa được nối vào `local_llm()`.
+
+**Sentiment:** 8 — thay đổi ảnh hưởng văn bản sinh ra ở mọi mode, có số đo trước/sau, và giới hạn của model nhỏ được ghi lại có căn cứ.

@@ -28,6 +28,22 @@ Never list operator names alone. Every sentence must be complete.
 Do not copy any sentence of these instructions into your answer.
 """
 
+SELECT_PROMPT = """You pick the best hypothesis about a quantitative alpha.
+
+The candidates are already written and each one is grounded in a field the
+expression really reads. Answer with the id of the candidate that best fits the
+expression: prefer the one whose field is central to the signal (it appears in
+the outermost calls), and prefer "co-movement" when the expression correlates
+two quantities, "repricing" when it ranks one over time.
+
+Answer with one id from the list, nothing else.
+"""
+
+SELECT_HINT_PROMPT = """You pick the next test for a quantitative alpha.
+
+Answer with the number of the most useful test from the list, nothing else.
+"""
+
 # ---------------------------------------------------------------------------
 # The prompt of the description builder
 # ---------------------------------------------------------------------------

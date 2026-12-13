@@ -16,6 +16,9 @@ Docs/
 ├── Tool-Install.md   # cài đặt môi trường, dependency, MCP
 ├── matrix_head100.csv  # ảnh chụp catalog thô, 100 dòng
 ├── trial.py          # script thử blend hai SPA alpha (bản độc lập của mode spa-regular)
+├── trial_temperature.py  # quét temperature trên một template
+├── bench_readable.py # benchmark A/B/C của comment readable-alpha
+├── kilo_trial.py     # thử model qua gateway Kilo
 └── test_email.py     # script kiểm tra SMTP
 ```
 
@@ -106,6 +109,9 @@ Số đo trên API thật, kèm ngày đo. Mọi câu trong đây là **kết qu
 | [Tool-Install.md](Tool-Install.md) | cài đặt môi trường, dependency, MCP, systemd unit, trigger |
 | [matrix_head100.csv](matrix_head100.csv) | ảnh chụp 100 dòng đầu của catalog, theo thứ tự alphabet `fieldid` — chỉ đại diện cho 5 categoryid, không phải toàn bộ |
 | [trial.py](trial.py) | script thử blend hai SPA alpha của một scope: đọc `SPAlphas/`, render từng template, in operator count / settings / expression / mô tả. Không được import bởi production — code thật của mode `spa-regular` nằm ở `Functions/generation/secondary.py` |
+| [trial_temperature.py](trial_temperature.py) | quét một dải temperature trên một template, in độ trễ và độ tương đồng giữa các lần sinh |
+| [bench_readable.py](bench_readable.py) | so sánh ba đường viết comment readable-alpha (A free-form, B tất định không LLM, C tất định + một call chọn): validity, grounding, độ trễ, alpha/s. Chạy `uv run ./Docs/bench_readable.py [T1_A ...]` |
+| [kilo_trial.py](kilo_trial.py) | gọi model qua gateway Kilo (`ChatOpenAI`, key `KILO_API_KEY` trong `.env`), in câu trả lời, độ trễ và token |
 | [test_email.py](test_email.py) | script gửi một mail kiểm tra SMTP credential |
 
 ## ACE_API__Gold_/ — code tham khảo, chỉ đọc

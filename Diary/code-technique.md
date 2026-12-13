@@ -4472,3 +4472,17 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 6 — sửa test theo đúng chủ ý của nó, không nới lỏng assertion.
 
 **Tags:** model-selection, ast-verify
+
+## 2026-12-13T08:12:04Z | code-technique | score: 8
+
+**Where:** `Functions/generation/llm/readable.py` — `ast_facts`, `render_facts`, `hypothesis_candidates`; `Functions/generation/llm/builder.py` — `explain`, `_facts_agree`, `_select_hypothesis`, `_select_hint`
+
+**Pattern:** Thay sinh văn tự do bằng "tất định + chọn có ràng buộc": Python dựng mọi câu từ AST và metadata; model chỉ trả một id trong enum do schema pydantic (`create_model` với `Literal[ids]`) giới hạn, `num_predict=32`. Không parse được thì dùng default ngay, không retry.
+
+**Why:** Model 230M viết tự do luôn hỏng theo ba kiểu (chép chỉ dẫn, chép ví dụ, bịa field). Đưa không gian trả lời về một tập id hữu hạn loại bỏ cả ba kiểu cùng lúc: không thể chép prompt nếu chỉ được trả một id, không thể bịa field nếu mọi candidate đều neo vào field thật. Đo trên 6 template: grounded hypothesis 0/6 → 6/6.
+
+**Reusable in:** Mọi chỗ dùng model nhỏ để "viết" một phần của output mà Python có thể dựng được: cho model chọn trong danh sách thay vì sinh chuỗi.
+
+**Sentiment:** 8 — loại bỏ hẳn một nhóm lỗi thay vì giảm tần suất của nó, và giữ được fallback tất định.
+
+**Tags:** model-selection, ast-verify

@@ -263,8 +263,6 @@ def deterministic_idea(profile):
 def deterministic_data(profile):
     """The data rationale, built from the catalog without the model."""
     facts = data_facts(profile)
-    if not facts:
-        return "The expression reads no field with a catalog description."
     lines = []
     for fact in facts:
         if fact["description"]:
@@ -276,6 +274,8 @@ def deterministic_data(profile):
                 f"{fact['fieldid']} has no catalog description, so what it "
                 f"measures is not established"
             )
+    if not lines:
+        return "The expression reads no field with a catalog description."
     return (
         "These quantities are the ones the catalog describes as: "
         + "; ".join(lines)

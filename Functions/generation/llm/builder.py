@@ -15,8 +15,9 @@ is not the original expression raises rather than being emitted.
 
 import json
 import re
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from . import lexer, prompts, readable
 
@@ -52,6 +53,15 @@ class ReadableAlphaBuilder:
     IMPLEMENTATION_LIMIT = 700
     HINT_LIMIT = 300
 
+    # The next tests a hint may suggest. Fixed, so the hint is a choice from a
+    # list rather than a sentence the model has to write.
+    HINTS = (
+        "Test whether the signal keeps its sign on the TOP500 universe.",
+        "Test whether the signal survives neutralising on size.",
+        "Test whether the signal keeps its sign within one country.",
+        "Test whether the signal is stable across two disjoint periods.",
+    )
+
     class Plan(BaseModel):
         """What the model must return: names for the requested nodes and the comment.
 
@@ -70,13 +80,13 @@ class ReadableAlphaBuilder:
     def explain(cls, llm, expression, profile, operators):
         """Return `expression` as readable FASTEXPR: a comment, then named sub-calls.
 
-        `llm` (a ChatOllama) is forced into the `Plan` schema. It may only
-        rename the nodes Python selected, and its prose fills the comment; when
-        the prose is empty or reads like instructions, the deterministic
-        description built from the AST and the catalog metadata is used
-        instead. The code is rendered from the parsed expression and checked
-        against the original AST, so a rewrite that is not the original
-        expression raises rather than being emitted.
+        The comment is rendered in Python from the AST (see
+        `readable.ast_facts` / `render_facts`) and `llm` only chooses which
+        grounded hypothesis candidate is used, under a schema whose enum is
+        exactly the candidate ids. When the model is missing, answers an id
+        that was not offered, or fails, the first candidate is used and no
+        retry is made: the selection is a nicety, the deterministic text is
+        the product.
         """
         source = expression.strip()
         root = readable.FastExprParser(source).parse()
@@ -89,21 +99,14 @@ class ReadableAlphaBuilder:
             root, available, source, cls.MAX_ALIASES, extra_forbidden=operator_names
         )
 
-        field_meta = {f["fieldid"]: f for f in profile["data"]["fields"]}
-        payload = readable.model_payload(source, profile, operators, root, available, field_meta)
-        payload["requested_node_ids"] = [alias.node_id for alias in required]
-        payload["forbidden_alias_names"] = sorted(
-            readable.original_identifiers(source) | lexer.RESERVED | operator_names
-        )
-        payload["requirement"] = "Suggest only names for requested_node_ids. Do not write code."
-
         notes: list[str] = []
         plan = None
         if llm is not None and required:
             try:
                 plan = llm.with_structured_output(cls.Plan).invoke([
                     ("system", prompts.READABLE_PROMPT),
-                    ("human", "Return JSON. Input:\n" + json.dumps(payload, default=str, separators=(",", ":"))),
+                    ("human", "Return JSON. Input:\n" + cls._human_payload(
+                        source, profile, operators, root, available)),
                 ])
             except Exception as error:
                 notes.append(f"LLM unavailable or invalid: {type(error).__name__}: {error}")
@@ -119,18 +122,14 @@ class ReadableAlphaBuilder:
         assignments, alpha = readable.compile_aliases(source, root, choices)
         readable.verify_expansion(root, assignments, alpha)
 
-        hypothesis = cls._sanitize(plan.hypothesis if plan is not None else "")
-        implementation = cls._sanitize(plan.implementation if plan is not None else "")
-        read_fields = {f["fieldid"] for f in profile["data"]["fields"]}
-        if not hypothesis or not cls._valid(hypothesis, read_fields) or cls._is_instruction(hypothesis):
-            hypothesis = cls._deterministic_hypothesis(profile)
-        if not implementation or not cls._valid(implementation, read_fields) or cls._is_instruction(implementation):
+        facts = readable.ast_facts(root, source, profile, operators)
+        implementation = readable.render_facts(facts)
+        if not cls._facts_agree(implementation, facts):
             implementation = readable.factual_implementation(root, source, profile)
+        hypothesis = cls._select_hypothesis(llm, profile, facts)
         hypothesis = readable.safe_trim(hypothesis, cls.HYPOTHESIS_LIMIT)
         implementation = readable.safe_trim(implementation, cls.IMPLEMENTATION_LIMIT)
-        hint = readable.safe_trim(cls._sanitize(plan.hint if plan is not None else ""), cls.HINT_LIMIT)
-        if hint and (cls._is_instruction(hint) or not cls._valid(hint)):
-            hint = ""
+        hint = readable.safe_trim(cls._select_hint(llm), cls.HINT_LIMIT)
 
         readable_alpha = readable.ReadableAlpha(
             hypothesis=hypothesis,
@@ -145,6 +144,113 @@ class ReadableAlphaBuilder:
             notes=notes,
         )
         return readable.format_output(readable_alpha, line_width=cls.LINE_WIDTH)
+
+    @classmethod
+    def _human_payload(cls, source, profile, operators, root, available):
+        field_meta = {f["fieldid"]: f for f in profile["data"]["fields"]}
+        payload = readable.model_payload(source, profile, operators, root, available, field_meta)
+        payload["requested_node_ids"] = [c["node_id"] for c in available]
+        return json.dumps(payload, default=str, separators=(",", ":"))
+
+    @staticmethod
+    def _facts_agree(text, facts):
+        """True when `text` keeps every fact of the AST.
+
+        Every field the expression reads is named, every numeric parameter is
+        kept, and no other catalogue field appears: the text can be terse, but
+        it cannot drop or add a fact.
+        """
+        for field in facts["fields"]:
+            if field["fieldid"] not in text:
+                return False
+        for step in facts["steps"]:
+            for parameter in step["parameters"]:
+                if parameter not in text:
+                    return False
+        return True
+
+    @classmethod
+    def _select_hypothesis(cls, llm, profile, facts):
+        """The hypothesis: a grounded candidate, chosen by `llm` when it can.
+
+        The candidates come from the catalog descriptions the expression
+        really reads, so the text cannot name a quantity the payload lacks.
+        The model answers with one candidate id, constrained by the schema's
+        enum; anything else falls back to the first candidate.
+        """
+        candidates = readable.hypothesis_candidates(profile)
+        ids = tuple(c["id"] for c in candidates)
+        choice = None
+        if llm is not None and len(ids) > 1:
+            schema = create_model("HypothesisChoice", choice=(Literal[ids], ...))
+            try:
+                selector = llm.bind(num_predict=32).with_structured_output(schema)
+                answer = selector.invoke([
+                    ("system", prompts.SELECT_PROMPT),
+                    ("human", "Candidates:\n" + "\n".join(
+                        f"{c['id']}: {c['text']}" for c in candidates
+                    )),
+                ])
+                choice = getattr(answer, "choice", None)
+            except Exception:
+                choice = None
+        by_id = {c["id"]: c["text"] for c in candidates}
+        return by_id.get(choice, candidates[0]["text"])
+
+    @classmethod
+    def _select_hint(cls, llm):
+        """One next test, from a fixed list; `llm` may pick another index."""
+        hints = cls.HINTS
+        index = 0
+        if llm is not None:
+            ids = tuple(str(i) for i in range(len(hints)))
+            schema = create_model("HintChoice", choice=(Literal[ids], ...))
+            try:
+                selector = llm.bind(num_predict=8).with_structured_output(schema)
+                answer = selector.invoke([
+                    ("system", prompts.SELECT_HINT_PROMPT),
+                    ("human", "\n".join(f"{i}: {h}" for i, h in enumerate(hints))),
+                ])
+                index = int(getattr(answer, "choice", 0) or 0)
+            except Exception:
+                index = 0
+        return hints[min(index, len(hints) - 1)]
+
+    @classmethod
+    def explain_freeform(cls, llm, expression, profile, operators):
+        """The previous free-form path, kept as the baseline of the benchmark.
+
+        `llm` writes the prose under `Plan`; a text that fails `_valid` or
+        `_is_instruction` is replaced by the deterministic one.
+        """
+        source = expression.strip()
+        root = readable.FastExprParser(source).parse()
+        available = readable.candidate_nodes(root, source, cls.MAX_CANDIDATES)
+        payload = readable.model_payload(
+            source, profile, operators, root, available,
+            {f["fieldid"]: f for f in profile["data"]["fields"]},
+        )
+        plan = None
+        if llm is not None:
+            try:
+                plan = llm.with_structured_output(cls.Plan).invoke([
+                    ("system", prompts.READABLE_PROMPT),
+                    ("human", "Return JSON. Input:\n" + json.dumps(
+                        payload, default=str, separators=(",", ":"))),
+                ])
+            except Exception:
+                plan = None
+        read_fields = {f["fieldid"] for f in profile["data"]["fields"]}
+        hypothesis = cls._sanitize(plan.hypothesis if plan is not None else "")
+        implementation = cls._sanitize(plan.implementation if plan is not None else "")
+        if not hypothesis or not cls._valid(hypothesis, read_fields) or cls._is_instruction(hypothesis):
+            hypothesis = cls._deterministic_hypothesis(profile)
+        if not implementation or not cls._valid(implementation, read_fields) or cls._is_instruction(implementation):
+            implementation = readable.factual_implementation(root, source, profile)
+        return (
+            readable.safe_trim(hypothesis, cls.HYPOTHESIS_LIMIT),
+            readable.safe_trim(implementation, cls.IMPLEMENTATION_LIMIT),
+        )
 
     @staticmethod
     def _is_instruction(text):

@@ -926,6 +926,153 @@ def factual_implementation(root: Node, source: str, profile: dict | None) -> str
     return " ".join(sentences)
 
 
+def _operand_fact(node: Node, source: str, meta: dict[str, dict]) -> dict:
+    """One argument of a call, reduced to what it is."""
+    if node.kind == "atom" and node.label in meta:
+        return {"kind": "field", "name": node.label}
+    if node.kind == "atom" and node.label[:1].isdigit():
+        return {"kind": "number", "text": node.label}
+    if node.kind == "kwarg":
+        return {"kind": "parameter", "text": source[node.start:node.end]}
+    if node.kind == "call":
+        return {"kind": "call", "operator": operator_name(node)}
+    return {"kind": "expr", "text": source[node.start:node.end][:40]}
+
+
+def ast_facts(root: Node, source: str, profile: dict | None,
+              operators: Any = None) -> dict:
+    """The facts of one expression, read from the AST and the catalog.
+
+    The structure is exactly what the AST says: the root operator, every field
+    the expression reads (with its catalog description), and every call in
+    preorder with its parameters and its operands in the order they are
+    written. Nothing here is inferred from the template that built the
+    expression: the parse is the authority.
+    """
+    meta = {f.get("fieldid", ""): f for f in profile_fields(profile)}
+    definitions = {
+        str(row.get("name", "")): str(row.get("description", "") or "")
+        for row in operator_rows(operators)
+    }
+    fields = []
+    seen = set()
+    for node in walk(root):
+        if node.kind == "atom" and node.label in meta and node.label not in seen:
+            seen.add(node.label)
+            fields.append({
+                "fieldid": node.label,
+                "description": first_sentence(
+                    str(meta[node.label].get("field_description", "") or "")
+                ),
+            })
+    steps = []
+    for node in walk(root):
+        if node.kind != "call":
+            continue
+        parameters = [
+            source[arg.start:arg.end]
+            for arg in node.children[1:]
+            if arg.kind == "kwarg" or (
+                arg.kind == "atom"
+                and arg.label[:1].isdigit()
+                and arg.label not in meta
+            )
+        ]
+        steps.append({
+            "operator": operator_name(node),
+            "definition": first_sentence(definitions.get(operator_name(node), "")),
+            "parameters": parameters,
+            "operands": [_operand_fact(arg, source, meta) for arg in node.children[1:]],
+        })
+    return {"root": operator_name(root), "fields": fields, "steps": steps}
+
+
+def render_facts(facts: dict) -> str:
+    """The facts as complete sentences, in the order the AST reads them.
+
+    Every sentence is built from a fact: a field sentence quotes what the
+    catalog says, a call sentence says what the operator does and what it
+    takes. A missing description is said to be missing, never filled in with
+    a guess.
+    """
+    count = len(facts["fields"])
+    sentences = [
+        f"The signal is a {facts['root']} call that combines {count} data "
+        f"field{'s' if count != 1 else ''} through {len(facts['steps'])} operator "
+        f"call{'s' if len(facts['steps']) != 1 else ''}."
+    ]
+    for field in facts["fields"]:
+        if field["description"]:
+            sentences.append(
+                f"{field['fieldid']} measures {field['description'].rstrip('. ')}."
+            )
+        else:
+            sentences.append(
+                f"{field['fieldid']} has no catalog description, so what it "
+                f"measures is not established."
+            )
+    for step in facts["steps"]:
+        operands = []
+        for operand in step["operands"]:
+            if operand["kind"] in ("field", "number", "parameter"):
+                operands.append(operand.get("name") or operand["text"])
+            elif operand["kind"] == "call":
+                operands.append(f"{operand['operator']} result")
+            else:
+                operands.append(operand["text"])
+        parameters = (
+            f" with {', '.join(step['parameters'])}" if step["parameters"] else ""
+        )
+        what = step["definition"].rstrip(". ") or "an operator of the platform"
+        sentences.append(
+            f"{step['operator']}{parameters} takes {', '.join(operands)}: {what}."
+        )
+    return " ".join(sentences)
+
+
+# The shapes a hypothesis about one field can take. Each is a guess that the
+# field's quantity is what the signal follows, so each ends with the caveat
+# that the operators were drawn at random.
+HYPOTHESIS_FORMS = (
+    ("repricing", "The signal could be capturing the market repricing the quantity that {} "
+                  "measures, slowly, because it follows a transformed rank of it instead "
+                  "of the raw return."),
+    ("co-movement", "The signal could be capturing how the quantity that {} measures "
+                    "co-moves with the rest of the cross section, because it correlates "
+                    "two transformed views of it over a window."),
+)
+
+CAVEAT = ("The operators were drawn at random, so this is a guess about the "
+          "mechanism and not a finding.")
+
+
+def hypothesis_candidates(profile: dict | None) -> list[dict]:
+    """Grounded hypothesis candidates, one per field and per shape.
+
+    Every candidate is built from a catalog description the expression really
+    reads, so none of them can name a quantity the data does not have. The ids
+    are stable (`f0_repricing`, ...) and are what a constrained selector may
+    answer with.
+    """
+    fields = [f for f in profile_fields(profile) if f.get("field_description")]
+    candidates = []
+    for index, field in enumerate(fields):
+        quantity = first_sentence(field["field_description"]).rstrip(". ")
+        for form, text in HYPOTHESIS_FORMS:
+            candidates.append({
+                "id": f"f{index}_{form}",
+                "text": f"Starting from {field['fieldid']}: " + text.format(quantity) + " " + CAVEAT,
+            })
+    if not candidates:
+        candidates.append({
+            "id": "f0_no_metadata",
+            "text": "The signal reads fields whose catalog description gives no "
+                    "economic meaning, so no mechanism can be named from the "
+                    "metadata. " + CAVEAT,
+        })
+    return candidates
+
+
 def format_output(readable: ReadableAlpha, *, include_comments: bool = True,
                   line_width: int = 86) -> str:
     """The final text: the comment, then the assignments, then the alpha.
