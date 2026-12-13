@@ -80,8 +80,10 @@ Fallback nói ít hơn, nhưng **không nói điều gì catalog không đỡ đ
 
 | Task | Model | Sinh ra |
 |---|---|---|
-| Đổi tên node | `qwen3.5:0.8b` | `profile["readable_expression"]` |
-| Viết ba dòng | `qwen3.5:0.8b` | `profile["description"]` |
+| Đổi tên node | `MODEL` của `Functions/generation/llm/models.py` | `profile["readable_expression"]` |
+| Viết ba dòng | `MODEL` của `Functions/generation/llm/models.py` | `profile["description"]` |
+
+Cả hai call dùng chung một object `local_llm()`. Model hiện tại là `lfm2.5-thinking:latest`, cùng model với mailer và các script thử nghiệm dưới `Docs/`; temperature mặc định là `0.5939`.
 
 Hai task độc lập nhau, nên **có thể** chạy song song. Nhưng chúng **không** chạy song song, và đó là quyết định có đo:
 
@@ -100,14 +102,16 @@ Lý do: cả hai model nằm trên **một** GPU (RTX 3060 12 GB), nên chạy �
 
 Ollama giữ mọi model trên **một** GPU và serialize request. Nên hai model **khác nhau** trong một worker nghĩa là server phải unload một model rồi load lại model kia giữa hai call — đó đúng là cái giá run phải trả.
 
-Đo trên pool thật (4 worker, 48 alpha, `tools/bench_llm_pool.py`):
+Đo trên pool thật (4 worker, 48 alpha, `tools/bench_llm_pool.py`) khi còn chọn giữa các model:
 
 | Cấu hình | Throughput | Ghi chú |
 |---|---|---|
 | `lfm3` (description) + `qwen3.5` (readable) — trước đây | 0.39 alpha/s | swap model giữa hai call |
 | `lfm3` cho cả hai | 0.30 alpha/s | chậm hơn |
-| **`qwen3.5` cho cả hai** | **0.51 alpha/s** | **được chọn** |
+| `qwen3.5` cho cả hai | 0.51 alpha/s | từng được chọn |
 | `qwen3:0.6b` cho cả hai | 0.91 alpha/s | **bị loại** — xem dưới |
+
+Hiện tại mọi task dùng chung `hf.co/LiquidAI/LFM2.5-230M-GGUF:Q4_K_M` (một hằng `MODEL` trong `Functions/generation/llm/models.py`); bảng trên là lịch sử của quyết định chọn model.
 
 `qwen3:0.6b` nhanh hơn nhưng **trượt gate chất lượng**: nó echo lại prompt (`"The economic mechanism the signal could be capturing..."`) và chép lại text deterministic thay vì viết của riêng nó (`"The operators in the expression do the following..."`). Cả ba phần vẫn đủ, nhưng nội dung không phải do model sinh ra.
 

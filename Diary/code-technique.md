@@ -4444,3 +4444,31 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 6 — lỗi scope của comprehension là loại lỗi chỉ lộ ra khi chạy, và cách sửa thì không hiển nhiên từ thông báo lỗi.
 
 **Tags:** secondary-alpha
+
+## 2026-12-13T04:15:00Z | code-technique | score: 7
+
+**Where:** `Functions/generation/llm/models.py` (mới) — `MODEL`, `worker_llm()`, `mail_llm()`, `trial_llm()`
+
+**Pattern:** Một module duy nhất sở hữu mọi `ChatOllama` của dự án; call site chỉ import factory.
+
+**Why:** Model từng được khai báo rải rác (worker, mailer, script), nên đổi model phải sửa nhiều nơi và không nơi nào là nguồn sự thật. Gom về một hằng `MODEL` làm thay đổi model thành một dòng, và giữ nguyên lý do của từng tham số (`reasoning=False`, `num_ctx`, `keep_alive`) ngay cạnh nơi dựng object.
+
+**Reusable in:** Mọi client có tham số cấu hình (Ollama, SMTP, HTTP session) nên có một factory như vậy thay vì constructor rải rác.
+
+**Sentiment:** 7 — đổi model là thay đổi ảnh hưởng mọi mode; một điểm khai báo là điều reviewer sẽ hỏi ngay.
+
+**Tags:** model-selection
+
+## 2026-12-13T04:15:00Z.1 | code-technique | score: 6
+
+**Where:** `tests/test_alpha_worker_model.py` — `test_the_description_model_is_the_readable_model`
+
+**Pattern:** Test pin "một model cho hai call" bằng `inspect.getsource(...).count("worker_llm()") == 1` thay vì đếm `ChatOllama(`.
+
+**Why:** Test cũ đếm constructor trong `AlphaWorker`; khi model được dựng qua factory, constructor không còn trong class và test fail dù quyết định vẫn đúng. Đếm lời gọi factory pin đúng điều cần pin: worker dựng model một lần, dùng cho cả hai call.
+
+**Reusable in:** Mọi test pin "chỉ một instance" trên source của class sử dụng factory.
+
+**Sentiment:** 6 — sửa test theo đúng chủ ý của nó, không nới lỏng assertion.
+
+**Tags:** model-selection, ast-verify

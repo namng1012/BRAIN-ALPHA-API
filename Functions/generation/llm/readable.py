@@ -750,17 +750,15 @@ def model_payload(source: str, profile: dict | None, operators: Any,
         if str(row.get("name", "")) in used:
             descriptions.append({
                 "name": str(row["name"]),
-                "description": str(row.get("description", ""))[:800],
+                "description": first_sentence(str(row.get("description", "")), 200),
             })
     fields = []
     for f in profile_fields(profile):
         fields.append({
             "fieldid": f.get("fieldid", ""),
             "type": f.get("type", ""),
-            "category": f.get("categoryname", ""),
-            "subcategory": f.get("subcategoryname", ""),
             "dataset": f.get("datasetname", ""),
-            "description": f.get("field_description", ""),
+            "description": first_sentence(f.get("field_description", "")),
         })
     group = profile_group(profile)
     meta = field_meta if field_meta is not None else {
@@ -768,24 +766,45 @@ def model_payload(source: str, profile: dict | None, operators: Any,
     }
     # The candidate nodes are listed as plain text. The model reads this as a
     # description of the expression; the same list as a JSON array makes it
-    # answer with a description of the JSON instead.
-    node_lines = []
+    # answer with a description of the JSON instead. Two candidates are
+    # skipped: one whose text is already listed (a rank of a rank, the same
+    # sub-call twice), and one whose arguments are a subtree of another
+    # candidate's (the parent already shows them indented). The model learns
+    # nothing from the repeat and pays for it in tokens; a skipped node keeps
+    # its deterministic name.
+    entries = []
     all_nodes = {n.node_id: n for n in walk(root)}
     for candidate in candidates:
         node = all_nodes[candidate["node_id"]]
-        node_lines.append(f"{candidate['node_id']}: {candidate['operator']}")
-        if node.kind == "call":
-            node_lines.append(describe_arguments(node, source, meta, group))
+        arguments = (
+            describe_arguments(node, source, meta, group) if node.kind == "call" else ""
+        )
+        entries.append((candidate["node_id"], candidate["operator"], arguments))
+    kept = []
+    seen = set()
+    for node_id, operator, arguments in entries:
+        if arguments and any(
+            other_id != node_id and arguments in other_arguments
+            for other_id, _, other_arguments in entries
+        ):
+            continue
+        block = f"{node_id}: {operator}" + (f"\n{arguments}" if arguments else "")
+        if block in seen:
+            continue
+        seen.add(block)
+        kept.append(block)
+    node_lines = kept
     payload = {
         "original_expression": source,
         "fields": fields,
-        "group_field": group,
         "known_operator_definitions": descriptions,
         "operators_without_provided_definitions": sorted(
             set(used) - {x["name"] for x in descriptions}
         ),
         "candidate_AST_nodes": "\n".join(node_lines),
     }
+    if group:
+        payload["group_field"] = group
     if isinstance(profile, dict) and "tree" in profile:
         # The external build tree is useful context, NOT the parsing authority.
         payload["builder_tree_optional"] = json.dumps(
@@ -794,46 +813,117 @@ def model_payload(source: str, profile: dict | None, operators: Any,
     return payload
 
 
+def first_sentence(text: str, limit: int = 160) -> str:
+    """The first sentence of `text`, at most `limit` characters, never cut mid-word.
+
+    A catalog description is often several sentences long, and only the first
+    one says what the field measures. The rest pads the comment without adding
+    a fact, so it is dropped here rather than by a character cut later. A
+    description with no sentence mark inside the limit keeps its last whole
+    clause, ending in a period, instead of a dangling "...".
+    """
+    text = " ".join((text or "").split())
+    if not text:
+        return ""
+    cut = len(text)
+    for mark in (". ", "? ", "! "):
+        found = text.find(mark)
+        if 0 <= found < cut:
+            cut = found + 1
+    text = text[:cut].strip()
+    if len(text) <= limit:
+        return text
+    window = text[:limit]
+    space = window.rfind(" ")
+    kept = (window[:space] if space > 0 else window).rstrip(",;: ")
+    return kept + "." if not kept.endswith((".", "?", "!")) else kept
+
+
+def safe_trim(text: str, limit: int) -> str:
+    """`text` cut to at most `limit` characters, at a boundary a reader can follow.
+
+    The cut lands after the last clause end (`;`, `.`, or a closing `)`) that
+    sits before the limit and leaves the text balanced: as many `(` as `)`,
+    an even number of quotes. A half word, a half sentence or an open
+    parenthesis is never emitted, because that is what makes a comment look
+    broken to whoever reads the submission.
+
+    When no such boundary exists the text is returned whole. Overshooting a
+    soft limit is better than shipping a fragment: the limit exists to keep
+    the comment short, not to guarantee a length.
+    """
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    window = text[:limit]
+    cuts = sorted(
+        {match.end() for match in re.finditer(r"(?:[;.]|\))(?=\s|$)", window)},
+        reverse=True,
+    )
+    for cut in cuts:
+        head = text[:cut].rstrip()
+        if head.count("(") == head.count(")") and head.count('"') % 2 == 0:
+            return head
+    return text
+
+
 def factual_implementation(root: Node, source: str, profile: dict | None) -> str:
     """Deterministic explanation; the model cannot hallucinate field meanings.
 
-    The text is built from the AST and the catalog metadata alone. It names
-    each operator in the order the calls nest and quotes the field
-    descriptions as the catalog supplied them, so it can only be wrong by
-    being incomplete, never by inventing what a field measures.
+    The text is built from the AST and the catalog metadata alone: what fields
+    the alpha reads, what each one measures, and which transformations sit
+    between them and the final call. Every sentence is complete and says only
+    what the metadata supports, so it can be wrong by being incomplete, never
+    by inventing a mechanism.
+
+    It is written as prose rather than as a list of operator names: a bare
+    chain like "rank, ts_rank(199), ts_corr(75)" tells a reader nothing about
+    the signal and reads as a machine trace.
     """
-    uses = [n for n in postorder(root) if n.kind == "call"]
-    raw_fields = profile_fields(profile)
+    calls = [n for n in postorder(root) if n.kind == "call"]
     used_names = original_identifiers(source)
-    known = [(f.get("fieldid", ""), str(f.get("field_description", "")).strip())
-             for f in raw_fields if f.get("fieldid") in used_names and f.get("field_description")]
-    op_steps = []
-    for n in uses:
-        op = operator_name(n)
-        # Only the literal parameters are quoted: a keyword argument, a
-        # number, or a boolean. A field id is not a parameter, and printing it
-        # here would repeat the metadata that follows.
+    field_names = {f.get("fieldid", "") for f in profile_fields(profile)} & used_names
+    fields = [
+        f for f in profile_fields(profile)
+        if f.get("fieldid") in field_names and f.get("field_description")
+    ]
+    sentences = [
+        f"The signal is a {operator_name(root)} call that combines "
+        f"{len(field_names)} data field{'s' if len(field_names) != 1 else ''} "
+        f"through {len(calls)} operator call{'s' if len(calls) != 1 else ''}."
+    ]
+    for f in fields:
+        sentence = first_sentence(f["field_description"]).rstrip(". ")
+        sentences.append(f"{f['fieldid']} measures {sentence}.")
+    transformed = []
+    for n in calls:
+        if n is root:
+            continue
         parameters = [
             source[a.start:a.end]
             for a in n.children[1:]
             if a.kind == "kwarg" or (
                 a.kind == "atom"
-                and not (a.label in used_names and a.label not in {"true", "false", "NaN"})
+                and a.label not in used_names
                 and (re.fullmatch(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", a.label)
                      or a.label in {"true", "false"})
             )
         ]
-        op_steps.append(op + ("(" + ", ".join(parameters) + ")" if parameters else ""))
-    if len(op_steps) > 16:
-        mid = ", ".join(op_steps[:10]) + ", ... , " + ", ".join(op_steps[-5:])
-    else:
-        mid = ", ".join(op_steps)
-    text = f"Computes {operator_name(root)}. Exact operation path (inner calls first): {mid}."
-    if known:
-        text += " Supplied field metadata: " + "; ".join(f"{i}: {d}" for i, d in known) + "."
-    else:
-        text += " Field economic meanings are not established without catalog metadata."
-    return text
+        step = operator_name(n)
+        if parameters:
+            step += f" with {' '.join(parameters)}"
+        transformed.append(step)
+    if transformed:
+        sentences.append(
+            "Before that final call, the expression applies "
+            + ", then ".join(transformed) + "."
+        )
+    if not fields:
+        sentences.append(
+            "The catalog gives no economic meaning for the fields it reads, "
+            "so what they measure is not established."
+        )
+    return " ".join(sentences)
 
 
 def format_output(readable: ReadableAlpha, *, include_comments: bool = True,

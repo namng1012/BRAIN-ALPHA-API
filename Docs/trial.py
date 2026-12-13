@@ -9,9 +9,15 @@ would re-measure blends it had already measured.
 """
 
 import random
+import sys
 
 import numpy as np
-from langchain_ollama import ChatOllama
+
+# Run as `uv run ./Docs/trial.py`, this file's folder is sys.path[0], not the
+# repository root, so the `Functions` package would not be importable.
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
+
+from Functions.generation.llm.models import local_llm
 
 from Functions.catalog.data import DRAW_COLUMNS
 from Functions.catalog.operator_table import OperatorTable
@@ -333,10 +339,8 @@ store = SpaStore()
 rows = store.read(SCOPE)
 store.close()
 
-llm = ChatOllama(
-    model="qwen3.5:0.8b", base_url="http://localhost:11434",
-    temperature=0.3, reasoning=False,
-)
+llm = local_llm(temperature=0.5939)
+
 builder = SecondaryExpressionBuilder(SCOPE, OperatorTable.load(), llm)
 
 print(f"scope : {SCOPE}")

@@ -209,18 +209,13 @@ def _clean(text):
 
 
 def _trim(text, limit):
-    """`text` cut to at most `limit` characters, ending on a sentence boundary.
+    """`text` cut to at most `limit` characters, at a boundary a reader can follow.
 
-    A text without any sentence end is cut hard.
+    Delegates to `readable.safe_trim`: no half word, no half sentence, no open
+    parenthesis. A text with no safe boundary is kept whole.
     """
-    if len(text) <= limit:
-        return text
-    window = text[:limit]
-    for mark in (". ", "? ", "! "):
-        cut = window.rfind(mark)
-        if cut > 0:
-            return window[: cut + 1].strip()
-    return window.strip()
+    from .readable import safe_trim
+    return safe_trim(text, limit)
 
 
 def _with_random_caveat(text):
@@ -273,7 +268,9 @@ def deterministic_data(profile):
     lines = []
     for fact in facts:
         if fact["description"]:
-            lines.append(f"{fact['fieldid']} measures {fact['description']}")
+            lines.append(
+                f"{fact['fieldid']} measures {_first_sentence(fact['description'])}"
+            )
         else:
             lines.append(
                 f"{fact['fieldid']} has no catalog description, so what it "
@@ -292,14 +289,38 @@ def deterministic_operators(profile, operators):
     facts = operator_facts(profile, operators)
     if not facts:
         return "The expression uses no operator the operator table describes."
+    # One line per DISTINCT operator, not per call: a blend repeats `rank`
+    # a dozen times, and the same description twelve times is noise.
     lines = []
+    seen = set()
     for fact in facts:
-        description = fact["description"]
+        if fact["operator"] in seen:
+            continue
+        seen.add(fact["operator"])
+        description = _first_sentence(fact["description"])
         if not description:
             lines.append(f"{fact['operator']} ({fact['level']} level)")
             continue
         lines.append(f"{fact['operator']} ({fact['level']} level): {description}")
     return "The operators in the expression do the following. " + "; ".join(lines)
+
+
+def _first_sentence(text, limit=160):
+    """The first sentence of `text`, at most `limit` characters, never mid-word."""
+    text = " ".join((text or "").split())
+    if not text:
+        return ""
+    cut = len(text)
+    for mark in (". ", "? ", "! "):
+        found = text.find(mark)
+        if 0 <= found < cut:
+            cut = found + 1
+    text = text[:cut].strip()
+    if len(text) <= limit:
+        return text
+    window = text[:limit]
+    space = window.rfind(" ")
+    return (window[:space] if space > 0 else window).rstrip(",;: ") + "..."
 
 
 def _operator_rows(operators):

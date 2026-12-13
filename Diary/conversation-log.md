@@ -8718,3 +8718,24 @@ Diary/methodology.md
 **Open questions:** Không. `trial.py` không được file nào import nên move không ảnh hưởng production.
 
 **Sentiment:** 6 — mở rộng template là thay đổi cơ chế đã ghi ở entry methodology trước; entry này ghi lại việc code + di chuyển + tài liệu.
+
+## 2026-12-13T04:15:00Z | chat-summary | score: 6
+
+**Request:** "hãy đưa cái ref này vào Functions chỗ có các llm sau đó cập nhật Docs và Diary" rồi "đổi tất cả các model đều thành `hf.co/LiquidAI/LFM2.5-230M-GGUF:Q4_K_M`".
+
+**Outcome:** Tạo `Functions/generation/llm/models.py` là nơi duy nhất dựng `ChatOllama`: một hằng `MODEL` dùng chung cho worker, mailer và các script thử nghiệm, temperature của worker là `0.5939`, và ba factory `worker_llm()` / `mail_llm()` / `trial_llm()`. `alpha_worker.py`, `mailer.py`, `Docs/trial.py`, `Docs/trial_temperature.py` import factory; test pin "một model cho hai call" chuyển sang đếm `worker_llm()`. Cập nhật `Docs/research/methodology/readable-alpha.md`, `Docs/research/methodology/alpha-description.md`, `Docs/system/notify.md`. `tests/test_alpha_worker_model.py` + `tests/test_mail_report_reply.py` = 36 passed.
+
+**Files touched:**
+- `Functions/generation/llm/models.py` (new)
+- `Functions/generation/alpha_worker.py`
+- `Functions/notify/mailer.py`
+- `tests/test_alpha_worker_model.py`
+- `Docs/trial.py`
+- `Docs/trial_temperature.py`
+- `Docs/research/methodology/readable-alpha.md`
+- `Docs/research/methodology/alpha-description.md`
+- `Docs/system/notify.md`
+
+**Open questions:** Throughput và chất lượng của `hf.co/LiquidAI/LFM2.5-230M-GGUF:Q4_K_M` cho hai call của worker chưa được đo trên pool thật; bảng throughput cũ trong `alpha-description.md` là lịch sử của quyết định chọn model, không còn là cấu hình hiện tại.
+
+**Sentiment:** 6 — thay đổi cấu hình gọn, nhưng đổi model của worker là thay đổi ảnh hưởng chất lượng văn bản sinh ra ở mọi mode, nên cần đo lại.

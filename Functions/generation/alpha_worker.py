@@ -9,8 +9,7 @@ holds an httpx client whose cookie jar carries a lock, so it cannot be
 pickled into a worker process.
 """
 
-from langchain_ollama import ChatOllama
-
+from Functions.generation.llm.models import local_llm
 from Functions.generation.secondary import SecondaryExpressionBuilder
 from Functions.submit.spa_store import SpaStore
 from Functions.utils.random import IntegerSampler
@@ -90,10 +89,7 @@ class AlphaWorker:
         # rejected: it echoes the prompt back ("The economic mechanism the
         # signal could be capturing...") and copies the deterministic text
         # instead of writing its own.
-        self.llm = ChatOllama(
-            model="qwen3.5:0.8b", base_url="http://localhost:11434",
-            temperature=0.3, reasoning=False,
-        )
+        self.llm = local_llm()
 
     @property
     def description_llm(self):

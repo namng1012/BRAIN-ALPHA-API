@@ -11,6 +11,7 @@ import aiosmtplib
 from pydantic import BaseModel
 
 from Functions import constants as const
+from Functions.generation.llm.models import local_llm
 
 
 class _MailDraft(BaseModel):
@@ -194,8 +195,7 @@ class Mailer:
     def _model_draft(self, prompt):
         """Ask the local model for the opening paragraph (structured output)."""
         if self._model is None:
-            from langchain_ollama import ChatOllama
-            self._model = ChatOllama(model="lfm3:latest").with_structured_output(_MailDraft)
+            self._model = local_llm().with_structured_output(_MailDraft)
         return self._model.invoke(prompt).intro
 
     def _draft(self, prompt):

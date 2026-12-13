@@ -6247,3 +6247,27 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 7 — reviewer sẽ hỏi tại sao gate bị giới hạn `[1, 2]` và tại sao `T5` không có weight; đáp án nằm ở dấu và ở `2 - G ≥ 0`.
 
 **Tags:** secondary-alpha
+
+## 2026-12-13T07:14:29Z | methodology | score: 8
+
+**Decision:** Giữ `hf.co/LiquidAI/LFM2.5-230M-GGUF:Q4_K_M` (dòng 14 của `Functions/generation/llm/models.py`) làm model inference duy nhất, vì tốc độ là yêu cầu bắt buộc. Prose do model viết (hypothesis / implementation) được chấp nhận chỉ khi qua `_valid` + `_is_instruction`; nếu không thì dùng đoạn tất định (`_deterministic_hypothesis`, `factual_implementation`).
+
+**The problem, as measured today (6 template: T1_A, T2_C, T4_C, T7_E, T9_E, T12_J):**
+- Model 230M hỏng theo ba kiểu: chép lại chỉ dẫn trong prompt ("3 to 6 complete sentences, from the outermost call inwards."); chép lại câu ví dụ của prompt dù nó nói về alpha khác; bịa tên field không có trong payload ("analyst sentiment", "valuation percentiles" khi dữ liệu chỉ có `imb5_score`, `cap`, `returns`).
+- Tỉ lệ hợp lệ sau khi đo: H 0/6, I 1/6; cột "grounded" (có nêu field thật) còn thấp hơn.
+- Đã thử và không cải thiện: temperature 0.1 / 0.2 / 0.6 / 0.8; top_p 0.9 + top_k 40; repeat_penalty 1.15; seed cố định; stop token; prompt ngắn; prompt có one-shot; prompt mở đầu bằng ví dụ; placeholder fill-in; schema đảo thứ tự (hypothesis trước implementation); `fields_used` bắt buộc điền trước.
+- Đã thử và có cải thiện cục bộ nhưng không đủ: "anchor" (bắt khai fieldid) cho H 6/6 nhưng chỉ 2/6 grounded; example-first cho hợp lệ hình thức cao nhưng model chép nguyên văn ví dụ.
+- Kiểm tra chéo: `num_ctx=2048` làm Ollama trả 400 (request 2597 token), nên 8192 là bắt buộc, không phải sở thích.
+
+**What was changed in code (already done, keep):**
+- `Functions/generation/llm/builder.py` — `_valid(text, fields=None)` thêm điều kiện "phải nhắc ít nhất một field thật, so khớp như identifier nguyên vẹn"; `explain` truyền tập fieldid thật vào cho cả H và I. Đây là thứ chặn được kiểu hỏng "bịa field".
+- `Functions/generation/llm/readable.py` — `first_sentence` cắt bằng dấu chấm thay vì để lại `...` lửng.
+- `Functions/generation/llm/models.py` — một factory `local_llm(temperature=TEMPERATURE)`.
+
+**Open question for the next agent:** làm sao để một model 230M hoặc nhỏ hơn viết được H và I hợp lệ *và grounded* trên payload thật. Hai hướng chưa thử: (a) tách việc thành nhiều call ngắn (mỗi call một câu hỏi hẹp, ví dụ chỉ điền một field một lúc); (b) tự sinh câu từ AST nhưng để model chỉ chọn/thứ tự ý (một bài toán chọn lựa nhỏ thay vì sinh văn). Hướng đã đo là không hiệu quả: chỉnh sampling và chỉnh độ dài prompt.
+
+**Impact on reported results:** Không đổi verdict, ngưỡng hay ledger. Output comment có thể rơi về bản tất định nhiều hơn trước.
+
+**Sentiment:** 8 — reviewer sẽ hỏi vì sao model nhỏ cho prose kém; đáp án là giới hạn của model, có số đo, và hướng đi tiếp được ghi lại.
+
+**Tags:** model-selection, data-provenance

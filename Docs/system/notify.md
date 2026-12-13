@@ -116,7 +116,7 @@ SMTP_PASSWORD=...
 NOTIFY_EMAIL=...       # người nhận
 ```
 
-**Prose do model viết, dữ kiện do template viết.** Model (Ollama, `lfm3:latest`) chỉ được viết `intro`. Link, số đếm, tên file do template cố định chèn — một model bịa không thể đặt link sai vào mail. Cổng validate **fail-closed**: intro rỗng hoặc chứa code fence ⇒ **bỏ** bản của model, dùng template.
+**Prose do model viết, dữ kiện do template viết.** Model (Ollama, `local_llm()` trong `Functions/generation/llm/models.py`) chỉ được viết `intro`. Link, số đếm, tên file do template cố định chèn — một model bịa không thể đặt link sai vào mail. Cổng validate **fail-closed**: intro rỗng hoặc chứa code fence ⇒ **bỏ** bản của model, dùng template.
 
 Mô hình có timeout 10 s và chạy trong thread daemon ⇒ model treo không giữ process sống. Mail gửi trong **event loop riêng** của mailer (thread riêng) ⇒ SMTP bất đồng bộ không chặn run.
 

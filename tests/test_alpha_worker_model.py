@@ -25,9 +25,9 @@ def test_the_description_model_is_the_readable_model():
     """One model, two calls: the worker never swaps a model between them."""
     source = inspect.getsource(AlphaWorker)
 
-    # The model is built once. A second ChatOllama would be a second model,
-    # and the server would swap between them.
-    assert source.count("ChatOllama(") == 1
+    # The model is built once, from the one shared factory. A second call would
+    # be a second model, and the server would swap between them.
+    assert source.count("local_llm()") == 1
 
 
 def test_the_worker_still_asks_for_both_artifacts():

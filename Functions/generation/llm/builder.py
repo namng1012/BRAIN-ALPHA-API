@@ -121,14 +121,15 @@ class ReadableAlphaBuilder:
 
         hypothesis = cls._sanitize(plan.hypothesis if plan is not None else "")
         implementation = cls._sanitize(plan.implementation if plan is not None else "")
-        if not hypothesis or cls._is_instruction(hypothesis):
+        read_fields = {f["fieldid"] for f in profile["data"]["fields"]}
+        if not hypothesis or not cls._valid(hypothesis, read_fields) or cls._is_instruction(hypothesis):
             hypothesis = cls._deterministic_hypothesis(profile)
-        if not implementation or cls._is_instruction(implementation):
+        if not implementation or not cls._valid(implementation, read_fields) or cls._is_instruction(implementation):
             implementation = readable.factual_implementation(root, source, profile)
-        hypothesis = cls._trim(hypothesis, cls.HYPOTHESIS_LIMIT)
-        implementation = cls._trim(implementation, cls.IMPLEMENTATION_LIMIT)
-        hint = cls._trim(cls._sanitize(plan.hint if plan is not None else ""), cls.HINT_LIMIT)
-        if hint and cls._is_instruction(hint):
+        hypothesis = readable.safe_trim(hypothesis, cls.HYPOTHESIS_LIMIT)
+        implementation = readable.safe_trim(implementation, cls.IMPLEMENTATION_LIMIT)
+        hint = readable.safe_trim(cls._sanitize(plan.hint if plan is not None else ""), cls.HINT_LIMIT)
+        if hint and (cls._is_instruction(hint) or not cls._valid(hint)):
             hint = ""
 
         readable_alpha = readable.ReadableAlpha(
@@ -154,28 +155,66 @@ class ReadableAlphaBuilder:
         this expression computes, so the deterministic description is used instead.
         """
         lowered = text.lower()
-        return lowered.startswith((
-            "the user", "user wants", "here is", "here's", "create a", "to create",
-            "this code", "the following", "usage", "example",
-        )) or "the user wants" in lowered
+        if lowered.startswith(("the user", "user wants", "here is", "here's", "create a", "to create",
+                               "this code", "the following", "usage", "example", "computes ")):
+            return True
+        # A chain of operator names is a machine trace, not a description.
+        if re.search(r"\b(?:rank|add|multiply|subtract|reverse|ts_\w+|vec_\w+|group_\w+)\s*,\s*"
+                     r"(?:rank|add|multiply|subtract|reverse|ts_\w+|vec_\w+|group_\w+)", lowered):
+            return True
+        return "the user wants" in lowered or "exact operation path" in lowered
+
+    @staticmethod
+    def _valid(text, fields=None):
+        """True when `text` reads as a finished description.
+
+        This is a STRUCTURAL check, not a semantic one: it can prove the text is
+        whole and is not a copy of something already in the prompt, but it
+        cannot prove the text is true. The conditions are the failures that
+        were measured on the small model:
+
+        - a boolean or a number instead of prose ("true", "12");
+        - an unbalanced parenthesis, or an odd number of quotes, left by a
+          model that started a quote and stopped;
+        - a text that does not end on a sentence mark, so it was cut;
+        - the expression itself, or the instructions, copied back;
+        - a run of the same words repeated (a loop);
+        - when `fields` is given: a mechanism that names none of the fields the
+          expression reads, which is how an invented field meaning reads.
+        """
+        text = (text or "").strip()
+        if len(text) < 40:
+            return False
+        if text.lower() in {"true", "false", "none", "null"}:
+            return False
+        if text.count("(") != text.count(")") or text.count('"') % 2:
+            return False
+        if not text.rstrip().endswith((".", "?", "!")):
+            return False
+        lowered = text.lower()
+        if lowered.startswith(("always give one", "1 or 2 complete", "one or two complete",
+                               "3 to 6 complete", "for each step", "for each field")):
+            return False
+        if fields and not any(
+            re.search(rf"(?<![A-Za-z0-9_]){re.escape(field)}(?![A-Za-z0-9_])", text)
+            for field in fields
+        ):
+            return False
+        words = lowered.split()
+        runs = [" ".join(words[i:i + 6]) for i in range(len(words) - 5)]
+        if runs and len(runs) - len(set(runs)) > len(runs) // 2:
+            return False
+        return True
 
     @staticmethod
     def _trim(text, limit):
-        """`text` cut to at most `limit` characters, ending on a sentence boundary.
+        """`text` cut to at most `limit` characters, at a boundary a reader can follow.
 
-        The model sometimes answers with a long walkthrough, an example and a
-        closing paragraph. The first sentences carry the description, the rest is
-        padding that crowds out the code in the submission form, so the text is cut
-        where a sentence ends. A text without any sentence end is cut hard.
+        Kept as the name the rest of the module and the tests use; the cut
+        itself is `readable.safe_trim`, which never emits a half word, a half
+        sentence or an open parenthesis.
         """
-        if len(text) <= limit:
-            return text
-        window = text[:limit]
-        for mark in (". ", "? ", "! "):
-            cut = window.rfind(mark)
-            if cut > 0:
-                return window[: cut + 1].strip()
-        return window.strip()
+        return readable.safe_trim(text, limit)
 
     @staticmethod
     def _sanitize(text):
@@ -207,7 +246,7 @@ class ReadableAlphaBuilder:
         operators were drawn at random.
         """
         described = [
-            f"{field['fieldid']} ({field['field_description']})"
+            f"{field['fieldid']} ({readable.first_sentence(field['field_description'])})"
             for field in profile["data"]["fields"]
             if field.get("field_description")
         ]
