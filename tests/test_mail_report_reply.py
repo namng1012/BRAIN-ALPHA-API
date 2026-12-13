@@ -295,3 +295,90 @@ def test_a_stop_still_wins_over_a_report(monkeypatch):
     watcher.poll_once()
 
     assert trigger.stopped == 1
+
+
+# -- the verify ask ---------------------------------------------------------
+
+@pytest.mark.parametrize("body", [
+    "verify",
+    "Verify",
+    "VERIFY",
+    "  verify  ",
+    "verify.",
+    "verify\nplease",
+])
+def test_a_body_that_asks_for_a_renewal(body):
+    assert main.mail_body_verify_matches(body) is True
+
+
+@pytest.mark.parametrize("body", [
+    "please verify the session",
+    "verified",
+    "report",
+    "",
+    None,
+])
+def test_a_body_that_does_not_ask_for_a_renewal(body):
+    assert main.mail_body_verify_matches(body) is False
+
+
+class VerifyTrigger(FakeTrigger):
+    def __init__(self, state="running", verify_answer=True):
+        super().__init__(state=state)
+        self.verified = 0
+        self._verify_answer = verify_answer
+
+    def verify(self):
+        self.verified += 1
+        return self._verify_answer
+
+
+def test_a_verify_in_the_thread_asks_the_run_for_a_renewal(monkeypatch):
+    trigger = VerifyTrigger()
+    watcher, client, mailers = make_watcher(
+        monkeypatch, ["Re: BRAIN RUN"], ["verify"],
+        in_reply_to="<run@test>", trigger=trigger)
+
+    assert watcher.poll_once() is False
+
+    assert trigger.verified == 1
+    assert trigger.started == [] and trigger.stopped == 0
+    # The persona mail that follows carries the link: no second answer.
+    assert len(mailers) == 0
+
+
+def test_a_verify_with_no_run_says_so(monkeypatch):
+    trigger = VerifyTrigger(state="idle")
+    watcher, client, mailers = make_watcher(
+        monkeypatch, ["Re: BRAIN RUN"], ["VERIFY"],
+        in_reply_to="<run@test>", trigger=trigger)
+
+    assert watcher.poll_once() is False
+
+    assert trigger.verified == 0
+    lines, _ = mailers[0].answers[0]
+    assert lines == ["No run is going."]
+
+
+def test_a_verify_the_run_cannot_take_says_so(monkeypatch):
+    trigger = VerifyTrigger(verify_answer=False)
+    watcher, client, mailers = make_watcher(
+        monkeypatch, ["Re: BRAIN RUN"], ["verify"],
+        in_reply_to="<run@test>", trigger=trigger)
+
+    watcher.poll_once()
+
+    lines, _ = mailers[0].answers[0]
+    assert "Could not start a renewal" in "\n".join(lines)
+
+
+def test_a_stop_still_wins_over_a_verify(monkeypatch):
+    trigger = VerifyTrigger()
+    watcher, client, mailers = make_watcher(
+        monkeypatch, ["Re: BRAIN RUN"], ["verify\nStop the run"],
+        in_reply_to="<run@test>", trigger=trigger)
+
+    watcher.poll_once()
+
+    assert trigger.stopped == 1
+    assert trigger.verified == 0

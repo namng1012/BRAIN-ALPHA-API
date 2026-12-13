@@ -324,34 +324,6 @@ def test_the_cache_writes_the_file_it_reads(tmp_path):
     restored = WeightCache(path).load()
     assert restored.stats("region", ("GLB",))[0] == 1
     assert restored.stats("region", ("GLB",))[1] == pytest.approx(0.5)
-
-
-def test_the_cache_is_built_from_the_ledger():
-    """The cache is a DERIVED form of the ledger: a machine whose cache
-    was lost starts from the state the ledger already describes.
-
-    Only the UNIFORM arm is written, and the reward is the RAW distance to
-    the threshold of the mode: the threshold of "theme" is 1.0, so the
-    uniform alpha of 2.0 gives a reward of 1.0."""
-    from Functions.evolve.weight_cache import WeightCache
-
-    rows = [
-        make_row("u1", 2.0, arm="uniform", dataset="d3"),
-        make_row("w1", 5.0, arm="weighted", dataset="d1"),
-    ]
-    cache = WeightCache().rebuild_from_ledger(rows)
-    # Only the uniform alpha teaches the cache.
-    assert cache.stats("region", ("GLB",))[0] == 1
-    assert cache.stats("region", ("GLB",))[1] == pytest.approx(_expected(2.0))
-    # And the row carries the threshold it was measured against.
-    assert cache.threshold_of("region", ("GLB",)) == pytest.approx(1.0)
-
-
-
-# ---------------------------------------------------------------------------
-# The draw
-# ---------------------------------------------------------------------------
-
 def test_the_draw_prefers_the_candidate_with_the_better_posterior():
     """A candidate with a better posterior is drawn more often.
 

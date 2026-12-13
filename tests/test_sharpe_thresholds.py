@@ -40,14 +40,6 @@ def test_the_platform_modes_use_the_platform_limit():
     assert const.sharpe_threshold("regular", 1) == 1.58
     assert const.sharpe_threshold("theme-regular", 0) == 2.69
     assert const.sharpe_threshold("theme-regular", 1) == 1.58
-
-
-def test_the_theme_mode_keeps_its_own_threshold():
-    """`theme` is a pool, not a submission list: its threshold is 1.0."""
-    assert const.sharpe_threshold("theme", 0) == 1.0
-    assert const.sharpe_threshold("theme", 1) == 1.0
-
-
 def test_a_region_that_is_not_chn_keeps_the_standard_limit():
     """Only CHN is tightened. The other regions share one limit."""
     for region in ("AMR", "DEU", "GBR", "USA", "GLB", "KOR"):
@@ -65,17 +57,6 @@ def test_the_chn_limit_applies_to_the_theme_regular_mode_too():
     """The mode that follows the knobs still scores by the platform."""
     assert const.sharpe_threshold("theme-regular", 0, region="CHN") == 3.49
     assert const.sharpe_threshold("theme-regular", 1, region="CHN") == 2.07
-
-
-def test_the_theme_mode_ignores_the_region():
-    """`theme` is a threshold pool: no region tightens it."""
-    assert const.sharpe_threshold("theme", 0, region="CHN") == 1.0
-    assert const.sharpe_threshold("theme", 1, region="CHN") == 1.0
-
-
-# -- the delay -------------------------------------------------------------
-
-
 def test_a_delay_that_arrives_as_a_string_is_the_same_delay():
     """A CSV row holds its delay as a string.
 

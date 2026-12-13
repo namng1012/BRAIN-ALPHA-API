@@ -196,9 +196,10 @@ class SessionWatchdog(threading.Thread):
             # this one: a link created now would die after the token.
             return
         moment = self._due(expiry)
-        if moment is None:
+        if moment is None and not self._verify_asked():
             return
-        self._asked.add(moment)
+        if moment is not None:
+            self._asked.add(moment)
         # `fatal=False`: a persona that was not verified in this branch does
         # not stop the run by itself — the session of the run is still
         # alive, so a failed renewal is not the end of the run.
@@ -220,6 +221,19 @@ class SessionWatchdog(threading.Thread):
         guard = getattr(self.run_state, "guard", None) if self.run_state else None
         if guard is not None and hasattr(guard, "adopt_session"):
             guard.adopt_session(new_session)
+
+    def _verify_asked(self):
+        """Did the operator ask, by mail, for a renewal now?
+
+        The ask comes through `RunState`, which is the object the signal
+        handler of the run writes to: the handler is installed in the main
+        thread, the renewal happens here, and the state is what the two
+        share. The ask is CONSUMED, so a second tick does not renew twice.
+        """
+        if self.run_state is None:
+            return False
+        take = getattr(self.run_state, "take_verify", None)
+        return bool(take()) if take is not None else False
 
     def _due(self, expiry):
         """The moment that is due for the token, or None.

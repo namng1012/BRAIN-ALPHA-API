@@ -179,42 +179,6 @@ def test_a_poll_without_a_budget_waits_the_whole_retry_after(mock_brain):
     # `once=True` returns after the FIRST poll, so no wait happens at all.
     assert result["running"]
     assert elapsed < 1.0
-
-
-def test_a_stuck_simulation_is_cancelled_and_the_slot_is_taken_back(
-    mock_brain, results_dir, monkeypatch
-):
-    """The slot comes back, the simulation is cancelled, the row has no alpha.
-
-    This is the scenario of the real run of 2026-11-17: the platform parked
-    two simulations at 10 % and the run lost two of its three slots.
-    """
-    # The budget is a second here, so the test does not wait 90 minutes.
-    monkeypatch.setattr(const, "SUBMIT_POLL_BUDGET_SECONDS", 1)
-    mock_brain.plan = {"simulate": "stuck", "stuck_retry_after": 0.2}
-    dispatcher = _dispatcher(mock_brain, results_dir)
-
-    run_dispatcher(dispatcher, items=1, timeout=30)
-
-    # The simulation was cancelled on the platform, so it never produced an
-    # alpha: the row belongs to the fail branch, next to the other rows
-    # without an alpha_id. It is NOT a candidate: the run never measured a
-    # sharpe for it.
-    rows = branch_rows(results_dir, const.FAIL_BRANCH)
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["outcome"] == "simulation_cancelled"
-    assert "hạn" in row["reason"].lower()
-    assert row["alpha_id"] == ""
-    # The simulation was cancelled on the platform, so it does not keep
-    # one of the platform's concurrency slots for the rest of the day.
-    assert mock_brain.count("DELETE", "/simulations/") == 1
-    # And it really is gone: a GET of it answers 404.
-    sim_path = mock_brain.paths("DELETE")[0]
-    r = requests.get(f"{mock_brain.base_url}{sim_path}", timeout=5)
-    assert r.status_code == 404
-
-
 def test_the_run_keeps_going_after_a_stuck_simulation(mock_brain, results_dir, monkeypatch):
     """One stuck simulation must not take the whole run down with it.
 

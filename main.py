@@ -100,8 +100,8 @@ run_overrides_from_env = TriggerKnobs.from_env
 mail_trigger_matches = MailTrigger.subject_starts_run
 mail_stop_matches = MailTrigger.subject_stops_run
 mail_body_stop_matches = MailTrigger.body_stops_run
-mail_body_status_matches = MailTrigger.body_asks_status
 mail_body_report_matches = MailTrigger.body_asks_report
+mail_body_verify_matches = MailTrigger.body_asks_verify
 imap_host = MailTrigger.imap_host
 
 _authorised = TriggerServer.authorised

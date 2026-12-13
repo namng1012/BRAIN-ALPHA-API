@@ -76,6 +76,15 @@ class StopHandler:
         notify = self.notify
         acted = []
 
+        def on_verify(signum, frame):
+            # The operator asked for a renewal now, by mail. Nothing is
+            # stopped: the flag is raised and the watchdog of the session
+            # renews on its next tick, whatever the schedule says.
+            if notify is not None:
+                notify.run_state.ask_verify()
+            else:
+                self.run_state.ask_verify()
+
         def on_terminate(signum, frame):
             if acted:
                 # The second signal: the run is already unwinding.
@@ -96,10 +105,19 @@ class StopHandler:
             raise SystemExit(143)
 
         try:
-            return signal.signal(signal.SIGTERM, on_terminate)
+            previous = signal.signal(signal.SIGTERM, on_terminate)
         except (ValueError, OSError):
             # Not the main thread: the signal cannot be caught here.
             return None
+        # SIGUSR1 is the "verify now" ask. It is installed after SIGTERM
+        # because it is the optional one: a run that cannot catch it keeps
+        # the default action, and the server only sends it to a run whose
+        # process it started.
+        try:
+            signal.signal(signal.SIGUSR1, on_verify)
+        except (ValueError, OSError):
+            pass
+        return previous
 
 
 class RunPipeline:

@@ -14,12 +14,14 @@ restart of the server).
 import json
 import os
 import shutil
+import signal
 import subprocess
 import threading
 from datetime import datetime
 from pathlib import Path
 
 from Functions import constants as const
+from Functions.notify.login_budget import LoginCounter
 from Functions.notify.mail_thread import MAIL_THREAD_ENV, read_mail_thread
 from Functions.trigger.knobs import RUN_OVERRIDES_ENV
 
@@ -367,4 +369,42 @@ class RunTrigger:
             return False
         # The lock stays while the group lives: the run is unwinding, and
         # a run that starts now would run next to it.
+        return True
+
+    def verify(self):
+        """Ask the run that is going for a session renewal now.
+
+        The signal is SIGUSR1 and it goes to the process of the run that
+        installed the handler (the main process), NOT to the group: the
+        worker processes have the default action of SIGUSR1, which is to
+        die, and a group signal would kill them in the middle of a
+        simulation.
+
+        The budget of the day is checked first: the renewal spends one
+        login, and a run that has none left would only open an inquiry the
+        platform refuses. The check reads the log the run writes, so it is
+        the last count the server can see, not a live one.
+
+        False when no run is going, or when the day has no login left.
+        """
+        if LoginCounter().remaining() <= 0:
+            return False
+        with self._lock:
+            process = self._process
+        pgid = None
+        if process is not None and process.poll() is None:
+            pgid = os.getpgid(process.pid)
+        else:
+            recovered = self._recover_running()
+            if recovered is None:
+                return False
+            pgid = recovered["pgid"]
+        try:
+            # The leader of the group is the process the server spawned
+            # (`uv`), and the python of the run is its child. The handler
+            # is in the main process, so the signal goes to the leader
+            # only: sending it to the group would reach the workers too.
+            os.kill(process.pid if process is not None else pgid, signal.SIGUSR1)
+        except (ProcessLookupError, PermissionError, OSError):
+            return False
         return True

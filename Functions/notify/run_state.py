@@ -32,6 +32,23 @@ class RunState:
         # says "Run alphas: 0" and nothing else is the silence this
         # count exists to break.
         self._skips = {}
+        # Set by the SIGUSR1 handler: the operator asked, in the thread of
+        # the mail, for a renewal now instead of waiting for the next
+        # moment of the schedule. The flag is read and cleared by the
+        # watchdog, which is the only thread that renews.
+        self.verify_requested = False
+
+    def ask_verify(self):
+        """The operator asked for a renewal now."""
+        with self._lock:
+            self.verify_requested = True
+
+    def take_verify(self):
+        """Read the ask and consume it: one ask, one renewal."""
+        with self._lock:
+            asked = self.verify_requested
+            self.verify_requested = False
+            return asked
 
     def note_skip(self, reason):
         """Count one skipped alpha, under the reason it was skipped."""

@@ -61,24 +61,6 @@ STOP_PHRASES = (
     "DỪNG",
 )
 
-# The ways the operator asks how the simulation is going. Like the STOP,
-# the ask travels in the BODY of a reply: the subject of a reply is the
-# subject of the mail it answers, so the operator writes "simulation
-# process" into the thread of the run.
-#
-# The list is a CLOSED set of phrases, compared as whole lines, and it is
-# checked only when the body carries no STOP: a mail that says "stop the
-# run" is a stop, never a question about the progress.
-STATUS_PHRASES = (
-    "SIMULATION PROCESS",
-    "SIMULATION PROGRESS",
-    "STATUS OF THE RUN",
-    "RUN STATUS",
-    "TRẠNG THÁI SIMULATE",
-    "TRẠNG THÁI RUN",
-    "TIẾN TRÌNH SIMULATE",
-)
-
 # The ways the operator asks for the potential alphas SO FAR, in the
 # thread of a run that is still going: he replies "report" and the
 # server mails back the session_*_potential* CSVs of this run, so he
@@ -87,6 +69,17 @@ STATUS_PHRASES = (
 # the word inside a sentence asks for nothing.
 REPORT_PHRASES = (
     "REPORT",
+)
+
+# The way the operator asks for a session renewal RIGHT NOW, in the thread
+# of a run that is still going: the renewal is otherwise started by the
+# clock (the two moments of `SessionWatchdog`), and this is the ask for an
+# operator who cannot wait for the next moment. Whole line, like the STOP,
+# the STATUS and the REPORT asks.
+VERIFY_PHRASES = (
+    "VERIFY",
+    "XÁC MINH",
+    "XAC MINH",
 )
 
 # The subjects the mailbox is searched for. A STOP written into the
@@ -269,23 +262,6 @@ class MailTrigger:
         return False
 
     @staticmethod
-    def body_asks_status(body):
-        """Does the body of the mail ask for the state of the simulation?
-
-        The wording is the operator's own: the ask travels in the thread of
-        the run, and the subject of a reply is the subject of the mail it
-        answers, so there is no subject to match. A line that is one of the
-        `STATUS_PHRASES` is the ask, once the punctuation around it is
-        taken away.
-        """
-        if not body:
-            return False
-        for line in body.splitlines():
-            if line.strip().strip(".!?,;:").upper() in STATUS_PHRASES:
-                return True
-        return False
-
-    @staticmethod
     def body_asks_report(body):
         """Does the body of the mail ask for the potential alphas so far?
 
@@ -297,6 +273,21 @@ class MailTrigger:
             return False
         for line in body.splitlines():
             if line.strip().strip(".!?,;:").upper() in REPORT_PHRASES:
+                return True
+        return False
+
+    @staticmethod
+    def body_asks_verify(body):
+        """Does the body of the mail ask for a renewal now?
+
+        Same whole-line rule as the stop and the report asks: a line
+        that is exactly "verify" (any case, punctuation around it
+        stripped) asks; the word inside a sentence does not.
+        """
+        if not body:
+            return False
+        for line in body.splitlines():
+            if line.strip().strip(".!?,;:").upper() in VERIFY_PHRASES:
                 return True
         return False
 
@@ -673,9 +664,9 @@ class MailTrigger:
             if message.get("In-Reply-To") and self.body_asks_report(
                     self._body_of(message)):
                 return uid, message, "report", []
-            if message.get("In-Reply-To") and self.body_asks_status(
+            if message.get("In-Reply-To") and self.body_asks_verify(
                     self._body_of(message)):
-                return uid, message, "status", []
+                return uid, message, "verify", []
             # A reply inside a conversation is never a RUN trigger — UNLESS
             # it carries the knobs of a run. The server asked the operator
             # for a config that works, in the thread of his own trigger,
@@ -815,8 +806,8 @@ class MailTrigger:
             if action == "report":
                 # The potential alphas so far, while the run goes on.
                 # Read-only: nothing in the run is touched. With no run
-                # going there is no fresh snapshot to take, so the ask
-                # is answered the same way a status ask is.
+                # going there is no fresh snapshot to take, so only the
+                # state line is answered.
                 status = getattr(self.trigger, "status", lambda: {})()
                 if status.get("state") != "running":
                     self._answer(message, ["No run is going."])
@@ -825,13 +816,24 @@ class MailTrigger:
                     status, status.get("log_path"))
                 self._answer(message, lines, attachments=attachments)
                 return False
-            if action == "status":
-                # The question is answered with the state of the run at
-                # this moment. The answer is a reply in the thread of the
-                # question, so the operator reads it where he asked.
+            if action == "verify":
+                # A renewal now instead of at the next moment of the clock.
+                # It spends one login of the day, so a run that has none
+                # left is not asked at all.
                 status = getattr(self.trigger, "status", lambda: {})()
-                self._answer(message, progress_report.status_lines(
-                    status, status.get("log_path")))
+                if status.get("state") != "running":
+                    self._answer(message, ["No run is going."])
+                    return False
+                verify = getattr(self.trigger, "verify", None)
+                if verify is None or not verify():
+                    self._answer(message, [
+                        "Could not start a renewal: no login of the day is "
+                        "left, or the run could not be signalled.",
+                    ])
+                    return False
+                # No answer here: the persona mail that follows in this
+                # thread already says the renewal started and carries the
+                # link. A second mail would only repeat it.
                 return False
             knobs, error = TriggerKnobs.parse(self._body_of(message))
             if error is not None:

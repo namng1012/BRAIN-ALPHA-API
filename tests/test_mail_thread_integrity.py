@@ -194,7 +194,7 @@ def test_a_question_in_the_thread_of_the_run_is_answered(monkeypatch, state_dir,
     write_run_thread()
     trigger = RunningTrigger()
     watcher, _ = make_watcher(monkeypatch, ["Re: BRAIN RUN"], trigger=trigger,
-                              bodies=["TRẠNG THÁI RUN"],
+                              bodies=["REPORT"],
                               message_ids=["<reply@test>"],
                               in_reply_to="<trigger@test>", sent=sent)
 

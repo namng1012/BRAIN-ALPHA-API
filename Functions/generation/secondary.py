@@ -147,11 +147,10 @@ class SecondaryExpressionBuilder:
     # the sign of the position name by name and destroys the ordering the leg
     # carried.
     #
-    # `returns` and `cap` are MATRIX fields of the catalog (Earnings Quality
-    # Model in ASI). `-returns` is rendered as `reverse(returns)`: no archived
-    # expression carries a negative literal, so the platform is not known to
-    # accept one.
-    GATES = ("A", "B", "C", "D")
+    # `returns`, `cap`, `volume` and `adv20` are MATRIX fields of the catalog.
+    # `-returns` is rendered as `reverse(returns)`: no archived expression
+    # carries a negative literal, so the platform is not known to accept one.
+    GATES = ("A", "B", "C", "D", "E", "F", "G")
 
     # The integer window of the time-series gates. 60 is the shortest span a
     # rank still means something on, 252 is one trading year.
@@ -160,16 +159,28 @@ class SecondaryExpressionBuilder:
     def _gate(self, name):
         """The gate factor `name`.
 
-        `A`/`C` read one integer window, which travels inside the rendered
-        text; `B`/`D` are cross-sectional and carry no window at all.
+        `A`/`C`/`E`/`G` read one integer window, which travels inside the
+        rendered text; `B`/`D`/`F` are cross-sectional and carry no window.
+
+        `ts_rank`, `ts_scale` and `rank` return a value in [0, 1] (the platform
+        table), so `1 + ...` is in [1, 2]. `quantile` is a rank shifted onto a
+        distribution, so it is read through `rank` first: its sign is not
+        guaranteed by the table, and a gate that crossed zero would flip the
+        position name by name.
         """
-        if name in ("A", "B"):
+        if name in ("A", "B", "E"):
             source = "reverse(returns)"
+        elif name == "G":
+            source = "volume"
         else:
             source = "cap"
-        if name in ("A", "C"):
+        if name in ("A", "C", "E", "G"):
             window = IntegerSampler.sample(self.WINDOW, distribution="uniform")
+            if name == "E":
+                return f"add(1, ts_scale({source}, {window}))"
             return f"add(1, ts_rank({source}, {window}))"
+        if name == "F":
+            return "add(1, rank(quantile(cap, driver='gaussian', sigma=1.0)))"
         return f"add(1, rank({source}))"
 
     # -- the shapes --------------------------------------------------------
@@ -233,6 +244,89 @@ class SecondaryExpressionBuilder:
             f"subtract(2, {factor}) * {self._leg(second)})"
         )
         return expression, None
+
+    def _t6(self, first, second, gate):
+        """T6: leg 1 plus the part of the gated leg 2 that leg 1 does not explain.
+
+        `vector_neut(u, v)` is `u` with its projection onto `v` removed, so the
+        term added is orthogonal to leg 1 by construction. The floor of the
+        band is 0.8 and not 0.4: at `w = 0.4` the term is still close to the
+        raw gated leg (measured rho 0.99 with T1 at w = 0.4), and the blend
+        stops being a different family.
+        """
+        weight = FloatSampler.sample((0.8, 2.0), distribution="uniform")
+        factor = self._gate(gate)
+        expression = (
+            f"add({self._leg(first)}, "
+            f"{weight} * vector_neut({factor} * {self._leg(second)}, "
+            f"{self._leg(first)}))"
+        )
+        return expression, weight
+
+    def _t7(self, first, second, gate):
+        """T7: the larger of leg 1 and a multiple of the gated leg 2.
+
+        `max` is an order statistic, not an average: one of the two signals
+        wins each name, so no monotone map of a sum can produce it. The band
+        starts at 1.0 because below it leg 2 almost never wins (measured rho
+        1.00 with leg 1 at w = 0.2).
+        """
+        weight = FloatSampler.sample((1.0, 3.0), distribution="uniform")
+        factor = self._gate(gate)
+        expression = f"max({self._leg(first)}, {weight} * {factor} * {self._leg(second)})"
+        return expression, weight
+
+    def _t8(self, first, second, gate):
+        """T8: leg 1 plus its rolling co-movement with the gated leg 2.
+
+        `ts_corr` is in [-1, 1], so the band is smaller than the others: a
+        weight of 1 would let the correlation term carry as much as a full leg.
+        """
+        weight = FloatSampler.sample((0.2, 1.0), distribution="uniform")
+        factor = self._gate(gate)
+        window = IntegerSampler.sample(self.WINDOW, distribution="uniform")
+        expression = (
+            f"add({self._leg(first)}, "
+            f"{weight} * ts_corr({self._leg(first)}, {factor} * {self._leg(second)}, {window}))"
+        )
+        return expression, weight
+
+    def _t9(self, first, second, gate):
+        """T9: leg 1 plus a linearly decayed gated leg 2.
+
+        The decay gives the leg persistence instead of its instantaneous value,
+        over a window independent of the gate's own window.
+        """
+        weight = FloatSampler.sample((0.4, 1.5), distribution="uniform")
+        factor = self._gate(gate)
+        window = IntegerSampler.sample(self.WINDOW, distribution="uniform")
+        expression = (
+            f"add({self._leg(first)}, "
+            f"{weight} * ts_decay_linear({factor} * {self._leg(second)}, {window}, dense=false))"
+        )
+        return expression, weight
+
+    def _t10(self, first, second, gate):
+        """T10: the T1 blend, then tuned to a target turnover.
+
+        The cross-sectional order is T1's (decay does not reorder a day), so
+        this shape is not a new ordering: it is the turnover family. `lambda_min`
+        and `lambda_max` are drawn in the order the platform expects, with the
+        smaller one first.
+        """
+        weight = FloatSampler.sample((0.4, 2.5), distribution="uniform")
+        factor = self._gate(gate)
+        lambda_a = FloatSampler.sample((0.0, 0.7), distribution="uniform")
+        lambda_b = FloatSampler.sample((0.3, 1.0), distribution="uniform")
+        lambda_min, lambda_max = min(lambda_a, lambda_b), max(lambda_a, lambda_b)
+        target_tvr = FloatSampler.sample((0.1, 0.4), distribution="uniform")
+        expression = (
+            f"ts_target_tvr_hump("
+            f"add({self._leg(first)}, {weight} * {factor} * {self._leg(second)}), "
+            f"lambda_min={lambda_min:.4f}, lambda_max={lambda_max:.4f}, "
+            f"target_tvr={target_tvr:.4f})"
+        )
+        return expression, weight
 
 
     # -- the legs ----------------------------------------------------------
@@ -348,10 +442,13 @@ class SecondaryExpressionBuilder:
         return fields
 
 
-# 5 shapes x 4 gates. The name is `<shape>_<gate>`, and `build` splits it: the
+# 10 shapes x 7 gates. The name is `<shape>_<gate>`, and `build` splits it: the
 # gate is the part after the first underscore. `T5` has no weight of its own:
 # the gate is the coefficient.
-_SHAPES = {"T1": "_t1", "T2": "_t2", "T3": "_t3", "T4": "_t4", "T5": "_t5"}
+_SHAPES = {
+    "T1": "_t1", "T2": "_t2", "T3": "_t3", "T4": "_t4", "T5": "_t5",
+    "T6": "_t6", "T7": "_t7", "T8": "_t8", "T9": "_t9", "T10": "_t10",
+}
 SecondaryExpressionBuilder.TEMPLATES = {
     f"{shape}_{gate}": {
         "build": getattr(SecondaryExpressionBuilder, method),
