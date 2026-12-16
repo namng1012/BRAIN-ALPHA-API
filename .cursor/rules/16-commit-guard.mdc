@@ -40,7 +40,7 @@ Other paths are not gated: the guard is a tripwire on the two places where an un
 - **Do not add the marker to a commit the operator did not ask for.** The marker records the operator's instruction; writing it unprompted defeats the check.
 - **Do not use `--no-verify`** to get past the hook. That is the operator's escape hatch, not the agent's.
 - **When the guard blocks a commit**, report the block to the operator and ask for the commit — do not look for a way around it.
-- The guard's own scripts (`guard_commit.py`, `check_rules.py`, `check_commits.py`) live under `.cursor/hooks/`, not under `.cursor/rules/`, so editing them is not itself gated. Treat them with the same discipline anyway: a guard the agent can edit freely is not a guard.
+- The guard's own scripts (`guard_commit.py`, `check_rules.py`, `check_commits.py`, `check_governance.py`) live under `.cursor/hooks/`, not under `.cursor/rules/`, so editing them is not itself gated. Treat them with the same discipline anyway: a guard the agent can edit freely is not a guard.
 
 ## Installing the hook
 
@@ -58,7 +58,7 @@ git config core.hooksPath .github/hooks
 |---|---|
 | `test` | `uv run pytest -q` |
 | `lint` | `uvx ruff check .cursor/hooks/` and `uvx ruff format --check .cursor/hooks/` |
-| `rules` | `.cursor/hooks/check_rules.py` — every `.mdc` has a valid `description` and `alwaysApply` |
+| `rules` | `.cursor/hooks/check_rules.py` and `.cursor/hooks/check_governance.py` — valid frontmatter; every `Rule N §M` reference resolves; every `Docs/` document indexed in `Docs/README.md` and every relative link alive |
 | `commit-guard` | `.cursor/hooks/check_commits.py` — no unapproved protected-path commit after the guard landed |
 
 ## Conflict resolution

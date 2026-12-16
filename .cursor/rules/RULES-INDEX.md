@@ -73,35 +73,21 @@ Skills live in `.agents/skills/<name>/SKILL.md`. The rule says *when* and *why*;
 ## Loading discipline
 
 - This INDEX is the cheap map. Load a specific rule only when the current task touches its scope.
-- Don't load all 17 upfront — each costs tokens, and only seven are resident by default.
+- Don't load every rule upfront — each costs tokens, and only the `alwaysApply: true` ones are resident by default.
 
 ## Token cost of the always-applied set
 
-Seventeen rule files exist; **seven carry `alwaysApply: true`** (`11-main-py-style` is glob-scoped to `main.py`; the rest are "Apply Intelligently"). The always-resident text is **~44,054 bytes ≈ 11,013 tokens**.
+The resident set is whatever the rule files declare `alwaysApply: true`. It is **not** written here by hand: a number in this file drifts the moment a rule is edited or its flag changes, and a stale number is read as a fact.
 
-| Rule | Bytes | When it must be resident |
-|---|---:|---|
-| `01-language` | 1,505 | always — language of every reply |
-| `02-scope-and-output` | 4,711 | always — what work gets done |
-| `03-edit-discipline` | 11,342 | always — any edit passes through the audit gate |
-| `05-investigate` | 9,175 | always — read before answering |
-| `07-silent-control-flow` | 3,540 | always — no swallowed exception, ever |
-| `14-no-unrequested-history` | 7,338 | always — provenance of the data behind every answer |
-| `15-direct-execution` | 6,443 | always — obey the command; commit the edit |
-| `04-science` | 4,702 | only when touching math, numerics or protocol |
-| `06-memory` | 7,425 | only when the memory graph is involved |
-| `08-diary` | 4,791 | only when a diary entry is written |
-| `09-docs-reference-git` | 4,499 | only near the reference folders or a git write |
-| `10-docs` | 6,026 | only when writing or moving a doc |
-| `11-main-py-style` | 5,257 | only when editing `main.py` |
-| `12-tooling-uv` | 2,559 | only when running commands |
-| `13-plain-language` | 6,043 | only when the vocabulary would be opaque |
-| `16-commit-guard` | 3,811 | only when a commit touches a protected path |
-| `17-secrets` | 3,963 | only when a credential is in play |
+Measure it instead:
 
-**Why seven.** The resident set is the rules whose absence would silently break a guarantee: the edit gate, the investigation behaviour, the exception policy, the language of the reply, the provenance of the data behind an answer, and the operator's speed. The risk of demotion is that a rule the agent forgets to pull in is a rule that does not apply; the mitigation is the description, because the description is what the agent matches against.
+```bash
+uv run python .cursor/hooks/rule_cost.py
+```
 
-**What the demotion bought.** `06`, `08` and `13` were `alwaysApply: true` and cost ~6,650 tokens **every turn** for guidance that only matters when the agent actually touches the memory graph, writes a diary entry, or meets an opaque term. Their mechanics moved to two skills; the resident set is now ~11,013 tokens instead of ~17,664.
+It prints the resident files, their byte sizes and the total. The same list, per rule, is in the "All rules" table below under `Scope`.
+
+The resident set is meant to hold the rules whose absence would silently break a guarantee: the edit gate, the investigation behaviour, the exception policy, the language of the reply, the provenance of the data behind an answer, and the operator's speed. The risk of demotion is that a rule the agent forgets to pull in is a rule that does not apply; the mitigation is the description, because the description is what the agent matches against.
 
 ## How the set fits together
 

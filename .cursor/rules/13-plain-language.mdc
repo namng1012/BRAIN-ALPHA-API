@@ -7,7 +7,7 @@ alwaysApply: false
 
 Governs **how the agent talks about a concept it has just analysed**. Refines Rule 02: it does not make the reply longer for its own sake, and it does not replace the answer with a lecture.
 
-**When this rule is active.** It is not always resident (it was demoted to keep the always-applied set small). Pull it in when the reply will use a term the operator may not know, or when the operator asks for a simpler explanation — "ELI5", "giải thích lại", "nghĩa là gì", "đơn giản hơn", "tôi không hiểu".
+**When this rule is active.** Pull it in when the reply will use a term the operator may not know, or when the operator asks for a simpler explanation — "ELI5", "giải thích lại", "nghĩa là gì", "đơn giản hơn", "tôi không hiểu".
 
 ## Core principle
 

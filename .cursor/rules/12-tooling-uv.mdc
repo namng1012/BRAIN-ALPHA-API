@@ -30,7 +30,7 @@ This project uses **[uv](https://docs.astral.sh/uv/)** as its package manager. `
 - **`uv.lock` is committed.** It is the source of truth for reproducible environments.
 - **`requires-python`** is pinned in `pyproject.toml` (currently `>=3.14`).
 - **First clone** → run `uv sync` before doing anything else. Do not assume the env exists.
-- **CI** → use `uv sync --frozen --no-cache` so the lockfile is honoured exactly.
+- **CI** → use `uv sync --frozen --all-extras --dev` so the lockfile is honoured exactly (`.github/workflows/ci.yml`).
 - **Git hooks** → the hook file is committed under `.github/hooks/`; point git at it with `git config core.hooksPath .github/hooks`. `core.hooksPath` lives in `.git/config`, so a fresh clone needs that one command.
 
 ## Index and CUDA builds

@@ -27,6 +27,12 @@
       "rope-refactor": {
         "command": "${userHome}/.local/bin/rope-mcp-server",
         "args": []
-    }
+      },
+      "graphify": {
+        "command": "${userHome}/.local/bin/graphify-mcp",
+        "args": [
+            "${workspaceFolder}/graphify-out/graph.json"
+        ]
+      }
   }
 }

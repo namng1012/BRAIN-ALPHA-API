@@ -54,9 +54,7 @@ Before completing the task:
 - If the memory tools are unavailable, say so in the reply. Never fabricate a memory, and never claim a store that did not happen.
 - **The hook is a supplement, not a licence.** It writes only what the transcript already contains. It never reads the reference folders, never stores secrets, and never touches source code.
 
-## Cost, and the reason for the demotion
-
-This rule was `alwaysApply: true` and cost ~3,350 tokens **every turn**, for guidance that only matters when the agent actually calls the memory tools. It is now loaded on demand.
+## Cost
 
 | Item | Cost |
 |---|---|

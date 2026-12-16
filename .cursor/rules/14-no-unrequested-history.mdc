@@ -73,7 +73,7 @@ The same gate covers the reverse case: the operator asks to use past data for an
 
 ## 7. What this rule does NOT change
 
-- **The runtime behaviour of the code.** `main.py` reading the ledger, reading the cache and writing `measured_alphas.jsonl` is **the design of the mechanism** (`Functions/pipeline/pipeline.py:254-270`, `Functions/evolve/scoring.py:170-179`). This rule does not forbid the mechanism from using its own past data. A mechanism that learns from its ledger is the point of a ledger.
+- **The runtime behaviour of the code.** `main.py` reading the ledger, reading the cache and writing `measured_alphas.jsonl` is **the design of the mechanism** (`Functions/pipeline.py:286-291` loads or rebuilds the weight cache from the ledger; `Functions/evolve/scoring.py:87-88` reads every ledger file; `Functions/submit/dispatcher.py:149` resolves the measured-alpha log). This rule does not forbid the mechanism from using its own past data. A mechanism that learns from its ledger is the point of a ledger.
 - **The operator running the pipeline.** Running the script is the operator's action, not the agent volunteering data.
 - **The agent's read access to git** (Rule 09 §2) — still allowed; using it as **design input** needs the operator's request.
 - **The operator's memory of settled preferences and decisions** ("use uv", "always report in Vietnamese"). Those are *constraints*, not experimental data — they apply normally, without asking.

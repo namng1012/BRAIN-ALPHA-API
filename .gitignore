@@ -46,6 +46,10 @@ htmlcov/
 # Cache của python-checkup (MCP tool), sinh lại mỗi lần chạy
 .python-checkup-cache/
 
+# Knowledge graph của Graphify (MCP tool) — sinh lại bằng `graphify .`.
+# graph.json/graph.html/GRAPH_REPORT.md là output của một lần build, không phải source.
+graphify-out/
+
 # Database của MemoryGraph (MCP) — chứa ký ức nội bộ của project.
 # `.cursor/mcp.json` được commit vì không chứa đường dẫn tuyệt đối.
 .cursor/memory.db*

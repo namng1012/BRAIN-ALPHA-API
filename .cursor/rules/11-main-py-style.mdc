@@ -16,7 +16,7 @@ The whole point of `main.py` is to be **the file the author re-reads top-to-bott
 ## Principles
 
 1. **Readable like a notebook.** A reader with no project context should skim it top to bottom and understand the experiment. Think "Jupyter cell", not "production script".
-2. **No parser / no CLI library.** No `argparse`, no `click`, no `typer`, no `sys.argv` parsing. Config lives at the top of the file as module-level constants — change them, run it, done.
+2. **No parser / no CLI library.** No `argparse`, no `click`, no `typer`, no option-building of any kind. Config lives at the top of the file as module-level constants — change them, run it, done. The one exception is the entry-point dispatch already in the file (`main.py`'s `if __name__ == "__main__"` block switches on `--serve` / `--install-service` with plain `sys.argv` membership tests): that is a branch on a mode, not a parser, and it stays a membership test, never an argument grammar.
 3. **No private helpers hidden away.** Functions named `_foo` are fine, but they sit *inline* in `main.py`, not in a separate module.
 4. **No premature abstraction.** One task → one block of code. If the same 5 lines repeat, *write the 5 lines twice with a comment*, not a helper. Refactor only when there are 3+ occurrences or when extraction reveals a clearer name.
 5. **Config is data, not code.** Symbol, interval, date range, output directory are constants. No dict-driven config loader, no YAML, no `.env`.
@@ -80,7 +80,7 @@ Rule 07 forbids adding `print`, `try/except` and `raise` **unless the user asked
 ## Checklist before committing `main.py`
 
 - [ ] The first 30 lines tell the reader everything they need to know.
-- [ ] No `argparse`, no `click`, no `typer`, no `sys.argv`.
+- [ ] No `argparse`, no `click`, no `typer`, no argument grammar (`sys.argv` only as the existing entry-point mode switch).
 - [ ] All knobs are constants in a `# Configuration:` block near the top.
 - [ ] No hidden helper module; the file is self-contained.
 - [ ] Comments explain *why*, not *what*.

@@ -1,0 +1,49 @@
+---
+description: graphify knowledge graph context
+alwaysApply: true
+---
+
+This project has a graphify knowledge graph at graphify-out/.
+
+**When `graphify-out/graph.json` exists, use the graph before exploring the codebase with Read, Grep, Glob, or Bash.** This applies to YOU and to every subagent you spawn; include this rule explicitly in every subagent prompt that involves code exploration.
+
+For a precise structural lookup, run a terse command — each prints a few `file:line` lines (tens of tokens), like rg:
+- `graphify def NAME` — where NAME is defined
+- `graphify callers NAME` / `graphify callees NAME` — call sites into / out of NAME (add `--depth 3` for callers of callers)
+- `graphify chain FROM TO` — the call path from FROM down to TO
+- `graphify importers FILE` — files that import it
+- `graphify tests NAME` — test files that exercise NAME
+- `graphify outline FILE` — a file's symbols with line numbers
+
+`graphify callers` already runs an rg cross-check, so do not grep again to confirm it.
+
+For a broad question about how a feature spans many files, run `graphify query "<question>"` (or `graphify path "<A>" "<B>"` / `graphify explain "<concept>"`) — it returns a scoped subgraph. Then read only the lines these commands point to.
+
+Only use Read/Grep/Glob directly when:
+1. `graphify-out/graph.json` does not exist yet
+2. you are reading the specific lines graphify pointed you to, or searching for literal strings, config values, or comments
+
+- If `graphify-out/wiki/index.md` exists, navigate it instead of reading raw files
+- Read `graphify-out/GRAPH_REPORT.md` only for broad architecture review when the commands above do not surface enough context
+- After modifying code files, run `graphify update .` to keep the graph current (AST-only, no API cost)
+
+## The MCP form (same graph, same answers)
+
+The `graphify` server in `.cursor/mcp.json` (`${userHome}/.local/bin/graphify-mcp`, reading `${workspaceFolder}/graphify-out/graph.json`) exposes the same queries as tools: `query_graph` (= `graphify query`), `get_node`, `get_neighbors`, `shortest_path`, `affected` (reverse traversal: what breaks if X changes), `get_community`, `get_section` (a Markdown section from its source file), `god_nodes`, `import_cycles`, `graph_stats`. Use the tool when the CLI is not available; the graph is identical.
+
+## Division of labour with MemoryGraph (Rule 06)
+
+Both servers are MCP, both are project-scoped, and they answer different questions. Neither replaces the other.
+
+| Question | Server |
+|---|---|
+| Where is X defined? Who calls it? What does a change to X touch? Which files form this subsystem? | **Graphify** — the current structure of the code. |
+| What did we already decide about X? Which bug was fixed and why? What was tried and rejected? | **MemoryGraph** — the history of the research. |
+
+The order for a task that is both: **Graphify first** (what the code is now), **MemoryGraph second** (what we already learned), then read the `file:line` the two agree on.
+
+- **A memory is a claim; the graph is the current state.** When they disagree, the code wins (Rule 05 §1): check the memory against the graph, and if it is stale, update it in MemoryGraph with `update_memory` instead of storing a second, contradicting one.
+- **Store what the graph taught you, once.** A structural finding worth keeping (a hub whose split matters, a cycle, a module boundary that is not where the docs say) goes to MemoryGraph as one memory with its `file:line` pointer, scoring ≥6 by Rule 06. Do not store what `graphify` re-derives in one call — the graph is already the index of structure.
+- **Do not duplicate the graph in the graph's own format.** No memory per node, per edge or per community. One memory per *conclusion*, not per traversal step.
+- **Do not re-index the same question.** If Graphify already answered it in this chat, do not re-run the query; if MemoryGraph already returned the decision, do not re-derive it.
+- The two databases stay separate: `.cursor/memory.db` for MemoryGraph, `graphify-out/` for Graphify. Never merge, copy or sync them into each other.
