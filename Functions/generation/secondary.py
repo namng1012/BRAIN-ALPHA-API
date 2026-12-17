@@ -10,15 +10,13 @@ requested alphas, so most of the run would re-measure blends it had already
 measured.
 """
 
-import random
-
 import numpy as np
 
 from Functions.catalog.data import DRAW_COLUMNS
 from Functions.catalog.snapshot_cache import CatalogCache
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.generation.llm import readable
-from Functions.utils.random import FloatSampler, IntegerSampler
+from Functions.utils.random import FloatSampler, IntegerSampler, ShuffledCycle
 
 
 class SecondaryExpressionBuilder:
@@ -64,6 +62,12 @@ class SecondaryExpressionBuilder:
         # so the list must not be re-read in a worker: a row appended by
         # another run between two reads would shift every index after it.
         self.rows = rows
+        # The flat cycles of the blend: the row index and the template. Each
+        # one covers its whole set before it repeats, so a run does not blend
+        # the same leg pair twice in a row while other legs are unused. They
+        # hold the position of the round only, not the pairs already made.
+        self.leg_cycle = ShuffledCycle()
+        self.template_cycle = ShuffledCycle()
         # The three simulation settings are drawn by the primary builder's own
         # methods, so a secondary alpha is measured with the same distribution
         # as a primary one. A bare instance is enough: the three draws read the
@@ -103,14 +107,16 @@ class SecondaryExpressionBuilder:
     def _pair(self, rows):
         """Two row indices `(i, j)` of two different alphas, `i < j`.
 
-        The store can hold the same expression twice only if two runs appended
-        it, but a blend of one alpha with itself is not a blend: the draw is
-        rejected and repeated.
+        Both indices come from the flat cycle over the rows, so every row is
+        used once per round. The two draws of one blend are consecutive: when
+        the second falls on the first, the next one is taken instead.
         """
-        while True:
-            i, j = sorted(random.sample(range(len(rows)), 2))
-            if rows[i][2] != rows[j][2]:
-                return i, j
+        indices = range(len(rows))
+        i = self.leg_cycle.next(indices)
+        j = self.leg_cycle.next(indices)
+        if j == i:
+            j = self.leg_cycle.next(indices)
+        return min(i, j), max(i, j)
 
     def build(self, rows=None, template=None):
         """Draw a pair, a template and its parameter from `rows`.
@@ -126,7 +132,7 @@ class SecondaryExpressionBuilder:
         rows = self.rows if rows is None else rows
         i, j = self._pair(rows)
         first, second = rows[i], rows[j]
-        name = template or random.choice(list(self.TEMPLATES))
+        name = template or self.template_cycle.next(sorted(self.TEMPLATES))
         shape, gate = name.split("_", 1)
         expression, parameter = self.TEMPLATES[name]["build"](
             self, first, second, gate

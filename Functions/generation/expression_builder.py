@@ -34,7 +34,7 @@ from Functions import constants as const
 from Functions.generation.llm.builder import ReadableAlphaBuilder
 from Functions.generation.llm.description import explain as explain_description
 from Functions.generation.operator_builders import Group, MatrixBinary, MatrixUnary, Variadic, Vector
-from Functions.utils.random import FloatSampler, IntegerSampler
+from Functions.utils.random import FloatSampler, IntegerSampler, ShuffledCycle
 
 
 class ExpressionBuilder:
@@ -50,7 +50,7 @@ class ExpressionBuilder:
     # A string literal (the bucket range) is not code.
     OPERATOR_STRING = re.compile(r"'[^']*'|\"[^\"]*\"")
     # The comment of the readable form is not code either.
-    OPERATOR_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+    OPERATOR_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 
     # The operators the Power Pool rule does NOT count: every USE of one of
     # them is free, however many times the expression uses it.
@@ -406,6 +406,12 @@ class ExpressionBuilder:
     # from this stream, so no mode keeps a fixed advantage across calls.
     NEUTRALIZATION_WEIGHT_STREAM = 91
 
+    # The share of a `regular` run drawn by the exploration arm (see
+    # `draw_arm`): the flat cycle over the draw's levels, so a run covers
+    # every dataset of a scope before it repeats one. The rest of the run is
+    # the uniform arm, which is the only arm the cache learns from.
+    EXPLORATION_SHARE = 0.2
+
     # Max trade caps the size of a single trade. It is not one value for the
     # project: it follows the region. China is a market where a single trade
     # can be large enough to move the position, so the cap stays off there; in
@@ -469,6 +475,11 @@ class ExpressionBuilder:
         # an alpha is either entirely weighted or entirely uniform: an
         # alpha that mixed the two would describe neither.
         self.arm = "weighted"
+        # The flat cycles of the exploration arm, one per level of the draw
+        # (region, delay, universe, category, subcategory, dataset). They are
+        # kept for the life of the builder, so the cycle spans the alphas of
+        # one worker and not a single alpha.
+        self.cycles = {}
         # The GROUP field is drawn per expression (see `build`), not once for
         # the builder: one builder serves every alpha of a worker, so a field
         # drawn here would be shared by all of them. The two attributes hold
@@ -590,7 +601,10 @@ class ExpressionBuilder:
         choose, and nothing to learn.
         """
         regions = self.scope_pool["regions"]
-        if self.cache is None or self.arm != "weighted":
+        cycled = self._cycle("region", regions)
+        if cycled is not None:
+            region = cycled
+        elif self.cache is None or self.arm != "weighted":
             region = regions[IntegerSampler.sample(
                 (0, len(regions) - 1), None,
                 ExpressionBuilder.REGION_STREAM,
@@ -603,7 +617,10 @@ class ExpressionBuilder:
             region = self.cache.pick(
                 "region", [(str(name),) for name in regions], rng)[0]
         pairs = self.scope_pool["pairs_by_region"][region]
-        if self.cache is None or self.arm != "weighted":
+        cycled = self._cycle("delay", pairs)
+        if cycled is not None:
+            pair = cycled
+        elif self.cache is None or self.arm != "weighted":
             pair = pairs[IntegerSampler.sample(
                 (0, len(pairs) - 1), None, ExpressionBuilder.DELAY_STREAM
             )]
@@ -619,7 +636,10 @@ class ExpressionBuilder:
             )
             pair = next(p for p in pairs if str(p["delay"]) == picked[1])
         universes = self.scope_pool["universes_by_pair"][(region, pair["delay"])]
-        if self.cache is None or self.arm != "weighted":
+        cycled = self._cycle("universe", universes)
+        if cycled is not None:
+            universe = cycled
+        elif self.cache is None or self.arm != "weighted":
             universe = universes[IntegerSampler.sample(
             (0, len(universes) - 1), None, ExpressionBuilder.UNIVERSE_STREAM
         )]
@@ -708,6 +728,9 @@ class ExpressionBuilder:
         names = sorted(categories)
         if not names:
             return None
+        cycled = self._cycle("category", names)
+        if cycled is not None:
+            return cycled
         if self.cache is None or self.arm != "weighted":
             return names[IntegerSampler.sample(
                 (0, len(names) - 1), None, ExpressionBuilder.THEME_FIELD_STREAM
@@ -740,6 +763,9 @@ class ExpressionBuilder:
         names = sorted(subcategories)
         if not names:
             return None
+        cycled = self._cycle("subcategory", names)
+        if cycled is not None:
+            return cycled
         if self.cache is None or self.arm != "weighted":
             return names[IntegerSampler.sample(
                 (0, len(names) - 1), None, ExpressionBuilder.SUBCATEGORY_STREAM
@@ -783,6 +809,9 @@ class ExpressionBuilder:
         names = sorted(datasets)
         if not names:
             return None
+        cycled = self._cycle("dataset", names)
+        if cycled is not None:
+            return cycled
         if self.cache is None or self.arm != "weighted":
             return names[IntegerSampler.sample(
                 (0, len(names) - 1), None, ExpressionBuilder.DATASET_STREAM
@@ -1139,10 +1168,10 @@ class ExpressionBuilder:
         return f"no_fields_in_scope ({key})"
 
     def draw_arm(self):
-        """Draw the arm of the next alpha: weighted or uniform.
+        """Draw the arm of the next alpha: weighted, uniform or exploration.
 
         The arm is drawn ONCE per alpha, before any leaf is drawn, so an
-        alpha is either entirely weighted or entirely uniform. An alpha that
+        alpha is either entirely weighted or entirely uniform: an alpha that
         mixed the two would describe neither, and the flag in the ledger
         would say nothing.
 
@@ -1152,17 +1181,45 @@ class ExpressionBuilder:
         the draw learns from — so the share is a fixed number and not
         something the mechanism can talk itself out of.
 
+        The exploration arm is a `regular`-only share of `EXPLORATION_SHARE`:
+        the same unweighted draw, but each level of it is taken from a flat
+        cycle (see `ShuffledCycle`) instead of a fresh uniform draw, so a
+        scope's datasets are all covered before one repeats. It does not
+        teach the cache, for the same reason the uniform arm is the only
+        teacher: the cycle is a choice of the mechanism, not a sample.
+
         The share depends on the MODE of the run: a mode that exploits the
-        weights (`const.EXPLOIT_MODES`) has a share of zero, so every
-        alpha of the run is drawn with the cache. A mode that collects
-        keeps the share of `const.UNIFORM_ARM_PROBABILITY`.
+        weights (`const.EXPLOIT_MODES`) has a share of zero, so every alpha
+        of the run is drawn with the cache. `regular` splits its share
+        between the uniform arm and the exploration arm; any other mode
+        keeps `const.UNIFORM_ARM_PROBABILITY`.
         """
         coin = IntegerSampler.sample(
             (0, 99), None, ExpressionBuilder.ARM_STREAM
         )
+        if self.mode == "regular":
+            exploration = int(ExpressionBuilder.EXPLORATION_SHARE * 100)
+            uniform = int(const.uniform_arm_probability(self.mode) * 100)
+            if coin < exploration:
+                self.arm = "exploration"
+            else:
+                self.arm = "uniform" if coin < uniform else "weighted"
+            return self.arm
         threshold = int(const.uniform_arm_probability(self.mode) * 100)
         self.arm = "uniform" if coin < threshold else "weighted"
         return self.arm
+
+    def _cycle(self, level, items):
+        """The next item of the flat cycle of `level`, over `items`.
+
+        None outside the exploration arm: every other arm keeps its own draw
+        (uniform or weighted), so the cycle never advances and no existing
+        draw changes.
+        """
+        if self.arm != "exploration":
+            return None
+        cycle = self.cycles.setdefault(level, ShuffledCycle())
+        return cycle.next(items)
 
     def draw_fields(self, n):
         """Draw the fields of one alpha, their types, and the scope they belong to.
@@ -1273,7 +1330,7 @@ class ExpressionBuilder:
             (0.0, sum(weights)), None,
             self.NEUTRALIZATION_STREAM, distribution="uniform",
         )
-        for name, weight in zip(allowed, weights):
+        for name, weight in zip(allowed, weights, strict=True):
             if ticket < weight:
                 return name
             ticket -= weight
@@ -1747,7 +1804,7 @@ class ExpressionBuilder:
         """
         repeat = self._repeat_plan(field_ids, unary_pool)
         leaves = []
-        for index, (field_id, field_type) in enumerate(zip(field_ids, field_types)):
+        for index, (field_id, field_type) in enumerate(zip(field_ids, field_types, strict=True)):
             source = repeat.get(index)
             if source is None:
                 leaves.append(self._leaf(

@@ -398,10 +398,32 @@ def test_every_alpha_of_a_run_is_an_arm_uniform_alpha():
 
 
 def test_a_run_that_collects_keeps_the_share_of_the_constant():
-    """The modes that do not exploit the weights keep the share."""
+    """A `regular` run keeps 0.2 of its alphas on the exploration arm, and
+    the rest on the uniform one: it never weighs its draw."""
     builder = _builder(mode="regular")
-    draws = [builder.draw_arm() for _ in range(2000)]
-    assert set(draws) == {"uniform"}
+    draws = [builder.draw_arm() for _ in range(4000)]
+    assert set(draws) == {"uniform", "exploration"}
+    share = draws.count("exploration") / len(draws)
+    assert share == pytest.approx(ExpressionBuilder.EXPLORATION_SHARE, abs=0.02)
+
+
+def test_the_exploration_arm_covers_a_level_before_it_repeats():
+    """The exploration arm cycles a level: every item once per round."""
+    builder = _builder(mode="regular")
+    builder.arm = "exploration"
+    items = ["a", "b", "c", "d"]
+    round_one = [builder._cycle("dataset", items) for _ in range(4)]
+    assert sorted(round_one) == items
+    round_two = [builder._cycle("dataset", items) for _ in range(4)]
+    assert sorted(round_two) == items
+
+
+def test_the_uniform_arm_does_not_advance_the_cycle():
+    """Only the exploration arm cycles, so no other draw changes."""
+    builder = _builder()
+    builder.arm = "uniform"
+    assert builder._cycle("dataset", ["a", "b"]) is None
+    assert builder.cycles == {}
 
 
 def test_a_run_that_exploits_the_weights_has_no_uniform_alpha():

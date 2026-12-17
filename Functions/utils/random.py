@@ -8,6 +8,7 @@ gives every BUCKET the same probability — not every point of the range.
 
 import itertools
 import os
+import random
 from typing import Literal
 
 import numpy as np
@@ -243,3 +244,31 @@ class FloatSampler:
         # comes back has to be inside it.
         rounded = round(value, cls.DECIMALS)
         return min(max(rounded, min_value), max_value)
+
+
+class ShuffledCycle:
+    """Covers a set without replacement: every item once, then a new round.
+
+    The order of a round is a fresh permutation, so two rounds cover the same
+    set in a different order and no item keeps an advantage across rounds. The
+    set may change between two calls: an item that left is dropped from the
+    round in progress, an item that arrived joins the end of it.
+    """
+
+    def __init__(self):
+        self.order = []
+        self.position = 0
+
+    def next(self, items):
+        """The next item of the round, over the set `items`."""
+        items = list(items)
+        live = [item for item in self.order if item in items]
+        live += [item for item in items if item not in live]
+        if not self.order or self.position >= len(live):
+            live = items[:]
+            random.shuffle(live)
+            self.position = 0
+        item = live[self.position]
+        self.position += 1
+        self.order = live
+        return item

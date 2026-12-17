@@ -60,6 +60,7 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, mọi nhánh bỏ rơi một simulation, và đường multi-simulation của mọi mode |
 | [spa-store.md](system/spa-store.md) | kho `SPAlphas/`: ngưỡng SPA, bảng theo `region_delay_universe`, định dạng mmap+txt, điểm gắn sau đo metrics |
 | [spa-regular.md](system/spa-regular.md) | **mode thứ tư**: alpha thứ cấp trộn hai alpha đã đo của cùng một scope — sàn `SPA_MIN_LEGS`, pin scope, 20 template (5 hình dạng × 4 gia số), bốn cột recipe |
+| [exploration.md](system/exploration.md) | **Shuffled Cycle**: vòng xáo không lặp và hai mode dùng nó — `regular` (20% alpha, `EXPLORATION_SHARE`) và `spa-regular` (vòng chọn leg và template) |
 | [system-design.md](system/system-design.md) | **thiết kế hệ thống end-to-end**: các tầng của một run, invariant theo tầng, và đường đi của một alpha từ mail tới dòng CSV |
 
 ## research/ — nghiên cứu
