@@ -18,7 +18,7 @@ Rationale for operators used:
 |---|---|---|
 | Nằm ở đâu | trong chuỗi expression, dạng `/* ... */` | **field riêng của alpha** |
 | Set bằng | viết vào expression | `PATCH /alphas/{id}` với `regular_desc` |
-| Sinh ra bởi | `ReadableAlphaBuilder.explain` | `description.explain` |
+| Sinh ra bởi | `ReadableAlphaBuilder.explain` | `description.describe` (không gọi model) |
 
 Hai thứ này không thay thế nhau. `main()` in cả hai: comment để so sánh với expression, description để copy vào form submit.
 
@@ -76,16 +76,18 @@ Fallback nói ít hơn, nhưng **không nói điều gì catalog không đỡ đ
 
 `ExpressionBuilder.build` gọi `_explain(llm, description_llm, expression, profile, operators)` **ngay sau** khi dựng expression, rồi gắn kết quả vào `profile["readable_expression"]` và `profile["description"]`. `main()` in chúng theo thứ tự đó.
 
-### 8.1 Một model, hai task, chạy **tuần tự**
+Từ Phase 2 của readable-LLM refactor, `_explain` chỉ gọi model **một lần**: `ReadableAlphaBuilder.explain` xin một structured answer duy nhất (alias name, `hypothesis_id`, `hint_id`). Ba dòng description do `description.describe` render tất định từ catalog — không có request riêng, và `description_llm` không còn được dùng (giữ trong signature vì worker và script benchmark vẫn gọi qua `_explain`).
+
+### 8.1 Một request, model dùng chung, chạy **tuần tự**
 
 | Task | Model | Sinh ra |
 |---|---|---|
-| Đổi tên node | `MODEL` của `Functions/generation/llm/models.py` | `profile["readable_expression"]` |
-| Viết ba dòng | `MODEL` của `Functions/generation/llm/models.py` | `profile["description"]` |
+| Đổi tên node + chọn hypothesis/hint | `MODEL` của `Functions/generation/llm/models.py` | `profile["readable_expression"]` |
+| Viết ba dòng | không gọi model (`description.describe`) | `profile["description"]` |
 
-Cả hai call dùng chung một object `local_llm()`. Model hiện tại là `lfm2.5-thinking:latest`, cùng model với mailer và các script thử nghiệm dưới `Docs/`; temperature mặc định là `0.5939`.
+Request dùng chung một object `local_llm()`. Model hiện tại là `hf.co/LiquidAI/LFM2.5-230M-GGUF:Q4_K_M`, cùng model với mailer và các script thử nghiệm dưới `Docs/`; temperature mặc định là `0.6`, còn request production chạy trên một bản copy với temperature `0.0` (`ReadableAlphaBuilder.PLAN_TEMPERATURE`).
 
-Hai task độc lập nhau, nên **có thể** chạy song song. Nhưng chúng **không** chạy song song, và đó là quyết định có đo:
+Hai task vốn độc lập nhau, nên **có thể** chạy song song. Từ Phase 2 chỉ còn một request, nên câu hỏi song song không còn đặt ra cho một alpha; các phép đo cũ vẫn được giữ vì lý do của chúng áp dụng cho mọi request gửi đồng thời lên cùng server:
 
 | Phép đo | Kết quả |
 |---|---|

@@ -14,6 +14,7 @@ The order of the steps is the point, and it is not negotiable.
                                    + REWARD_TURNOVER_WEIGHT * g(TO)
        CHN              reward = (min( sharpe, CAP) - r)
                                    + ... the same two bonus terms ...
+                                   - the two book penalties
    The magnitude of the sharpe is used in the regions that can be traded
    both ways, and the sign is kept in the regions of
    `const.SIGNED_REWARD_REGIONS` (CHN), where a wrong-signed alpha cannot
@@ -177,9 +178,94 @@ def turnover_shape(row):
     return math.exp(-((turnover - centre) ** 2) / (2.0 * sigma * sigma))
 
 
+def _count(row, name):
+    """A side of the book of a row, or None when it is UNKNOWN.
+
+    UNKNOWN is an absence of information, not a zero: a missing count, a
+    boolean, a NaN or an infinity, and a negative count (no book has a
+    negative side) all say the platform did not measure this side.
+    """
+    value = _metric(row, name)
+    if value is None or value < 0:
+        return None
+    return value
+
+
+def book_quality(row):
+    """The two qualities of the book of an alpha, `(Q_count, Q_balance)`.
+
+    Each is in [0, 1] and each is None when the counts it needs are UNKNOWN
+    — a book nobody counted is not punished, so the caller drops that term.
+
+        Q_count   = min(1, min(L, S) / COUNT_FLOOR)
+        Q_balance = exp(-d),
+                    d = max(0, |ln(L / S)| - ln(high))
+
+    Q_count is LINEAR on the count and Q_balance is EXPONENTIAL on the log
+    ratio, because a count is an additive quantity and a ratio is a
+    multiplicative one: 2:1 and 1:2 are the same imbalance, and only the
+    log ratio says so. The band is used symmetrically around 1, so the two
+    sides of the book are interchangeable.
+
+    An empty side is the worst book there is: `L = 0` or `S = 0` (and
+    `L = S = 0`) gives 0 for both qualities.
+    """
+    long_count = _count(row, "long_count")
+    short_count = _count(row, "short_count")
+    if long_count is None or short_count is None:
+        return None, None
+    floor = float(const.COUNT_FLOOR)
+    q_count = min(1.0, min(long_count, short_count) / floor)
+    if long_count == 0.0 or short_count == 0.0:
+        return q_count, 0.0
+    _, high = const.SPA_BALANCE_BAND
+    distance = abs(math.log(long_count / short_count)) - math.log(float(high))
+    return q_count, math.exp(-max(0.0, distance))
+
+
+def stability_quality(row):
+    """The quality of the two halves of the simulation, in [0, 1].
+
+    Both halves have to hold, so it is `min(Q_train, Q_test)`, each Q a ramp
+    from `FITNESS_TRAIN_TEST_FLOOR` (0) to the `LOW_FITNESS` limit of the
+    payload (1), clamped to [0, 1]:
+
+        Q_h = clamp((v_h - F0) / (L_F - F0), 0, 1)
+
+    where `v_h` is `|fitness_h|` outside `SIGNED_REWARD_REGIONS` and the
+    SIGNED `fitness_h` inside it (CHN), the same convention as
+    `clears_threshold`. The MIN and not the mean: the weaker half is the
+    constraint, and a mean would let a strong half pay for a failing one.
+
+    A half that was not measured is 0: an unmeasured half is not a passing
+    one, which is what the dispatcher gate and `spa_qualifies` say too. A
+    limit that is not a positive number makes the ramp undefined, and the
+    term is then None (not punished), as in `fitness_ratio`.
+    """
+    limit = const.fitness_threshold(row.get("checks"), row.get("delay"))
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)):
+        return None
+    limit = float(limit)
+    floor = float(const.FITNESS_TRAIN_TEST_FLOOR)
+    if not math.isfinite(limit) or limit <= floor:
+        return None
+    signed = row.get("region") in const.SIGNED_REWARD_REGIONS
+    qualities = []
+    for part in ("train", "test"):
+        value = _metric(row, f"fitness_{part}")
+        if value is None:
+            qualities.append(0.0)
+            continue
+        if not signed:
+            value = abs(value)
+        qualities.append(min(1.0, max(0.0, (value - floor) / (limit - floor))))
+    return min(qualities)
+
+
 def reward_of(row):
     """The reward of one alpha: how far past the threshold of its market
-    it went, plus what its fitness and its turnover are worth.
+    it went, plus what its fitness and its turnover are worth, minus the
+    three penalties of its book and of its stability.
 
     None when the alpha was not measured, or when any of the three metrics
     is not a finite number. A reward of None is not a reward of zero: an
@@ -245,6 +331,24 @@ def reward_of(row):
     is left out, so it teaches nothing. An alpha whose turnover is above
     the upper bound of the band of the platform is left out for the same
     reason — it is a fact about the configuration, not about the data.
+
+    The two BOOK penalties are subtracted from the reward:
+
+        reward -= REWARD_COUNT_WEIGHT   * (1 - Q_count)
+                + REWARD_BALANCE_WEIGHT * (1 - Q_balance)
+
+    They are subtracted and not multiplied, because multiplying a negative
+    reward by a quality below one would pull it towards zero. A quality
+    that is UNKNOWN (the counts were not measured) drops its term: a book
+    nobody counted is not punished.
+
+    The STABILITY penalty is subtracted the same way:
+
+        reward -= REWARD_STABILITY_WEIGHT * (1 - Q_stability)
+
+    with `Q_stability = min(Q_train, Q_test)` from `stability_quality`. A
+    half the platform did not measure is Q = 0 and is punished to the
+    maximum: an unmeasured half is not a passing one.
     """
     sharpe = _metric(row, "sharpe")
     if sharpe is None:
@@ -268,4 +372,12 @@ def reward_of(row):
     value = min(value, const.REWARD_SHARPE_CAP) - threshold
     value += const.REWARD_FITNESS_WEIGHT * ratio
     value += const.REWARD_TURNOVER_WEIGHT * shape
+    q_count, q_balance = book_quality(row)
+    if q_count is not None:
+        value -= const.REWARD_COUNT_WEIGHT * (1.0 - q_count)
+    if q_balance is not None:
+        value -= const.REWARD_BALANCE_WEIGHT * (1.0 - q_balance)
+    q_stability = stability_quality(row)
+    if q_stability is not None:
+        value -= const.REWARD_STABILITY_WEIGHT * (1.0 - q_stability)
     return value

@@ -133,6 +133,8 @@ class ResultStore:
             "sharpe": metrics.get("sharpe"),
             "turnover": metrics.get("turnover"),
             "fitness": metrics.get("fitness"),
+            "fitness_train": metrics.get("fitness_train"),
+            "fitness_test": metrics.get("fitness_test"),
             "returns": metrics.get("returns"),
             "drawdown": metrics.get("drawdown"),
             "margin": metrics.get("margin"),

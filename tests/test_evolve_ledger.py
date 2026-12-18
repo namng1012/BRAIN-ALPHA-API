@@ -33,9 +33,11 @@ from Functions.evolve.ledger import (  # noqa: E402
     ledger_path,
 )
 from Functions.evolve.scoring import (  # noqa: E402
+    book_quality,
     fitness_ratio,
     read_ledger_rows,
     reward_of,
+    stability_quality,
     threshold_of,
     turnover_shape,
 )
@@ -46,7 +48,8 @@ from Functions.generation.expression_builder import ExpressionBuilder  # noqa: E
 def make_row(alpha_id, sharpe, arm="weighted", dataset="d1", category="model",
              field_type="MATRIX", field_id="f1", region="GLB", delay=1,
              neutralization="NONE", decay=0, turnover=0.2, mode="theme",
-             fitness=1.1):
+             fitness=1.1, long_count=None, short_count=None,
+             fitness_train=1.0, fitness_test=1.0):
     """One row of the ledger, with the shape the dispatcher writes."""
     return {
         "alpha_id": alpha_id,
@@ -71,6 +74,10 @@ def make_row(alpha_id, sharpe, arm="weighted", dataset="d1", category="model",
         "returns": 0.08,
         "drawdown": 0.05,
         "margin": 0.02,
+        "long_count": long_count,
+        "short_count": short_count,
+        "fitness_train": fitness_train,
+        "fitness_test": fitness_test,
         "checks": [],
         "arm": arm,
     }
@@ -195,6 +202,116 @@ def test_the_two_helpers_read_the_tables_of_the_platform():
     # Outside the band the shape is lower but never negative.
     edge = make_row("a", 1.8, turnover=0.01)
     assert 0.0 < turnover_shape(edge) < 1.0
+
+
+def test_the_book_penalties_lower_the_reward():
+    """A thin or lopsided book is worth less than a qualified one, and the
+    penalty is SUBTRACTED, so it never raises the reward."""
+    good = make_row("a", 1.8, long_count=260, short_count=270)
+    thin = make_row("a", 1.8, long_count=100, short_count=200)
+    lopsided = make_row("a", 1.8, long_count=600, short_count=260)
+    assert reward_of(good) > reward_of(thin)
+    assert reward_of(good) > reward_of(lopsided)
+    # The same base reward, one penalty each: the difference is exactly the
+    # weight times the missing quality.
+    assert reward_of(good) - reward_of(thin) == pytest.approx(
+        const.REWARD_COUNT_WEIGHT * 0.6 + const.REWARD_BALANCE_WEIGHT * 0.4)
+
+
+def test_the_book_quality_is_symmetric_and_peaks_inside_the_band():
+    """`L/S` and `S/L` are the same imbalance, and a qualified book has no
+    penalty."""
+    assert book_quality({"long_count": 100, "short_count": 200}) == \
+        book_quality({"long_count": 200, "short_count": 100})
+    assert book_quality({"long_count": 260, "short_count": 260}) == (1.0, 1.0)
+    low, high = const.SPA_BALANCE_BAND
+    assert book_quality({"long_count": high * 1000, "short_count": 1000})[1] == \
+        pytest.approx(1.0)
+    assert book_quality({"long_count": 1000 / high, "short_count": 1000})[1] == \
+        pytest.approx(1.0)
+    # The hard band's lower edge is outside the soft one (the soft band is
+    # symmetric around 1), so it is slightly punished, not zeroed.
+    assert 0.9 < book_quality({"long_count": low * 1000, "short_count": 1000})[1] < 1.0
+
+
+def test_an_empty_side_is_the_worst_book():
+    """Zero is a count that was measured, and it is punished to the maximum."""
+    assert book_quality({"long_count": 0, "short_count": 0}) == (0.0, 0.0)
+    assert book_quality({"long_count": 0, "short_count": 200}) == (0.0, 0.0)
+    assert book_quality({"long_count": 200, "short_count": 0}) == (0.0, 0.0)
+
+
+def test_the_stability_penalty_lowers_the_reward():
+    """An unstable leg is worth less than a stable one, and the penalty is
+    SUBTRACTED, so it never raises the reward."""
+    stable = make_row("a", 1.8, fitness_train=1.2, fitness_test=1.1)
+    weak_test = make_row("a", 1.8, fitness_train=1.2, fitness_test=0.75)
+    unstable = make_row("a", 1.8, fitness_train=2.0, fitness_test=0.5)
+    assert reward_of(stable) > reward_of(weak_test) > reward_of(unstable)
+    # The same base reward, one penalty each: the difference is exactly the
+    # weight times the missing quality.
+    assert reward_of(stable) - reward_of(unstable) == pytest.approx(
+        const.REWARD_STABILITY_WEIGHT * 1.0)
+
+
+def test_the_stability_quality_takes_the_weaker_half():
+    """`min` and not the mean: a strong half does not pay for a failing one."""
+    assert stability_quality(make_row("a", 1.8, fitness_train=3.0,
+                                      fitness_test=1.0)) == pytest.approx(1.0)
+    assert stability_quality(make_row("a", 1.8, fitness_train=3.0,
+                                      fitness_test=0.75)) == pytest.approx(0.5)
+    # Below the floor is 0, not negative.
+    assert stability_quality(make_row("a", 1.8, fitness_train=3.0,
+                                      fitness_test=0.1)) == 0.0
+
+
+def test_an_unknown_half_is_punished_to_the_maximum():
+    """A half the platform did not measure is not a passing half.
+
+    This is the choice that differs from the counts: a count nobody measured
+    drops its term, an unmeasured half does not, because the dispatcher gate
+    and `spa_qualifies` already refuse it.
+    """
+    for train, test in ((None, 1.2), (1.2, None), (None, None)):
+        row = make_row("a", 1.8, fitness_train=train, fitness_test=test)
+        assert stability_quality(row) == 0.0
+    stable = make_row("a", 1.8)
+    unstable = make_row("a", 1.8, fitness_train=None, fitness_test=None)
+    assert reward_of(stable) - reward_of(unstable) == pytest.approx(
+        const.REWARD_STABILITY_WEIGHT)
+
+
+def test_the_stability_quality_keeps_the_sign_in_chn_only():
+    """`|fitness|` outside CHN, the signed value inside, as everywhere."""
+    assert stability_quality(make_row("a", 1.8, fitness_train=-1.0,
+                                      fitness_test=-1.0)) == pytest.approx(1.0)
+    assert stability_quality(make_row("a", 1.8, region="CHN",
+                                      fitness_train=-1.0,
+                                      fitness_test=-1.0)) == 0.0
+
+
+def test_an_empty_book_and_missing_halves_are_punished_at_once():
+    """`0` is a measured count, not an unknown one, so every penalty fires."""
+    row = make_row("a", 1.8, long_count=0, short_count=0,
+                   fitness_train=None, fitness_test=None)
+    assert book_quality(row) == (0.0, 0.0)
+    assert stability_quality(row) == 0.0
+    penalty = (const.REWARD_COUNT_WEIGHT + const.REWARD_BALANCE_WEIGHT
+               + const.REWARD_STABILITY_WEIGHT)
+    assert reward_of(make_row("a", 1.8, long_count=260, short_count=270)) - \
+        reward_of(row) == pytest.approx(penalty)
+
+
+def test_an_unknown_count_is_not_punished():
+    """A count nobody measured is not a count of zero: the term is dropped."""
+    qualified = make_row("a", 1.8, long_count=260, short_count=270)
+    for row in (make_row("a", 1.8),
+                make_row("a", 1.8, long_count=None, short_count=200),
+                make_row("a", 1.8, long_count=float("nan"), short_count=200),
+                make_row("a", 1.8, long_count=-5, short_count=200)):
+        assert book_quality(row) == (None, None)
+        assert reward_of(row) == pytest.approx(_expected(1.8))
+    assert reward_of(qualified) == pytest.approx(_expected(1.8))
 
 
 
@@ -565,6 +682,10 @@ def test_the_dispatcher_writes_one_line_per_alpha(dispatcher, tmp_path,
     assert [field["datasetid"] for field in row["fields"]] == ["d1", "d2"]
     assert row["settings"]["decay"] == 4
     assert row["outcome"] == "potential"
+    # The two halves of the simulation travel into the ledger too: they are
+    # what the stability penalty of the reward reads.
+    assert row["fitness_train"] == pytest.approx(1.1)
+    assert row["fitness_test"] == pytest.approx(1.1)
 
 
 def test_two_leaves_of_one_dataset_are_one_entry(dispatcher, tmp_path,

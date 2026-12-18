@@ -9,8 +9,8 @@ Hai file trong package này là bản chạy thật của `LLM_example/readable_
 | File | Vai trò |
 | --- | --- |
 | `readable.py` | Cơ học thuần túy: lexer, parser, chọn node, render, verify, pretty-print, payload, fact của AST (`ast_facts` / `render_facts`), candidate hypothesis có căn cứ, mô tả tất định. Không biết LLM là gì. |
-| `builder.py` | `ReadableAlphaBuilder`: comment dựng tất định từ AST, model chỉ chọn một candidate hypothesis và một hint qua schema enum (`num_predict` 32/8), fallback ngay khi chọn sai; `explain_freeform` giữ đường free-form cũ làm baseline benchmark. |
-| `description.py` | Description ba dòng mà platform yêu cầu khi submit alpha. Xem `alpha-description.md`. |
+| `builder.py` | `ReadableAlphaBuilder`: comment và hypothesis/hint dựng tất định từ AST + catalog; model chỉ nhận **một** request structured (`_planner`: alias name, `hypothesis_id`, `hint_id`, temperature 0, `num_predict` suy từ schema), fallback ngay khi answer sai; `explain_freeform` giữ đường free-form cũ làm baseline benchmark. |
+| `description.py` | Description ba dòng mà platform yêu cầu khi submit alpha. Production dùng `describe` (không gọi model); `explain` là đường model của benchmark. Xem `alpha-description.md`. |
 | `models.py` | Nơi duy nhất dựng `ChatOllama`: hằng `MODEL` và factory `local_llm(temperature)`, dùng chung cho worker, mailer và các script thử nghiệm. |
 
 ## 1. Ranh giới với `main.py`

@@ -704,6 +704,41 @@ def test_a_model_that_answers_nothing_is_thrown_away():
     assert transport.messages[0]["Subject"] == main.Mailer.SUBJECT_TEMPLATE
 
 
+def test_the_model_picks_one_paragraph_of_the_library():
+    """The selector returns the paragraph named by the id of the enum.
+
+    The model no longer writes the opening: it names one id, and the id is
+    resolved against the library. An answer outside the library is not a
+    draft, so the template is used instead.
+    """
+    from Functions.notify import mailer as mailer_module
+
+    class FakeSelector:
+        def __init__(self, choice):
+            self.choice = choice
+
+        def invoke(self, messages):
+            return type("Answer", (), {"choice": self.choice})()
+
+    mailer = main.Mailer()
+    mailer._model = FakeSelector("1")
+    assert mailer._model_draft(mailer_module.HUMAN) == mailer_module.CHOICES["1"]
+
+    mailer._model = FakeSelector("99")
+    assert mailer._model_draft(mailer_module.HUMAN) == ""
+
+
+def test_every_paragraph_of_the_library_is_short_and_has_no_link():
+    """The library is prose only: no link, no number, no code fence."""
+    from Functions.notify import mailer as mailer_module
+
+    for paragraph in mailer_module.PARAGRAPHS:
+        assert len(paragraph) <= main.Mailer.INTRO_MAX
+        assert "```" not in paragraph
+        assert "http" not in paragraph
+        assert not any(character.isdigit() for character in paragraph)
+
+
 def test_a_model_that_hangs_does_not_hold_the_run():
     """A model that does not answer falls back to the template."""
     transport = RecordingTransport()

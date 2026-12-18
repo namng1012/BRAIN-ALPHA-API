@@ -448,6 +448,20 @@ class MockBrain:
                 "startDate": "2020-01-01",
                 "checks": self._checks_for(sharpe, fitness, turnover),
             },
+            # The two halves of `is`, as the real payload carries them. Their
+            # fitness is what the stability gate of the client reads; the
+            # scenario can override each with `train_fitness` / `test_fitness`
+            # (and the `_by_index` variants).
+            "train": {
+                "pnl": 600.0,
+                "fitness": self._metric_for("train_fitness", fitness, payload, index),
+                "sharpe": sharpe,
+            },
+            "test": {
+                "pnl": 634.5,
+                "fitness": self._metric_for("test_fitness", fitness, payload, index),
+                "sharpe": sharpe,
+            },
             "regular": {"description": ""},
         }
         return alpha_id

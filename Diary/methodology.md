@@ -6271,3 +6271,18 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 8 — reviewer sẽ hỏi vì sao model nhỏ cho prose kém; đáp án là giới hạn của model, có số đo, và hướng đi tiếp được ghi lại.
 
 **Tags:** model-selection, data-provenance
+
+## 2026-12-18T10:55:00Z | methodology | score: 7
+
+**Decision:** The alpha's facts are extracted once, from the AST and the catalog, and both the readable comment and the three-line description render from that one representation (`readable.semantic_facts`); the hypothesis candidates are drawn from the same fields.
+
+**Alternatives considered:**
+- Keep the comment on the AST and the description on the profile, and only add a consistency test between them — rejected, the two sources can drift silently and a test can only catch the drift after it happened; one source makes disagreement impossible by construction.
+- Merge the two into a generic fact framework with its own model classes — rejected, the spec asks to extend `ast_facts`, and a new abstraction would have one consumer set and no second use.
+- Infer the economic mechanism from the field id when the catalog description is missing — rejected: a field id is a name, not a measurement; the id `returns` can point to a listing count, so the description is quoted and a missing one stays explicitly unknown.
+
+**Rationale:** The AST is what the expression is; the profile is how it was built. When they disagree the AST is the authority, so the shared facts follow the AST and the metadata is attached by field id. Missing facts are recorded as `unknowns` rather than omitted, so "the catalog does not say" is a stated fact and not a silence a renderer could fill with a guess.
+
+**Impact on reported results:** None on any simulation or metric; this changes only the text attached to an alpha. It can change a description's field list when the profile and the AST disagree, which is the intended correction.
+
+**Sentiment:** 7 — removes a silent-contradiction class between two artifacts of the same alpha, with the public interfaces unchanged.

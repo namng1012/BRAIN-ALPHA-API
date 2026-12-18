@@ -153,7 +153,8 @@ class SpaStore:
             self._tables[name] = table
         return table
 
-    def append(self, scope, sharpe, fitness, expression, long_count=None, short_count=None):
+    def append(self, scope, sharpe, fitness, expression, long_count=None, short_count=None,
+               fitness_train=None, fitness_test=None):
         """Store one alpha if it clears the SPA bar and is new to its table; True when stored.
 
         Fitness is stored as 0.0 when the platform did not measure it: the
@@ -165,11 +166,17 @@ class SpaStore:
         written down: the table keeps three aligned columns, and the shape of
         the book is a condition of the append, not a column of the row.
 
+        `fitness_train`/`fitness_test` are the fitness of the two halves of the
+        simulation. They are asked of `const.spa_qualifies` the same way and are
+        not written down either: a leg whose performance does not hold on both
+        halves would be blended into every alpha built from it.
+
         False has two causes, and both mean "nothing was written": the alpha
         is below the bar, or the table already holds that expression.
         """
         if not const.spa_qualifies(sharpe, fitness, scope.get("region"), scope.get("delay"),
-                                   long_count=long_count, short_count=short_count):
+                                   long_count=long_count, short_count=short_count,
+                                   fitness_train=fitness_train, fitness_test=fitness_test):
             return False
         with self._lock:
             return self._table(scope).append(

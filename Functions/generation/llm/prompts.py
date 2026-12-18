@@ -1,13 +1,20 @@
-"""The prompts of the two language-model builders.
+"""The prompts of the language-model builders.
 
-Both prompts are here, together, because both are the wire format of the
-model: the answer is parsed back by the same markers the prompt asks for, so
-a change to a prompt is a change to one file.
+Every prompt is here, together, because each is the wire format of the
+model: the answer is parsed back by the same markers the prompt asks for,
+so a change to a prompt is a change to one file.
 
-The prompt of the readable-alpha builder asks for names and a comment for
-the subexpressions Python already chose. The prompt of the description
-builder asks for the three labelled lines the platform wants. Neither lets
-the model write executable FASTEXPR.
+Two families of prompt live here:
+
+- the PRODUCTION ones (`READABLE_PLAN_PROMPT`), which ask for the one
+  structured answer the production path uses: optional names for the
+  requested nodes, a hypothesis id and a hint id;
+- the BENCHMARK ones (`READABLE_PROMPT`, `DESCRIPTION_PROMPT`), which keep
+  the free-form shape the benchmark compares against. They are not used by
+  the production path any more, and are kept because the comparison is the
+  reason they exist.
+
+None of them lets the model write executable FASTEXPR.
 """
 
 READABLE_PROMPT = """You describe quantitative alpha signals for human readers.
@@ -42,6 +49,32 @@ Answer with one id from the list, nothing else.
 SELECT_HINT_PROMPT = """You pick the next test for a quantitative alpha.
 
 Answer with the number of the most useful test from the list, nothing else.
+"""
+
+# ---------------------------------------------------------------------------
+# The production prompt: ONE request per alpha
+# ---------------------------------------------------------------------------
+
+READABLE_PLAN_PROMPT = """You name parts of a quantitative alpha and pick its reading.
+
+Input: JSON with the expression, the fields it reads (fieldid + what the field
+measures), the operators it uses, and the subexpressions that may be named.
+
+Answer in JSON with three fields:
+- aliases: a list of {{"node_id": ..., "name": ...}}. Only for node ids in
+  requested_node_ids, at most {max_aliases} of them, and an empty list when no
+  name helps. A name is lowercase letters, digits and underscores, starts with
+  a letter, and says what the subexpression MEASURES (revision_signal, not
+  ts_rank). Never reuse a field name or an operator name as a name.
+- hypothesis_id: one id of hypothesis_candidates, the one that best fits the
+  expression: "f0_unknown" is the neutral candidate and names no mechanism,
+  so pick it when the metadata does not justify an economic story. The field
+  candidates are speculative: "repricing" when the expression ranks one
+  quantity over time, "co-movement" when it correlates two quantities.
+- hint_id: one id of hint_candidates, the most useful next test.
+
+Never invent what a vendor field means: use only the supplied descriptions.
+Do not copy any sentence of these instructions into your answer.
 """
 
 # ---------------------------------------------------------------------------

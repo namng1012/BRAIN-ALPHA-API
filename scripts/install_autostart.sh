@@ -1,97 +1,67 @@
 #!/usr/bin/env bash
-# Install the "server starts when the machine boots" rule.
-#
-# The server has to be up before the operator is there: the trigger is a
-# mail that arrives while nobody is watching, and a run that starts at
-# 03:00 must find the server waiting.
-#
-# Two mechanisms, and they are not the same:
-#
-#   - systemd user unit + `enable-linger`: the server comes up when the
-#     machine boots, BEFORE anybody logs in. This is the one that matters
-#     for a mail trigger: the mailbox is polled by the server, not by a
-#     person.
-#   - XDG autostart (.desktop): the server comes up when the desktop
-#     session starts. It is the fallback for a machine where linger
-#     cannot be enabled.
-#
-# The script does NOT start the server: it only installs the rule. Use
-# `scripts/start_server.sh start` to bring it up now.
-
+# Install/update the user service and return success only if ready.
 set -euo pipefail
-
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-AUTOSTART_DIR="$HOME/.config/autostart"
-DESKTOP_PATH="$AUTOSTART_DIR/brain-trigger.desktop"
-
-USE_LINGER=1
-USE_AUTOSTART=0
-
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --autostart) USE_AUTOSTART=1; USE_LINGER=0 ;;
-        --linger)    USE_LINGER=1; USE_AUTOSTART=0 ;;
-        *) echo "usage: $0 [--linger|--autostart]" >&2; exit 2 ;;
-    esac
-    shift
-done
-
-# -- the token the server needs ---------------------------------------------
-
-STATE_DIR="$REPO_ROOT/.brain"
-TOKEN_FILE="$STATE_DIR/trigger_token"
-mkdir -p "$STATE_DIR"
-
-if [ -z "${BRAIN_TRIGGER_TOKEN:-}" ] && [ ! -f "$TOKEN_FILE" ]; then
-    ( umask 077; printf 'k1-%s' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')" > "$TOKEN_FILE" )
-fi
-
-TOKEN="${BRAIN_TRIGGER_TOKEN:-$(cat "$TOKEN_FILE" 2>/dev/null || echo '')}"
-if [ -z "$TOKEN" ]; then
-    echo "no token: set BRAIN_TRIGGER_TOKEN or create $TOKEN_FILE" >&2
-    exit 1
-fi
-
-# -- systemd ----------------------------------------------------------------
-
-if [ "$USE_LINGER" = "1" ]; then
-    echo "[brain] installing the systemd user unit"
-    cd "$REPO_ROOT"
-    BRAIN_TRIGGER_TOKEN="$TOKEN" uv run main.py --install-service --mail
-    systemctl --user daemon-reload
-    systemctl --user enable brain-trigger.service
-
-    # Linger is what makes the unit start at BOOT instead of at login.
-    # Without it, the user manager only exists while somebody is logged
-    # in, and the mail trigger of 03:00 finds nothing listening.
-    loginctl enable-linger "$USER" 2>/dev/null || {
-        echo "[brain] could not enable linger — run: sudo loginctl enable-linger $USER" >&2
-    }
-
-    # The service must start NOW too, not only at the next boot.
-    systemctl --user restart brain-trigger.service
-    sleep 2
-    if curl -fsS --max-time 3 http://127.0.0.1:8770/health >/dev/null 2>&1; then
-        echo "[brain] the server is waiting on http://127.0.0.1:8770"
-    else
-        echo "[brain] the service did not answer — check: systemctl --user status brain-trigger.service" >&2
+source "$(dirname "${BASH_SOURCE[0]}")/start_server.sh"
+[[ $EUID != 0 ]] || { fail 'run as normal user, not sudo'; exit 1; }
+mode=${1:---linger}
+[[ $# -le 1 && ( $mode == --linger || $mode == --autostart ) ]] || { fail 'usage: install_autostart.sh [--linger|--autostart]'; exit 2; }# Don't install over a foreign listener or rewrite a unit during an unknown transition.
+if ! port_free && ! owned_port; then fail 'foreign listener on server port'; exit 1; fi
+ollama_ready || { fail 'start Ollama and install the configured model first'; exit 1; }
+cd "$REPO_ROOT"
+mkdir -p .brain
+TOKEN_FILE=.brain/trigger_token
+# Preserve the persistent token, including on repeated installation.
+if [[ -f $TOKEN_FILE ]]; then
+    TOKEN=$(cat "$TOKEN_FILE")
+    if [[ -n ${BRAIN_TRIGGER_TOKEN:-} && $BRAIN_TRIGGER_TOKEN != "$TOKEN" ]]; then
+        fail 'environment token differs from stored token; resolve explicitly'; exit 1
     fi
+else
+    # An installed service without a token file may have been provisioned
+    # with an environment token. Do not silently rotate that credential.
+    load=$(unit_prop LoadState) || { fail 'cannot establish installed unit state'; exit 1; }
+    if [[ $load != not-found && -z ${BRAIN_TRIGGER_TOKEN:-} ]]; then
+        fail 'existing unit has no stored token; supply the existing BRAIN_TRIGGER_TOKEN explicitly'; exit 1
+    fi
+    TOKEN=${BRAIN_TRIGGER_TOKEN:-k1-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')}
+    (umask 077; printf '%s' "$TOKEN" > "$TOKEN_FILE")
 fi
-
-# -- XDG autostart (the fallback) -------------------------------------------
-
-if [ "$USE_AUTOSTART" = "1" ]; then
-    echo "[brain] installing the XDG autostart entry"
-    mkdir -p "$AUTOSTART_DIR"
-    cat > "$DESKTOP_PATH" <<DESKTOP
-[Desktop Entry]
-Type=Application
-Name=BRAIN trigger server
-Comment=BRAIN run trigger: the server waits for a BRAIN RUN mail
-Exec=$REPO_ROOT/scripts/start_server.sh start
-Terminal=false
-X-GNOME-Autostart-enabled=true
-DESKTOP
-    chmod +x "$REPO_ROOT/scripts/start_server.sh"
-    echo "[brain] the server will start when the desktop session starts"
+[[ -n $TOKEN ]] || { fail 'empty trigger token'; exit 1; }
+chmod 600 "$TOKEN_FILE"
+# Use the project's existing installer, not a second generated unit.
+BRAIN_TRIGGER_TOKEN="$TOKEN" uv run main.py --install-service --mail
+unset TOKEN
+systemctl --user daemon-reload
+# Refuse to enable an outdated/unbounded restart policy.
+restart=$(unit_prop Restart)
+burst=$(unit_prop StartLimitBurst)
+interval=$(unit_prop StartLimitIntervalUSec)
+[[ $restart == on-failure && $burst == 5 && ( $interval == 5min || $interval == 300s || $interval == 5m ) ]] || {
+    fail 'installed unit is missing the expected bounded restart policy (on-failure, 5 starts / 300s)'; exit 1;
+}
+if [[ $mode == --linger ]]; then
+    systemctl --user enable "$UNIT"
+    if [[ $(loginctl show-user "$(id -un)" -p Linger --value) != yes ]]; then
+        loginctl enable-linger "$(id -un)" || { fail 'linger not enabled; use sudo loginctl enable-linger USER or --autostart'; exit 1; }
+    fi
+    [[ $(loginctl show-user "$(id -un)" -p Linger --value) == yes ]] || { fail 'linger verification failed'; exit 1; }
+else
+    # Desktop fallback also installs the unit and starts it now, but does not
+    # disable existing linger/boot settings that the operator may rely on.
+    mkdir -p "$HOME/.config/autostart"
+    python3 - "$REPO_ROOT/scripts/start_server.sh" "$HOME/.config/autostart/brain-trigger.desktop" <<'PY'
+from pathlib import Path
+import sys
+# Desktop Entry Exec quoting; escape backslashes twice (value + Exec parser).
+s=sys.argv[1].replace('\\','\\\\\\\\').replace('"','\\\\"').replace('`','\\\\`').replace('$','\\\\$').replace('%','%%')
+Path(sys.argv[2]).write_text('[Desktop Entry]\nType=Application\nName=BRAIN trigger server\nExec=bash "'+s+'" start\nTerminal=false\nX-GNOME-Autostart-enabled=true\n')
+PY
+    echo '[brain] desktop autostart installed (login, not guaranteed at boot)'
 fi
+# A ready server is left alone. An unhealthy active server is not killed.
+if ! ready_once; then
+    state=$(unit_prop ActiveState)
+    if [[ $state == failed ]]; then systemctl --user reset-failed "$UNIT"; fi
+    bash "$REPO_ROOT/scripts/start_server.sh" start
+fi
+ready_line

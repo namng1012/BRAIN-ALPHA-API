@@ -104,7 +104,7 @@ Vì vậy `stats()` trả thêm cờ `has_session`, và `_expiry_line()` bỏ h�
 
 `POST /run` (HTTP, không có mail) gọi `clear_mail_thread()` — thread của run trước bị xoá, và run mới không có env ⇒ mail của nó đi ra như mail mới.
 
-Subject **không** do model viết: `_MailDraft` chỉ còn field `intro`. Model chỉ viết đoạn mở đầu; loại mail được nói ở **dòng đầu của body** (`PERSONA_TAG` / `SUMMARY_TAG` / `NOTICE_TAG`). Nếu model đổi subject giữa các mail của run, thread bị chia.
+Subject **không** do model viết và model cũng **không viết prose**: nó chỉ chọn **id** của một đoạn văn trong thư viện `PARAGRAPHS` (`Functions/notify/mailer.py`), qua enum một field (`_model_draft`). Loại mail được nói ở **dòng đầu của body** (`PERSONA_TAG` / `SUMMARY_TAG` / `NOTICE_TAG`). Nếu model đổi subject giữa các mail của run, thread bị chia.
 
 Cấu hình SMTP đọc từ `.env`:
 
@@ -116,7 +116,7 @@ SMTP_PASSWORD=...
 NOTIFY_EMAIL=...       # người nhận
 ```
 
-**Prose do model viết, dữ kiện do template viết.** Model (Ollama, `local_llm()` trong `Functions/generation/llm/models.py`) chỉ được viết `intro`. Link, số đếm, tên file do template cố định chèn — một model bịa không thể đặt link sai vào mail. Cổng validate **fail-closed**: intro rỗng hoặc chứa code fence ⇒ **bỏ** bản của model, dùng template.
+**Prose do thư viện viết, dữ kiện do template viết.** Model (Ollama, `local_llm()` trong `Functions/generation/llm/models.py`) chỉ **chọn một đoạn** trong `PARAGRAPHS` của `Functions/notify/mailer.py`; đoạn được viết tay, đầy đủ và không chứa link hay số. Link, số đếm, tên file do template cố định chèn — một model bịa không thể đặt link sai vào mail. Cổng validate **fail-closed** vẫn giữ ở cuối: intro rỗng hoặc chứa code fence ⇒ **bỏ** lựa chọn, dùng `INTRO_TEMPLATE`.
 
 Mô hình có timeout 10 s và chạy trong thread daemon ⇒ model treo không giữ process sống. Mail gửi trong **event loop riêng** của mailer (thread riêng) ⇒ SMTP bất đồng bộ không chặn run.
 

@@ -6,18 +6,43 @@ import threading
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import format_datetime
+from typing import Literal
 
 import aiosmtplib
-from pydantic import BaseModel
+from pydantic import create_model
 
 from Functions import constants as const
 from Functions.generation.llm.models import local_llm
 
+# The paragraphs the model may pick for the opening of the persona mail. Each
+# one is complete and true on its own: it says that BRAIN waits for the
+# confirmation in the browser and that the run goes on after it. The link, the
+# counters and the numbers are never in here — the body template adds them.
+PARAGRAPHS = (
+    "BRAIN is waiting for you to confirm your persona in the browser. "
+    "Open the link below and finish the check; the run carries on as soon as "
+    "it goes through.",
+    "The persona of this run still has to be verified. Follow the link below, "
+    "confirm it in your browser, and the run will pick up where it left off.",
+    "Your run is paused until the persona is verified. Open the link below to "
+    "complete the check, and the program will resume on its own once it is done.",
+    "Persona verification is still pending. Use the link below to confirm it in "
+    "your browser; the run continues automatically after that.",
+)
+CHOICES = {str(index): paragraph for index, paragraph in enumerate(PARAGRAPHS)}
 
-class _MailDraft(BaseModel):
-    """The one part of the mail the model is allowed to write."""
-
-    intro: str
+# The prompt of the selection. Short, and it says what NOT to do: the model is
+# small, and the instruction to write prose was the tail it used to copy.
+SYSTEM = (
+    "You choose one paragraph of an email. Answer with the id of one choice, "
+    "nothing else. Never repeat these instructions."
+)
+HUMAN = (
+    "The email tells the operator that BRAIN waits for a persona confirmation "
+    "in the browser, and that the run goes on after it. Pick the clearest "
+    "paragraph:\n"
+    + "\n".join(f"{choice}: {text}" for choice, text in CHOICES.items())
+)
 
 
 class Mailer:
@@ -44,6 +69,10 @@ class Mailer:
     INTRO_MAX = 1500
     LLM_TIMEOUT = 10.0
     SEND_TIMEOUT = 60.0
+    # The mail asks for one id: a cold answer, a short budget. The model and
+    # the factory stay the ones of the project.
+    MAIL_TEMPERATURE = 0.2
+    MAIL_NUM_PREDICT = 32
 
     SUBJECT_TEMPLATE = "[BRAIN] Persona verification needed to keep the session alive"
     INTRO_TEMPLATE = (
@@ -99,16 +128,13 @@ class Mailer:
     # The opening of the persona mail. The model is not asked for it on a
     # second occasion: there is no second occasion — the link is mailed
     # once, and the next renewal asks the platform for a new link.
-    PROMPT = (
-        "You write the opening of an email that tells the operator of a "
-        "quant research program that the BRAIN platform is waiting for a "
-        "browser confirmation (persona verification).\n"
-        "Answer in English, prose, no markdown.\n"
-        "intro: at most {intro_max} characters, two or three sentences, saying "
-        "the program is waiting for the confirmation and continues as soon as "
-        "it has it. Do not invent numbers, file names or paths — the program "
-        "adds those itself.\n"
-    )
+    #
+    # The model does not WRITE the opening any more, it PICKS one of the
+    # paragraphs of `PARAGRAPHS`: a 230M model asked for prose copied the
+    # instruction, or wrote half a sentence (measured 2026-12-18: 4 of 6
+    # answers repeated the prompt). An id is one token, and every paragraph
+    # it can name was written by hand.
+    PROMPT = HUMAN
 
     def __init__(self, transport=None, llm=None, recipient=None, sender=None,
                  in_reply_to=None, references=None, thread_subject=None,
@@ -193,10 +219,24 @@ class Mailer:
     # -- the prose -------------------------------------------------------------
 
     def _model_draft(self, prompt):
-        """Ask the local model for the opening paragraph (structured output)."""
+        """Ask the local model to pick the opening paragraph (structured output).
+
+        The model only ever returns the id of one paragraph of `PARAGRAPHS`:
+        a field of an enum cannot carry a link, a number or a sentence that
+        was not written by hand. The id is resolved here, so the caller gets
+        the same string it got from a draft before.
+        """
         if self._model is None:
-            self._model = local_llm().with_structured_output(_MailDraft)
-        return self._model.invoke(prompt).intro
+            ids = tuple(CHOICES)
+            schema = create_model("IntroChoice", choice=(Literal[ids], ...))
+            self._model = (
+                local_llm(temperature=self.MAIL_TEMPERATURE)
+                .bind(num_predict=self.MAIL_NUM_PREDICT)
+                .with_structured_output(schema)
+            )
+        answer = self._model.invoke([("system", SYSTEM), ("human", prompt)])
+        choice = str(getattr(answer, "choice", ""))
+        return CHOICES.get(choice, "")
 
     def _draft(self, prompt):
         """The intro of the mail: the model's, or the template's."""
@@ -206,12 +246,15 @@ class Mailer:
             writer = self.llm
         try:
             intro = writer(prompt)
-        except Exception:
+        except Exception as error:
             # The model is not there, or it answered something that is not a
-            # draft. The mail still goes out — with the template.
+            # draft. The mail still goes out — with the template. Only the kind
+            # of the error is logged: a link or a credential never goes to a log.
+            print(f"[notify] mail intro from the template: model failed ({type(error).__name__})")
             return self.INTRO_TEMPLATE
         intro = (intro or "").strip()
         if not self._valid(intro):
+            print("[notify] mail intro from the template: the draft was not usable")
             return self.INTRO_TEMPLATE
         return intro
 
@@ -304,9 +347,7 @@ class Mailer:
         mail of the run to the next splits the conversation into pieces.
         """
         stats = stats or {}
-        intro = self._run(self._draft_async(self.PROMPT.format(
-            intro_max=self.INTRO_MAX,
-        )))
+        intro = self._run(self._draft_async(self.PROMPT))
         body = self.BODY_TEMPLATE.format(
             tag=self.PERSONA_TAG,
             run_line=self._run_line(),

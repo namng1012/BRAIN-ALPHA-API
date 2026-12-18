@@ -7,10 +7,15 @@ The platform wants a description with every submitted alpha, in this shape:
     Rationale for operators used:
 
 This module turns a built expression into that text. The template is also the
-wire format: the model is asked to answer in exactly these three labelled
-lines, and the answer is parsed back by the same markers. That keeps the
-model's output and the required format in one place, so a change to the
-template is a change to one string.
+wire format of the MODEL path: `explain` asks the model to answer in exactly
+these three labelled lines, and the answer is parsed back by the same markers.
+That keeps the model's output and the required format in one place, so a
+change to the template is a change to one string.
+
+The PRODUCTION path does not use the model for the description: `describe`
+renders the three lines from the catalog facts alone. The text is then the
+same whether a model is available or not, and the alpha costs one request
+fewer.
 
 Two of the three parts are facts that the catalog already holds: what a field
 measures, and what an operator computes. The model is given those facts and
@@ -29,7 +34,7 @@ import re
 from Functions import constants as const
 
 from . import prompts
-
+from .deadline import Deadline
 
 # The order the labels appear in, so the output always reads in the same way.
 # A label is recognised anywhere in the text, not only at the start of a line:
@@ -147,31 +152,81 @@ def build_payload(expression, profile, operators):
     }
 
 
-def explain(llm, expression, profile, operators):
+def explain(llm, expression, profile, operators, deadline=None, stats=None):
     """The description of one expression, in the required template.
 
-    `llm` (a ChatOllama) is asked to answer in the template. When the answer
-    is missing, unreadable, or empty, the deterministic text is used instead:
-    it is built from the catalog facts alone, so it says less but never says
-    something the catalog does not support.
+    This is the MODEL path, kept for the benchmark: `llm` (a ChatOllama) is
+    asked to answer in the template. When the answer is missing, unreadable,
+    or empty, the deterministic text is used instead: it is built from the
+    catalog facts alone, so it says less but never says something the catalog
+    does not support.
+
+    `deadline` is the per-alpha budget shared with the readable form (see
+    `deadline.Deadline`): when it is spent the model is not called at all and
+    the three deterministic parts are used. `stats` counts the attempt.
+
+    The production path does not call this function any more: it calls
+    `describe`, which makes no request.
     """
-    return _render_from_model(llm, build_payload(expression, profile, operators), profile, operators)
+    return _render_from_model(
+        llm, build_payload(expression, profile, operators), profile, operators,
+        deadline, stats,
+    )
 
 
-def _render_from_model(llm, payload, profile, operators):
+def describe(profile, operators, facts=None):
+    """The three-line description, rendered from the facts alone, no model.
+
+    The production path's description. The three parts are the same
+    deterministic ones `explain` falls back to, so the text of an alpha does
+    not depend on whether a model was available: it is the catalog's own
+    account of the fields and the operators, plus the explicit caveat that
+    the operators were drawn at random.
+
+    `profile` is the profile of the built expression (its `data.fields` and
+    `levels`), `operators` is the operator table. `facts` is the one fact
+    representation of the alpha (`readable.semantic_facts`), built by the
+    readable form and passed in; the description reads it instead of
+    re-extracting the fields and the operators. An empty dict means the
+    readable form had nothing to share, and the parts fall back to the
+    profile alone.
+    """
+    facts = facts or {}
+    selections = facts.get("selections", {})
+    # The neutral selection names no mechanism, so the Idea line states none:
+    # the same claim as the comment, in its own words.
+    selected = (
+        selections.get("hypothesis")
+        if selections.get("hypothesis_id") != "f0_unknown" else None
+    )
+    parts = {
+        const.IDEA: deterministic_idea(profile, facts, selected),
+        const.DATA: deterministic_data(profile, facts),
+        const.OPERATORS: deterministic_operators(profile, operators, facts),
+    }
+    parts[const.IDEA] = _trim(parts[const.IDEA], const.PART_LIMIT)
+    parts[const.IDEA] = _with_random_caveat(parts[const.IDEA])
+    parts[const.DATA] = _trim(parts[const.DATA], const.PART_LIMIT)
+    parts[const.OPERATORS] = _trim(parts[const.OPERATORS], const.PART_LIMIT)
+    return render(parts)
+
+
+def _render_from_model(llm, payload, profile, operators, deadline=None, stats=None):
     """Ask the model for the three parts, then fill in whatever is missing.
 
     The deterministic text is the fallback for each part separately, so a model
-    that answers only one of the three does not lose the other two.
+    that answers only one of the three does not lose the other two. The
+    deterministic text is also the whole answer when the deadline is spent.
     """
     answer = ""
-    if llm is not None:
+    deadline = deadline or Deadline()
+    if llm is not None and not deadline.expired():
         try:
-            answer = llm.invoke([
+            answer = deadline.ask(llm, [
                 ("system", prompts.DESCRIPTION_PROMPT),
                 ("human", "Return the three labelled lines. Input:\n"
                     + json.dumps(payload, default=str, separators=(",", ":"))),
-            ]).content
+            ], stats).content
         except Exception:
             answer = ""
 
@@ -184,6 +239,8 @@ def _render_from_model(llm, payload, profile, operators):
         parts[const.DATA] = deterministic_data(profile)
     if not parts[const.OPERATORS]:
         parts[const.OPERATORS] = deterministic_operators(profile, operators)
+    if stats is not None and not answer.strip():
+        stats.add(deterministic_fallbacks=1)
     # The caveat is added here and not left to the model: a 0.8b model does
     # not reliably state it, and the operators really were drawn at random,
     # so the idea must not read as a validated finding.
@@ -238,34 +295,61 @@ def _with_random_caveat(text):
     )
 
 
-def deterministic_idea(profile):
-    """The idea, built from the catalog without the model."""
+def deterministic_idea(profile, facts=None, hypothesis=None):
+    """The idea, built from the catalog without the model.
+
+    It states what is observed (the fields the expression reads, as the
+    catalog describes them) and then the ONE selected hypothesis, when one
+    was selected: `hypothesis` is the text of the validated selection, which
+    the readable comment shows too. Different wording, same claim.
+
+    A field whose description is missing is not counted, and the first
+    sentence says so. The caveat is always there.
+    """
+    if facts and "fields" in facts:
+        records = facts["fields"]
+    else:
+        records = profile.get("data", {}).get("fields", [])
     described = [
-        field["fieldid"]
-        for field in profile.get("data", {}).get("fields", [])
-        if field.get("field_description")
+        record["fieldid"] for record in records
+        if record.get("description") or record.get("field_description")
     ]
     if not described:
-        return (
+        observed = (
             "The signal reads fields whose catalog description gives no economic "
-            "meaning, so no mechanism can be named from the metadata. The "
-            "operators were drawn at random, so any reading of this alpha is a "
-            "guess, not a finding."
+            "meaning, so no mechanism can be named from the metadata."
+        )
+    else:
+        observed = "The signal combines " + "; ".join(described) + "."
+    if hypothesis:
+        return (
+            observed + " Hypothesis, not established: "
+            + _first_sentence(hypothesis).rstrip(". ") + ". The operators were "
+            "drawn at random, so this is a guess, not a finding."
         )
     return (
-        "The signal combines " + "; ".join(described) + ". If those quantities "
-        "move with future returns, the signal could be capturing the market "
-        "pricing that information slowly. The operators were drawn at random, "
-        "so this is a guess, not a finding."
+        observed + " No mechanism is named: what the expression computes is "
+        "stated, but nothing in the metadata shows which economic quantity the "
+        "signal follows. The operators were drawn at random, so any reading of "
+        "this alpha is a guess, not a finding."
     )
 
 
-def deterministic_data(profile):
-    """The data rationale, built from the catalog without the model."""
-    facts = data_facts(profile)
+def deterministic_data(profile, facts=None):
+    """The data rationale, built from the catalog without the model.
+
+    `facts` is the shared representation (`readable.semantic_facts`): its
+    field records are the fields the AST really reads, each with `known` set.
+    Without it (the model path of `explain`), the profile's field records are
+    used directly.
+    """
+    if facts and "fields" in facts:
+        records = facts["fields"]
+    else:
+        records = data_facts(profile)
     lines = []
-    for fact in facts:
-        if fact["description"]:
+    for fact in records:
+        if fact.get("description"):
             lines.append(
                 f"{fact['fieldid']} measures {_first_sentence(fact['description'])}"
             )
@@ -284,24 +368,37 @@ def deterministic_data(profile):
     )
 
 
-def deterministic_operators(profile, operators):
-    """The operator rationale, built from the operator table without the model."""
-    facts = operator_facts(profile, operators)
-    if not facts:
+def deterministic_operators(profile, operators, facts=None):
+    """The operator rationale, built from the operator table without the model.
+
+    `facts` is the shared representation: `facts["operators"]` holds each
+    distinct operator once, with its definition, its level and its call count.
+    Without it (the model path of `explain`), the profile's levels and the
+    operator table are read directly.
+    """
+    if facts and facts.get("operators"):
+        rows = facts["operators"]
+    else:
+        rows = [
+            {"operator": fact["operator"], "level": fact["level"],
+             "definition": _first_sentence(fact["description"])}
+            for fact in operator_facts(profile, operators)
+        ]
+    if not rows:
         return "The expression uses no operator the operator table describes."
     # One line per DISTINCT operator, not per call: a blend repeats `rank`
     # a dozen times, and the same description twelve times is noise.
     lines = []
     seen = set()
-    for fact in facts:
-        if fact["operator"] in seen:
+    for row in rows:
+        if row["operator"] in seen:
             continue
-        seen.add(fact["operator"])
-        description = _first_sentence(fact["description"])
+        seen.add(row["operator"])
+        description = _first_sentence(row.get("definition", ""))
         if not description:
-            lines.append(f"{fact['operator']} ({fact['level']} level)")
+            lines.append(f"{row['operator']} ({row['level']} level)")
             continue
-        lines.append(f"{fact['operator']} ({fact['level']} level): {description}")
+        lines.append(f"{row['operator']} ({row['level']} level): {description}")
     return "The operators in the expression do the following. " + "; ".join(lines)
 
 

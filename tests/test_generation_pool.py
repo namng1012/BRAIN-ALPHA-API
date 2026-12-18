@@ -81,6 +81,28 @@ class CountingWorker:
         return n, None, "no_fields_in_scope (GLB_1_MINVOL1M)"
 
 
+class ReportingWorker:
+    """A worker that hands back a profile carrying its LLM counters.
+
+    It stands for the real worker: the counters are made in the worker
+    process and travel with the profile, and only the parent can print them.
+    """
+
+    @staticmethod
+    def init_worker(*args):
+        pass
+
+    @staticmethod
+    def generate(n):
+        return n, {
+            "expression": "add(a, b)",
+            "operator_count": 3,
+            "scope": {"region": "GLB", "delay": 1, "universe": "MINVOL1M"},
+            "settings": {"decay": 0, "neutralization": "MARKET", "truncation": 0.08},
+            "llm_stats": {"alphas": 1, "requests": 4, "responses": 3, "timeouts": 1},
+        }, None
+
+
 class InterruptingPool(RealPool):
     """A pool that raises the way the SIGTERM handler does.
 
@@ -102,7 +124,7 @@ class InterruptingPool(RealPool):
 
 
 def _generate(monkeypatch, worker, field_counts=(2, 3), alpha_count=45,
-              run_state=None, pool_class=RealPool):
+              run_state=None, pool_class=RealPool, progress=None):
     """Run the generation with `worker` in place of the real one."""
     monkeypatch.setattr("main.AlphaWorker", worker)
     monkeypatch.setattr(
@@ -112,7 +134,7 @@ def _generate(monkeypatch, worker, field_counts=(2, 3), alpha_count=45,
         ),
     )
     return RunLogic.generate_alphas(
-        None, None, None, None, False,
+        None, None, None, progress, False,
         field_counts, alpha_count, 4, run_state=run_state,
     )
 
@@ -151,3 +173,18 @@ def test_a_run_that_goes_on_generates_every_alpha(monkeypatch):
     _generate(monkeypatch, CountingWorker, field_counts=(2, 3), alpha_count=5)
 
     assert COUNTED.value == 10
+
+
+def test_the_llm_counters_of_every_worker_are_aggregated_once(monkeypatch, capsys):
+    """Ten alphas, each reporting four requests: one line says forty, not ten."""
+    from Functions.display import ProgressTracker
+
+    _generate(monkeypatch, ReportingWorker, field_counts=(2, 3), alpha_count=5,
+              progress=ProgressTracker())
+    out = capsys.readouterr().out
+    lines = [line for line in out.splitlines() if line.startswith("[llm]")]
+    assert len(lines) == 1, out
+    assert "alphas=10" in lines[0]
+    assert "requests=40" in lines[0]
+    assert "responses=30" in lines[0]
+    assert "timeouts=10" in lines[0]

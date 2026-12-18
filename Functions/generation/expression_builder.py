@@ -32,7 +32,8 @@ import pandas as pd
 
 from Functions import constants as const
 from Functions.generation.llm.builder import ReadableAlphaBuilder
-from Functions.generation.llm.description import explain as explain_description
+from Functions.generation.llm.deadline import Deadline
+from Functions.generation.llm.description import describe as describe_description
 from Functions.generation.operator_builders import Group, MatrixBinary, MatrixUnary, Variadic, Vector
 from Functions.utils.random import FloatSampler, IntegerSampler, ShuffledCycle
 
@@ -1383,7 +1384,8 @@ class ExpressionBuilder:
         )
 
     def build(self, field_ids, field_types, max_wrappers=2, field_meta=None,
-              llm=None, description_llm=None, operators=None, scope=None):
+              llm=None, description_llm=None, operators=None, scope=None,
+              stats=None, deadline_seconds=None):
         """Build one FASTEXPR from `field_ids` that fits `operator_limit`.
 
         Layers: a VECTOR field is reduced by one vec_* operator; each leaf gets
@@ -1414,6 +1416,10 @@ class ExpressionBuilder:
         platform asks for under "description". The two are computed one after
         the other, by the same model (see `_explain`).
         `description_llm` defaults to `llm`.
+        `stats` is the worker's `LlmStats` (see `_explain`), and
+        `deadline_seconds` overrides the per-alpha LLM budget
+        (`const.LLM_ALPHA_DEADLINE_SECONDS`); both are None in a run without a
+        model.
 
         The profile also carries the simulation settings the alpha is measured
         with — decay, neutralization and truncation — because they change what
@@ -1486,7 +1492,8 @@ class ExpressionBuilder:
                     profile = self._profile(expression, post, field_meta, settings, scope)
                     if llm is not None and operators is not None:
                         readable_text, description_text = self._explain(
-                            llm, description_llm, expression, profile, operators
+                            llm, description_llm, expression, profile, operators,
+                            stats=stats, deadline_seconds=deadline_seconds,
                         )
                         profile["readable_expression"] = readable_text
                         profile["description"] = description_text
@@ -1501,29 +1508,36 @@ class ExpressionBuilder:
         )
 
     @staticmethod
-    def _explain(llm, description_llm, expression, profile, operators):
+    def _explain(llm, description_llm, expression, profile, operators,
+                 stats=None, deadline_seconds=None):
         """The readable form of the expression, then its description.
 
-        The two tasks do not depend on each other, so they could run at once.
-        They are run one after the other on purpose: the Ollama server holds
-        the models on one GPU and serializes the requests anyway, so running
-        them together buys no time (measured: 1.13x, inside the noise; pool
-        throughput unchanged at 0.43 alphas/s) while it does keep the GPU busy
-        with two requests instead of one.
+        ONE request at most, made by the readable form: it asks for the alias
+        names, the hypothesis id and the hint id together. The description is
+        rendered from the catalog facts (`description.describe`), with no
+        request of its own.
 
-        The two calls use the same model. Two DIFFERENT models in one worker
-        make the server unload and reload one of them between the two calls,
-        which is the cost the run actually pays (measured on the real pool,
-        4 workers, 48 alphas: the shipped pair gives 0.39 alphas/s, one model
-        for both gives 0.51 alphas/s).
+        `description_llm` is kept in the signature because the workers and the
+        benchmark scripts build the two artifacts through this one call, but it
+        is not used any more: the description no longer asks a model.
+
+        The request runs under ONE deadline (`deadline_seconds`, default
+        `const.LLM_ALPHA_DEADLINE_SECONDS`), which starts here. When it is
+        spent, the deterministic text is used. `stats` counts what the call did
+        (see `stats.LlmStats`); it travels with the profile to the parent
+        process.
         """
+        del description_llm
+        deadline = Deadline(deadline_seconds)
+        # One fact representation per alpha: the readable form builds it and
+        # the description reads it, so the comment and the three lines cannot
+        # disagree about which fields or operators the expression has.
+        facts: dict = {}
         readable_text = ReadableAlphaBuilder.explain(
-            llm, expression, profile, operators
+            llm, expression, profile, operators, deadline=deadline, stats=stats,
+            facts=facts,
         )
-        description_text = explain_description(
-            description_llm if description_llm is not None else llm,
-            expression, profile, operators,
-        )
+        description_text = describe_description(profile, operators, facts)
         return readable_text, description_text
 
     def _profile(self, expression, tree, field_meta, settings, scope=None):

@@ -9,7 +9,9 @@ holds an httpx client whose cookie jar carries a lock, so it cannot be
 pickled into a worker process.
 """
 
-from Functions.generation.llm.models import local_llm
+from Functions import constants as const
+from Functions.generation.llm.models import REQUEST_TIMEOUT_SECONDS, local_llm
+from Functions.generation.llm.stats import LlmStats
 from Functions.generation.secondary import SecondaryExpressionBuilder
 from Functions.submit.spa_store import SpaStore
 from Functions.utils.random import IntegerSampler
@@ -65,6 +67,9 @@ class AlphaWorker:
     def __init__(self, expressions, operators):
         self.expressions = expressions
         self.operators = operators
+        # The wall-clock budget of the language model for one alpha, shared by
+        # the readable form and the description (see `_explain`).
+        self.alpha_deadline_seconds = const.LLM_ALPHA_DEADLINE_SECONDS
         # The builder of the blends of a `spa-regular` run; None in every other
         # mode (see `init_worker`). `spa_universes` is the list of tables of the
         # pinned (region, delay) the universe of each alpha is drawn from.
@@ -89,14 +94,22 @@ class AlphaWorker:
         # rejected: it echoes the prompt back ("The economic mechanism the
         # signal could be capturing...") and copies the deterministic text
         # instead of writing its own.
-        self.llm = local_llm()
+        # The timeout bounds every HTTP call this worker makes (readable form
+        # and its plan; the description makes none): a wedged Ollama server
+        # must not hold the worker for ever. It is the client's timeout, so it
+        # survives `with_structured_output`. See `REQUEST_TIMEOUT_SECONDS`.
+        self.llm = local_llm(timeout=REQUEST_TIMEOUT_SECONDS)
 
     @property
     def description_llm(self):
-        """The model that writes the description: the same one as the readable form.
+        """The model handle of the description slot: the same one as the readable form.
 
-        It is the same object, so the server never has to swap a model between
-        the two calls of one alpha (see `__init__`).
+        The description is rendered from the catalog facts now
+        (`description.describe`), so this model is not asked for it any more.
+        The property stays because `_explain` still takes the two model
+        arguments (the workers and the benchmark scripts build both artifacts
+        through that one call), and it is the same object as `llm` so no caller
+        can be handed a second model by mistake.
         """
         return self.llm
 
@@ -128,6 +141,7 @@ class AlphaWorker:
         built.
         """
         worker = cls.state
+        stats = LlmStats()
         if worker.secondary is not None:
             if len(worker.spa_universes) > 1:
                 universe = worker.spa_universes[IntegerSampler.sample(
@@ -139,7 +153,10 @@ class AlphaWorker:
                 rows = store.read(scope)
                 store.close()
                 worker.secondary.use_scope(scope, rows)
-            return worker.secondary.generate(n)
+            n, profile, reason = worker.secondary.generate(
+                n, stats=stats, deadline_seconds=worker.alpha_deadline_seconds
+            )
+            return n, cls._with_stats(profile, stats), reason
         operator_limit = worker.expressions.operator_limit
         # `theme-regular` is the mode that spends the budget: it asks for
         # more than the Power Pool's 8 operators and never more than
@@ -150,12 +167,13 @@ class AlphaWorker:
             worker.expressions.draw_arm()
             field_types, field_ids, scope, drawn = worker.expressions.draw_fields(n)
             if not field_ids:
-                return n, None, worker.expressions.skip_reason(scope)
+                return n, cls._with_stats(None, stats), worker.expressions.skip_reason(scope)
             try:
                 profile = worker.expressions.build(
                     field_ids, field_types, field_meta=drawn,
                     llm=worker.llm, description_llm=worker.description_llm,
                     operators=worker.operators, scope=scope,
+                    stats=stats, deadline_seconds=worker.alpha_deadline_seconds,
                 )
             except ValueError as error:
                 # A draw that cannot fit the budget is retried; any other
@@ -165,7 +183,21 @@ class AlphaWorker:
                 continue
             count = profile["operator_count_effective"]
             if floor < count <= operator_limit:
-                return n, profile, None
-        return n, None, (
+                return n, cls._with_stats(profile, stats), None
+        return n, cls._with_stats(None, stats), (
             f"operator_limit_retry_exhausted ({floor} < operators <= {operator_limit})"
         )
+
+    @staticmethod
+    def _with_stats(profile, stats):
+        """`profile` carrying the LLM counters of its alpha under "llm_stats".
+
+        The counters travel with the profile because the summary is written by
+        the parent process, and this process's counters die with the alpha
+        otherwise. A profile that is None stays None: a skipped alpha has no
+        counters of its own to report, and it is not counted as an alpha.
+        """
+        if profile is not None:
+            stats.add(alphas=1)
+            profile["llm_stats"] = stats.snapshot()
+        return profile

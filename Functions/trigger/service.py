@@ -16,12 +16,20 @@ SYSTEMD_UNIT = """[Unit]
 Description=BRAIN run trigger (uv run main.py --serve)
 After=network-online.target
 Wants=network-online.target
+# A server that keeps failing is retried, but not for ever: five starts
+# inside five minutes and systemd gives up. Without this bound the unit of
+# a server that cannot bind its port (another instance is already on 8770)
+# restarted every 10 s for hours (measured 2026-12-17: counter 3491).
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
 WorkingDirectory={repo}
 ExecStart={uv} run main.py --serve{mail}
-Restart=always
+# on-failure, not always: a stopped server was stopped on purpose, and a
+# restart of it would be the opposite of what the operator asked for.
+Restart=on-failure
 RestartSec=10
 Environment=BRAIN_NOTIFY=1
 # The stdout of the service is a pipe, and Python buffers a pipe in

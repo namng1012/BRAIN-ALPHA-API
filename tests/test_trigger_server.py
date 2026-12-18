@@ -420,7 +420,14 @@ def test_the_unit_runs_the_server_of_this_repo(tmp_path):
 def test_the_unit_survives_a_reboot(tmp_path):
     text = main.systemd_unit_text(repo_root=tmp_path)
 
-    assert "Restart=always" in text
+    # on-failure, not always: a stop or a clean exit is the operator's, and
+    # restarting it would fight the stop. The restart is bounded by the
+    # start limit, so a unit that cannot bind its port stops instead of
+    # looping 3491 times (2026-12-17).
+    assert "Restart=on-failure" in text
+    assert "RestartSec=10" in text
+    assert "StartLimitIntervalSec=300" in text
+    assert "StartLimitBurst=5" in text
     assert "WantedBy=default.target" in text
 
 

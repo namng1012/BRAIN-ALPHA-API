@@ -32,8 +32,21 @@ def test_the_unit_carries_the_token(tmp_path):
 def test_the_unit_survives_a_reboot(tmp_path):
     text = main.systemd_unit_text(repo_root=tmp_path)
 
-    assert "Restart=always" in text
+    assert "Restart=on-failure" in text
     assert "WantedBy=default.target" in text
+
+
+def test_the_unit_gives_up_after_a_few_failures(tmp_path):
+    """A server that cannot bind its port must not restart for ever.
+
+    Measured 2026-12-17: with `Restart=always` and the default start
+    limit (10 s), the unit of a server whose port was taken restarted
+    every 10 s and reached a counter of 3491.
+    """
+    text = main.systemd_unit_text(repo_root=tmp_path)
+
+    assert "StartLimitIntervalSec=300" in text
+    assert "StartLimitBurst=5" in text
 
 
 def test_the_unit_lets_the_run_write_only_where_it_writes(tmp_path):

@@ -8760,3 +8760,58 @@ Diary/methodology.md
 **Open questions:** Đường C chậm hơn B ~0.9 s/alpha mà chỉ thêm phần chọn hypothesis; chưa đo trên pool thật để biết throughput. Gateway Kilo đã thử được nhưng chưa được nối vào `local_llm()`.
 
 **Sentiment:** 8 — thay đổi ảnh hưởng văn bản sinh ra ở mọi mode, có số đo trước/sau, và giới hạn của model nhỏ được ghi lại có căn cứ.
+
+## 2026-12-18T10:55:00Z | chat-summary | score: 7
+
+**Request:** Phase 2 được Blind Reviewer chấp nhận sau Round 3; triển khai Phase 3 "Semantic consistency" theo `readable-llm-refactor-spec.md`: một biểu diễn fact duy nhất cho mỗi alpha, dùng chung cho comment readable, ba dòng description, fallback tất định và plan đã validate.
+
+**Outcome:** Thêm `readable.semantic_facts` (mở rộng `ast_facts`, không tạo framework mới): mỗi field giữ `dataset`, `type`, `known`; mỗi step giữ `depth`, `level`, `windows`; thêm danh sách operator phân biệt (definition, level, số lần gọi) và `unknowns` cho mọi fact thiếu. Fact được dựng một lần trong `ReadableAlphaBuilder.explain`, rồi truyền sang `description.describe` qua `ExpressionBuilder._explain` (tham số `facts` optional ở cả hai, mặc định giữ hành vi cũ). `hypothesis_candidates` và `deterministic_data`/`deterministic_operators` đọc cùng fact đó. Test mới `tests/test_semantic_facts.py` phủ metadata mơ hồ, metadata thiếu, field lặp, transform lồng nhau, binary không đối xứng và time window khác nhau. Full suite: 1165 passed, 1 failed là test subprocess timing (pass khi chạy riêng) cùng nhóm backlog SIGTERM/stop-mail đã ghi nhận.
+
+**Files touched:**
+- `Functions/generation/llm/readable.py`
+- `Functions/generation/llm/description.py`
+- `Functions/generation/llm/builder.py`
+- `Functions/generation/expression_builder.py`
+- `tests/test_semantic_facts.py` (new)
+- `Docs/research/concept/readable-llm-refactor-report.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** `windows` hiện là heuristic "tham số số không phải field"; chưa có renderer nào dùng nó nên nhãn này chưa được kiểm chứng qua output. Phase 4 cần Operator chấp thuận trước khi chạy benchmark A/B/C.
+
+**Sentiment:** 7 — hợp nhất nguồn fact sửa một lớp lỗi lệch giữa comment và description, giao diện public giữ nguyên; chưa đo chất lượng văn bản sinh ra trên pool thật.
+
+## 2026-12-18T11:32:00Z | chat-summary | score: 7
+
+**Request:** Blind review Round 2 chặn có điều kiện Phase 3, kèm yêu cầu bổ sung "eliminate readable duplication": dùng chung hypothesis, phân loại đúng tham số thời gian, hypothesis chỉ khi metadata đủ, và khử trùng lặp cấu trúc/ngữ nghĩa.
+
+**Outcome:** `hypothesis_candidates` giờ luôn có candidate neutral `f0_unknown` ở đầu (không tuyên bố cơ chế), field candidate chỉ là suy đoán có caveat; selection đã validate được đưa vào `facts["selections"]["hypothesis"]` và Idea line của description diễn đạt lại cùng một hypothesis. Vai trò tham số đọc từ signature trong `cache/operators.csv` (`d`/`days`/`lookback` là window, còn lại `unknown`, giữ nguyên giá trị). `compile_aliases` dùng chung một tên cho subtree có AST signature trùng, không gộp `ts_mean(x,22)` với `ts_mean(x,66)`, bỏ alias chain; `render_facts` mô tả mỗi field một lần và gộp các call cùng operator+cùng tham số thành một câu liệt kê operand phân biệt. Thêm `tests/test_phase3_round2.py` (21 test). Full suite trừ 3 test SIGTERM/stop-mail: 1193 passed, 1 skipped.
+
+**Files touched:**
+- `Functions/generation/llm/readable.py`
+- `Functions/generation/llm/description.py`
+- `Functions/generation/llm/builder.py`
+- `Functions/generation/llm/prompts.py`
+- `tests/test_phase3_round2.py` (new)
+- `tests/test_semantic_facts.py`
+- `tests/test_readable_one_request.py`
+- `Docs/research/concept/readable-llm-refactor-report.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** Vai trò tham số phụ thuộc chất lượng signature trong bảng operator; operator không có signature thì role là `unknown`. Phase 4 cần Operator chấp thuận.
+
+**Sentiment:** 7 — sửa được ba lớp lỗi ngữ nghĩa (hai renderer nói khác nhau, window giả, hypothesis mặc định) mà giữ nguyên giao diện và số request.
+
+## 2026-12-18T14:55:00Z | chat-summary | score: 6
+
+**Request:** Phase 3 được chấp nhận sau Round 2; chạy Phase 4 "Final evaluation": so sánh A (legacy 4-call), B (một request LLM), C (deterministic-only) trên bộ fixture cố định, theo rubric về integrity, AST equivalence, trùng lặp, factual accuracy, hypothesis eligibility, format, request, fallback.
+
+**Outcome:** A không khả dụng (prompt free-form và các call hypothesis/hint/description đã bị xoá ở Phase 2, tree đang dirty nên không có revision cũ cô lập; khôi phục sẽ là refactor production, bị cấm). B và C chạy trên cùng 12 fixture tổng hợp qua `Docs/eval_readable.py`, dùng chung semantic facts, alias selection, renderer và verifier; model của B là stand-in trả lời qua đúng schema của `_planner`, không gọi inference. Kết quả: cả B và C AST-equivalent 12/12, 0 assignment body trùng, 0 câu trùng, description đúng 3 dòng kèm caveat 24/24; B có 3 request (chỉ alpha có alias để đặt tên) và 1 mechanism grounded, C 0 request. B không đo được là readable hơn C. Latency thật UNMEASURED vì chưa được phép chạy inference. Khuyến nghị: giữ cả hai mode, chờ thêm bằng chứng.
+
+**Files touched:**
+- `Docs/eval_readable.py` (new)
+- `Docs/research/concept/readable-llm-refactor-report.md`
+- `Diary/conversation-log.md`
+
+**Open questions:** Cần đo với model thật (LFM2.5-230M) trên cùng fixture để so B với C; cần Operator duyệt trước. Baseline A cần một revision cũ cô lập nếu muốn so.
+
+**Sentiment:** 6 — kết luận là "chưa đủ bằng chứng" chứ không phải "LLM tốt hơn"; phần chưa làm được ghi rõ chứ không suy diễn từ thời gian giả lập.

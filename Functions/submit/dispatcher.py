@@ -1927,7 +1927,9 @@ class SubmitDispatcher:
                 self.spa_store.append(item["scope"], sharpe, metrics.get("fitness"),
                                       item["expression"],
                                       long_count=metrics.get("long_count"),
-                                      short_count=metrics.get("short_count"))
+                                      short_count=metrics.get("short_count"),
+                                      fitness_train=metrics.get("fitness_train"),
+                                      fitness_test=metrics.get("fitness_test"))
 
             # -- 1a. The SHAPE OF THE BOOK. Every mode asks for it, before the
             # sharpe: an alpha whose book is too thin on one side, or whose
@@ -1952,6 +1954,28 @@ class SubmitDispatcher:
                         sources=item.get("sources"))
                 self._log(row)
                 outcome = "count_below_floor"
+                return outcome
+
+            # -- 1a-bis. The BALANCE of the book. Both sides are thick enough,
+            # but they can be lopsided: a book of 900 long and 250 short is a
+            # book that bets one way. It is not a candidate of any mode either,
+            # and it is judged on the same counts, before the sharpe.
+            if not const.book_is_balanced(long_count, short_count):
+                self._attach_description(alpha_id, item)
+                low, high = const.SPA_BALANCE_BAND
+                reason = (f"longCount = {long_count} and shortCount = "
+                          f"{short_count} give a long/short ratio outside "
+                          f"[{low}, {high}], so the book is lopsided to one "
+                          f"side and is not a candidate of any mode.")
+                with self._lock:
+                    row = self.store.save_results(
+                        metrics, item["source"], item["scope"], item["expression"],
+                        "balance_out_of_band", simulated_at=simulated_at, reason=reason,
+                        operator_count=item.get("operator_count"),
+                        operator_count_effective=item.get("operator_count_effective"),
+                        sources=item.get("sources"))
+                self._log(row)
+                outcome = "balance_out_of_band"
                 return outcome
 
             # -- 1. The mode `theme` is the threshold pool of the Power Pool: it
@@ -2037,6 +2061,28 @@ class SubmitDispatcher:
                     self._log(row)
                     return outcome
 
+            # -- 3b. The STABILITY of the measurement. `is` is the whole
+            # backtest and `train`/`test` are its two halves; an alpha whose
+            # overall fitness is good but whose halves disagree worked in one
+            # part of the history only. Both halves have to clear
+            # `FITNESS_TRAIN_TEST_FLOOR` (see its comment for the signed /
+            # magnitude convention and for the unmeasured case).
+            #
+            # Every mode asks for it, `theme` included: it is not a platform
+            # bar but a property of the measurement itself.
+            unstable = self._stability_gate(metrics, item)
+            if unstable is not None:
+                outcome, reason = unstable
+                with self._lock:
+                    row = self.store.save_results(metrics, item["source"], item["scope"],
+                                                  item["expression"], outcome,
+                                                  simulated_at=simulated_at, reason=reason,
+                                                  operator_count=item.get("operator_count"),
+                                                  operator_count_effective=item.get("operator_count_effective"),
+                                                  sources=item.get("sources"))
+                self._log(row)
+                return outcome
+
             # -- 4. The SHAPE of the alpha. The mode `theme` is the mode of the
             # Power Pool Alpha, and a Power Pool candidate has to have the shape
             # of a Power Pool Alpha: at most 8 operators (the backfill operators
@@ -2098,7 +2144,6 @@ class SubmitDispatcher:
             return outcome
         finally:
             self._write_ledger(item, metrics, outcome, alpha_id, simulated_at)
-
     def _write_ledger(self, item, metrics, outcome, alpha_id, simulated_at=None):
             """Write the line of one alpha into the evolve ledger.
 
@@ -2181,6 +2226,10 @@ class SubmitDispatcher:
                 "returns": metrics.get("returns"),
                 "drawdown": metrics.get("drawdown"),
                 "margin": metrics.get("margin"),
+                "long_count": metrics.get("long_count"),
+                "short_count": metrics.get("short_count"),
+                "fitness_train": metrics.get("fitness_train"),
+                "fitness_test": metrics.get("fitness_test"),
                 "checks": metrics.get("checks") or [],
                 "arm": item.get("arm") or "weighted",
             }
@@ -2221,7 +2270,10 @@ class SubmitDispatcher:
         The reward that goes into the cache is the RAW reward of the alpha
         — the distance between its sharpe and the threshold `r` of its
         mode, delay and region, plus the bonus of its fitness and of its
-        turnover. No baseline is subtracted, so an alpha teaches the cache
+        turnover, minus the two book penalties of its long and short counts
+        and the stability penalty of its train and test fitness
+        (`Functions/evolve/scoring.py`). No baseline is subtracted, so an
+        alpha teaches the cache
         as soon as it is measured: a baseline would need more than one
         sample of a cell, so the first alpha of a cell would teach nothing
         and the cache would stay empty for a long time. The raw reward
@@ -2326,6 +2378,41 @@ class SubmitDispatcher:
                     f"Turnover = {turnover:.4f} is outside the platform band "
                     f"(`LOW_TURNOVER` = {low} < turnover < `HIGH_TURNOVER` = "
                     f"{high}), so it is not eligible as a candidate.")
+        return None
+
+    def _stability_gate(self, metrics, item):
+        """Why the alpha is not stable across `train` and `test`, or None.
+
+        `is` is the whole backtest, `train` and `test` its two halves. Both
+        halves have to clear `const.FITNESS_TRAIN_TEST_FLOOR`:
+
+        - `abs(fitness)` in the regions that can be traded both ways,
+        - the SIGNED `fitness` in `const.SIGNED_REWARD_REGIONS` (CHN),
+
+        the same convention `clears_threshold` follows for the sharpe.
+
+        A fitness the platform did not give fails: an unmeasured half is not
+        a passing one. This is asked AFTER the platform gate, so an alpha
+        whose whole measurement is missing is already reported as
+        `fitness_unmeasured` by the three modes that ask it, and the `theme`
+        mode is the only one that can meet a missing half here.
+
+        Returns the (outcome, reason) of the failure, or None when both
+        halves clear the floor.
+        """
+        region = item["scope"]["region"]
+        floor = const.FITNESS_TRAIN_TEST_FLOOR
+        for part in ("train", "test"):
+            value = metrics.get(f"fitness_{part}")
+            if not const.clears_threshold(value, floor, region, strict=True):
+                shown = value if region in const.SIGNED_REWARD_REGIONS else (
+                    abs(value) if value is not None else None)
+                return (f"fitness_{part}",
+                        f"The {part} fitness = {shown} does not clear the "
+                        f"stability floor of {floor} "
+                        f"({'signed' if region in const.SIGNED_REWARD_REGIONS else '|fitness|'}), "
+                        f"so the alpha is not stable across the two halves of its "
+                        f"backtest and is not a candidate.")
         return None
 
     def _pp_shape_violation(self, item):

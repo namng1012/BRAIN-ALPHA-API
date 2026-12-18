@@ -68,16 +68,19 @@ nhánh mạnh, fitness lưu `0.0` để cột vẫn đủ số và thẳng hàng
 2. Metrics hỏng (sharpe `NaN`/vô hạn hoặc turnover `None`) → nhánh
    `measurement_error`, không ghi SPA.
 3. Metrics hợp lệ → gọi
-   `spa_store.append(scope, sharpe, fitness, expression, long_count, short_count)`
+   `spa_store.append(scope, sharpe, fitness, expression, long_count, short_count, fitness_train, fitness_test)`
    **trước** mọi verdict của mode, với `expression` là `item["expression"]`
    nguyên văn — **trừ** alpha của mode `spa-regular`, vốn là blend của chính
    kho nên không được ghi ngược lại.
 4. `SpaStore.append` kiểm tra `spa_qualifies`; không đạt thì không tạo bảng,
-   không ghi gì. `spa_qualifies` hỏi **ba** điều, theo thứ tự: hình dạng sổ
+   không ghi gì. `spa_qualifies` hỏi **bốn** điều, theo thứ tự: hình dạng sổ
    (`book_counts_pass`, cả hai phía ≥ `COUNT_FLOOR = 250`), cân bằng sổ
    (`book_is_balanced`, `long/short` trong `SPA_BALANCE_BAND = (0.8, 1.2)`),
-   rồi ngưỡng sharpe/fitness của delay và region. Hai cổng đầu **không** ghi
-   thành cột — chúng là điều kiện của lần append, kho vẫn giữ ba cột dữ liệu.
+   độ ổn định của hai nửa (`fitness_train` và `fitness_test` đều phải vượt
+   `FITNESS_TRAIN_TEST_FLOOR = 0.5`, so sánh strict, `|fitness|` ngoài CHN và
+   có dấu trong CHN), rồi ngưỡng sharpe/fitness của delay và region. Ba cổng đầu
+   **không** ghi thành cột — chúng là điều kiện của lần append, kho vẫn giữ ba
+   cột dữ liệu.
 5. Đạt nhưng bảng **đã có** đúng expression đó → không ghi gì, trả `False`.
    Bảng chỉ chứa một hàng cho mỗi expression, nên chỉ số hàng vẫn là handle
    của đúng một alpha qua mọi lần đo lại.

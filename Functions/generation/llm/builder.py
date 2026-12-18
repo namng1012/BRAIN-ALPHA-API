@@ -19,7 +19,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
-from . import lexer, prompts, readable
+from . import prompts, readable
+from .deadline import Deadline
 
 
 class ReadableAlphaBuilder:
@@ -46,6 +47,11 @@ class ReadableAlphaBuilder:
     # Target line width of the pretty-printed output.
     LINE_WIDTH = 86
 
+    # The settings of the ONE production request, applied to a copy of the
+    # worker's model (`_planner`): a naming and selection task wants a nearly
+    # deterministic answer, and the shared instance keeps the global defaults.
+    PLAN_TEMPERATURE = 0.0
+
     # How long each part of the comment may get. The model sometimes answers
     # with a walkthrough and an example; the first sentences carry the
     # description, the rest crowds out the code in the submission form.
@@ -63,11 +69,13 @@ class ReadableAlphaBuilder:
     )
 
     class Plan(BaseModel):
-        """What the model must return: names for the requested nodes and the comment.
+        """The LEGACY free-form answer, used by the benchmark path only.
 
         The prose fields are required, not optional. Left optional, the small
         local model answers with the aliases alone and every alpha falls back
-        to the deterministic description.
+        to the deterministic description. The production path does not use
+        this schema: it uses the per-expression `ReadablePlan` of `_planner`,
+        which asks for no prose.
         """
 
         model_config = ConfigDict(extra="forbid")
@@ -77,59 +85,121 @@ class ReadableAlphaBuilder:
         aliases: list[readable.AliasChoice] = Field(default_factory=list)
 
     @classmethod
-    def explain(cls, llm, expression, profile, operators):
+    def explain(cls, llm, expression, profile, operators, deadline=None, stats=None,
+                facts=None):
         """Return `expression` as readable FASTEXPR: a comment, then named sub-calls.
 
-        The comment is rendered in Python from the AST (see
-        `readable.ast_facts` / `render_facts`) and `llm` only chooses which
-        grounded hypothesis candidate is used, under a schema whose enum is
-        exactly the candidate ids. When the model is missing, answers an id
-        that was not offered, or fails, the first candidate is used and no
-        retry is made: the selection is a nicety, the deterministic text is
-        the product.
+        ONE request at most. The comment, the hypothesis text and the hint text
+        are rendered in Python from the AST and the catalog (see
+        `readable.semantic_facts` / `render_facts` / `hypothesis_candidates`);
+        the model is asked, in a single structured request, only for things it
+        can actually improve: optional names for nodes Python already selected,
+        the id of a hypothesis candidate, and the id of a hint. When the model
+        is missing, answers something that is not valid for this expression, or
+        fails, every part falls back to the deterministic value and no retry
+        is made: the selection is a nicety, the deterministic text is the
+        product.
+
+        `facts` is an optional dict that is filled in place with the one fact
+        representation of this alpha (`readable.semantic_facts`, extended with
+        the validated `selections`). `ExpressionBuilder._explain` passes the
+        same dict to the description, so the two artifacts read one source.
+
+        `deadline` is the shared per-alpha budget (`deadline.Deadline`): the
+        call is made under it, and once it is spent the deterministic text is
+        used. `stats` is the worker's `stats.LlmStats`, which counts the
+        attempt and its outcome.
+
+        The alias plan is verified as a whole (`_verified_rewrite`): an
+        invalid plan gives the deterministic aliases, and if those do not
+        verify either, the expression is returned unchanged and unaliased.
         """
         source = expression.strip()
-        root = readable.FastExprParser(source).parse()
+        deadline = deadline or Deadline()
+        try:
+            root = readable.FastExprParser(source).parse()
+        except readable.ParseError:
+            # The readable form is a presentation: an expression the
+            # conservative parser does not know is not rewritten, and the
+            # alpha goes on with the deterministic description.
+            if stats is not None:
+                stats.add(parser_rejections=1)
+            raise
         available = readable.candidate_nodes(root, source, cls.MAX_CANDIDATES)
         operator_names = {
             readable.operator_name(n) for n in readable.walk(root) if n.kind == "call"
         }
         operator_names |= {str(row.get("name")) for row in readable.operator_rows(operators)}
         required = readable.deterministic_choices(
-            root, available, source, cls.MAX_ALIASES, extra_forbidden=operator_names
+            root, available, source, cls.MAX_ALIASES, extra_forbidden=operator_names,
+            known_operators={
+                str(row.get("name")).lower() for row in readable.operator_rows(operators)
+            },
         )
+        # One fact representation for the whole alpha, built once: the
+        # hypothesis candidates come from its fields, the comment from its
+        # steps, and the description reads the same dict afterwards.
+        shared = readable.semantic_facts(root, source, profile, operators)
+        candidates = readable.hypothesis_candidates(profile, facts=shared)
 
         notes: list[str] = []
         plan = None
-        if llm is not None and required:
+        # A request is made only when there is a model AND something to name:
+        # with no candidate the deterministic plan is the whole answer, and
+        # that is not a fallback from a failed request.
+        asked = llm is not None and bool(required)
+        if asked:
             try:
-                plan = llm.with_structured_output(cls.Plan).invoke([
-                    ("system", prompts.READABLE_PROMPT),
-                    ("human", "Return JSON. Input:\n" + cls._human_payload(
-                        source, profile, operators, root, available)),
-                ])
+                plan = deadline.ask(
+                    cls._planner(llm, candidates, max(cls.MAX_ALIASES, len(required))),
+                    [
+                        ("system", prompts.READABLE_PLAN_PROMPT.format(
+                            max_aliases=cls.MAX_ALIASES)),
+                        ("human", "Return JSON. Input:\n" + cls._plan_payload(
+                            source, profile, operators, root, available, candidates)),
+                    ],
+                    stats,
+                )
             except Exception as error:
                 notes.append(f"LLM unavailable or invalid: {type(error).__name__}: {error}")
 
         if plan is None:
             choices = required
+            if asked and stats is not None:
+                stats.add(plan_fallbacks=1)
         else:
             choices, repaired = readable.merge_model_names(
-                required, plan.aliases, source, operator_names
+                required, plan["parsed"].aliases, source, operator_names
             )
             notes.extend(repaired)
+            if repaired and stats is not None:
+                stats.add(invalid_aliases=len(repaired))
 
-        assignments, alpha = readable.compile_aliases(source, root, choices)
-        readable.verify_expansion(root, assignments, alpha)
+        known_operators = {
+            str(row.get("name")).lower() for row in readable.operator_rows(operators)
+        }
+        assignments, alpha = cls._verified_rewrite(
+            source, root, required, choices, notes, stats, known_operators
+        )
 
-        facts = readable.ast_facts(root, source, profile, operators)
-        implementation = readable.render_facts(facts)
-        if not cls._facts_agree(implementation, facts):
+        implementation = readable.render_facts(shared)
+        if not cls._facts_agree(implementation, shared):
             implementation = readable.factual_implementation(root, source, profile)
-        hypothesis = cls._select_hypothesis(llm, profile, facts)
+        hypothesis = cls._chosen_hypothesis(plan, candidates)
         hypothesis = readable.safe_trim(hypothesis, cls.HYPOTHESIS_LIMIT)
         implementation = readable.safe_trim(implementation, cls.IMPLEMENTATION_LIMIT)
-        hint = readable.safe_trim(cls._select_hint(llm), cls.HINT_LIMIT)
+        hint = readable.safe_trim(cls._chosen_hint(plan), cls.HINT_LIMIT)
+        if facts is not None:
+            facts.update(shared)
+            # The validated selections travel with the facts: the readable
+            # comment and the description consume the same chosen hypothesis,
+            # hint and aliases instead of choosing again.
+            facts["selections"] = {
+                "hypothesis_id": plan["parsed"].hypothesis_id if plan else None,
+                "hypothesis": hypothesis,
+                "hint_id": plan["parsed"].hint_id if plan else None,
+                "aliases": [a.model_dump() for a in assignments],
+            }
 
         readable_alpha = readable.ReadableAlpha(
             hypothesis=hypothesis,
@@ -146,11 +216,56 @@ class ReadableAlphaBuilder:
         return readable.format_output(readable_alpha, line_width=cls.LINE_WIDTH)
 
     @classmethod
-    def _human_payload(cls, source, profile, operators, root, available):
-        field_meta = {f["fieldid"]: f for f in profile["data"]["fields"]}
-        payload = readable.model_payload(source, profile, operators, root, available, field_meta)
-        payload["requested_node_ids"] = [c["node_id"] for c in available]
-        return json.dumps(payload, default=str, separators=(",", ":"))
+    def _verified_rewrite(cls, source, root, required, choices, notes, stats=None,
+                          known_operators=None):
+        """The assignment list and the alpha, verified; the plain expression when not.
+
+        The plan is verified as a whole, never repaired name by name: one bad
+        name means the alias map is not trusted, so the whole plan is dropped
+        and the deterministic one is rebuilt and verified again. When even that
+        fails, `([], source)` is returned: the original expression, unchanged
+        and unaliased. The submission contract accepts it (`main.py` submits
+        the raw expression when there is no readable form) and it needs no
+        verification, since it is the input itself. The failure stays in
+        `notes`, so a fallback is not silent.
+
+        `stats` counts the alpha-level outcome once per alpha: a verifier
+        rejection per rejected plan, then a deterministic fallback or an
+        original-expression fallback when the first plan was not the one that
+        survived (`count_once`: a second rejection does not count the alpha
+        twice).
+
+        The verifier runs on the plan as it will be emitted: the expanded AST
+        must be the original, and no shareable computation may be written
+        twice in the assignment bodies or the final expression
+        (`repeated_computations`). A plan that fails either check is
+        rejected as a whole.
+        """
+        attempts = [("LLM plan", choices)]
+        if choices != required:
+            attempts.append(("deterministic plan", required))
+        for label, plan in attempts:
+            try:
+                assignments, alpha = readable.compile_aliases(source, root, plan)
+                readable.verify_expansion(root, assignments, alpha)
+                if readable.repeated_computations(assignments, alpha, known_operators):
+                    raise ValueError("The emitted form still repeats a computation")
+            except (ValueError, readable.ParseError) as error:
+                notes.append(f"{label} rejected: {type(error).__name__}: {error}")
+                if stats is not None:
+                    stats.add(verifier_rejections=1)
+                continue
+            if label != "LLM plan":
+                notes.append("Fell back to the deterministic aliases")
+                if stats is not None:
+                    # Alpha-level: one alpha that fell back, however many plans
+                    # it rejected before one verified.
+                    stats.count_once("deterministic_fallbacks")
+            return assignments, alpha
+        notes.append("No alias plan verified; the expression is kept unaliased")
+        if stats is not None:
+            stats.count_once("original_fallbacks")
+        return [], source
 
     @staticmethod
     def _facts_agree(text, facts):
@@ -170,51 +285,98 @@ class ReadableAlphaBuilder:
         return True
 
     @classmethod
-    def _select_hypothesis(cls, llm, profile, facts):
-        """The hypothesis: a grounded candidate, chosen by `llm` when it can.
+    def _planner(cls, llm, candidates, max_aliases):
+        """The one structured request of the production path.
 
-        The candidates come from the catalog descriptions the expression
-        really reads, so the text cannot name a quantity the payload lacks.
-        The model answers with one candidate id, constrained by the schema's
-        enum; anything else falls back to the first candidate.
+        The schema is built for THIS expression: the hypothesis ids and the
+        hint ids are the ones that exist here, so the model can only answer
+        with a valid id. `aliases`, `hypothesis_id` and `hint_id` are optional:
+        an answer that names nothing is a valid answer, and every missing part
+        falls back to the deterministic value.
+
+        The model copy carries the task settings (`PLAN_TEMPERATURE`,
+        `plan_num_predict`) instead of the shared instance's: `model_copy` keeps
+        the same HTTP client, so the timeout still applies, and the global
+        inference defaults are not touched.
         """
-        candidates = readable.hypothesis_candidates(profile)
-        ids = tuple(c["id"] for c in candidates)
-        choice = None
-        if llm is not None and len(ids) > 1:
-            schema = create_model("HypothesisChoice", choice=(Literal[ids], ...))
-            try:
-                selector = llm.bind(num_predict=32).with_structured_output(schema)
-                answer = selector.invoke([
-                    ("system", prompts.SELECT_PROMPT),
-                    ("human", "Candidates:\n" + "\n".join(
-                        f"{c['id']}: {c['text']}" for c in candidates
-                    )),
-                ])
-                choice = getattr(answer, "choice", None)
-            except Exception:
-                choice = None
-        by_id = {c["id"]: c["text"] for c in candidates}
-        return by_id.get(choice, candidates[0]["text"])
+        hypothesis_ids = tuple(c["id"] for c in candidates)
+        hint_ids = tuple(range(len(cls.HINTS)))
+        schema = create_model(
+            "ReadablePlan",
+            aliases=(list[readable.AliasChoice], Field(default_factory=list)),
+            hypothesis_id=(Literal[hypothesis_ids] | None, None),
+            hint_id=(Literal[hint_ids] | None, None),
+        )
+        task = llm.model_copy(update={
+            "temperature": cls.PLAN_TEMPERATURE,
+            "num_predict": cls.plan_num_predict(max_aliases),
+        })
+        # include_raw keeps the response text next to the parsed object, so
+        # `Deadline.ask` can check that the answer is COMPLETE and not the
+        # last partial object the streaming parser yielded.
+        return task.with_structured_output(schema, include_raw=True)
 
     @classmethod
-    def _select_hint(cls, llm):
-        """One next test, from a fixed list; `llm` may pick another index."""
-        hints = cls.HINTS
-        index = 0
-        if llm is not None:
-            ids = tuple(str(i) for i in range(len(hints)))
-            schema = create_model("HintChoice", choice=(Literal[ids], ...))
-            try:
-                selector = llm.bind(num_predict=8).with_structured_output(schema)
-                answer = selector.invoke([
-                    ("system", prompts.SELECT_HINT_PROMPT),
-                    ("human", "\n".join(f"{i}: {h}" for i, h in enumerate(hints))),
-                ])
-                index = int(getattr(answer, "choice", 0) or 0)
-            except Exception:
-                index = 0
-        return hints[min(index, len(hints) - 1)]
+    def plan_num_predict(cls, max_aliases):
+        """The output budget of the one request, from the schema it must fill.
+
+        The answer is one small JSON object: at most `max_aliases` alias
+        entries (a node id and a short name each), one hypothesis id and one
+        hint id. 24 tokens per entry is a generous ceiling for one entry, 24
+        more cover the fixed skeleton of the object. The budget is computed
+        rather than copied from the model default (512) because the answer
+        needs a small fraction of it, and a truncated JSON answer is an
+        invalid answer.
+
+        `max_aliases` is the number of nodes the answer may have to name, not
+        the readability cap: mandatory deduplication can require more than
+        `MAX_ALIASES`, and the budget must cover what is required or the
+        answer is silently cut.
+        """
+        return 24 + 24 * max_aliases
+
+    @classmethod
+    def _plan_payload(cls, source, profile, operators, root, available, candidates):
+        """The input of the one request: the facts, and the ids the answer may use.
+
+        The candidate subexpressions are listed as text, not as a JSON array,
+        for the reason `readable.model_payload` gives: a small model answers
+        with a description of the JSON instead of a decision when it is shown
+        one. The hypothesis candidates are listed with their ids, since the
+        answer has to name one.
+        """
+        field_meta = {f["fieldid"]: f for f in profile["data"]["fields"]}
+        payload = readable.model_payload(source, profile, operators, root, available, field_meta)
+        payload["requested_node_ids"] = [c["node_id"] for c in available]
+        payload["hypothesis_candidates"] = "\n".join(
+            f"{c['id']}: {c['text']}" for c in candidates
+        )
+        payload["hint_candidates"] = "\n".join(
+            f"{i}: {h}" for i, h in enumerate(cls.HINTS)
+        )
+        return json.dumps(payload, default=str, separators=(",", ":"))
+
+    @classmethod
+    def _chosen_hypothesis(cls, plan, candidates):
+        """The hypothesis text of the chosen id, or the neutral candidate.
+
+        The id was constrained by the schema, and it is looked up rather than
+        trusted: a model that answers an id outside the enum (a mocked one, a
+        future schema change) gets the neutral candidate, which claims no
+        mechanism. The first candidate is the neutral one, so the fallback
+        never asserts an economic story the selection did not make.
+        """
+        by_id = {c["id"]: c["text"] for c in candidates}
+        chosen = plan["parsed"].hypothesis_id if plan else None
+        return by_id.get(chosen, candidates[0]["text"])
+
+    @classmethod
+    def _chosen_hint(cls, plan):
+        """The hint text of the chosen id, or the first hint."""
+        chosen = plan["parsed"].hint_id if plan else None
+        if not isinstance(chosen, int) or not 0 <= chosen < len(cls.HINTS):
+            return cls.HINTS[0]
+        return cls.HINTS[chosen]
 
     @classmethod
     def explain_freeform(cls, llm, expression, profile, operators):

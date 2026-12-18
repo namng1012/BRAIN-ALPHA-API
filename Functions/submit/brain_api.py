@@ -502,9 +502,11 @@ class BrainAPI:
 
         The `is` block holds the in-sample metrics: sharpe, fitness, turnover,
         returns, drawdown, margin, pnl, bookSize, longCount, shortCount,
-        and `startDate`. The sub-blocks `investabilityConstrained` and
-        `riskNeutralized` are the same metrics under other constraints — not
-        used here, but kept in the per-alpha JSON.
+        and `startDate`. `train` and `test` are the two halves of it, read
+        here for their fitness only (`fitness_train`, `fitness_test`). The
+        sub-blocks `investabilityConstrained` and `riskNeutralized` are the
+        same metrics under other constraints — not used here, but kept in
+        the per-alpha JSON.
         """
         # Right after a simulation completes the platform may answer this GET
         # with a Retry-After header or an empty body while the alpha is still
@@ -594,6 +596,14 @@ class BrainAPI:
             "short_count": is_stats.get("shortCount"),
             "start_date": is_stats.get("startDate"),
             "checks": is_stats.get("checks", []),
+            # `train` and `test` are the two halves of `is` (their pnl adds
+            # up to it): `train` is what the alpha was built on and `test`
+            # is the last year (`testPeriod`). Their fitness is what the
+            # stability gate of the dispatcher asks for. Read defensively:
+            # a payload without them gives None, which the gate treats as
+            # not passing.
+            "fitness_train": (result.get("train") or {}).get("fitness"),
+            "fitness_test": (result.get("test") or {}).get("fitness"),
             "raw": result,
         }
 

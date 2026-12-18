@@ -79,7 +79,7 @@ class SecondaryExpressionBuilder:
             neutralization=neutralization,
         )
 
-    def generate(self, n, rows=None):
+    def generate(self, n, rows=None, stats=None, deadline_seconds=None):
         """Build one alpha, in the shape `AlphaWorker.generate` returns.
 
         `n` is the field count of the task, and it is not used: a blend is one
@@ -88,9 +88,10 @@ class SecondaryExpressionBuilder:
         the same way, and it is echoed back so the progress line has it.
 
         `rows` is the table the blend draws its two legs from, and it defaults
-        to the one the builder holds.
+        to the one the builder holds. `stats` and `deadline_seconds` go to
+        `build` (see `ExpressionBuilder._explain`).
         """
-        return n, self.build(rows), None
+        return n, self.build(rows, stats=stats, deadline_seconds=deadline_seconds), None
 
     def use_scope(self, scope, rows):
         """Point the builder at another table of the same (region, delay).
@@ -118,7 +119,7 @@ class SecondaryExpressionBuilder:
             j = self.leg_cycle.next(indices)
         return min(i, j), max(i, j)
 
-    def build(self, rows=None, template=None):
+    def build(self, rows=None, template=None, stats=None, deadline_seconds=None):
         """Draw a pair, a template and its parameter from `rows`.
 
         `rows` defaults to the table the builder holds (see `__init__`).
@@ -128,6 +129,9 @@ class SecondaryExpressionBuilder:
         handle and the blend can be replayed from it.
 
         Both legs are different alphas on the same scope; `_pair` holds that.
+
+        `stats` and `deadline_seconds` are the ones of `ExpressionBuilder.build`
+        and go to `_explain`: the per-alpha LLM budget and its counters.
         """
         rows = self.rows if rows is None else rows
         i, j = self._pair(rows)
@@ -141,7 +145,8 @@ class SecondaryExpressionBuilder:
         profile = self._profile(expression)
         profile["readable_expression"], profile["description"] = (
             ExpressionBuilder._explain(
-                self.llm, self.llm, expression, profile, self.operators
+                self.llm, self.llm, expression, profile, self.operators,
+                stats=stats, deadline_seconds=deadline_seconds,
             )
         )
         profile["sources"] = {

@@ -42,6 +42,7 @@ from Functions.generation.alpha_worker import AlphaWorker
 from Functions.catalog.data import BrainData, CatalogBuilder
 from Functions.display import ProgressBar, display_lines
 from Functions.generation.expression_builder import ExpressionBuilder
+from Functions.generation.llm.stats import LlmStats
 from Functions.auth.login import BrainLogin
 from Functions.catalog.operator_table import OperatorTable
 from Functions.submit.result_store import ResultStore
@@ -309,6 +310,16 @@ class RunDisplay:
             "Session lost during the run. The run has stopped: a re-login "
             "requires browser verification (persona), and it did not succeed."
         )
+
+    @staticmethod
+    def llm_stats(line):
+        """The LLM counters of the run, as one line at the end of the generation.
+
+        One line per run, not one per alpha: the counters answer "did the model
+        contribute anything, and how did it fail", and ninety lines would bury
+        that answer. The per-run aggregate is all that is kept.
+        """
+        print(f"[llm] {line}")
 
     @staticmethod
     def run_summary(dispatcher, guard, session_start=None, mode="theme"):
@@ -719,6 +730,7 @@ class RunLogic:
         already paid for.
         """
         total_futures = len(field_counts) * alpha_count
+        llm_stats = LlmStats()
         with ProcessPoolExecutor(
             workers, initializer=AlphaWorker.init_worker,
             initargs=(expressions, operators, spa),
@@ -765,6 +777,10 @@ class RunLogic:
                             if run_state is not None:
                                 run_state.note_skip(skip_reason or "unknown")
                             continue
+                        # The counters of the LLM calls of this alpha, added to
+                        # the totals of the run: one bounded summary at the end,
+                        # not a line per alpha.
+                        llm_stats.merge(profile.pop("llm_stats", None))
                         expression = profile["expression"]
                         # A blend has no `tree` to replay, so the "identical"
                         # check has nothing to compare with. It is not a doubt
@@ -795,6 +811,7 @@ class RunLogic:
                     # a minute instead of ending at once.
                     pool.kill_workers()
                 pool.shutdown(wait=True, cancel_futures=True)
+                RunDisplay.llm_stats(llm_stats.summary())
 
     @staticmethod
     def close_dispatcher_input(dispatcher):

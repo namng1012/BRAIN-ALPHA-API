@@ -5,7 +5,8 @@ from Functions.submit.spa_store import SpaStore
 from conftest import FakeLogin, branch_rows, run_dispatcher
 
 # A book that clears both new gates: 260 long and 270 short, ratio 0.963.
-BOOK = {"long_count": 260, "short_count": 270}
+BOOK = {"long_count": 260, "short_count": 270,
+        "fitness_train": 1.0, "fitness_test": 1.0}
 
 
 def test_spa_bar_boundaries():
@@ -67,24 +68,48 @@ def test_spa_bar_delay0():
 def test_the_count_floor_is_asked_of_every_leg():
     """Both sides must reach `COUNT_FLOOR`; a missing count fails."""
     floor = const.COUNT_FLOOR
-    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, floor) is True
-    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor - 1, floor) is False
-    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, floor - 1) is False
-    assert const.spa_qualifies(2.0, 2.0, "USA", 1, None, floor) is False
-    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, None) is False
+    HALVES = {"fitness_train": 1.0, "fitness_test": 1.0}
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, floor, **HALVES) is True
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor - 1, floor, **HALVES) is False
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, floor - 1, **HALVES) is False
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, None, floor, **HALVES) is False
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, floor, None, **HALVES) is False
     # A sharpe strong enough for the top route does not buy a thin book.
-    assert const.spa_qualifies(9.0, 9.0, "USA", 1, 10, 10) is False
+    assert const.spa_qualifies(9.0, 9.0, "USA", 1, 10, 10, **HALVES) is False
+
+
+def test_the_train_test_floor_is_asked_of_every_leg():
+    """Both halves must clear `FITNESS_TRAIN_TEST_FLOOR`; a missing half fails."""
+    floor = const.FITNESS_TRAIN_TEST_FLOOR
+    L, S = 260, 270
+    # A sharpe strong enough for the top route does not buy an unstable leg.
+    assert const.spa_qualifies(9.0, 9.0, "USA", 1, L, S,
+                               fitness_train=floor + 0.5, fitness_test=floor + 0.5) is True
+    assert const.spa_qualifies(9.0, 9.0, "USA", 1, L, S,
+                               fitness_train=floor, fitness_test=floor + 0.5) is False
+    assert const.spa_qualifies(9.0, 9.0, "USA", 1, L, S,
+                               fitness_train=floor + 0.5, fitness_test=floor) is False
+    assert const.spa_qualifies(9.0, 9.0, "USA", 1, L, S,
+                               fitness_train=None, fitness_test=floor + 0.5) is False
+    assert const.spa_qualifies(9.0, 9.0, "USA", 1, L, S,
+                               fitness_train=floor + 0.5, fitness_test=None) is False
+    # The comparison is on the magnitude outside CHN, signed inside it.
+    assert const.spa_qualifies(9.0, 9.0, "USA", 1, L, S,
+                               fitness_train=-1.0, fitness_test=-1.0) is True
+    assert const.spa_qualifies(9.0, 9.0, "CHN", 1, L, S,
+                               fitness_train=-1.0, fitness_test=-1.0) is False
 
 
 def test_the_balance_band_is_asked_only_by_the_store():
     """`long/short` must sit in `SPA_BALANCE_BAND`; an empty side fails."""
     low, high = const.SPA_BALANCE_BAND
+    HALVES = {"fitness_train": 1.0, "fitness_test": 1.0}
     assert const.book_is_balanced(250, 250) is True
     assert const.book_is_balanced(250, 0) is False
     assert const.book_is_balanced(0, 250) is False
     # 260/270 sits inside the band, 260/100 does not.
-    assert const.spa_qualifies(2.0, 2.0, "USA", 1, 260, 270) is True
-    assert const.spa_qualifies(2.0, 2.0, "USA", 1, 260, 100) is False
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, 260, 270, **HALVES) is True
+    assert const.spa_qualifies(2.0, 2.0, "USA", 1, 260, 100, **HALVES) is False
     # The edges of the band are inclusive.
     assert const.book_is_balanced(high * 1000, 1000) is True
     assert const.book_is_balanced(low * 1000, 1000) is True

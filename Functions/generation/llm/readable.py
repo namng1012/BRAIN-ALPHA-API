@@ -310,6 +310,87 @@ def node_signature(node: Node, aliases: dict[str, Node] | None = None,
     )
 
 
+# An operator whose value is not a pure function of its inputs must never be
+# shared: two identical calls could return different values, and replacing the
+# second by a name would freeze the first. The catalog (`cache/operators.csv`)
+# lists no such operator today, and it carries no purity column, so the policy
+# is an ALLOW-LIST: an operator is shared only when it is in the catalog and
+# outside these families. A name the catalog does not list (an invented or a
+# future operator) is not shared, because its semantics are unknown.
+UNSHAREABLE_OPERATORS = ("random", "sample", "shuffle", "noise", "jitter", "stoch")
+
+
+def shareable(node: Node, known_operators: set[str] | None = None) -> bool:
+    """True when `node` is a non-trivial, pure subexpression that may be named.
+
+    Structural equality (the same AST signature, literal tokens included) is
+    necessary but not sufficient for runtime sharing. Within one expression a
+    shared subtree is evaluated on the same fields, the same grouping context
+    and the same literal parameters, since the signature carries all three,
+    so there is no evaluation-context difference to miss; what AST equality
+    cannot establish is that the operator is a pure function of its operands.
+
+    `known_operators` is the set of operator names the catalog lists. An
+    operator outside it is treated as unshareable: its semantics are unknown,
+    and unknown semantics do not default to safe sharing. When the set is
+    None nothing is shared at all, which is the conservative reading of "no
+    authoritative metadata".
+
+    The purity check descends the whole subtree, not just its top: sharing
+    `rank(random_uniform(close))` would share the unshareable call inside it.
+    The root is excluded: naming the whole expression says nothing.
+    """
+    if node.kind not in ("call", "binary", "ternary") or node_size(node) < 3:
+        return False
+    for n in walk(node):
+        if n.kind != "call":
+            continue
+        name = operator_name(n).lower()
+        if any(marker in name for marker in UNSHAREABLE_OPERATORS):
+            return False
+        if known_operators is None or name not in known_operators:
+            return False
+    return True
+
+
+def repeated_signatures(root: Node, known_operators: set[str] | None = None) -> dict[tuple, list[Node]]:
+    """Every shareable subtree computed more than once, by signature, in postorder.
+
+    The first node of each list is the earliest occurrence in postorder, so it
+    is the one an assignment can be defined from: everything it depends on is
+    already defined above it.
+    """
+    occurrences: dict[tuple, list[Node]] = {}
+    for n in postorder(root):
+        if n is root or not shareable(n, known_operators):
+            continue
+        occurrences.setdefault(node_signature(n), []).append(n)
+    return {sig: nodes for sig, nodes in occurrences.items() if len(nodes) > 1}
+
+
+def mandatory_dedup_nodes(root: Node, known_operators: set[str] | None = None) -> list[Node]:
+    """One node per repeated signature, largest subtree first, children pruned.
+
+    Deduplication is mandatory, so these are chosen whatever the length and
+    depth thresholds say. Largest first means a parent is considered before
+    the children it contains. Every occurrence of a chosen signature is then
+    replaced by the name, so all of its descendants are covered by that one
+    name: a child whose every occurrence lies inside an occurrence of an
+    already chosen parent is skipped, since naming it would add a line
+    without removing a second computation.
+    """
+    chosen: list[Node] = []
+    covered: set[str] = set()
+    repeats = repeated_signatures(root, known_operators)
+    for _, nodes in sorted(repeats.items(), key=lambda item: -node_size(item[1][0])):
+        if all(n.node_id in covered for n in nodes):
+            continue
+        chosen.append(nodes[0])
+        for n in nodes:
+            covered |= {inner.node_id for inner in walk(n)}
+    return chosen
+
+
 # ---------------------------------------------------------------------------
 # Node candidates and the deterministic selection of the nodes to name
 # ---------------------------------------------------------------------------
@@ -385,21 +466,45 @@ def desired_alias_count(source: str, root: Node, eligible_count: int, limit: int
 
 def deterministic_choices(root: Node, candidates: list[dict], source: str,
                           max_aliases: int = 10,
-                          extra_forbidden: set[str] | None = None) -> list[AliasChoice]:
+                          extra_forbidden: set[str] | None = None,
+                          known_operators: set[str] | None = None) -> list[AliasChoice]:
     """Always select helpful calls in a complex expression, even with no LLM.
+
+    Two selections, in this order:
+
+    1. **Mandatory deduplication.** A shareable subtree computed more than once
+       is named, whatever the expression's length or depth: its repeated
+       occurrence is replaced by the name, so the computation is written once
+       (`mandatory_dedup_nodes`). This has priority over the optional
+       selection below, and over the length threshold of
+       `desired_alias_count`, which would otherwise name nothing in a short
+       but repetitive expression.
+    2. **Optional readability names.** For a long or deeply nested expression,
+       further calls are named by the score below, up to the count
+       `desired_alias_count` asks for.
+
+    `max_aliases` bounds the optional selection. When the mandatory names
+    alone exceed it, they are all kept (deduplication is the requirement and
+    the cap is a readability preference), and the caller reports the excess.
+
+    `known_operators` is the set of operator names the catalog lists, and it
+    decides what may be shared at all (`shareable`): both selections apply the
+    same policy, so an unknown or non-deterministic operator is never named,
+    directly or through an enclosing subtree.
 
     The selection is intentionally structural. It is not a search for better
     alpha performance, and it never changes operators or parameter values.
-
     A call scores on three things: whether it is one of the operators that
     carry the signal, how much text it covers, and how deep it sits. A rank
     of a plain field scores negative, because naming it says nothing.
     """
     all_nodes = {n.node_id: n for n in walk(root)}
+    mandatory = mandatory_dedup_nodes(root, known_operators)
+    mandatory_ids = [n.node_id for n in mandatory]
     eligible = [c for c in candidates if c["kind"] == "call"]
-    desired = desired_alias_count(source, root, len(eligible), max_aliases)
-    if not desired:
-        return []
+    desired = desired_alias_count(
+        source, root, len(eligible), max(0, max_aliases - len(mandatory_ids))
+    )
 
     key_ops = {
         "ts_regression", "ts_covariance", "ts_corr", "signed_power", "if_else",
@@ -424,10 +529,24 @@ def deterministic_choices(root: Node, candidates: list[dict], source: str,
                 min(size, 500), -n.start)
 
     sorted_c = sorted(eligible, key=score, reverse=True)
-    chosen_ids: list[str] = []
+    chosen_ids: list[str] = list(mandatory_ids)
+    # A subtree that is structurally identical to one already chosen is the
+    # same computation: it reuses that name instead of getting a second one.
+    chosen_signatures = {
+        node_signature(all_nodes[node_id]) for node_id in mandatory_ids
+    }
     for c in sorted_c:
-        if len(chosen_ids) >= desired:
+        if len(chosen_ids) >= len(mandatory_ids) + desired:
             break
+        node = all_nodes[c["node_id"]]
+        if not shareable(node, known_operators):
+            # A name on a subtree that may not be shared would suggest a reuse
+            # the operator semantics do not allow.
+            continue
+        signature = node_signature(node)
+        if signature in chosen_signatures:
+            continue
+        chosen_signatures.add(signature)
         chosen_ids.append(c["node_id"])
     # The chosen ids are turned back into nodes and emitted in postorder, so
     # an assignment never refers to a name that is defined below it.
@@ -529,17 +648,55 @@ def compile_aliases(source: str, root: Node, choices: list[AliasChoice]) -> tupl
     An assignment holds the text of the node it names, with the names of the
     nodes below it already substituted. The final alpha is the whole
     expression with every chosen node replaced by its name.
+
+    Structurally identical subtrees share ONE name: the first occurrence in
+    postorder defines it, and EVERY later occurrence is replaced by that name
+    instead of repeating the same computation. The replacement is by
+    signature, not by node id: a choice names one occurrence, and all
+    occurrences of the same signature are substituted in the assignment
+    bodies and in the final alpha alike. Two different expressions are never
+    merged, even when a reader could argue they are equivalent: the key is
+    the exact AST signature, literal tokens included, so `ts_mean(x, 22)` and
+    `ts_mean(x, 66)` stay two names. An assignment whose body is only another
+    name (an alias chain) is dropped and remapped, so no line stands for
+    nothing.
     """
-    selected = {choice.node_id: choice.name for choice in choices}
+    named_signatures = {
+        node_signature(n): choice.name
+        for choice in choices
+        for n in walk(root) if n.node_id == choice.node_id
+    }
+    selected = {
+        n.node_id: named_signatures[node_signature(n)]
+        for n in walk(root)
+        if node_signature(n) in named_signatures
+    }
+    by_signature: dict[tuple, str] = {}
     out = []
     for n in postorder(root):
-        if n.node_id in selected:
-            out.append(Assignment(
-                name=selected[n.node_id],
-                expression=render_node(source, n, selected, replace_self=False),
-            ))
+        if n.node_id not in selected:
+            continue
+        signature = node_signature(n)
+        if signature in by_signature:
+            selected[n.node_id] = by_signature[signature]
+            continue
+        body = render_node(source, n, selected, replace_self=False)
+        chain = _alias_chain(body, {a.name for a in out})
+        if chain is not None:
+            selected[n.node_id] = chain
+            continue
+        by_signature[signature] = selected[n.node_id]
+        out.append(Assignment(name=selected[n.node_id], expression=body))
     final_alpha = render_node(source, root, selected, replace_self=False)
     return out, final_alpha
+
+
+def _alias_chain(body: str, defined: set[str]) -> str | None:
+    """The name `body` merely stands for, or None when it computes something."""
+    text = body.strip()
+    while text.startswith("(") and text.endswith(")"):
+        text = text[1:-1].strip()
+    return text if text in defined else None
 
 
 def referenced_alias_names(ast: Node, all_names: set[str]) -> set[str]:
@@ -588,6 +745,28 @@ def verify_expansion(original: Node, assignments: list[Assignment], alpha: str) 
     new_sig = node_signature(alpha_ast, alias_map)
     if orig_sig != new_sig:
         raise ValueError("Expanded AST is not identical to original AST")
+
+
+def repeated_computations(assignments: list[Assignment], alpha: str,
+                          known_operators: set[str] | None = None) -> int:
+    """Eligible computations written more than once in the emitted text.
+
+    Counts, over each assignment body and the final expression as written,
+    the shareable subtrees whose signature appears more than once. A name
+    used twice is an atom, not a subtree, so a repeated reference is not
+    counted. After expansion the repetitions come back by design; this is
+    the check of the text actually emitted, and the non-duplication
+    invariant is that it is zero.
+    """
+    counts: dict[tuple, int] = {}
+    for text in [a.expression for a in assignments] + [alpha]:
+        root = FastExprParser(text).parse()
+        for n in walk(root):
+            if n.kind in ("call", "binary", "ternary") and node_size(n) >= 3 \
+                    and shareable(n, known_operators):
+                signature = node_signature(n)
+                counts[signature] = counts.get(signature, 0) + 1
+    return sum(count - 1 for count in counts.values() if count > 1)
 
 
 def pretty_expression(source: str, line_width: int = 86, indent_step: int = 4) -> str:
@@ -987,28 +1166,115 @@ def ast_facts(root: Node, source: str, profile: dict | None,
     return {"root": operator_name(root), "fields": fields, "steps": steps}
 
 
+def semantic_facts(root: Node, source: str, profile: dict | None,
+                   operators: Any = None) -> dict:
+    """The one fact representation of one alpha, read once from AST and catalog.
+
+    `ast_facts` is the structure: the root operator, every field the expression
+    reads, and every call in preorder with its parameters and its operands in
+    the order they are written. This extends it with what the two renderers
+    need and what a reader must not have invented for them:
+
+    - each field carries the catalog `dataset` and `type`, and `known`: whether
+      the catalog actually describes it;
+    - each step carries its `depth` in the AST, the build `level` it came from
+      (when the profile records the stages), and `parameters_classified`: every
+      written parameter with the role its operator signature gives it. `windows`
+      keeps only the ones whose signature slot is a window (`d`, `days`,
+      `lookback`); a role the signature does not establish is `unknown`, and
+      the value is kept as written rather than given an invented meaning;
+    - `operators` is the distinct operator list, with its definition, its
+      level and how many times it is called;
+    - `unknowns` lists what the metadata does not establish, one record per
+      missing fact, so "no description" is a stated fact and not a silence.
+
+    Nothing is inferred from the field name, and no economic meaning is added:
+    a missing description stays missing.
+    """
+    facts = ast_facts(root, source, profile, operators)
+    meta = {f.get("fieldid", ""): f for f in profile_fields(profile)}
+    levels = {}
+    if isinstance(profile, dict) and isinstance(profile.get("levels"), dict):
+        for level, names in profile["levels"].items():
+            for name in (names or {}):
+                levels.setdefault(str(name), level)
+
+    unknowns = []
+    for entry in facts["fields"]:
+        record = meta.get(entry["fieldid"], {})
+        entry["dataset"] = str(record.get("datasetname", "") or "")
+        entry["type"] = str(record.get("type", "") or "")
+        entry["known"] = bool(entry["description"])
+        if not entry["known"]:
+            unknowns.append({
+                "kind": "field", "name": entry["fieldid"],
+                "reason": "the catalog gives no description, so what it measures is not established",
+            })
+
+    call_nodes = [n for n in walk(root) if n.kind == "call"]
+    signatures = signature_parameters(operators)
+    for step, node in zip(facts["steps"], call_nodes, strict=True):
+        step["depth"] = node.depth
+        step["level"] = levels.get(step["operator"], "")
+        # Each parameter with the role its signature gives it. A numeric
+        # argument is a window only when it fills a `d` slot; otherwise its
+        # role is unknown and its value is kept as written.
+        positional = 0
+        step["parameters_classified"] = []
+        for argument in node.children[1:]:
+            text = source[argument.start:argument.end]
+            if argument.kind == "kwarg":
+                role = PARAMETER_ROLES.get(argument.label, UNKNOWN_ROLE)
+            else:
+                role = parameter_role(step["operator"], positional, signatures)
+                positional += 1
+            step["parameters_classified"].append({"text": text, "role": role})
+        step["windows"] = [
+            p["text"] for p in step["parameters_classified"] if p["role"] == "window"
+        ]
+        if not step["definition"]:
+            unknowns.append({
+                "kind": "operator", "name": step["operator"],
+                "reason": "the operator table gives no description",
+            })
+
+    by_name = {}
+    for step in facts["steps"]:
+        record = by_name.setdefault(step["operator"], {
+            "operator": step["operator"], "definition": step["definition"],
+            "level": step["level"], "calls": 0,
+        })
+        record["calls"] += 1
+    facts["operators"] = list(by_name.values())
+    facts["unknowns"] = unknowns
+    return facts
+
+
 def render_facts(facts: dict) -> str:
     """The facts as complete sentences, in the order the AST reads them.
 
     Every sentence is built from a fact: a field sentence quotes what the
     catalog says, a call sentence says what the operator does and what it
     takes. A missing description is said to be missing, never filled in with
-    a guess.
+    a guess. Each distinct sentence appears once: a field is described once
+    however many calls read it, and calls of the same operator with the same
+    parameters share one sentence that lists their distinct operands.
     """
     count = len(facts["fields"])
+    groups = {}
     sentences = [
         f"The signal is a {facts['root']} call that combines {count} data "
         f"field{'s' if count != 1 else ''} through {len(facts['steps'])} operator "
         f"call{'s' if len(facts['steps']) != 1 else ''}."
     ]
-    for field in facts["fields"]:
-        if field["description"]:
+    for entry in facts["fields"]:
+        if entry["description"]:
             sentences.append(
-                f"{field['fieldid']} measures {field['description'].rstrip('. ')}."
+                f"{entry['fieldid']} measures {entry['description'].rstrip('. ')}."
             )
         else:
             sentences.append(
-                f"{field['fieldid']} has no catalog description, so what it "
+                f"{entry['fieldid']} has no catalog description, so what it "
                 f"measures is not established."
             )
     for step in facts["steps"]:
@@ -1020,13 +1286,15 @@ def render_facts(facts: dict) -> str:
                 operands.append(f"{operand['operator']} result")
             else:
                 operands.append(operand["text"])
-        parameters = (
-            f" with {', '.join(step['parameters'])}" if step["parameters"] else ""
-        )
-        what = step["definition"].rstrip(". ") or "an operator of the platform"
-        sentences.append(
-            f"{step['operator']}{parameters} takes {', '.join(operands)}: {what}."
-        )
+        key = (step["operator"], tuple(step["parameters"]))
+        group = groups.setdefault(key, {"operands": [], "definition": step["definition"]})
+        if operands and operands not in group["operands"]:
+            group["operands"].append(operands)
+    for (operator, parameters), group in groups.items():
+        takes = ", then ".join(", ".join(o) for o in group["operands"])
+        with_parameters = f" with {', '.join(parameters)}" if parameters else ""
+        what = group["definition"].rstrip(". ") or "an operator of the platform"
+        sentences.append(f"{operator}{with_parameters} takes {takes}: {what}.")
     return " ".join(sentences)
 
 
@@ -1045,32 +1313,128 @@ HYPOTHESIS_FORMS = (
 CAVEAT = ("The operators were drawn at random, so this is a guess about the "
           "mechanism and not a finding.")
 
+# What a parameter can be, and only when the operator signature says so. The
+# platform's own signature text is the authority (`ts_mean(x, d)`); a numeric
+# argument is classified by the name it fills there, never by its position.
+PARAMETER_ROLES = {
+    "d": "window",
+    "days": "window",
+    "lookback": "window",
+    "lag": "lag",
+    "k": "count",
+    "constant": "constant",
+    "rettype": "selector",
+}
+UNKNOWN_ROLE = "unknown"
 
-def hypothesis_candidates(profile: dict | None) -> list[dict]:
-    """Grounded hypothesis candidates, one per field and per shape.
+
+def signature_parameters(operators: Any) -> dict[str, list[str]]:
+    """The positional parameter names of each operator, from its signature.
+
+    `cache/operators.csv` carries the platform's signature text in its
+    `expression` column (`ts_mean(x, d)`). The names are read from there, with
+    keyword parameters dropped: only a positional slot can be what a bare
+    numeric argument fills. An operator with no readable signature is absent,
+    and its parameters are then explicitly unknown.
+    """
+    table = {}
+    for row in operator_rows(operators):
+        name = str(row.get("name", ""))
+        text = str(row.get("expression", "") or "")
+        match = re.match(r"\s*[A-Za-z_]\w*\s*\((.*)\)", text)
+        if not name or not match:
+            continue
+        slots, depth, current = [], 0, ""
+        for char in match.group(1):
+            if char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+            if char == "," and depth == 0:
+                slots.append(current)
+                current = ""
+            else:
+                current += char
+        slots.append(current)
+        table[name] = [
+            slot.strip() for slot in slots
+            if slot.strip() and "=" not in slot and re.fullmatch(r"[A-Za-z_]\w*", slot.strip())
+        ]
+    return table
+
+
+def parameter_role(operator: str, index: int, signatures: dict[str, list[str]]) -> str:
+    """The role of the `index`-th positional argument, or explicitly unknown.
+
+    Only the signature establishes a role. A window is a `d` (or `days`,
+    `lookback`) slot; a numeric argument in a slot the signature does not
+    describe, or of an operator the table does not list, is `unknown` and is
+    kept as a plain value.
+    """
+    slots = signatures.get(operator)
+    if not slots or index >= len(slots):
+        return UNKNOWN_ROLE
+    return PARAMETER_ROLES.get(slots[index], UNKNOWN_ROLE)
+
+
+def field_mechanism_candidates(profile: dict | None, facts: dict | None = None) -> list[dict]:
+    """Hypothesis candidates built from what the catalog says a field measures.
 
     Every candidate is built from a catalog description the expression really
     reads, so none of them can name a quantity the data does not have. The ids
     are stable (`f0_repricing`, ...) and are what a constrained selector may
     answer with.
+
+    `facts` is the shared representation (`semantic_facts`): when given, its
+    `fields` are used instead of the profile's records, so a field the
+    expression does not read, or one the catalog does not describe, yields no
+    candidate. These are speculative mechanisms, not facts: a non-empty
+    description says what the field is, not that the signal trades on it, so
+    each candidate ends with the random-operator caveat and none is preferred
+    by default.
     """
-    fields = [f for f in profile_fields(profile) if f.get("field_description")]
+    if facts and "fields" in facts:
+        records = facts["fields"]
+    else:
+        records = profile_fields(profile)
+    fields = [f for f in records if f.get("description") or f.get("field_description")]
     candidates = []
-    for index, field in enumerate(fields):
-        quantity = first_sentence(field["field_description"]).rstrip(". ")
+    for index, entry in enumerate(fields):
+        quantity = first_sentence(
+            entry.get("description") or entry.get("field_description")
+        ).rstrip(". ")
         for form, text in HYPOTHESIS_FORMS:
             candidates.append({
                 "id": f"f{index}_{form}",
-                "text": f"Starting from {field['fieldid']}: " + text.format(quantity) + " " + CAVEAT,
+                "text": f"Starting from {entry['fieldid']}: " + text.format(quantity) + " " + CAVEAT,
             })
-    if not candidates:
-        candidates.append({
-            "id": "f0_no_metadata",
-            "text": "The signal reads fields whose catalog description gives no "
-                    "economic meaning, so no mechanism can be named from the "
-                    "metadata. " + CAVEAT,
-        })
     return candidates
+
+
+def neutral_hypothesis() -> dict:
+    """The candidate that claims no mechanism.
+
+    It is always offered, first, so that a model (or a default) can select it
+    even when the catalog describes the fields: a description is not evidence
+    for an economic story.
+    """
+    return {
+        "id": "f0_unknown",
+        "text": "The mechanism is not established: the metadata describes the "
+                "fields, but nothing in it shows which economic quantity the "
+                "signal follows, and no direction is claimed. " + CAVEAT,
+    }
+
+
+def hypothesis_candidates(profile: dict | None, facts: dict | None = None) -> list[dict]:
+    """Every hypothesis a selector may answer with, the neutral one first.
+
+    The neutral candidate is always present (`neutral_hypothesis`); the field
+    candidates follow (`field_mechanism_candidates`) and are only as many as
+    the described fields the expression really reads. A model that names
+    nothing, or an id that is not here, falls back to the neutral one.
+    """
+    return [neutral_hypothesis()] + field_mechanism_candidates(profile, facts)
 
 
 def format_output(readable: ReadableAlpha, *, include_comments: bool = True,

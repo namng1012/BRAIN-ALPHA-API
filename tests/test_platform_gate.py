@@ -274,6 +274,108 @@ def test_the_floor_is_inclusive_and_a_balanced_book_passes(mock_brain, results_d
     assert [row["outcome"] for row in rows] == ["potential"]
 
 
+def test_a_lopsided_book_is_not_a_candidate_whatever_the_sharpe(mock_brain, results_dir):
+    """Both sides are thick enough, but the ratio is out of the band."""
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 9.0, "fitness": 9.0,
+                 "long_count": 600, "short_count": 260})
+
+    assert [row["outcome"] for row in rows] == ["balance_out_of_band"]
+    assert branch_rows(results_dir, const.FAIL_BRANCH)
+
+
+def test_the_balance_is_asked_symmetrically(mock_brain, results_dir):
+    """A short-heavy book is as lopsided as a long-heavy one."""
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 9.0, "fitness": 9.0,
+                 "long_count": 260, "short_count": 600})
+
+    assert [row["outcome"] for row in rows] == ["balance_out_of_band"]
+
+
+def test_the_balance_holds_for_the_theme_mode_too(mock_brain, results_dir):
+    """Every mode asks for the balance, the theme pool included."""
+    rows = _run(mock_brain, results_dir, "theme",
+                {"simulate": "ok", "sharpe": 9.0,
+                 "long_count": 600, "short_count": 260})
+
+    assert [row["outcome"] for row in rows] == ["balance_out_of_band"]
+
+
+def test_an_unmeasured_count_fails_the_floor_first(mock_brain, results_dir):
+    """A count the platform did not give is not a balanced book either, but
+    the floor is the gate that reports it."""
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 3.0, "fitness": 2.0,
+                 "long_count": None, "short_count": 400})
+
+    assert [row["outcome"] for row in rows] == ["count_below_floor"]
+
+
+# -- 3c. The train/test stability is checked for every mode ---------------
+
+
+def test_an_alpha_whose_train_half_is_weak_is_not_a_candidate(mock_brain, results_dir):
+    """A good overall fitness is not enough: the two halves must agree."""
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 3.0, "fitness": 2.0,
+                 "train_fitness": 0.4, "test_fitness": 1.5})
+
+    assert [row["outcome"] for row in rows] == ["fitness_train"]
+
+
+def test_an_alpha_whose_test_half_is_weak_is_not_a_candidate(mock_brain, results_dir):
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 3.0, "fitness": 2.0,
+                 "train_fitness": 1.5, "test_fitness": 0.4})
+
+    assert [row["outcome"] for row in rows] == ["fitness_test"]
+
+
+def test_the_stability_floor_is_strict(mock_brain, results_dir):
+    """`> 0.5`, not `>=`."""
+    floor = const.FITNESS_TRAIN_TEST_FLOOR
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 3.0, "fitness": 2.0,
+                 "train_fitness": floor, "test_fitness": 1.5})
+    assert [row["outcome"] for row in rows] == ["fitness_train"]
+
+    rows = _run(mock_brain, results_dir, "regular",
+                {"simulate": "ok", "sharpe": 3.0, "fitness": 2.0,
+                 "train_fitness": 1.5, "test_fitness": 1.5})
+    assert [row["outcome"] for row in rows] == ["potential"]
+
+
+def test_the_stability_is_asked_of_the_theme_mode_too(mock_brain, results_dir):
+    """`theme` is exempt from the platform fitness, not from this one."""
+    rows = _run(mock_brain, results_dir, "theme",
+                {"simulate": "ok", "sharpe": 9.0,
+                 "train_fitness": 0.4, "test_fitness": 1.5})
+
+    assert [row["outcome"] for row in rows] == ["fitness_train"]
+
+
+def test_the_stability_is_signed_in_chn():
+    """A negative half is a fail in CHN, whatever its magnitude; outside
+    CHN the magnitude is what counts."""
+    dispatcher = SubmitDispatcher.__new__(SubmitDispatcher)
+    metrics = {"fitness_train": -0.9, "fitness_test": 1.5}
+    assert dispatcher._stability_gate(
+        metrics, {"scope": {"region": "CHN"}})[0] == "fitness_train"
+    assert dispatcher._stability_gate(
+        metrics, {"scope": {"region": "GLB"}}) is None
+
+
+def test_an_unmeasured_half_fails(mock_brain, results_dir):
+    """An unmeasured half is not a passing one."""
+    rows = _run(mock_brain, results_dir, "theme",
+                {"simulate": "ok", "sharpe": 9.0, "train_fitness": None})
+
+    assert [row["outcome"] for row in rows] == ["fitness_train"]
+
+
+
+
 # -- 4. The mode `theme` is exempt ------------------------------------------
 
 
@@ -284,10 +386,13 @@ def test_the_theme_mode_ignores_the_fitness_and_the_turnover(
 
     A `theme` run whose alphas have no fitness at all and a turnover of
     90 % still writes its candidates: the Power Pool is exempt from the
-    route Regular.
+    route Regular. It is NOT exempt from the stability gate of the two
+    halves, which is a property of the measurement, not a bar of the
+    platform.
     """
     rows = _run(mock_brain, results_dir, "theme",
                 {"simulate": "ok", "sharpe": 1.5, "fitness": 0.1,
+                 "train_fitness": 1.0, "test_fitness": 1.0,
                  "turnover": 0.9})
 
     assert [row["outcome"] for row in rows] == ["potential"]

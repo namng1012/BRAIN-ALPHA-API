@@ -37,6 +37,8 @@ The agent edits files, verifies the edit, and **leaves the working tree dirty**.
 
 **Order:** edit → verify (tests / run of what was asked) → **report, and stop**. The report names the files that changed and says the tree is dirty.
 
+**A Python file that was edited is compiled before anything else runs.** `uv run python -m py_compile <file>` (or importing it) is the cheapest check that the edit left valid syntax, and it is run before a test, a restart of the server, or any other command that would load the file. An `IndentationError` found this way costs one command; found by a service restarting in a loop, it costs the run. A multi-block edit is rebuilt as one whole unit and compiled once, not patched line by line and hoped over.
+
 **What the reply says instead of a hash:** which files changed, one line on what changed and why, and the fact that the change is not committed yet. The operator decides whether to commit, and what the message says.
 
 **When the operator asks for a commit**, do exactly that operation and nothing more: `git add` the files of the change, `git commit` with a message that says what changed and why in one imperative line, report the hash and the message. No extra `--amend`, no extra `push`, no sweeping in files the operator changed and the agent did not touch.

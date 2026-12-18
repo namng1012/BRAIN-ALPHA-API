@@ -178,6 +178,21 @@ SPA_SHARPE_WITH_FITNESS_DELAY0_BY_REGION = {"CHN": 2.2}
 SPA_FITNESS_MIN_DELAY0_BY_REGION = {"CHN": 1.5}
 
 
+# The fitness floor of the `train` and `test` halves of the measurement.
+#
+# `is` is the whole backtest, and `train`/`test` are its two halves (the pnl of
+# the two adds up to the pnl of `is`): `train` is what the alpha was built on,
+# `test` is the last year (`testPeriod`). A candidate whose `is` fitness is
+# good but whose halves disagree is an alpha that worked in one part of the
+# history only, so both halves have to clear this floor.
+#
+# The comparison is on `abs(fitness)` in the regions that can be traded both
+# ways, and on the SIGNED fitness in `SIGNED_REWARD_REGIONS` (CHN) where a
+# losing alpha cannot be negated and traded the other way. A fitness the
+# platform did not give fails: an unmeasured half is not a passing one.
+FITNESS_TRAIN_TEST_FLOOR = 0.5
+
+
 def book_counts_pass(long_count, short_count):
     """Whether both sides of the book hold at least `COUNT_FLOOR` positions.
 
@@ -208,7 +223,8 @@ def book_is_balanced(long_count, short_count):
 
 
 def spa_qualifies(sharpe, fitness, region=None, delay=None,
-                  long_count=None, short_count=None):
+                  long_count=None, short_count=None,
+                  fitness_train=None, fitness_test=None):
     """Whether a measured alpha belongs in the SPA store.
 
     `delay` selects the bar: 0 uses the `SPA_*_DELAY0` thresholds, anything
@@ -226,6 +242,12 @@ def spa_qualifies(sharpe, fitness, region=None, delay=None,
     of the two must sit inside `SPA_BALANCE_BAND` (`book_is_balanced`). A leg
     whose counts were never read fails, because a missing count is not a
     passing count.
+
+    The stability of the two halves is asked the same way, before the bar:
+    `fitness_train` and `fitness_test` must both clear
+    `FITNESS_TRAIN_TEST_FLOOR` by `clears_threshold(..., strict=True)` — the
+    magnitude outside `SIGNED_REWARD_REGIONS`, the signed value inside. A
+    missing half fails.
     """
     import math
 
@@ -233,6 +255,9 @@ def spa_qualifies(sharpe, fitness, region=None, delay=None,
         return False
     if not book_is_balanced(long_count, short_count):
         return False
+    for half in (fitness_train, fitness_test):
+        if not clears_threshold(half, FITNESS_TRAIN_TEST_FLOOR, region, strict=True):
+            return False
     if sharpe is None or not math.isfinite(sharpe):
         return False
     signed = region in SIGNED_REWARD_REGIONS
@@ -336,6 +361,47 @@ REWARD_FITNESS_WEIGHT = 1.2
 # platform accepts. The shape of the term is `g(TO)` in
 # `Functions/evolve/scoring.py`.
 REWARD_TURNOVER_WEIGHT = 1.5
+
+# The weights of the two BOOK penalties of the reward.
+#
+# An alpha can clear the threshold with a book that is too thin on one side
+# or lopsided between the two. The penalty is SUBTRACTED from the reward,
+# never multiplied into it: multiplying a negative reward by a quality below
+# one would move it towards zero, that is, it would reward a bad alpha.
+#
+#   reward -= W_COUNT * (1 - Q_count) + W_BALANCE * (1 - Q_balance)
+#
+# Q_count is `min(1, min(long, short) / COUNT_FLOOR)` and Q_balance is
+# `exp(-d)` with `d` the distance of `ln(long / short)` to `SPA_BALANCE_BAND`
+# (see `Functions/evolve/scoring.py`). Both are in [0, 1] and both are
+# UNKNOWN when the counts are: a book nobody counted is not punished.
+#
+# The count is the heavier of the two: a thin book is a book that cannot be
+# traded as drawn, while a lopsided one is still a book.
+REWARD_COUNT_WEIGHT = 0.5
+REWARD_BALANCE_WEIGHT = 0.25
+
+# The weight of the TRAIN/TEST STABILITY penalty of the reward.
+#
+# An alpha is simulated on the whole history and on its two halves, `train`
+# and `test`. A strong sharpe on the whole sample can hide an alpha that only
+# worked on one half, and `test` is the half nearest to today. The penalty is
+# the same shape as the two book ones:
+#
+#   reward -= W_STABILITY * (1 - Q_stability)
+#              Q_stability = min(Q_train, Q_test)
+#
+# with each Q a ramp from `FITNESS_TRAIN_TEST_FLOOR` (0) to the `LOW_FITNESS`
+# limit of the payload (1), clamped to [0, 1]. The MIN and not the mean: the
+# weaker half is the real constraint, and a mean would let a strong half pay
+# for a failing one. The magnitude is used outside `SIGNED_REWARD_REGIONS` and
+# the signed value inside, exactly as `clears_threshold` and the sharpe do.
+#
+# A half the platform did not measure is Q = 0: an unmeasured half is not a
+# passing one, which is what the dispatcher gate and `spa_qualifies` already
+# say. The weight matches the count penalty: an unstable leg is as
+# untradeable as a book too thin on one side.
+REWARD_STABILITY_WEIGHT = 0.5
 
 # The regions whose reward KEEPS THE SIGN of the sharpe.
 #
@@ -865,6 +931,21 @@ SESSION_REQUEST_TIMEOUT_SECONDS = 120
 PERSONA_POLL_INTERVAL_SECONDS = 5
 PERSONA_TIMEOUT_SECONDS = 240
 
+# The wall-clock budget of the language model for ONE alpha: the readable
+# form, its hypothesis and hint, and the description together. It is a
+# deadline, not an inactivity timeout: the HTTP timeout of the client
+# (120 s, `models.REQUEST_TIMEOUT_SECONDS`) is reset by every byte received,
+# so a slow stream would never hit it. When the budget is spent, the
+# remaining calls of that alpha are skipped and the deterministic text is
+# used.
+#
+# 90 s is a bound on a hang, not a target. The model answers a call in about
+# one second on this machine; four calls plus the queueing behind the other
+# workers of the pool stay far below it. A run that legitimately reaches it
+# is a run whose model is wedged, and the alpha is better off deterministic
+# than waiting. `None` disables the deadline (the HTTP timeout still applies).
+LLM_ALPHA_DEADLINE_SECONDS = 90
+
 # The moments, counted back from the death of the token, at which a persona
 # link is asked for and mailed.
 #
@@ -1292,7 +1373,8 @@ SUBMIT_SIMULATION_DEADLINE_SECONDS = 2700
 METRICS_CSV_COLUMNS = [
     "simulated_at", "alpha_created_at", "alpha_id", "source",
     "mode", "region", "delay", "universe",
-    "sharpe", "turnover", "fitness", "returns", "drawdown", "margin",
+    "sharpe", "turnover", "fitness", "fitness_train", "fitness_test",
+    "returns", "drawdown", "margin",
     "pnl", "book_size", "long_count", "short_count", "start_date",
     "operator_count", "operator_count_effective",
     "outcome", "reason", "expression",
@@ -1312,6 +1394,9 @@ OUTCOME_REASON = {
     "turnover_out_of_band": "Turnover is outside the platform band (`LOW_TURNOVER` < turnover < `HIGH_TURNOVER`), so it is not eligible as a candidate.",
     "pp_shape_violation": "|Sharpe| clears the mode threshold but the expression shape does not meet the Power Pool requirements (effective operators over the mode budget, or more than 3 unique MATRIX/VECTOR data fields) — not a theme-mode candidate.",
     "count_below_floor": f"The alpha does not hold at least {COUNT_FLOOR} long positions AND {COUNT_FLOOR} short positions (`is.longCount`/`is.shortCount`), so its book is too thin on one side — not eligible as a candidate of any mode. A count the platform did not give fails too.",
+    "balance_out_of_band": f"The alpha holds enough positions on both sides but its long/short ratio is outside [{SPA_BALANCE_BAND[0]}, {SPA_BALANCE_BAND[1]}] (`is.longCount`/`is.shortCount`) — the book is lopsided to one side, so it is not eligible as a candidate of any mode. A count the platform did not give fails too.",
+    "fitness_train": f"The fitness of the TRAIN half of the backtest does not clear the stability floor of {FITNESS_TRAIN_TEST_FLOOR} (|fitness| outside CHN, signed fitness in CHN) — the alpha worked on part of the history only, so it is not eligible as a candidate. A fitness the platform did not give fails too.",
+    "fitness_test": f"The fitness of the TEST half of the backtest (the last year) does not clear the stability floor of {FITNESS_TRAIN_TEST_FLOOR} (|fitness| outside CHN, signed fitness in CHN) — the alpha worked on part of the history only, so it is not eligible as a candidate. A fitness the platform did not give fails too.",
 }
 
 # The reason written when a measurement comes back without the alpha (or the
