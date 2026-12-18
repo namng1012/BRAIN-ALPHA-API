@@ -1917,7 +1917,9 @@ class SubmitDispatcher:
             # The counts are handed down because the bar of the store asks for
             # the shape of the book as well as the sharpe: `SPA_MIN_LEGS` rows
             # are blended two at a time, so a thin or one-sided leg would be
-            # blended into every alpha built from it.
+            # blended into every alpha built from it. The fitness of the two
+            # halves is handed down for the same reason: a leg that only holds
+            # on the whole sample is blended into every alpha built from it.
             #
             # A run of `spa-regular` does NOT write back: its alphas are
             # blends of what the store already holds, so storing them again
@@ -2144,6 +2146,7 @@ class SubmitDispatcher:
             return outcome
         finally:
             self._write_ledger(item, metrics, outcome, alpha_id, simulated_at)
+
     def _write_ledger(self, item, metrics, outcome, alpha_id, simulated_at=None):
             """Write the line of one alpha into the evolve ledger.
 
