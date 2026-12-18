@@ -182,6 +182,33 @@ def test_a_fast_answer_under_the_deadline_is_returned(slow_server):
     assert stats.counts["timeouts"] == 0
 
 
+def test_a_structured_stream_keeps_the_parsed_answer_of_an_earlier_chunk(slow_server):
+    """The last chunk of a structured stream can carry only `parsing_error`.
+
+    The parser of `with_structured_output(include_raw=True)` yields one object
+    per event, and the terminal event has no `parsed` key. Keeping only the
+    last chunk dropped the parsed plan and `builder.explain` raised
+    `KeyError: 'parsed'` on the run of 2026-12-19. The parsed object of an
+    earlier chunk must survive, and the whole text must still validate.
+    """
+    from pydantic import BaseModel
+
+    class Plan(BaseModel):
+        aliases: list[dict] = []
+        hypothesis_id: str | None = None
+
+    SlowStreamHandler.pause = 0.001
+    SlowStreamHandler.answer = '{"aliases": [{"node_id": 3, "name": "rsi"}], "hypothesis_id": "h1"}'
+    try:
+        llm = slow_llm(slow_server).with_structured_output(Plan, include_raw=True)
+        answer = deadline_module.Deadline(30).ask(llm, "hello")
+    finally:
+        SlowStreamHandler.pause = 0.05
+        SlowStreamHandler.answer = '{"aliases": [], "hypothesis_id": null, "hint_id": 1}'
+    assert answer["parsed"].aliases == [{"node_id": 3, "name": "rsi"}]
+    assert answer["parsed"].hypothesis_id == "h1"
+
+
 def test_without_a_deadline_the_plain_invoke_is_used():
     class Plain:
         def __init__(self):

@@ -93,9 +93,11 @@ class Deadline:
                             raise DeadlineExpired("the per-alpha LLM budget is spent")
                 finally:
                     stream.close()
-            if isinstance(answer, dict) and "parsed" in answer:
+            if isinstance(answer, dict) and "raw" in answer:
                 # The streaming parser's answer: only the complete response is
-                # accepted, never the last partial object (see below).
+                # accepted, never the last partial object (see below). The shape
+                # is checked on `raw`, which every parser chunk carries, not on
+                # `parsed`, which an intermediate chunk can lack.
                 answer = _complete_structured(answer)
         except DeadlineExpired:
             if stats is not None:
@@ -119,18 +121,30 @@ class Deadline:
 
 
 def _keep_complete(accumulated, chunk):
-    """`accumulated` with `chunk` added, or `chunk` alone when they do not add.
+    """`accumulated` and `chunk` merged into the best answer seen so far.
 
-    A message chunk (the model's own stream) adds. A structured output does
-    not: the parser of `with_structured_output` appends EVERY key it parsed in
-    that chunk, so the `aliases` list of a later chunk is only the aliases seen
-    so far, and adding two of those lists duplicates the entries. So the value
-    is the LAST chunk, never a sum of chunks: an intermediate object is never
-    accepted as the answer, and the final chunk is the validated one.
+    A message chunk (the model's own stream) adds: the text is concatenated.
+
+    A structured output does not add: the parser of `with_structured_output`
+    appends EVERY key it parsed in that chunk, so the `aliases` list of a
+    later chunk is only the aliases seen so far and summing two of those lists
+    duplicates entries. For dicts the keys are overwritten instead, never
+    summed.
+
+    A structured chunk can also carry the raw text WITHOUT the parsed object,
+    because the parser yields one object per completed JSON key. The parsed
+    object already received is kept in that case, and `_complete_structured`
+    re-validates it against the whole response text afterwards.
     """
     try:
         return accumulated + chunk
     except (TypeError, ValueError):
+        if isinstance(accumulated, dict) and isinstance(chunk, dict):
+            merged = dict(accumulated)
+            merged.update(chunk)
+            if chunk.get("parsed") is None and accumulated.get("parsed") is not None:
+                merged["parsed"] = accumulated["parsed"]
+            return merged
         return chunk
 
 
