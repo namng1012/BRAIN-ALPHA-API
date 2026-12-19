@@ -388,17 +388,32 @@ def deterministic_operators(profile, operators, facts=None):
         return "The expression uses no operator the operator table describes."
     # One line per DISTINCT operator, not per call: a blend repeats `rank`
     # a dozen times, and the same description twelve times is noise.
-    lines = []
+    windows = {}
+    for step in (facts or {}).get("steps", []):
+        for window in step.get("windows", []):
+            windows.setdefault(step["operator"], [])
+            if window not in windows[step["operator"]]:
+                windows[step["operator"]].append(window)
+    by_level = {}
     seen = set()
     for row in rows:
         if row["operator"] in seen:
             continue
         seen.add(row["operator"])
-        description = _first_sentence(row.get("definition", ""))
-        if not description:
-            lines.append(f"{row['operator']} ({row['level']} level)")
-            continue
-        lines.append(f"{row['operator']} ({row['level']} level): {description}")
+        by_level.setdefault(row["level"] or "unknown", []).append(row)
+    # The expression is read from the inside out: leaf operators first, the
+    # final combination last. The order of the profile's levels is arbitrary.
+    order = ["leaf", "join", "post", "unknown"]
+    levels = [level for level in order if level in by_level]
+    levels += [level for level in by_level if level not in levels]
+    lines = []
+    for level in levels:
+        for row in by_level[level]:
+            description = _first_sentence(row.get("definition", ""))
+            over = windows.get(row["operator"])
+            horizon = f", window {', '.join(over)}" if over else ""
+            label = f"{row['operator']} ({level} level{horizon})"
+            lines.append(f"{label}: {description}" if description else label)
     return "The operators in the expression do the following. " + "; ".join(lines)
 
 

@@ -1295,12 +1295,54 @@ def render_facts(facts: dict) -> str:
         with_parameters = f" with {', '.join(parameters)}" if parameters else ""
         what = group["definition"].rstrip(". ") or "an operator of the platform"
         sentences.append(f"{operator}{with_parameters} takes {takes}: {what}.")
-    return " ".join(sentences)
+    # The shape last, so a cut by the length limit drops it before a fact.
+    return " ".join(_shape_sentences(facts) + sentences)
 
 
-# The shapes a hypothesis about one field can take. Each is a guess that the
-# field's quantity is what the signal follows, so each ends with the caveat
-# that the operators were drawn at random.
+def _shape_sentences(facts: dict) -> list[str]:
+    """One sentence on the structure: depth, call count, horizons.
+
+    It is what the per-call sentences do not say: how deep the tree is and
+    which time windows it uses. A window is named only when the operator
+    signature establishes it (`step["windows"]`), so a bare number whose role
+    is unknown is never called a horizon.
+    """
+    steps = facts.get("steps", [])
+    if not steps:
+        return []
+    depth = max(step.get("depth", 0) for step in steps)
+    sentence = (
+        f"Structurally: {len(steps)} call{'s' if len(steps) != 1 else ''}, "
+        f"{depth} level{'s' if depth != 1 else ''} deep"
+    )
+    span = _horizon_span(facts)
+    if span:
+        sentence += ", " + span[0].lower() + span[1:].rstrip(".")
+    return [sentence + "."]
+
+def _horizon_span(facts: dict) -> str:
+    """The time horizons as one clause: how many windows, and the span.
+
+    A window is counted only when the operator signature establishes it. The
+    span is the shortest and the longest, because the order of the windows in
+    the expression is not an order of importance.
+    """
+    values = []
+    for step in facts.get("steps", []):
+        for window in step.get("windows", []):
+            if window.isdigit() and int(window) not in values:
+                values.append(int(window))
+    if not values:
+        return ""
+    ordered = sorted(values)
+    span = (f"{ordered[0]} days" if len(ordered) == 1
+            else f"{ordered[0]} to {ordered[-1]} days")
+    return (f"Time horizons: {len(ordered)} window"
+            f"{'s' if len(ordered) != 1 else ''}, {span}.")
+
+# The shapes a hypothesis about one field can take. Each is a guess about what
+# the signal would be trading if it really follows that field, so each names
+# the catalog's own description instead of inventing a meaning for the id.
 HYPOTHESIS_FORMS = (
     ("repricing", "The signal could be capturing the market repricing the quantity that {} "
                   "measures, slowly, because it follows a transformed rank of it instead "
@@ -1308,6 +1350,9 @@ HYPOTHESIS_FORMS = (
     ("co-movement", "The signal could be capturing how the quantity that {} measures "
                     "co-moves with the rest of the cross section, because it correlates "
                     "two transformed views of it over a window."),
+    ("dispersion", "The signal could be capturing the dispersion of the quantity that {} "
+                   "measures, because it scales or standardises it before combining, so "
+                   "the level matters less than the distance from its own recent average."),
 )
 
 CAVEAT = ("The operators were drawn at random, so this is a guess about the "
@@ -1411,19 +1456,40 @@ def field_mechanism_candidates(profile: dict | None, facts: dict | None = None) 
     return candidates
 
 
-def neutral_hypothesis() -> dict:
+def neutral_hypothesis(facts: dict | None = None) -> dict:
     """The candidate that claims no mechanism.
 
     It is always offered, first, so that a model (or a default) can select it
     even when the catalog describes the fields: a description is not evidence
     for an economic story.
+
+    It is still a reading of the alpha: the structural facts the AST holds
+    (depth, call count, horizons, operator mix) are stated, and only the
+    economic quantity and the direction are left open. A neutral hypothesis
+    that says nothing at all is indistinguishable between two very different
+    alphas.
     """
-    return {
-        "id": "f0_unknown",
-        "text": "The mechanism is not established: the metadata describes the "
-                "fields, but nothing in it shows which economic quantity the "
-                "signal follows, and no direction is claimed. " + CAVEAT,
-    }
+    horizons = _horizon_span(facts or {})
+    mix = ""
+    if facts and facts.get("operators"):
+        repeated = sorted(
+            (r for r in facts["operators"] if r.get("calls", 1) > 1),
+            key=lambda r: -r["calls"],
+        )
+        if repeated:
+            mix = (" The operators repeat: " + ", ".join(
+                f"{r['operator']} {r['calls']} times" for r in repeated[:3]
+            ) + ".")
+    opening = horizons + mix
+    opening = opening + " " if opening else ""
+    claim = ("The metadata says what each field "
+             "measures, but not which economic quantity the signal follows, "
+             "and no direction is claimed. ")
+    if not opening:
+        opening = "The mechanism is not established: the metadata describes the fields, "
+        claim = "but nothing in it shows which economic quantity the signal follows, "
+        claim += "and no direction is claimed. "
+    return {"id": "f0_unknown", "text": opening + claim + CAVEAT}
 
 
 def hypothesis_candidates(profile: dict | None, facts: dict | None = None) -> list[dict]:
@@ -1434,7 +1500,7 @@ def hypothesis_candidates(profile: dict | None, facts: dict | None = None) -> li
     the described fields the expression really reads. A model that names
     nothing, or an id that is not here, falls back to the neutral one.
     """
-    return [neutral_hypothesis()] + field_mechanism_candidates(profile, facts)
+    return [neutral_hypothesis(facts)] + field_mechanism_candidates(profile, facts)
 
 
 def format_output(readable: ReadableAlpha, *, include_comments: bool = True,
