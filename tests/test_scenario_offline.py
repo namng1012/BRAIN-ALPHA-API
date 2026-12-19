@@ -27,12 +27,13 @@ import time
 from pathlib import Path
 
 import pytest
+from mock_brain import MockBrain
 
 import main
 from Functions import constants as const
-from Functions.notify.mail_thread import read_handled_mails
-from mock_brain import MockBrain
-
+from Functions.notify.mail_thread import clear_mail_thread, read_handled_mails, read_mail_thread
+from Functions.notify.run_state import RunState
+from Functions.trigger.mail_trigger import TRIGGER_STOP_SUBJECT, TRIGGER_SUBJECT
 
 # -- the stand-ins ---------------------------------------------------------
 
@@ -186,7 +187,7 @@ def test_a_body_that_does_not_stop_a_run(body):
 
 def test_the_stop_subject_is_not_the_run_subject():
     """The two subjects are different: a STOP never starts a run."""
-    assert main.TRIGGER_STOP_SUBJECT != main.TRIGGER_SUBJECT
+    assert TRIGGER_STOP_SUBJECT != TRIGGER_SUBJECT
 
 
 # -- the watcher: RUN starts, STOP stops ----------------------------------
@@ -253,7 +254,7 @@ class FakeNotify:
     """The notify bundle of a run, with the run state that is halted."""
 
     def __init__(self):
-        self.run_state = main.RunState()
+        self.run_state = RunState()
 
     def stop(self):
         pass
@@ -317,6 +318,7 @@ def test_the_mail_goes_to_the_mailbox_of_the_account(monkeypatch):
     second inbox nobody opened.
     """
     import dotenv
+
     from Functions.notify.bundle import build_notify
 
     # The `.env` of the machine is not read: the test says what the
@@ -366,6 +368,7 @@ def test_the_mail_goes_to_the_mailbox_of_the_account(monkeypatch):
 def test_an_explicit_notify_email_still_wins(monkeypatch):
     """`NOTIFY_EMAIL` is the override, when it is written down."""
     import dotenv
+
     from Functions.notify.bundle import build_notify
 
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
@@ -439,11 +442,12 @@ def test_a_run_against_the_fake_platform_produces_alphas(
     monkeypatch.setenv("BRAIN_API_URL", fake_platform.base_url)
     fake_platform.plan = {"simulate": "ok", "sharpe": 1.8}
 
+    import requests
+
     from Functions.auth.login import BrainLogin
     from Functions.auth.session_guard import SessionGuard
     from Functions.submit.dispatcher import SubmitDispatcher
     from Functions.submit.result_store import ResultStore
-    import requests
 
     login = BrainLogin(base_url=fake_platform.base_url, state_dir=tmp_path / ".brain")
     session = login.get_session()
@@ -562,9 +566,9 @@ def test_a_run_started_without_a_mail_sends_its_mails_on_their_own(tmp_path):
     thread_file.write_text(json.dumps({
         "in_reply_to": "<old@test>", "references": "", "subject": "BRAIN RUN",
     }))
-    main.clear_mail_thread(thread_file)
+    clear_mail_thread(thread_file)
 
-    assert main.read_mail_thread(thread_file) == {}
+    assert read_mail_thread(thread_file) == {}
 
 
 def test_the_thread_of_the_previous_run_is_forgotten_by_a_run_from_http(monkeypatch, tmp_path):
@@ -575,9 +579,9 @@ def test_the_thread_of_the_previous_run_is_forgotten_by_a_run_from_http(monkeypa
     }))
     monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
-    main.clear_mail_thread()
+    clear_mail_thread()
 
-    assert main.read_mail_thread() == {}
+    assert read_mail_thread() == {}
 
 def test_a_reply_in_the_conversation_never_starts_a_run(monkeypatch):
     """The mails of a run are replies to the trigger — they must not

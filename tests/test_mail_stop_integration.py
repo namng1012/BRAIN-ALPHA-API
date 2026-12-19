@@ -30,11 +30,12 @@ import time
 from pathlib import Path
 
 import pytest
+from fake_smtp_server import FakeSmtpServer
+from mock_brain import MockBrain
 
 import main
 from Functions import constants as const
-from mock_brain import MockBrain
-from fake_smtp_server import FakeSmtpServer
+from Functions.trigger.process import RunTrigger
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -169,7 +170,7 @@ def test_a_stop_mail_ends_the_run_and_the_run_still_mails_its_csvs(
 
         # The trigger of the server: the same object the watcher of the
         # mailbox uses.
-        trigger = main.RunTrigger(
+        trigger = RunTrigger(
             log_path=results / "run.log",
             lock_path=results / ".brain" / "run.lock",
         )

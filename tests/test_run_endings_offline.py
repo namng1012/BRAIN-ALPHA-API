@@ -24,8 +24,8 @@ import pytest
 import main
 from Functions import constants as const
 from Functions.notify.run_state import RunState
+from Functions.notify.watchers import SessionWatchdog
 from Functions.submit.dispatcher import SubmitDispatcher
-
 
 # -- 1. The notice of a run that never started ------------------------------
 
@@ -271,7 +271,7 @@ def test_a_failed_renewal_does_not_stop_the_run():
     """
     login = FailingLogin()
     state = RunState()
-    watchdog = main.SessionWatchdog(
+    watchdog = SessionWatchdog(
         login, run_state=state, interval=0.05,
     )
 
@@ -291,7 +291,7 @@ def test_a_successful_renewal_does_not_stop_the_run():
 
     login = WorkingLogin()
     state = RunState()
-    watchdog = main.SessionWatchdog(
+    watchdog = SessionWatchdog(
         login, run_state=state, interval=0.05,
     )
 

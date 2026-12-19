@@ -26,12 +26,15 @@ from email.message import EmailMessage
 from pathlib import Path
 
 import pytest
-
-import main
-from Functions import constants as const
 from conftest import FakeBuilder, FakeExpressions, FakeWorker
 from fake_persona_platform import FakePersonaPlatform
 
+import main
+from Functions import constants as const
+from Functions.notify.login_budget import BudgetedSessionGuard, LoginCounter, LoginTracker
+from Functions.notify.run_state import RunState
+from Functions.notify.session_report import SessionReport
+from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
 
 # -- the guard against the network ----------------------------------------
 
@@ -156,7 +159,7 @@ class FakeNotify:
     def __init__(self, mailer, counter=None, reason=None):
         self.mailer = mailer
         self.counter = counter or FakeCounter()
-        self.run_state = main.RunState()
+        self.run_state = RunState()
         if reason is not None:
             self.run_state.halt(reason)
 
@@ -165,7 +168,7 @@ class FakeNotify:
 
 def test_the_counter_writes_one_line_per_login(tmp_path):
     """Every login is one line in the log."""
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
 
     counter.record()
     counter.record()
@@ -176,7 +179,7 @@ def test_the_counter_writes_one_line_per_login(tmp_path):
 
 def test_the_counter_counts_the_logins_of_today(tmp_path):
     """The logins of the current UTC day are the ones that count."""
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
 
     counter.record()
     counter.record()
@@ -191,7 +194,7 @@ def test_the_counter_ignores_the_logins_of_yesterday(tmp_path):
     yesterday = datetime.now(timezone.utc) - timedelta(days=1)
     path.write_text(yesterday.isoformat(timespec="seconds") + "\n")
 
-    counter = main.LoginCounter(path=path, limit=15)
+    counter = LoginCounter(path=path, limit=15)
 
     assert counter.used() == 0
     assert counter.remaining() == 15
@@ -202,7 +205,7 @@ def test_the_counter_survives_a_line_it_cannot_read(tmp_path):
     path = tmp_path / "login_log.txt"
     path.write_text("not a timestamp\n\n2020-01-01T00:00:00+00:00\n")
 
-    counter = main.LoginCounter(path=path, limit=15)
+    counter = LoginCounter(path=path, limit=15)
 
     assert counter.used() == 0
 
@@ -210,7 +213,7 @@ def test_the_counter_survives_a_line_it_cannot_read(tmp_path):
 def test_the_counter_reaches_zero_and_never_goes_below(tmp_path):
     """The budget cannot become negative."""
     path = tmp_path / "login_log.txt"
-    counter = main.LoginCounter(path=path, limit=2)
+    counter = LoginCounter(path=path, limit=2)
     counter.record()
     counter.record()
     counter.record()
@@ -223,7 +226,7 @@ def test_the_counter_reaches_zero_and_never_goes_below(tmp_path):
 
 def test_a_halt_records_the_reason_and_raises_the_flag():
     """The state holds the reason of the halt."""
-    state = main.RunState()
+    state = RunState()
 
     state.halt("login_cap")
 
@@ -233,7 +236,7 @@ def test_a_halt_records_the_reason_and_raises_the_flag():
 
 def test_the_first_reason_of_a_run_is_the_one_that_is_kept():
     """The reason that explains the run is the one that came first."""
-    state = main.RunState()
+    state = RunState()
 
     state.halt("login_cap")
     state.halt("persona_timeout")
@@ -243,7 +246,7 @@ def test_the_first_reason_of_a_run_is_the_one_that_is_kept():
 
 def test_a_halt_reaches_the_guard_the_dispatcher_and_the_stop_event():
     """The three parts of the run that wait are told to stop."""
-    state = main.RunState()
+    state = RunState()
     guard = type("G", (), {"dead": False})()
     dispatcher = type("D", (), {"session_dead": False})()
     stop_event = threading.Event()
@@ -261,8 +264,8 @@ def test_a_halt_reaches_the_guard_the_dispatcher_and_the_stop_event():
 def test_the_tracker_calls_the_login_once_and_counts_it(tmp_path):
     """One login of the platform is one line in the log."""
     base = FakeBaseLogin()
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    tracker = main.LoginTracker(base, counter)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = LoginTracker(base, counter)
 
     tracker.force_login()
 
@@ -282,9 +285,9 @@ def test_the_tracker_deletes_the_persona_link_of_the_previous_run(tmp_path):
     base = FakeBaseLogin()
     base.persona_url_path.parent.mkdir(parents=True, exist_ok=True)
     base.persona_url_path.write_text("https://example.test/dead-link")
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
 
-    main.LoginTracker(base, counter)
+    LoginTracker(base, counter)
 
     assert not base.persona_url_path.exists()
 
@@ -292,9 +295,9 @@ def test_the_tracker_deletes_the_persona_link_of_the_previous_run(tmp_path):
 def test_the_tracker_does_not_try_the_persona_twice(tmp_path):
     """A persona that was not verified ends the run, without a second try."""
     base = FakeBaseLogin(fail=True)
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    state = main.RunState()
-    tracker = main.LoginTracker(base, counter, state)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    state = RunState()
+    tracker = LoginTracker(base, counter, state)
 
     session = tracker.force_login()
 
@@ -307,10 +310,10 @@ def test_the_tracker_does_not_try_the_persona_twice(tmp_path):
 def test_the_tracker_stops_when_the_budget_of_the_day_is_gone(tmp_path):
     """A run with no login left does not ask the platform for one."""
     base = FakeBaseLogin()
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=1)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=1)
     counter.record()
-    state = main.RunState()
-    tracker = main.LoginTracker(base, counter, state)
+    state = RunState()
+    tracker = LoginTracker(base, counter, state)
 
     session = tracker.force_login()
 
@@ -322,8 +325,8 @@ def test_the_tracker_stops_when_the_budget_of_the_day_is_gone(tmp_path):
 def test_the_forced_login_ignores_the_cached_session(tmp_path):
     """A revoked token still looks alive, so the renewal must not use it."""
     base = FakeBaseLogin()
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    tracker = main.LoginTracker(base, counter)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = LoginTracker(base, counter)
 
     tracker.force_login()
 
@@ -334,8 +337,8 @@ def test_the_forced_login_ignores_the_cached_session(tmp_path):
 def test_the_tracker_forwards_the_helpers_of_the_login(tmp_path):
     """The wrapper is transparent for everything it does not own."""
     base = FakeBaseLogin()
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    tracker = main.LoginTracker(base, counter)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = LoginTracker(base, counter)
 
     assert tracker.base_url == base.base_url
     assert tracker.check_login("S") == 3600
@@ -344,9 +347,9 @@ def test_the_tracker_forwards_the_helpers_of_the_login(tmp_path):
 def test_a_failed_renewal_of_the_watchdog_does_not_stop_the_run(tmp_path):
     """In the proactive branch the persona failure is not fatal."""
     base = FakeBaseLogin(fail=True)
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    state = main.RunState()
-    tracker = main.LoginTracker(base, counter, state)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    state = RunState()
+    tracker = LoginTracker(base, counter, state)
 
     session = tracker.force_login(fatal=False)
 
@@ -364,8 +367,8 @@ def test_the_tracker_knows_that_the_session_was_already_alive(tmp_path):
     with the time left on it.
     """
     base = FakeBaseLogin()
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    tracker = main.LoginTracker(base, counter)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = LoginTracker(base, counter)
 
     tracker.get_session()
 
@@ -382,8 +385,8 @@ def test_the_tracker_knows_that_the_session_is_a_new_one(tmp_path):
             return self.session
 
     base = LoggingBase()
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    tracker = main.LoginTracker(base, counter)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = LoginTracker(base, counter)
 
     tracker.get_session()
 
@@ -448,7 +451,7 @@ def test_the_guard_can_renew_the_session_more_than_once():
     replaced and no new login is needed.
     """
     login = CountingLogin()
-    guard = main.BudgetedSessionGuard(login, FakeSession([200]))
+    guard = BudgetedSessionGuard(login, FakeSession([200]))
 
     for _ in range(3):
         guard.refresh(guard.refresh_count)
@@ -461,7 +464,7 @@ def test_the_guard_can_renew_the_session_more_than_once():
 def test_the_guard_takes_the_session_of_a_finished_round():
     """A refresh that produced a session hands it to the guard."""
     login = CountingLogin()
-    guard = main.BudgetedSessionGuard(login, FakeSession([200]))
+    guard = BudgetedSessionGuard(login, FakeSession([200]))
 
     guard.refresh()
 
@@ -473,7 +476,7 @@ def test_a_failed_refresh_marks_the_persona_as_failed():
     """A renewal that produced nothing is a failed persona."""
     login = CountingLogin()
     login.fail = True
-    guard = main.BudgetedSessionGuard(login, FakeSession([200]))
+    guard = BudgetedSessionGuard(login, FakeSession([200]))
 
     ok = guard.refresh()
 
@@ -485,7 +488,7 @@ def test_a_failed_refresh_marks_the_persona_as_failed():
 def test_only_one_slot_logs_in_when_they_all_meet_a_401():
     """The three submit slots that see a 401 at the same time log in once."""
     login = CountingLogin()
-    guard = main.BudgetedSessionGuard(login, FakeSession([200]))
+    guard = BudgetedSessionGuard(login, FakeSession([200]))
     results = []
 
     def slot():
@@ -506,7 +509,7 @@ def test_a_request_is_tried_again_after_the_session_is_renewed():
     """A 401 costs one renewal and the request goes out again."""
     login = CountingLogin()
     session = FakeSession([401, 200])
-    guard = main.BudgetedSessionGuard(login, session)
+    guard = BudgetedSessionGuard(login, session)
 
     response = guard.request("GET", "/authentication")
 
@@ -519,8 +522,8 @@ def test_a_session_that_is_refused_after_every_renewal_ends_the_run():
     """A token the platform keeps refusing stops the run."""
     login = CountingLogin(statuses=[401])
     session = FakeSession([401] * 10)
-    state = main.RunState()
-    guard = main.BudgetedSessionGuard(login, session, run_state=state)
+    state = RunState()
+    guard = BudgetedSessionGuard(login, session, run_state=state)
 
     guard.request("GET", "/authentication")
 
@@ -539,10 +542,10 @@ def test_a_persona_that_was_not_confirmed_blocks_the_second_inquiry(tmp_path):
     mails and four logins in thirteen minutes).
     """
     base = FakeBaseLogin(fail=True)
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    state = main.RunState()
-    tracker = main.LoginTracker(base, counter, state)
-    guard = main.BudgetedSessionGuard(tracker, FakeSession([401]))
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    state = RunState()
+    tracker = LoginTracker(base, counter, state)
+    guard = BudgetedSessionGuard(tracker, FakeSession([401]))
 
     # The proactive renewal asked for a link nobody confirmed.
     tracker.force_login(fatal=False)
@@ -560,8 +563,8 @@ def test_a_persona_that_was_not_confirmed_blocks_the_second_inquiry(tmp_path):
 def test_a_persona_that_was_confirmed_leaves_the_next_inquiry_alone(tmp_path):
     """A verified persona leaves the run free to ask again later."""
     base = FakeBaseLogin()
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    tracker = main.LoginTracker(base, counter, main.RunState())
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = LoginTracker(base, counter, RunState())
 
     tracker.force_login()
 
@@ -575,8 +578,8 @@ def test_a_login_the_platform_refused_is_not_a_missed_persona(tmp_path):
     The operator was never asked anything, so the 401 branch may ask.
     """
     base = FakeBaseLogin(fail=True, persona=False)
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    tracker = main.LoginTracker(base, counter, main.RunState())
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = LoginTracker(base, counter, RunState())
 
     tracker.force_login(fatal=False)
 
@@ -586,10 +589,10 @@ def test_a_login_the_platform_refused_is_not_a_missed_persona(tmp_path):
 def test_a_dead_guard_never_asks_the_platform_again(tmp_path):
     """A run that already stopped spends no login of the day any more."""
     base = FakeBaseLogin()
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    state = main.RunState()
-    tracker = main.LoginTracker(base, counter, state)
-    guard = main.BudgetedSessionGuard(tracker, FakeSession([401]))
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    state = RunState()
+    tracker = LoginTracker(base, counter, state)
+    guard = BudgetedSessionGuard(tracker, FakeSession([401]))
     state.attach(guard=guard)
 
     state.halt("persona_timeout")
@@ -851,7 +854,7 @@ def test_the_watcher_mails_a_new_link(tmp_path):
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
 
-    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher = PersonaWatcher(link_file, mailer, interval=0.05)
     watcher.start()
     try:
         deadline = time.monotonic() + 5
@@ -870,7 +873,7 @@ def test_the_watcher_mails_the_same_link_only_once(tmp_path):
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
 
-    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher = PersonaWatcher(link_file, mailer, interval=0.05)
     watcher.start()
     try:
         deadline = time.monotonic() + 5
@@ -898,7 +901,7 @@ def test_the_watcher_mails_the_link_only_once(tmp_path):
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
 
-    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher = PersonaWatcher(link_file, mailer, interval=0.05)
     watcher.start()
     try:
         deadline = time.monotonic() + 5
@@ -931,7 +934,7 @@ def test_the_watcher_does_not_mail_a_confirmed_link_again(tmp_path):
         def awaits_confirmation(self, url):
             return False
 
-    watcher = main.PersonaWatcher(
+    watcher = PersonaWatcher(
         link_file, mailer, interval=0.05, tracker=ConfirmedTracker()
     )
     watcher.start()
@@ -967,7 +970,7 @@ def test_a_link_that_is_still_waiting_is_not_mailed_again(tmp_path):
         def awaits_confirmation(self, url):
             return url == "https://brain.test/persona/1"
 
-    watcher = main.PersonaWatcher(
+    watcher = PersonaWatcher(
         link_file, mailer, interval=0.05, tracker=WaitingTracker()
     )
     watcher.start()
@@ -995,8 +998,8 @@ def test_the_tracker_says_a_link_is_not_waiting_after_the_persona_is_confirmed(
     """
     base = FakeBaseLogin()
     base.pending_inquiry = "https://brain.test/persona/1"
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    tracker = main.LoginTracker(base, counter)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    tracker = LoginTracker(base, counter)
 
     assert tracker.awaits_confirmation("https://brain.test/persona/1") is True
 
@@ -1043,7 +1046,7 @@ def test_the_watcher_survives_a_file_that_is_deleted(tmp_path):
     mailer = FakeMailer()
     link_file = tmp_path / "persona_url.txt"
 
-    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher = PersonaWatcher(link_file, mailer, interval=0.05)
     watcher.start()
     try:
         time.sleep(0.2)
@@ -1061,7 +1064,7 @@ def test_the_watcher_keeps_polling_when_the_mail_server_is_down(tmp_path):
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
 
-    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher = PersonaWatcher(link_file, mailer, interval=0.05)
     watcher.start()
     try:
         time.sleep(0.3)
@@ -1099,7 +1102,7 @@ def test_the_watcher_retries_a_link_the_mail_server_refused(tmp_path, monkeypatc
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
 
-    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher = PersonaWatcher(link_file, mailer, interval=0.05)
     watcher.start()
     try:
         deadline = time.monotonic() + 5
@@ -1114,7 +1117,7 @@ def test_the_watcher_retries_a_link_the_mail_server_refused(tmp_path, monkeypatc
 
 def test_the_watcher_stops_quickly(tmp_path):
     """The watcher is a daemon thread, and it stops when it is told to."""
-    watcher = main.PersonaWatcher(tmp_path / "persona_url.txt", FakeMailer(), interval=0.05)
+    watcher = PersonaWatcher(tmp_path / "persona_url.txt", FakeMailer(), interval=0.05)
     watcher.start()
 
     watcher.stop()
@@ -1150,7 +1153,7 @@ class WatchdogLogin:
 def test_the_watchdog_renews_a_session_that_is_about_to_die():
     """A token with less than the watchdog's own threshold left is renewed."""
     login = WatchdogLogin(expiry=400)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
@@ -1177,7 +1180,7 @@ def test_the_renewal_asks_once_for_each_moment():
     the next chance.
     """
     login = WatchdogLogin(expiry=400)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
     watchdog._tick()
@@ -1194,7 +1197,7 @@ def test_the_urgent_moment_wins_when_the_token_is_already_past_it():
     """
     login = WatchdogLogin(expiry=200)
     login.fail = True
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
@@ -1211,7 +1214,7 @@ def test_the_two_moments_are_two_separate_links():
     mail about the same link.
     """
     login = WatchdogLogin(expiry=400)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
     assert login.renewals == 1
@@ -1231,7 +1234,7 @@ def test_a_renewed_token_starts_the_two_moments_over():
     hours, not eight minutes.
     """
     login = WatchdogLogin(expiry=400)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
@@ -1242,7 +1245,7 @@ def test_a_renewed_token_starts_the_two_moments_over():
 def test_the_watchdog_leaves_a_session_that_is_alive_alone():
     """A token with plenty of life left is not renewed."""
     login = WatchdogLogin(expiry=5000)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
@@ -1252,7 +1255,7 @@ def test_the_watchdog_leaves_a_session_that_is_alive_alone():
 def test_the_watchdog_leaves_a_dead_session_to_the_guard():
     """A token that is already dead is the branch of the 401, not this one."""
     login = WatchdogLogin(expiry=0)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
 
@@ -1262,7 +1265,7 @@ def test_the_watchdog_leaves_a_dead_session_to_the_guard():
 def test_the_watchdog_does_not_renew_twice_in_a_row():
     """A renewal is not repeated right away: the link of the last one is alive."""
     login = WatchdogLogin(expiry=400)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     watchdog._tick()
     watchdog._tick()
@@ -1279,8 +1282,8 @@ def test_a_failed_renewal_does_not_stop_the_run():
     """
     login = WatchdogLogin(expiry=400)
     login.fail = True
-    state = main.RunState()
-    watchdog = main.SessionWatchdog(
+    state = RunState()
+    watchdog = SessionWatchdog(
         login, run_state=state, interval=0.05,
     )
 
@@ -1303,8 +1306,8 @@ def test_a_failed_renewal_leaves_the_run_alone():
     """
     login = WatchdogLogin(expiry=400)
     login.fail = True
-    state = main.RunState()
-    watchdog = main.SessionWatchdog(
+    state = RunState()
+    watchdog = SessionWatchdog(
         login, run_state=state, interval=0.05,
     )
 
@@ -1318,10 +1321,10 @@ def test_a_failed_renewal_leaves_the_run_alone():
 def test_the_watchdog_hands_the_new_session_to_the_guard():
     """The submit slots use the guard's session: it must be the new one."""
     login = WatchdogLogin(expiry=400)
-    guard = main.BudgetedSessionGuard(login, FakeSession([200]))
-    state = main.RunState()
+    guard = BudgetedSessionGuard(login, FakeSession([200]))
+    state = RunState()
     state.attach(guard=guard)
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
+    watchdog = SessionWatchdog(login, run_state=state, interval=0.05)
 
     watchdog._tick()
 
@@ -1336,9 +1339,9 @@ def test_the_watchdog_renews_nothing_after_the_run_has_ended():
     click a persona link for a run that produces nothing any more.
     """
     login = WatchdogLogin(expiry=400)
-    state = main.RunState()
+    state = RunState()
     state.halt("stopped")
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
+    watchdog = SessionWatchdog(login, run_state=state, interval=0.05)
 
     watchdog._tick()
 
@@ -1369,7 +1372,7 @@ def test_the_session_csv_holds_only_the_rows_of_the_run(tmp_path, monkeypatch):
         {"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "new"},
     ])
 
-    out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
+    out = SessionReport(start).write_csv(tmp_path / "session.csv")
 
     with out.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -1381,7 +1384,7 @@ def test_the_session_csv_of_a_run_without_any_alpha_is_empty(tmp_path, monkeypat
     root = tmp_path / "results"
     monkeypatch.setattr(const, "RESULTS_ROOT", root)
 
-    out = main.SessionReport("2026-01-02T00:00:00+00:00").write_csv(
+    out = SessionReport("2026-01-02T00:00:00+00:00").write_csv(
         tmp_path / "session.csv")
 
     with out.open(newline="", encoding="utf-8") as f:
@@ -1409,7 +1412,7 @@ def test_the_session_csv_numbers_the_alphas_in_the_order_they_were_simulated(
          "outcome": "potential"},
     ])
 
-    out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
+    out = SessionReport(start).write_csv(tmp_path / "session.csv")
 
     with out.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -1438,7 +1441,7 @@ def test_the_session_csv_orders_the_rows_of_two_time_zones_by_their_moment(
          "outcome": "sharpe_below_threshold"},
     ])
 
-    out = main.SessionReport(start).write_csv(tmp_path / "session.csv")
+    out = SessionReport(start).write_csv(tmp_path / "session.csv")
 
     with out.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
@@ -1486,7 +1489,7 @@ def test_the_branch_file_of_the_mail_holds_the_rows_of_the_run_only(
          "outcome": "sharpe_below_threshold"},
     ])
 
-    report = main.SessionReport(start)
+    report = SessionReport(start)
     files = report.attachments()
 
     reader = csv.DictReader(io.StringIO(files["session_fail_alphas.csv"]))
@@ -1564,11 +1567,11 @@ def test_a_session_that_dies_three_times_in_a_row_does_not_end_the_run(platform,
     """
     platform.approve.set()
     base = _platform_login(platform, tmp_path)
-    tracker = main.LoginTracker(
-        base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),
-        main.RunState(),
+    tracker = LoginTracker(
+        base, LoginCounter(path=tmp_path / "login_log.txt", limit=15),
+        RunState(),
     )
-    guard = main.BudgetedSessionGuard(tracker, base.load_session())
+    guard = BudgetedSessionGuard(tracker, base.load_session())
 
     for _ in range(3):
         platform.invalidate()
@@ -1581,9 +1584,9 @@ def test_a_session_that_dies_three_times_in_a_row_does_not_end_the_run(platform,
 def test_a_persona_that_is_not_verified_stops_the_run_once(platform, tmp_path):
     """T4: the 401 branch asks for the persona exactly once."""
     base = _platform_login(platform, tmp_path)
-    state = main.RunState()
-    tracker = main.LoginTracker(
-        base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15), state,
+    state = RunState()
+    tracker = LoginTracker(
+        base, LoginCounter(path=tmp_path / "login_log.txt", limit=15), state,
     )
     platform.approve.clear()
 
@@ -1597,9 +1600,9 @@ def test_a_persona_that_is_not_verified_stops_the_run_once(platform, tmp_path):
 def test_the_run_never_asks_for_more_logins_than_the_budget(platform, tmp_path):
     """T3: the 16th login of the day never reaches the platform."""
     base = _platform_login(platform, tmp_path)
-    counter = main.LoginCounter(path=tmp_path / "login_log.txt", limit=15)
-    state = main.RunState()
-    tracker = main.LoginTracker(base, counter, state)
+    counter = LoginCounter(path=tmp_path / "login_log.txt", limit=15)
+    state = RunState()
+    tracker = LoginTracker(base, counter, state)
     for _ in range(15):
         counter.record()
 
@@ -1627,12 +1630,12 @@ def test_the_watchdog_renews_the_session_and_writes_the_new_one(platform, tmp_pa
     platform.approve.set()
     platform.expiry = 400
     base = _platform_login(platform, tmp_path)
-    tracker = main.LoginTracker(
-        base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),
-        main.RunState(),
+    tracker = LoginTracker(
+        base, LoginCounter(path=tmp_path / "login_log.txt", limit=15),
+        RunState(),
     )
     tracker.force_login()
-    watchdog = main.SessionWatchdog(tracker, interval=0.05)
+    watchdog = SessionWatchdog(tracker, interval=0.05)
 
     watchdog._tick()
 
@@ -1653,15 +1656,15 @@ def test_a_persona_that_is_not_verified_in_the_renewal_leaves_the_run_alone(
     """
     platform.approve.set()
     base = _platform_login(platform, tmp_path)
-    state = main.RunState()
-    tracker = main.LoginTracker(
-        base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15), state,
+    state = RunState()
+    tracker = LoginTracker(
+        base, LoginCounter(path=tmp_path / "login_log.txt", limit=15), state,
     )
     tracker.force_login()
     # The person does not confirm the link of the renewal.
     platform.approve.clear()
     platform.expiry = 400
-    watchdog = main.SessionWatchdog(tracker, run_state=state, interval=0.05)
+    watchdog = SessionWatchdog(tracker, run_state=state, interval=0.05)
 
     watchdog._tick()
 
@@ -1683,11 +1686,11 @@ def test_the_mailbox_stays_quiet_after_the_persona_was_confirmed(
     monkeypatch.setattr(const, "PERSONA_POLL_INTERVAL_SECONDS", 0.05)
     platform.approve.set()
     base = _platform_login(platform, tmp_path)
-    tracker = main.LoginTracker(
-        base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),
+    tracker = LoginTracker(
+        base, LoginCounter(path=tmp_path / "login_log.txt", limit=15),
     )
     mailer = FakeMailer()
-    watcher = main.PersonaWatcher(
+    watcher = PersonaWatcher(
         base.persona_url_path, mailer, interval=0.05, tracker=tracker,
     )
     watcher.start()
@@ -1721,11 +1724,11 @@ def test_the_mailbox_is_quiet_while_the_persona_is_not_confirmed(
     monkeypatch.setattr(const, "PERSONA_POLL_INTERVAL_SECONDS", 0.05)
     platform.approve.clear()
     base = _platform_login(platform, tmp_path)
-    tracker = main.LoginTracker(
-        base, main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),
+    tracker = LoginTracker(
+        base, LoginCounter(path=tmp_path / "login_log.txt", limit=15),
     )
     mailer = FakeMailer()
-    watcher = main.PersonaWatcher(
+    watcher = PersonaWatcher(
         base.persona_url_path, mailer, interval=0.05, tracker=tracker,
     )
     watcher.start()
@@ -1757,8 +1760,8 @@ def test_the_summary_of_the_run_is_mailed_once(tmp_path, monkeypatch):
     monkeypatch.setattr(const, "RESULTS_ROOT", tmp_path)
     mailer = FakeMailer()
     notify = type("B", (), {
-        "counter": main.LoginCounter(path=tmp_path / "login_log.txt", limit=15),
-        "run_state": main.RunState(),
+        "counter": LoginCounter(path=tmp_path / "login_log.txt", limit=15),
+        "run_state": RunState(),
         "mailer": mailer,
     })()
 

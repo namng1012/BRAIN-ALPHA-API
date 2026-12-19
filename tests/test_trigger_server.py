@@ -22,7 +22,8 @@ import pytest
 import main
 from Functions import constants as const
 from Functions.trigger import process
-
+from Functions.trigger.process import LOG_TAIL_LINES, RunTrigger
+from Functions.trigger.server import TRIGGER_TOKEN_ENV
 
 # -- the state of the run ----------------------------------------------------
 
@@ -42,7 +43,7 @@ class FakeProcess:
 
 
 def test_a_server_that_never_ran_is_idle(tmp_path):
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
 
     status = trigger.status()
@@ -53,7 +54,7 @@ def test_a_server_that_never_ran_is_idle(tmp_path):
 
 
 def test_a_run_that_is_going_is_running(tmp_path, monkeypatch):
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     trigger._process = FakeProcess(returncode=None)
 
@@ -64,7 +65,7 @@ def test_a_run_that_is_going_is_running(tmp_path, monkeypatch):
 
 
 def test_a_run_that_ended_is_finished_and_carries_its_exit_code(tmp_path):
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     trigger._process = FakeProcess(returncode=0)
     trigger._started_at = "2026-11-15T10:00:00+07:00"
@@ -76,7 +77,7 @@ def test_a_run_that_ended_is_finished_and_carries_its_exit_code(tmp_path):
 
 
 def test_a_run_that_ended_with_an_error_keeps_its_exit_code(tmp_path):
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     trigger._process = FakeProcess(returncode=2)
     trigger._started_at = "2026-11-15T10:00:00+07:00"
@@ -93,7 +94,7 @@ def test_an_exit_code_of_zero_is_not_read_as_a_run_that_is_still_going(tmp_path)
     A zero exit code is falsy, so a truthiness check would say the run is
     still going — and forever, because the exit code never changes.
     """
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     trigger._process = FakeProcess(returncode=0)
     trigger._started_at = "2026-11-15T10:00:00+07:00"
@@ -105,11 +106,11 @@ def test_an_exit_code_of_zero_is_not_read_as_a_run_that_is_still_going(tmp_path)
 def test_the_log_of_the_run_is_tailed(tmp_path):
     log = tmp_path / "run.log"
     log.write_text("\n".join(f"line {n}" for n in range(50)), encoding="utf-8")
-    trigger = main.RunTrigger(log_path=log, lock_path=tmp_path / "run.lock")
+    trigger = RunTrigger(log_path=log, lock_path=tmp_path / "run.lock")
 
     tail = trigger.status()["tail"]
 
-    assert len(tail) == main.LOG_TAIL_LINES
+    assert len(tail) == LOG_TAIL_LINES
     assert tail[-1] == "line 49"
 
 
@@ -117,7 +118,7 @@ def test_the_log_of_the_run_is_tailed(tmp_path):
 
 
 def test_a_run_that_is_going_blocks_a_second_one(tmp_path):
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     trigger._process = FakeProcess(returncode=None)
 
@@ -131,7 +132,7 @@ def test_the_lock_file_names_the_group_of_the_run(tmp_path, monkeypatch):
     that was restarted can tell that the pipeline is still working by
     asking the kernel about the group.
     """
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     captured = {}
 
@@ -144,8 +145,8 @@ def test_the_lock_file_names_the_group_of_the_run(tmp_path, monkeypatch):
         def poll(self):
             return None
 
-    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
 
     trigger.start()
 
@@ -165,7 +166,7 @@ def test_a_run_left_by_a_restarted_server_blocks_a_new_one(tmp_path, monkeypatch
     lock = tmp_path / "run.lock"
     lock.write_text(json.dumps({"pgid": 31337, "started_at": "2026-11-15T10:00:00+07:00",
                                  "log_path": str(tmp_path / "run.log")}), encoding="utf-8")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
     monkeypatch.setattr(trigger, "_group_alive", lambda pgid: True)
 
     assert trigger.start() is False
@@ -176,7 +177,7 @@ def test_a_lock_file_of_a_dead_run_does_not_block_a_new_one(tmp_path, monkeypatc
     lock = tmp_path / "run.lock"
     lock.write_text(json.dumps({"pgid": 31337, "started_at": None,
                                  "log_path": None}), encoding="utf-8")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
     monkeypatch.setattr(trigger, "_group_alive", lambda pgid: False)
 
     started = []
@@ -190,8 +191,8 @@ def test_a_lock_file_of_a_dead_run_does_not_block_a_new_one(tmp_path, monkeypatc
         def poll(self):
             return None
 
-    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
 
     assert trigger.start() is True
 
@@ -203,7 +204,7 @@ def test_the_run_is_started_with_the_absolute_path_of_uv(tmp_path, monkeypatch):
     directory: 'uv'" — the mail was consumed, no run started, and
     nothing said so (measured 2026-12-04).
     """
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     captured = {}
 
@@ -216,8 +217,8 @@ def test_the_run_is_started_with_the_absolute_path_of_uv(tmp_path, monkeypatch):
         def poll(self):
             return None
 
-    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
 
     trigger.start()
 
@@ -232,13 +233,13 @@ def test_a_run_that_cannot_be_spawned_raises(tmp_path, monkeypatch):
     a trigger that fails silently is a trigger the operator waits for
     hours.
     """
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
 
     def failing_popen(*args, **kwargs):
         raise OSError("No such file or directory: 'uv'")
 
-    monkeypatch.setattr(main.subprocess, "Popen", failing_popen)
+    monkeypatch.setattr(subprocess, "Popen", failing_popen)
 
     with pytest.raises(OSError):
         trigger.start()
@@ -251,7 +252,7 @@ def test_a_run_that_cannot_be_spawned_raises(tmp_path, monkeypatch):
 def test_a_lock_file_that_cannot_be_read_is_treated_as_absent(tmp_path):
     lock = tmp_path / "run.lock"
     lock.write_text("not a json\n", encoding="utf-8")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
 
     assert trigger._read_lock() is None
 
@@ -259,7 +260,7 @@ def test_a_lock_file_that_cannot_be_read_is_treated_as_absent(tmp_path):
 def test_a_lock_file_without_a_group_is_treated_as_absent(tmp_path):
     lock = tmp_path / "run.lock"
     lock.write_text(json.dumps({"started_at": None}), encoding="utf-8")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
 
     assert trigger._read_lock() is None
 
@@ -272,7 +273,7 @@ def test_a_server_that_was_restarted_tells_the_story_of_the_run_it_inherited(
     log.write_text("the run is working", encoding="utf-8")
     lock.write_text(json.dumps({"pgid": 31337, "started_at": "2026-11-15T10:00:00+07:00",
                                  "log_path": str(log)}), encoding="utf-8")
-    trigger = main.RunTrigger(log_path=tmp_path / "other.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "other.log", lock_path=lock)
     monkeypatch.setattr(trigger, "_group_alive", lambda pgid: True)
 
     status = trigger.status()
@@ -289,12 +290,12 @@ def test_stopping_a_run_signals_the_group(tmp_path, monkeypatch):
     `uv run` spawns the real python as a child; killing only the `uv`
     would leave the pipeline running with nobody waiting for it.
     """
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     trigger._process = FakeProcess(returncode=None)
     signalled = []
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
-    monkeypatch.setattr(main.os, "killpg", lambda pgid, sig: signalled.append((pgid, sig)))
+    monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
+    monkeypatch.setattr(os, "killpg", lambda pgid, sig: signalled.append((pgid, sig)))
 
     assert trigger.stop() is True
     assert (4242, 15) in signalled
@@ -308,12 +309,12 @@ def test_stopping_a_run_never_sends_a_sigkill(tmp_path, monkeypatch):
     ten seconds later would land in the middle of that drain — exactly
     what the operator asked for when he stopped the run.
     """
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     trigger._process = FakeProcess(returncode=None)
     signalled = []
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
-    monkeypatch.setattr(main.os, "killpg", lambda pgid, sig: signalled.append((pgid, sig)))
+    monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
+    monkeypatch.setattr(os, "killpg", lambda pgid, sig: signalled.append((pgid, sig)))
 
     trigger.stop()
 
@@ -330,7 +331,7 @@ def test_the_lock_of_a_run_that_is_unwinding_is_kept(tmp_path, monkeypatch):
     lock = tmp_path / "run.lock"
     lock.write_text(json.dumps({"pgid": 4242, "started_at": None,
                                  "log_path": None}), encoding="utf-8")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
     trigger._process = FakeProcess(returncode=None)
     trigger._pgid = 4242
     monkeypatch.setattr(trigger, "_group_alive", lambda pgid: True)
@@ -345,7 +346,7 @@ def test_the_lock_file_is_free_again_when_the_run_ends(tmp_path, monkeypatch):
     lock = tmp_path / "run.lock"
     lock.write_text(json.dumps({"pgid": 4242, "started_at": None,
                                  "log_path": None}), encoding="utf-8")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
     trigger._process = FakeProcess(returncode=0)
     trigger._started_at = "2026-11-15T10:00:00+07:00"
     trigger._pgid = 4242
@@ -361,7 +362,7 @@ def test_the_lock_of_a_run_that_is_still_going_is_kept(tmp_path, monkeypatch):
     lock = tmp_path / "run.lock"
     lock.write_text(json.dumps({"pgid": 4242, "started_at": None,
                                  "log_path": None}), encoding="utf-8")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
     trigger._process = FakeProcess(returncode=0)
     trigger._started_at = "2026-11-15T10:00:00+07:00"
     trigger._pgid = 4242
@@ -376,21 +377,21 @@ def test_the_lock_of_a_run_that_is_still_going_is_kept(tmp_path, monkeypatch):
 
 
 def test_a_server_without_a_token_refuses_every_trigger(monkeypatch):
-    monkeypatch.delenv(main.TRIGGER_TOKEN_ENV, raising=False)
+    monkeypatch.delenv(TRIGGER_TOKEN_ENV, raising=False)
 
     assert main._authorised("Bearer anything") is False
     assert main._authorised(None) is False
 
 
 def test_the_right_token_is_accepted(monkeypatch):
-    monkeypatch.setenv(main.TRIGGER_TOKEN_ENV, "s3cret")
+    monkeypatch.setenv(TRIGGER_TOKEN_ENV, "s3cret")
 
     assert main._authorised("Bearer s3cret") is True
     assert main._authorised("s3cret") is True
 
 
 def test_the_wrong_token_is_refused(monkeypatch):
-    monkeypatch.setenv(main.TRIGGER_TOKEN_ENV, "s3cret")
+    monkeypatch.setenv(TRIGGER_TOKEN_ENV, "s3cret")
 
     assert main._authorised("Bearer wrong") is False
     assert main._authorised("") is False
@@ -458,8 +459,8 @@ def test_health_answers_without_a_token(tmp_path, monkeypatch):
     """The health check is open: it says nothing about the platform."""
     from fastapi.testclient import TestClient
 
-    monkeypatch.setenv(main.TRIGGER_TOKEN_ENV, "s3cret")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    monkeypatch.setenv(TRIGGER_TOKEN_ENV, "s3cret")
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
 
     client = TestClient(main._build_trigger_app(trigger))
@@ -472,8 +473,8 @@ def test_health_answers_without_a_token(tmp_path, monkeypatch):
 def test_run_without_a_token_is_refused(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
-    monkeypatch.setenv(main.TRIGGER_TOKEN_ENV, "s3cret")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    monkeypatch.setenv(TRIGGER_TOKEN_ENV, "s3cret")
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
 
     client = TestClient(main._build_trigger_app(trigger))
@@ -485,8 +486,8 @@ def test_run_without_a_token_is_refused(tmp_path, monkeypatch):
 def test_run_with_the_right_token_is_accepted(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
-    monkeypatch.setenv(main.TRIGGER_TOKEN_ENV, "s3cret")
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    monkeypatch.setenv(TRIGGER_TOKEN_ENV, "s3cret")
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
 
     class FakeProcess:
@@ -495,9 +496,9 @@ def test_run_with_the_right_token_is_accepted(tmp_path, monkeypatch):
         def poll(self):
             return None
 
-    monkeypatch.setattr(main.subprocess, "Popen",
+    monkeypatch.setattr(subprocess, "Popen",
                         lambda *a, **k: FakeProcess())
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 1234)
+    monkeypatch.setattr(os, "getpgid", lambda pid: 1234)
 
     client = TestClient(main._build_trigger_app(trigger))
     response = client.post("/run", headers={"Authorization": "Bearer s3cret"})

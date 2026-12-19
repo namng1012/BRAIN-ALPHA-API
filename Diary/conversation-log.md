@@ -8815,3 +8815,47 @@ Diary/methodology.md
 **Open questions:** Cần đo với model thật (LFM2.5-230M) trên cùng fixture để so B với C; cần Operator duyệt trước. Baseline A cần một revision cũ cô lập nếu muốn so.
 
 **Sentiment:** 6 — kết luận là "chưa đủ bằng chứng" chứ không phải "LLM tốt hơn"; phần chưa làm được ghi rõ chứ không suy diễn từ thời gian giả lập.
+
+## 2026-12-19T20:30:00Z | chat-summary | score: 7
+
+**Request:** Humanization V2 Phase 1 Round 4/4 (final): probe năng lực tách biệt, so sánh semantic verbalization (A baseline / B verbalized / C verbalized + nhãn ngắn IDEA-DATA-OPS), đưa ra GO / CONDITIONAL GO / NO-GO trên LFM2.5-230M.
+
+**Outcome:** 9 probe + 36 description. Probe đúng ở một operator đơn và ở phân biệt time-series vs cross-sectional (cả dạng ký hiệu lẫn dạng lời), sai ở nested, thứ tự operand của division, paraphrase và retention nhiều bước. Benchmark: 0/36 đúng tính toán; đủ 3 nhãn A 1/12, B 2/12, C 2/12; từ có nghĩa TB A 138, B 97, C 144. Verbalization không cải thiện computational correctness hay section completeness. Quyết định: **NO-GO**.
+
+**Files touched:**
+- `Docs/research/concept/humanization-v2-round4/` (new: 2 script, 2 JSON, 2 log, README)
+- `Docs/research/concept/alpha-humanization-v2-research-report.md`
+- `Docs/README.md`
+
+**Open questions:** Không. Phase 1 dừng ở NO-GO, chờ Blind Review; nếu Operator muốn tiếp thì quyết định trước là về model, không phải kiến trúc prompt.
+
+**Sentiment:** 7 — kết quả phủ định nhưng dứt khoát: input oracle đã kiểm tay cũng thất bại, nên không còn lý do thử thêm framework verbalization trên model này.
+
+## 2026-12-19T20:36:00Z | chat-summary | score: 6
+
+**Request:** Humanization V3 Phase 1 Round 1/4: kiểm tra `deepseek-r1:1.5b` có tắt được reasoning không; nếu không thì báo BLOCKED trước khi chạy benchmark A (FASTEXPR) vs B (verbalization V2 Round 4).
+
+**Outcome:** BLOCKED. `think=false` được runtime chấp nhận nhưng model vẫn sinh reasoning cho mọi prompt có nội dung, và Ollama vẫn tách nó vào `message.thinking` (đường raw cho thấy reasoning là text thật có `</think>`). `/no_think` và câu "answer without reasoning" làm reasoning dài hơn, không ngắn hơn. Không chạy benchmark, không tạo description nào.
+
+**Files touched:**
+- `Docs/research/concept/alpha-humanization-v3-research-report.md` (new)
+- `Docs/README.md` (index)
+
+**Open questions:** Nếu Operator muốn tiếp với R1-1.5B thì phải chấp nhận reasoning bật và đo reasoning riêng; đây là thiết kế khác cần duyệt.
+
+**Sentiment:** 6 — kết quả là một câu trả lời rõ ràng cho câu hỏi tiên quyết, với bằng chứng trực tiếp từ runtime.
+
+## 2026-12-19T20:44:00Z | chat-summary | score: 6
+
+**Request:** Humanization V3 Phase 1 Round 2/4: thử bypass reasoning của `deepseek-r1:1.5b` bằng assistant prefill `` đã đóng qua `/api/generate raw=true`, so với baseline `/api/chat think=false` và raw control, trên 3 task family × 3 lần.
+
+**Outcome:** BLOCKED. C 9/9 vẫn sinh marker `` và reasoning prose (marker nằm trong phần generated, sau prefix); reasoning chỉ chuyển từ field `thinking` sang text, eval token giảm 877 vs 4 827–5 029 vì prefix đặt model vào giữa câu trả lời. Không chạy benchmark humanization.
+
+**Files touched:**
+- `Docs/research/concept/humanization-v3-round2/` (new: script, JSON, log, README)
+- `Docs/research/concept/alpha-humanization-v3-research-report.md`
+- `Docs/README.md`
+
+**Open questions:** Muốn đo humanization với reasoning bật thì cần Operator duyệt thiết kế mới (tách reasoning khỏi content).
+
+**Sentiment:** 6 — bằng chứng dứt khoát rằng prefix chỉ che chứ không tắt, với marker do model sinh nằm sau prefix.

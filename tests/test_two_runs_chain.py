@@ -28,7 +28,7 @@ import pytest
 import main
 from Functions import constants as const
 from Functions.notify.mail_thread import read_handled_mails, read_mail_thread
-
+from Functions.trigger.process import RunTrigger
 
 # -- the stand-ins ---------------------------------------------------------
 
@@ -247,7 +247,7 @@ def test_a_run_that_was_stopped_does_not_block_the_next_one(monkeypatch,
     hai bị từ chối với lý do sai ("đang có run") dù không có run nào.
     """
     lock = tmp_path / "run.lock"
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
+    trigger = RunTrigger(log_path=tmp_path / "run.log", lock_path=lock)
     trigger._pgid = 4242
     trigger._write_lock(4242, "2026-11-17T08:00:00+07:00",
                         str(tmp_path / "run.log"))

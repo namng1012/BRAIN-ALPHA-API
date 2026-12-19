@@ -30,6 +30,7 @@ import pytest
 from mock_brain import MockBrain
 
 import main
+from Functions.trigger.process import RunTrigger
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -84,7 +85,7 @@ def _start_run(platform, results):
 
 def _trigger_for(process, results):
     """The trigger of the server, holding the run it started."""
-    trigger = main.RunTrigger(
+    trigger = RunTrigger(
         log_path=results / "run.log",
         lock_path=results / ".brain" / "run.lock",
     )
@@ -200,7 +201,7 @@ def test_the_second_run_is_not_blocked_by_the_lock_of_the_first(platform,
 
     # A NEW trigger, as the server would have after the run ended. It must
     # not see a run that is going any more.
-    fresh = main.RunTrigger(log_path=results / "run.log",
+    fresh = RunTrigger(log_path=results / "run.log",
                             lock_path=results / ".brain" / "run.lock")
 
     assert fresh._recover_running() is None, (

@@ -7,13 +7,15 @@ environment of the run, as JSON, so a tuple keeps its shape.
 """
 
 import json
+import os
+import subprocess
 
 import pytest
 
 import main
 from Functions.trigger import knobs as knobs_module
-from Functions.trigger.knobs import TriggerKnobs
-
+from Functions.trigger.knobs import RUN_OVERRIDES_ENV, TriggerKnobs
+from Functions.trigger.process import RunTrigger
 
 # -- the knobs of a mail body ------------------------------------------------
 
@@ -84,7 +86,7 @@ def test_an_unknown_mode_is_refused():
 
 
 def test_the_mode_of_the_mail_travels_to_the_run(monkeypatch):
-    monkeypatch.setenv(main.RUN_OVERRIDES_ENV, json.dumps({"MODE": "regular"}))
+    monkeypatch.setenv(RUN_OVERRIDES_ENV, json.dumps({"MODE": "regular"}))
 
     overrides = main.run_overrides_from_env()
 
@@ -93,7 +95,7 @@ def test_the_mode_of_the_mail_travels_to_the_run(monkeypatch):
 
 def test_the_old_name_of_the_theme_field_works_in_the_environment_too(monkeypatch):
     """The order may reach the run by mail or by the environment."""
-    monkeypatch.setenv(main.RUN_OVERRIDES_ENV, json.dumps({"THEME": ["model"]}))
+    monkeypatch.setenv(RUN_OVERRIDES_ENV, json.dumps({"THEME": ["model"]}))
 
     overrides = main.run_overrides_from_env()
 
@@ -132,7 +134,7 @@ def test_the_old_name_of_the_mode_is_not_a_knob_of_its_own():
 
 def test_the_old_name_of_the_mode_works_in_the_environment_too(monkeypatch):
     """The order may reach the run by mail or by the environment."""
-    monkeypatch.setenv(main.RUN_OVERRIDES_ENV, json.dumps({"THEME_MODE": "theme-regular"}))
+    monkeypatch.setenv(RUN_OVERRIDES_ENV, json.dumps({"THEME_MODE": "theme-regular"}))
 
     overrides = main.run_overrides_from_env()
 
@@ -487,7 +489,7 @@ def test_an_empty_number_is_still_refused():
 
 def test_the_knobs_travel_to_the_run_as_json(monkeypatch):
     """The run reads them from its environment, once, at its start."""
-    monkeypatch.setenv(main.RUN_OVERRIDES_ENV,
+    monkeypatch.setenv(RUN_OVERRIDES_ENV,
                        json.dumps({"REGION": ["USA"], "FIELD_COUNTS": (2, 3)}))
 
     overrides = main.run_overrides_from_env()
@@ -497,19 +499,19 @@ def test_the_knobs_travel_to_the_run_as_json(monkeypatch):
 
 
 def test_a_run_without_knobs_keeps_its_defaults(monkeypatch):
-    monkeypatch.delenv(main.RUN_OVERRIDES_ENV, raising=False)
+    monkeypatch.delenv(RUN_OVERRIDES_ENV, raising=False)
 
     assert main.run_overrides_from_env() == {}
 
 
 def test_broken_json_keeps_the_defaults(monkeypatch):
-    monkeypatch.setenv(main.RUN_OVERRIDES_ENV, "{not json")
+    monkeypatch.setenv(RUN_OVERRIDES_ENV, "{not json")
 
     assert main.run_overrides_from_env() == {}
 
 
 def test_a_knob_that_is_not_on_the_list_does_not_reach_the_run(monkeypatch):
-    monkeypatch.setenv(main.RUN_OVERRIDES_ENV,
+    monkeypatch.setenv(RUN_OVERRIDES_ENV,
                        json.dumps({"REGION": ["USA"], "LOGIN_ALLOW": False}))
 
     overrides = main.run_overrides_from_env()
@@ -530,14 +532,14 @@ def test_the_environment_of_the_run_carries_the_knobs(tmp_path, monkeypatch):
         def poll(self):
             return None
 
-    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
 
     trigger.start(overrides={"REGION": ["USA"], "ALPHA_COUNT": 10})
 
-    assert json.loads(captured["env"][main.RUN_OVERRIDES_ENV]) == {
+    assert json.loads(captured["env"][RUN_OVERRIDES_ENV]) == {
         "REGION": ["USA"], "ALPHA_COUNT": 10}
 
 
@@ -553,14 +555,14 @@ def test_a_run_without_knobs_carries_no_environment(tmp_path, monkeypatch):
         def poll(self):
             return None
 
-    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
 
     trigger.start()
 
-    assert main.RUN_OVERRIDES_ENV not in captured["env"]
+    assert RUN_OVERRIDES_ENV not in captured["env"]
 
 
 # -- the knobs reach the run -------------------------------------------------

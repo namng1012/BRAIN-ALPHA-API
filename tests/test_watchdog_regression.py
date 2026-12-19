@@ -14,8 +14,9 @@ import time
 
 import main
 from Functions import constants as const
-from Functions.notify.login_budget import LoginCounter
+from Functions.notify.login_budget import BudgetedSessionGuard, LoginCounter
 from Functions.notify.run_state import RunState
+from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
 
 
 class FlakyLogin:
@@ -50,9 +51,9 @@ def test_a_missed_persona_click_does_not_kill_the_run():
     """The run survives the first missed click and gets the second session."""
     login = FlakyLogin()
     state = RunState()
-    guard = main.BudgetedSessionGuard(login, FakeSession())
+    guard = BudgetedSessionGuard(login, FakeSession())
     state.attach(guard=guard)
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
+    watchdog = SessionWatchdog(login, run_state=state, interval=0.05)
 
     # The first moment: the operator does not click the link in time.
     watchdog._tick()
@@ -86,7 +87,7 @@ def test_the_run_goes_on_when_every_click_is_missed():
 
     login = AlwaysFails()
     state = RunState()
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
+    watchdog = SessionWatchdog(login, run_state=state, interval=0.05)
 
     for _ in range(20):
         watchdog._tick()
@@ -118,7 +119,7 @@ def test_the_renewal_waits_for_the_confirmation_of_the_operator():
             return None
 
     login = SlowLogin(wait=0.5)
-    watchdog = main.SessionWatchdog(login, interval=0.05)
+    watchdog = SessionWatchdog(login, interval=0.05)
 
     started = time.monotonic()
     watchdog._tick()
@@ -150,7 +151,7 @@ def test_the_renewal_leaves_a_token_with_plenty_of_life_alone():
 
     # 90 minutes left: outside the two moments of the renewal.
     login2 = Expiring(5400)
-    watchdog2 = main.SessionWatchdog(login2, interval=0.05)
+    watchdog2 = SessionWatchdog(login2, interval=0.05)
     watchdog2._tick()
 
     assert login2.renewals == 0
@@ -178,7 +179,7 @@ def test_a_persona_link_that_is_refused_by_the_mail_server_is_tried_again(tmp_pa
     link_file = tmp_path / "persona_url.txt"
     link_file.write_text("https://brain.test/persona/1\n")
 
-    watcher = main.PersonaWatcher(link_file, mailer, interval=0.05)
+    watcher = PersonaWatcher(link_file, mailer, interval=0.05)
     watcher.start()
     try:
         deadline = time.monotonic() + 5

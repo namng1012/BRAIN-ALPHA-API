@@ -24,20 +24,21 @@ mail server is a fake SMTP server on the loopback interface.
 import email.message
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
 
 import main
 from Functions import constants as const
-from Functions.notify.mailer import Mailer
 from Functions.notify.mail_thread import (
     clear_mail_thread,
     read_handled_mails,
     read_mail_thread,
     write_mail_thread,
 )
-
+from Functions.notify.mailer import Mailer
+from Functions.trigger.process import MAIL_THREAD_ENV, RunTrigger
 
 # -- a fake mailbox ---------------------------------------------------------
 
@@ -430,14 +431,14 @@ def test_the_thread_travels_to_the_run_in_the_environment(tmp_path, monkeypatch)
         pid = 4242
 
         def __init__(self, args, **kwargs):
-            seen["env"] = kwargs["env"].get(main.MAIL_THREAD_ENV)
+            seen["env"] = kwargs["env"].get(MAIL_THREAD_ENV)
 
         def poll(self):
             return None
 
-    monkeypatch.setattr(main.subprocess, "Popen", FakePopen)
-    monkeypatch.setattr(main.os, "getpgid", lambda pid: 4242)
-    trigger = main.RunTrigger(log_path=tmp_path / "run.log",
+    monkeypatch.setattr(subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(os, "getpgid", lambda pid: 4242)
+    trigger = RunTrigger(log_path=tmp_path / "run.log",
                               lock_path=tmp_path / "run.lock")
     trigger.start()
 
@@ -447,7 +448,7 @@ def test_the_thread_travels_to_the_run_in_the_environment(tmp_path, monkeypatch)
 def test_the_run_reads_the_thread_from_the_environment(monkeypatch, tmp_path):
     """The file of the state folder is gone: the env still carries it."""
     monkeypatch.setattr(const, "STATE_DIR", tmp_path)
-    monkeypatch.setenv(main.MAIL_THREAD_ENV, json.dumps({
+    monkeypatch.setenv(MAIL_THREAD_ENV, json.dumps({
         "in_reply_to": "<trigger@test>", "references": "<older@test>",
         "subject": "BRAIN RUN",
     }))

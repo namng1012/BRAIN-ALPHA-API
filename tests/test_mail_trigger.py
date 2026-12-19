@@ -19,7 +19,7 @@ import pytest
 import main
 from Functions.notify.mail_thread import read_handled_mails
 from Functions.trigger import mail_trigger
-
+from Functions.trigger.mail_trigger import MAIL_SCAN_LIMIT
 
 # -- a fake mailbox ----------------------------------------------------------
 
@@ -421,7 +421,7 @@ def test_only_the_newest_mails_are_read(monkeypatch):
     # the days holds far more mails than the body fetch.
     assert len(fetched[0].split(b",")) == mail_trigger.MAIL_HEADER_LIMIT
     # The bodies are the ones the window of the scan limits.
-    assert len(fetched[1].split(b",")) == main.MAIL_SCAN_LIMIT
+    assert len(fetched[1].split(b",")) == MAIL_SCAN_LIMIT
 
 
 def test_the_mailbox_is_left_in_a_clean_state(monkeypatch):

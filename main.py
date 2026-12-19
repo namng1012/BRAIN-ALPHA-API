@@ -30,60 +30,36 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from datetime import datetime
 
-# `os` and `subprocess` are not used by the run itself: they are the seam
-# the tests patch to observe the child process the trigger starts
-# (`Functions.trigger.process` uses them). They are imported here so the
-# tests can reach them through `main.os` / `main.subprocess`.
-import os
-import subprocess
-
 from Functions import constants as const
-from Functions.generation.alpha_worker import AlphaWorker
+from Functions.auth.login import BrainLogin
+from Functions.auth.session_guard import SessionGuard
 from Functions.catalog.data import BrainData, CatalogBuilder
+from Functions.catalog.operator_table import OperatorTable
 from Functions.display import ProgressBar, display_lines
+from Functions.generation.alpha_worker import AlphaWorker
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.generation.llm.stats import LlmStats
-from Functions.auth.login import BrainLogin
-from Functions.catalog.operator_table import OperatorTable
-from Functions.submit.result_store import ResultStore
-from Functions.submit.dispatcher import SubmitDispatcher
-from Functions.submit.spa_store import SpaStore, spa_pool, spa_pool_error
-from Functions.auth.session_guard import SessionGuard
 
-# The notify feature lives in its own package. The names are imported here
-# because they are the API of `main`: the tests reach them through it.
+# The notify feature lives in its own package.
 from Functions.notify.bundle import build_notify as _build_notify
-from Functions.notify.login_budget import (
-    BudgetedSessionGuard,
-    LoginCounter,
-    LoginTracker,
-)
-from Functions.notify.mail_thread import clear_mail_thread, read_mail_thread
 from Functions.notify.mailer import Mailer
-from Functions.notify.run_state import RunState
-from Functions.notify.session_report import SessionReport
 from Functions.notify.summary import RunSummary
-from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
 
 # The trigger lives in its own package: what asks for a run, the child
 # process that runs it, the server that waits, and the knobs a trigger
 # may set.
 from Functions.pipeline import RunPipeline, StopHandler
+from Functions.submit.dispatcher import SubmitDispatcher
+from Functions.submit.result_store import ResultStore
+from Functions.submit.spa_store import SpaStore, spa_pool, spa_pool_error
+from Functions.trigger.knobs import NARROWING_KNOBS as _NARROWING_KNOBS
 from Functions.trigger.knobs import (
-    NARROWING_KNOBS as _NARROWING_KNOBS,
-    RUN_OVERRIDES_ENV,
     TriggerKnobs,
-    apply_mode as _apply_mode,
     effective_regions,
 )
-from Functions.trigger.mail_trigger import (
-    MAIL_SCAN_LIMIT,
-    TRIGGER_STOP_SUBJECT,
-    TRIGGER_SUBJECT,
-    MailTrigger,
-)
-from Functions.trigger.process import LOG_TAIL_LINES, MAIL_THREAD_ENV, RunTrigger
-from Functions.trigger.server import TRIGGER_TOKEN_ENV, TriggerServer
+from Functions.trigger.knobs import apply_mode as _apply_mode
+from Functions.trigger.mail_trigger import MailTrigger
+from Functions.trigger.server import TriggerServer
 from Functions.trigger.service import SystemdService
 
 # ---------------------------------------------------------------------------
@@ -656,7 +632,7 @@ class RunLogic:
         """
         readable = profile.get("readable_expression")
         payload = ExpressionBuilder.simulation_payload(
-            profile, readable if readable else expression,
+            profile, readable or expression,
         )
         return payload
 

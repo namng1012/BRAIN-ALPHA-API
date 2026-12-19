@@ -6286,3 +6286,20 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Impact on reported results:** None on any simulation or metric; this changes only the text attached to an alpha. It can change a description's field list when the profile and the AST disagree, which is the intended correction.
 
 **Sentiment:** 7 — removes a silent-contradiction class between two artifacts of the same alpha, with the public interfaces unchanged.
+
+## 2026-12-19T20:30:00Z | methodology | score: 8
+
+**Context:** Phase 1 Round 4 của Humanization V2, đánh giá LFM2.5-230M có viết được mô tả alpha đúng tính toán hay không.
+
+**Decision:** Coi semantic verbalization là test quyết định: nếu model thất bại với computation đã viết tay bằng lời (oracle input đã đối chiếu từng dòng với step list) thì một framework verbalization tự động không thể sửa được vấn đề. Kết quả 0/36 đúng tính toán dẫn tới NO-GO.
+
+**Alternatives considered:**
+- Xây framework verbalization trước rồi mới đo — bị loại: nếu input tốt nhất (viết tay, đã kiểm) thất bại thì framework chỉ thêm phần có thể sai.
+- Đổi sang model lớn hơn để cứu Phase 1 — bị loại: đề bài cấm và không phải việc của round này.
+- Đo thêm round với prefill/scaffold khác — bị loại: Round 3 đã đo và thất bại.
+
+**Rationale:** Tách hai câu hỏi "model có hiểu computation bằng lời không" và "prompt có trình bày computation tốt không". Probe cho thấy model hiểu một bước nhưng mất facts qua nhiều bước, nên giới hạn nằm ở retention/suy luận của model, không ở cách trình bày.
+
+**Impact on reported results:** Phase 1 humanization kết luận NO-GO; không đổi số nào của simulation hay pipeline.
+
+**Sentiment:** 8 — kết luận âm nhưng được rút ra từ input đã kiểm tay thay vì từ prompt tự viết, nên một reviewer có thể tái lập lập luận.

@@ -13,6 +13,7 @@ import signal
 
 import main
 from Functions.notify.run_state import RunState
+from Functions.notify.watchers import SessionWatchdog
 
 
 class CountingLogin:
@@ -40,7 +41,7 @@ def test_a_verify_wakes_the_watchdog_outside_the_schedule():
     """The token has hours left, so no moment is due: only the ask renews."""
     login = CountingLogin()
     state = RunState()
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
+    watchdog = SessionWatchdog(login, run_state=state, interval=0.05)
 
     watchdog._tick()
     assert login.renewals == 0, "nothing is due with hours left"
@@ -54,7 +55,7 @@ def test_a_verify_wakes_the_watchdog_outside_the_schedule():
 def test_a_verify_is_spent_once():
     login = CountingLogin()
     state = RunState()
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
+    watchdog = SessionWatchdog(login, run_state=state, interval=0.05)
 
     state.ask_verify()
     watchdog._tick()
@@ -66,7 +67,7 @@ def test_a_verify_is_spent_once():
 def test_the_signal_of_the_server_reaches_the_watchdog():
     login = CountingLogin()
     state = RunState()
-    watchdog = main.SessionWatchdog(login, run_state=state, interval=0.05)
+    watchdog = SessionWatchdog(login, run_state=state, interval=0.05)
     handler = main.StopHandler(_Notify(watchdog, state))
     handler.install()
     try:

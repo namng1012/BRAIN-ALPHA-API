@@ -12,7 +12,7 @@ from langchain_ollama import ChatOllama
 BASE_URL = "http://localhost:11434"
 
 MODEL = "hf.co/LiquidAI/LFM2.5-230M-GGUF:Q4_K_M"
-TEMPERATURE = 0.6
+TEMPERATURE = 0.1
 
 # How long one HTTP call to Ollama may stay silent before it is abandoned.
 # Ollama serializes every request of the pool on one GPU, so a call can wait
