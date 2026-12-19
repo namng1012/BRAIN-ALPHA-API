@@ -34,8 +34,8 @@ def local_llm(temperature=TEMPERATURE, timeout=None):
     `num_ctx` must hold a whole readable-alpha prompt: measured on `T1_A`, the
     system prompt is 875 tokens and the payload 2994, so a window of 2048 makes
     Ollama reject the request (or, worse, cut it silently) and the model answers
-    the truncated tail. 8192 holds the largest blend seen so far with room for
-    the answer.
+    the truncated tail. The window is set below that measured need on request;
+    the KV cache it allocates on the host scales with it.
     """
     return ChatOllama(
         model=MODEL,
@@ -47,8 +47,8 @@ def local_llm(temperature=TEMPERATURE, timeout=None):
         # `with_structured_output`). Set on the client, it covers every call
         # this instance makes.
         client_kwargs=({"timeout": timeout} if timeout is not None else {}),
-        num_ctx=8192,
+        num_ctx=4096,
         num_predict=512,
-        keep_alive="15m",
+        keep_alive="5m",
         reasoning=False,
     )

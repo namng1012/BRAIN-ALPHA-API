@@ -176,12 +176,32 @@ class RunDisplay:
 
         Every narrowing knob is printed, not only the two the run used to
         have: a knob that is not echoed is a knob whose loss nobody can see.
+        The simulation mode is printed too, because it decides how every
+        alpha reaches the platform.
         """
+        sim_mode = knobs.get("SIM_MODE", const.SIM_MODE_DEFAULT)
         if mode == "regular":
-            print("Run mode: regular → every region, every category")
+            print(f"Run mode: regular → every region, every category "
+                  f"(sim: {sim_mode})")
             return
         parts = ", ".join(f"{name}={knobs[name]}" for name in NARROWING_KNOBS)
-        print(f"Run mode: {mode} → {parts}")
+        print(f"Run mode: {mode} → {parts} (sim: {sim_mode})")
+
+    @staticmethod
+    def aligned_total(alignment):
+        """The total of the run, when it was raised to a whole number of batches.
+
+        The modes that post in batches have a total that does not fill
+        whole batches raised to the next one that does (`regular` is
+        refused instead). The operator asked for a number, and the run
+        uses another one: the difference is printed, so it is never a
+        silent change.
+        """
+        if not alignment:
+            return
+        print(f"Total alpha: {alignment['requested_total']} → "
+              f"{alignment['aligned_total']} "
+              f"(divisible by {alignment['batch_divisor']} — alphas per batch)")
 
     @staticmethod
     def session_countdown(expiry):
@@ -267,6 +287,20 @@ class RunDisplay:
             "Session lost during the run. The run has stopped: a re-login "
             "requires browser verification (persona), and it did not succeed."
         )
+
+    @staticmethod
+    def spa_scope(scope, rows, universes=()):
+        """The (region, delay) a `spa-regular` run is pinned to, and its tables.
+
+        Printed once, before the generation: the pair is drawn out of the
+        store, so the operator has to see which market the run was pinned to
+        and which universes its alphas will draw from — the pool line below
+        shows the catalog, which this mode never reads.
+        """
+        drawn = ", ".join(universes) if universes else scope["universe"]
+        print(f"\nSPA scope: {scope['region']}_{scope['delay']} "
+              f"({rows} measured alphas) — UNIVERSE drawn per alpha from: {drawn}")
+
 
     @staticmethod
     def run_summary(dispatcher, guard, session_start=None, mode="theme"):
@@ -362,3 +396,13 @@ class RunDisplay:
         print(f"  simulations 429  : {dispatcher.api.sim_429_count}")
         print(f"  duplicate alphas : {len(alpha_ids) - len(set(alpha_ids))}")
         print(f"  trace file       : {const.MEASURED_TRACE_LOG_PATH}")
+
+    @staticmethod
+    def llm_stats(line):
+        """The LLM counters of the run, as one line at the end of the generation.
+
+        One line per run, not one per alpha: the counters answer "did the model
+        contribute anything, and how did it fail", and ninety lines would bury
+        that answer. The per-run aggregate is all that is kept.
+        """
+        print(f"[llm] {line}")
