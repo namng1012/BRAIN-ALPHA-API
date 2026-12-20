@@ -1464,32 +1464,29 @@ def neutral_hypothesis(facts: dict | None = None) -> dict:
     for an economic story.
 
     It is still a reading of the alpha: the structural facts the AST holds
-    (depth, call count, horizons, operator mix) are stated, and only the
-    economic quantity and the direction are left open. A neutral hypothesis
-    that says nothing at all is indistinguishable between two very different
-    alphas.
+    (call count, field count, horizons) are stated in one sentence, and only
+    the economic quantity and the direction are left open. A neutral
+    hypothesis that says nothing at all is indistinguishable between two very
+    different alphas.
     """
-    horizons = _horizon_span(facts or {})
-    mix = ""
-    if facts and facts.get("operators"):
-        repeated = sorted(
-            (r for r in facts["operators"] if r.get("calls", 1) > 1),
-            key=lambda r: -r["calls"],
-        )
-        if repeated:
-            mix = (" The operators repeat: " + ", ".join(
-                f"{r['operator']} {r['calls']} times" for r in repeated[:3]
-            ) + ".")
-    opening = horizons + mix
-    opening = opening + " " if opening else ""
-    claim = ("The metadata says what each field "
-             "measures, but not which economic quantity the signal follows, "
-             "and no direction is claimed. ")
-    if not opening:
-        opening = "The mechanism is not established: the metadata describes the fields, "
-        claim = "but nothing in it shows which economic quantity the signal follows, "
-        claim += "and no direction is claimed. "
-    return {"id": "f0_unknown", "text": opening + claim + CAVEAT}
+    facts = facts or {}
+    calls = len(facts.get("steps", []))
+    fields = len(facts.get("fields", []))
+    windows = sorted({int(w) for step in facts.get("steps", [])
+                      for w in step.get("windows", []) if w.isdigit()})
+    parts = []
+    if calls:
+        parts.append(f"{calls} operator call{'s' if calls != 1 else ''}")
+    if fields:
+        parts.append(f"over {fields} data field{'s' if fields != 1 else ''}")
+    if windows:
+        span = (f"{windows[0]} days" if len(windows) == 1
+                else f"{windows[0]} to {windows[-1]} days")
+        parts.append(f"with {span} of lookback")
+    text = "The signal combines " + ", ".join(parts) if parts else "The signal"
+    text += (", but which economic quantity it follows, and in which direction, "
+             "is not established. ")
+    return {"id": "f0_unknown", "text": text + CAVEAT}
 
 
 def hypothesis_candidates(profile: dict | None, facts: dict | None = None) -> list[dict]:

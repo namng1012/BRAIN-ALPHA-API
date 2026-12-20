@@ -24,7 +24,7 @@ TEMPERATURE = 0.1
 REQUEST_TIMEOUT_SECONDS = 120
 
 
-def local_llm(temperature=TEMPERATURE, timeout=None):
+def local_llm(temperature: float = TEMPERATURE, timeout: float | None = None) -> ChatOllama:
     """The one model of the project, kept warm between calls.
 
     `timeout` is the HTTP timeout of the client, in seconds; None keeps the

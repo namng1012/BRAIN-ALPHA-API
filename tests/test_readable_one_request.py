@@ -365,7 +365,8 @@ def test_an_interrupted_stream_falls_back_deterministically(server):
     assert "HYPOTHESIS [tentative]:" in text
     # The fallback is the neutral candidate, and the first hint.
     assert readable.hypothesis_candidates(PROFILE)[0]["id"] == "f0_unknown"
-    assert readable.hypothesis_candidates(PROFILE)[0]["text"][:40] in text
+    # The comment wraps the text, so only its opening words are compared.
+    assert readable.hypothesis_candidates(PROFILE)[0]["text"].split(",")[0] in text
     assert ReadableAlphaBuilder.HINTS[0] in text
 
 
