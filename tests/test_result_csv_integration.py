@@ -6,7 +6,6 @@ platform, with the readable form of an alpha as the expression — the text
 that carries newlines and that used to spread a record over 25 lines.
 """
 
-import csv
 
 import requests
 

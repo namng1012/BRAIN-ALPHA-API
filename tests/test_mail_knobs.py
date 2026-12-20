@@ -10,11 +10,10 @@ import json
 import os
 import subprocess
 
-import pytest
 
 import main
 from Functions.trigger import knobs as knobs_module
-from Functions.trigger.knobs import RUN_OVERRIDES_ENV, TriggerKnobs
+from Functions.trigger.knobs import RUN_OVERRIDES_ENV
 from Functions.trigger.process import RunTrigger
 
 # -- the knobs of a mail body ------------------------------------------------
@@ -570,7 +569,6 @@ def test_a_run_without_knobs_carries_no_environment(tmp_path, monkeypatch):
 
 def test_the_mail_carries_its_knobs_to_the_run(monkeypatch):
     """The end of the road: the knobs of the mail are the knobs of the run."""
-    import email.message
 
     from tests.test_mail_trigger import FakeTrigger, make_watcher
 

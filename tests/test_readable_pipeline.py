@@ -17,7 +17,6 @@ import time
 import httpx
 import pytest
 from langchain_ollama import ChatOllama
-from pydantic import BaseModel
 
 from Functions.generation.llm import readable
 from Functions.generation.llm.builder import ReadableAlphaBuilder

@@ -17,7 +17,6 @@ server, no platform. The fake platform is the loopback one of
 """
 
 import threading
-import time
 
 import pytest
 

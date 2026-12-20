@@ -10,8 +10,6 @@ the empty pool, the alpha that comes out of the worker — without a platform,
 without a model and without the catalog on disk.
 """
 
-import contextlib
-import threading
 from concurrent.futures import Future
 
 import pytest

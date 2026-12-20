@@ -5,7 +5,6 @@ into blobs), so the check must resolve them instead of refusing every link.
 These tests run the real script functions against small fixture stores.
 """
 
-import shutil
 import subprocess
 from pathlib import Path
 

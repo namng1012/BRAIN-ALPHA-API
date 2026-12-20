@@ -14,9 +14,8 @@ from Functions.display import ProgressTracker
 from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
 
-import pytest
 
-from conftest import branch_rows, read_rows, run_dispatcher
+from conftest import branch_rows, run_dispatcher
 
 
 def test_progress_tracker_starts_at_zero():

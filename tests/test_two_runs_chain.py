@@ -20,13 +20,9 @@ lý do "một run đang chạy" — trong khi không có run nào còn chạy.
 Offline: mailbox giả, trigger giả, không có platform, không có mail.
 """
 
-import json
-import time
 
-import pytest
 
 import main
-from Functions import constants as const
 from Functions.notify.mail_thread import read_handled_mails, read_mail_thread
 from Functions.trigger.process import RunTrigger
 

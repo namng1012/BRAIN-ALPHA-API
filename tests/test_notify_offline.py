@@ -17,12 +17,10 @@ The file has three layers:
 
 import csv
 import io
-import os
 import tempfile
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from email.message import EmailMessage
 from pathlib import Path
 
 import pytest

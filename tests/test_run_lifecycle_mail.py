@@ -23,9 +23,7 @@ of `tests/mock_brain.py`, and no mail ever leaves the machine.
 """
 
 import email.message
-import threading
 
-import pytest
 
 import main
 from Functions import constants as const

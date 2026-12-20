@@ -11,7 +11,6 @@ wrong value" but "the run quietly drew from something the operator
 excluded".
 """
 
-import numpy as np
 import pytest
 from collections import Counter
 

@@ -35,7 +35,7 @@ import requests
 from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
 from Functions.submit.brain_api import BrainAPI
-from conftest import FakeLogin, branch_rows, read_rows, run_dispatcher
+from conftest import FakeLogin, branch_rows
 
 
 def _dispatcher(mock_brain, results_dir, slots=1):

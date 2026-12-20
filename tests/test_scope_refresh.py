@@ -9,7 +9,6 @@ These tests cover the two halves of that: the refresh rewrites the file when
 the platform has moved on, and it leaves it alone when it has not.
 """
 
-import shutil
 
 import pytest
 import yaml

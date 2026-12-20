@@ -12,7 +12,6 @@ it is a change in behaviour, not a cosmetic edit.
 import contextlib
 import io
 
-import pytest
 
 import main
 from main import RunDisplay

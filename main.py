@@ -19,13 +19,10 @@ are the SAME objects as the ones in `Functions/` — not copies — so a test
 that replaces one of them here replaces it everywhere it is used.
 """
 
-import csv
-import io
 import random
 import sys
 import threading
 import time
-from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from datetime import datetime
@@ -35,7 +32,7 @@ from Functions.auth.login import BrainLogin
 from Functions.auth.session_guard import SessionGuard
 from Functions.catalog.data import BrainData, CatalogBuilder
 from Functions.catalog.operator_table import OperatorTable
-from Functions.display import ProgressBar, RunDisplay, display_lines
+from Functions.display import ProgressBar, RunDisplay
 from Functions.generation.alpha_worker import AlphaWorker
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.generation.llm.stats import LlmStats
@@ -196,11 +193,11 @@ class RunLogic:
           - no CSV: fetch it when a session is open, otherwise "missing".
         """
         path = const.OPERATORS_CSV_PATH
+        path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             age = time.time() - path.stat().st_mtime
             if age <= const.CATALOG_MAX_AGE_SECONDS or data is None:
                 return OperatorTable.load(), "loaded"
-            path.parent.mkdir(parents=True, exist_ok=True)
             return OperatorTable(data).fetch(), "written"
         if data is not None:
             return OperatorTable(data).fetch(), "written"

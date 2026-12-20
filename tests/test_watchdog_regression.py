@@ -9,12 +9,10 @@ This test drives the watchdog the way the run drove it: a first renewal the
 operator never confirms, then a second one that IS confirmed. The run must
 survive the first, and the second must hand the new session to the guard.
 """
-import threading
 import time
 
-import main
 from Functions import constants as const
-from Functions.notify.login_budget import BudgetedSessionGuard, LoginCounter
+from Functions.notify.login_budget import BudgetedSessionGuard
 from Functions.notify.run_state import RunState
 from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
 

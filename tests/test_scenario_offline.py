@@ -20,10 +20,7 @@ import email.message
 import json
 import os
 import signal
-import subprocess
-import sys
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -442,7 +439,6 @@ def test_a_run_against_the_fake_platform_produces_alphas(
     monkeypatch.setenv("BRAIN_API_URL", fake_platform.base_url)
     fake_platform.plan = {"simulate": "ok", "sharpe": 1.8}
 
-    import requests
 
     from Functions.auth.login import BrainLogin
     from Functions.auth.session_guard import SessionGuard

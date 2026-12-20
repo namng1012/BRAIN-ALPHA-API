@@ -20,7 +20,6 @@ import contextlib
 import io
 import threading
 
-import pytest
 import requests
 from tqdm import tqdm
 

@@ -12,15 +12,13 @@ The fixes under test:
    out, not read as "no metrics".
 """
 
-import csv
 import json
 
 import pytest
 
-from conftest import all_rows, branch_rows, read_rows, run_dispatcher
+from conftest import all_rows, branch_rows, run_dispatcher
 from Functions import constants as const
 from Functions.submit.brain_api import simulation_id
-from Functions.submit.result_store import ResultStore
 
 
 # -- 1. The measurement survives a later failure ----------------------------

@@ -20,10 +20,8 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from Functions import constants as const  # noqa: E402
-from Functions.display import ProgressTracker, display_lines  # noqa: E402
 from Functions.submit.result_store import ResultStore  # noqa: E402
 from Functions.auth.session_guard import SessionGuard  # noqa: E402
-from Functions.submit.simulation_registry import SimulationRegistry  # noqa: E402
 from Functions.submit.dispatcher import SubmitDispatcher  # noqa: E402
 from mock_brain import MockBrain  # noqa: E402
 
@@ -198,7 +196,6 @@ def run_dispatcher(dispatcher, items=1, timeout=60, expression="add(a, b)"):
     Returns the list of the enqueued items.
     """
     import threading
-    import time
 
     enqueued = []
     for _ in range(items):

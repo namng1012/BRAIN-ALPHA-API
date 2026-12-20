@@ -6,7 +6,6 @@ behaviour of the knobs in a real run — the pool that comes out, the
 expressions that come out of it, and the errors a bad combination raises.
 """
 
-import re
 
 import pytest
 

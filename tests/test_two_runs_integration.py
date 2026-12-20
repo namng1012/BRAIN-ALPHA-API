@@ -29,7 +29,6 @@ from pathlib import Path
 import pytest
 from mock_brain import MockBrain
 
-import main
 from Functions.trigger.process import RunTrigger
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

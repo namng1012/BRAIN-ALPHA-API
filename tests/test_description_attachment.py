@@ -14,7 +14,7 @@ carries its description on the platform; an alpha that was written off does
 not.
 """
 
-from conftest import branch_rows, day_dir, read_rows, run_dispatcher
+from conftest import branch_rows, day_dir, run_dispatcher
 
 
 def _descriptions_of(mock_brain):

@@ -180,5 +180,6 @@ class OperatorTable:
             table["category"], categories=const.BUCKETS, ordered=True
         )
         table=table.sort_values(["category", "name"])
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(self.path, index=False, encoding="utf-8")
         return table

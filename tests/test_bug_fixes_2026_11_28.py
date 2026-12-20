@@ -15,13 +15,10 @@ The fixes under test:
 4. The summary of a run counts the alphas of THAT run.
 """
 
-import csv
-import time
 from datetime import datetime, timedelta
 
-import pytest
 
-from conftest import all_rows, branch_rows, run_dispatcher
+from conftest import branch_rows, run_dispatcher
 from Functions import constants as const
 from Functions.submit.brain_api import BrainAPI
 from Functions.auth.session_guard import SessionGuard
