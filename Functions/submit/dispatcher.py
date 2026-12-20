@@ -12,6 +12,7 @@ hand on the web.
 """
 
 import json
+import sys
 import threading
 import time
 from collections import deque
@@ -903,6 +904,16 @@ class SubmitDispatcher:
         else:
             print(line)
 
+    def _progress(self, line):
+        """Print one line of the simulation progress, on a terminal only.
+
+        A run started by the mail server writes its output to
+        `triggered_run.log` and the operator reads it by mail: the progress
+        of a simulation is for the operator watching `uv run main.py`.
+        """
+        if sys.stdout.isatty():
+            self._write(line)
+
     # -- 2. One slot ---------------------------------------------------------
 
     def _run_batch(self, batch, sent_at):
@@ -1015,6 +1026,9 @@ class SubmitDispatcher:
             batch["simulated_at"] = simulated_at
             batch["posted_at"] = time.monotonic()
             self.registry.track(progress_url, batch)
+            self._progress(f"       [SIM] batch posted region={batch['region']} "
+                        f"delay={batch['delay']} n={len(batch['items'])} "
+                        f"sim={simulation_id(progress_url)} -> polling")
             if self.progress_tracker:
                 self.progress_tracker.update_simulated(len(batch["items"]))
             remaining = (batch["posted_at"]
@@ -1348,6 +1362,8 @@ class SubmitDispatcher:
             # nobody in particular).
             item["posted_at"] = time.monotonic()
             self.registry.track(progress_url, item)
+            self._progress(f"       [SIM] {item['source']} posted "
+                        f"sim={simulation_id(progress_url)} -> polling")
             # Count the alpha as simulated ONLY after POST succeeds (HTTP 2xx),
             # not when generate produces the expression.
             if self.progress_tracker:
@@ -1620,6 +1636,8 @@ class SubmitDispatcher:
             # Still running: back onto the poll queue, tried again later.
             # Wait exactly the Retry-After the platform gave so the poll is
             # not too dense.
+            self._progress(f"       [POLL] running sim={simulation_id(progress_url)} "
+                        f"retry in {result.get('retry_after', const.SUBMIT_RETRY_WAIT_SECONDS)}s")
             self._enqueue_poll(progress_url)
             time.sleep(result.get("retry_after", const.SUBMIT_RETRY_WAIT_SECONDS))
             return
@@ -1668,6 +1686,8 @@ class SubmitDispatcher:
             self._abandon_batch(progress_url, batch, "session lost while polling")
             return
         if result.get("running"):
+            self._progress(f"       [POLL] batch running sim={simulation_id(progress_url)} "
+                        f"retry in {result.get('retry_after', const.SUBMIT_RETRY_WAIT_SECONDS)}s")
             self._enqueue_poll(progress_url)
             time.sleep(result.get("retry_after", const.SUBMIT_RETRY_WAIT_SECONDS))
             return
@@ -2639,6 +2659,9 @@ class SubmitDispatcher:
         # that wait in a partial buffer would never be posted, and the drain
         # would wait for a buffer that nothing is going to fill.
         self.close_input()
+        in_flight = len(self.registry.pending_items())
+        if in_flight:
+            self._progress(f"       [SIM] drain: {in_flight} simulation(s) still on the platform")
         while time.monotonic() < deadline:
             if self.session_dead:
                 self._flush_cache()
