@@ -4,7 +4,23 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/start_server.sh"
 [[ $EUID != 0 ]] || { fail 'run as normal user, not sudo'; exit 1; }
 mode=${1:---linger}
-[[ $# -le 1 && ( $mode == --linger || $mode == --autostart ) ]] || { fail 'usage: install_autostart.sh [--linger|--autostart]'; exit 2; }# Don't install over a foreign listener or rewrite a unit during an unknown transition.
+[[ $# -le 1 && ( $mode == --linger || $mode == --autostart || $mode == --off ) ]] || { fail 'usage: install_autostart.sh [--linger|--autostart|--off]'; exit 2; }
+if [[ $mode == --off ]]; then
+    # Undo what the two install modes set up: the boot unit, linger and the
+    # desktop entry. The unit file and the trigger token are kept, so
+    # re-enabling later is `systemctl --user enable`, not a reinstall.
+    load=$(unit_prop LoadState) || exit 1
+    if [[ $load != not-found ]]; then
+        systemctl --user disable "$UNIT" || { fail 'could not disable the unit'; exit 1; }
+    fi
+    if [[ $(loginctl show-user "$(id -un)" -p Linger --value) == yes ]]; then
+        loginctl disable-linger "$(id -un)" || { fail 'linger not disabled; run sudo loginctl disable-linger USER'; exit 1; }
+    fi
+    rm -f "$HOME/.config/autostart/brain-trigger.desktop"
+    echo '[brain] autostart disabled (unit, linger, desktop entry)'
+    exit 0
+fi
+# Don't install over a foreign listener or rewrite a unit during an unknown transition.
 if ! port_free && ! owned_port; then fail 'foreign listener on server port'; exit 1; fi
 ollama_ready || { fail 'start Ollama and install the configured model first'; exit 1; }
 cd "$REPO_ROOT"
