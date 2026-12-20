@@ -13,6 +13,76 @@ uv run main.py          # chạy pipeline (lệnh tái lập số liệu)
 uv run pytest           # test offline
 ```
 
+## Setup một máy mới hoàn toàn
+
+Thứ tự dưới đây là thứ tự có phụ thuộc: mỗi bước sau dùng thứ bước trước cài. Bỏ qua một bước thì lỗi xuất hiện ở bước xa hơn, không ở bước bị bỏ.
+
+**1. Hệ điều hành và Python.** Dự án chạy trên Linux với systemd (server là user unit `brain-trigger.service`); `.python-version` ghim Python `3.14`, `pyproject.toml` yêu cầu `>=3.14`. Không cần cài Python vì `uv` tự tải đúng bản ghim.
+
+**2. `uv`** (package manager duy nhất):
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv --version
+```
+
+**3. Clone và cài dependency:**
+
+```bash
+git clone <repo> Brain-Alpha-API
+cd Brain-Alpha-API
+uv sync --dev          # --dev để có pytest, crosshair, mutmut, hypothesis...
+```
+
+**4. Ollama + model local** (bắt buộc cho readable alpha, description và mail; nếu không có thì các phần dùng LLM sẽ fallback hoặc timeout):
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull hf.co/LiquidAI/LFM2.5-230M-GGUF:Q4_K_M
+ollama list
+```
+
+Model và context được khai trong `Functions/generation/llm/models.py`. Ollama chạy ở `127.0.0.1:11434`.
+
+**4b. Tinh chỉnh Ollama trên máy này** (tuỳ chọn nhưng nên làm khi RAM/đĩa hạn chế; cả ba đều cần `sudo` và restart Ollama):
+
+```bash
+scripts/ollama_kv_cache.sh q8_0   # KV cache lượng tử hoá: f16 885 MB → q8_0 657 MB RSS
+                                 # (q4_0 653 MB, không đáng đổi độ chính xác attention)
+scripts/ollama_maintenance.sh    # menu: 3) tắt ghi log  5) chuyển model store sang /home
+```
+
+- **Tắt ghi log** (menu `3`): Ollama ghi journal liên tục; drop-in `zz-no-logging.conf` tắt nó. Menu `4` phục hồi lại.
+- **Chuyển model store sang `/home`** (menu `5`): copy có kiểm chứng từ `/usr/share/ollama/.ollama/models` sang `/home/ollama-models`, set `OLLAMA_MODELS`, xác minh inventory + inference rồi mới xoá bản cũ sau khi bạn đồng ý. Giải phóng đĩa của phân vùng `/`.
+- Menu `1`/`2` là chẩn đoán dung lượng và dọn syslog/journal.
+
+Mỗi lần chạy script làm một việc (một action per invocation) và hỏi xác nhận trước khi đổi service.
+
+**5. `.env`** (gitignored; sao từ `.env.example`):
+
+```bash
+cp .env.example .env
+# sửa: BRAIN_CREDENTIALS=["email","password"]
+#      SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/NOTIFY_EMAIL nếu bật mail
+```
+
+`BRAIN_NOTIFY=1` phải đặt trong `os.environ`, không đặt trong `.env`.
+
+**6. Hook của git** (pre-commit guard của rule system; CI là lớp thứ hai):
+
+```bash
+git config core.hooksPath .github/hooks
+```
+
+**7. Kiểm tra** trước khi chạy:
+
+```bash
+uv run pytest -q       # test offline, không cần BRAIN login
+uv run main.py --help 2>/dev/null || true
+```
+
+Nếu bước 7 pass, máy đã sẵn sàng cho `uv run main.py`; server trigger (mục tiếp) là tuỳ chọn và cần `.brain/trigger_token`.
+
 Lệnh `uv run main.py` là **lệnh tái lập số liệu** của dự án: nó chạy toàn bộ pipeline. Server chờ (kích hoạt run từ xa) là lệnh khác:
 
 ```bash
@@ -54,6 +124,10 @@ scripts/start_server.sh status     # trạng thái + log gần nhất
 scripts/start_server.sh stop       # dừng server
 scripts/install_autostart.sh       # cài luật "tự chạy khi mở máy" (systemd + linger)
 scripts/install_autostart.sh --autostart   # thay bằng XDG autostart (login desktop)
+scripts/ollama_kv_cache.sh         # đổi KV cache của Ollama (f16|q8_0|q4_0), tự restart
+scripts/ollama_maintenance.sh      # dọn log Ollama, chuyển model store, chẩn đoán dung lượng
+scripts/send_trigger.py           # gửi mail trigger (BRAIN RUN) chạy pipeline từ xa
+scripts/online_gate_check.py      # kiểm tra gate online trên các alpha đã có trên platform
 ```
 
 Token của server nằm ở `.brain/trigger_token` (chmod 600), sinh tự động nếu chưa có. `start_server.sh` in ra token mỗi lần bật. Dùng:
