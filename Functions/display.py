@@ -231,6 +231,10 @@ class RunDisplay:
         print("LOGIN_ALLOW is False and the cache is incomplete; nothing fetched.")
 
     @staticmethod
+    def cache_complete():
+        print("LOGIN_ALLOW is False: cache only, no alpha generated or simulated.")
+
+    @staticmethod
     def cache_expiry(soonest, scope_count):
         left, key = soonest
         state = "expired" if left <= 0 else "expires in"

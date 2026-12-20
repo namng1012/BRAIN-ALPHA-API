@@ -294,6 +294,10 @@ class _FakeDisplay:
         return None
 
     @staticmethod
+    def cache_complete():
+        return None
+
+    @staticmethod
     def cache_expiry(soonest, count):
         return None
 
@@ -339,10 +343,38 @@ def test_the_run_reports_a_configuration_error_and_still_writes_the_summary():
     notify = _FakeNotify(events)
 
     with pytest.raises(ValueError):
-        pipeline.run(_a_config(), None, notify, False, None)
+        pipeline.run(_a_config(), None, notify, True, None)
 
     assert any(name == "notice" for name, _ in events)
     assert any(name == "summary_called" for name, _ in events)
+
+
+def test_an_offline_run_stops_after_the_catalog():
+    """LOGIN_ALLOW off: the run completes the cache and simulates nothing.
+
+    There is no session offline, so there is no dispatcher to start and no
+    alpha to generate: the scope pool (and everything after it) must not be
+    reached, even when it would raise.
+    """
+    from Functions.pipeline import RunPipeline
+
+    events = []
+
+    class OfflineLogic(_FakeLogic):
+        @staticmethod
+        def scope_pool(builder, region, delay=(), universe=()):
+            raise AssertionError("the scope pool is past the offline stop")
+
+        @staticmethod
+        def generate_alphas(*args, **kwargs):
+            raise AssertionError("no alpha is generated offline")
+
+    pipeline = RunPipeline(logic=OfflineLogic, display=_FakeDisplay,
+                           summary=lambda *a: None, builder_class=_FakeBuilder)
+
+    pipeline.run(_a_config(), None, None, False, None)
+
+    assert events == []
 
 
 def test_the_run_drains_the_dispatcher_before_it_reports():
@@ -407,7 +439,7 @@ def test_the_run_sends_a_notice_when_the_configuration_is_refused():
     notify = _FakeNotify(events)
 
     with pytest.raises(ValueError):
-        pipeline.run(_a_config(), None, notify, False, None)
+        pipeline.run(_a_config(), None, notify, True, None)
 
     notices = [lines for name, lines in events if name == "notice"]
     assert notices

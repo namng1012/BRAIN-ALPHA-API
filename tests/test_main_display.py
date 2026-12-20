@@ -99,6 +99,14 @@ def test_cache_incomplete_says_nothing_was_fetched():
     assert "nothing fetched" in text
 
 
+def test_cache_complete_says_no_alpha_is_generated():
+    """A complete cache ends the offline run before any alpha is drawn."""
+    text = printed(RunDisplay.cache_complete)
+
+    assert "cache only" in text
+    assert "no alpha generated" in text
+
+
 def test_cache_expiry_names_the_scope_and_the_state():
     """The soonest-expiring scope is named, with the time left."""
     text = printed(RunDisplay.cache_expiry, (3600, "GLB_1_MINVOL1M"), 41)

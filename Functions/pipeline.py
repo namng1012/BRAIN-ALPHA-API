@@ -248,6 +248,15 @@ class RunPipeline:
 
             builder.run(data)
 
+            # -- 4b. Offline, the run exists only to complete the cache --------
+            # With LOGIN_ALLOW off there is no session, so no dispatcher and no
+            # alpha can be simulated: the catalog step above is the whole job.
+            # Stopping here keeps the draw (and the local LLM it calls) from
+            # spinning for ninety alphas that would never be posted.
+            if not effective_submit_allow:
+                display.cache_complete()
+                return
+
             soonest = logic.soonest_cache_expiry(builder)
             if soonest is not None:
                 display.cache_expiry(soonest, len(builder.scopes))

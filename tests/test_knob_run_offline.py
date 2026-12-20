@@ -237,10 +237,10 @@ def test_the_run_echoes_every_knob(monkeypatch, capsys, tmp_path):
 
 
 def test_the_regular_run_says_it_takes_everything(monkeypatch, capsys, tmp_path):
-    # `regular` posts 4 alphas per batch, so the total (2 fields * 46 = 92)
-    # has to be a multiple of 4.
+    # `regular` posts 4 alphas per batch, so the total must be a multiple of
+    # 4: the default FIELD_COUNTS is one entry, so ALPHA_COUNT is 48.
     _run_offline(monkeypatch, tmp_path, {
-        "MODE": "regular", "REGION": ["USA"], "ALPHA_COUNT": 46})
+        "MODE": "regular", "REGION": ["USA"], "ALPHA_COUNT": 48})
 
     text = capsys.readouterr().out
 

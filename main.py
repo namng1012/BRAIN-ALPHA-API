@@ -181,17 +181,27 @@ class RunLogic:
         """Return (operators, source) with source in {"loaded", "written", "missing"}.
 
         /operators is not scope-scoped and its table changes far more slowly
-        than the field catalog, so it is cached as a single CSV: the file on
-        disk is the answer, and the platform is only asked when the file is
-        absent.
+        than the field catalog, so it is cached as a single CSV. The file on
+        disk is the answer until it is older than
+        `const.CATALOG_MAX_AGE_SECONDS` (the platform's catalog update
+        cadence); an aged file is refetched when a session is open, and kept
+        when there is none.
 
-        Three cases, in this order:
-          - the CSV exists: load it, no request, no login spent;
-          - no CSV but a session is open: fetch it and cache it;
-          - no CSV and no session: neither load nor fetch is possible.
+        Four cases, in this order:
+          - the CSV exists and is fresh: load it, no request, no login spent;
+          - the CSV exists but is stale and a session is open: fetch it and
+            cache it again;
+          - the CSV exists but is stale and no session is open: load the old
+            one, since a stale table is still better than none;
+          - no CSV: fetch it when a session is open, otherwise "missing".
         """
-        if const.OPERATORS_CSV_PATH.exists():
-            return OperatorTable.load(), "loaded"
+        path = const.OPERATORS_CSV_PATH
+        if path.exists():
+            age = time.time() - path.stat().st_mtime
+            if age <= const.CATALOG_MAX_AGE_SECONDS or data is None:
+                return OperatorTable.load(), "loaded"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            return OperatorTable(data).fetch(), "written"
         if data is not None:
             return OperatorTable(data).fetch(), "written"
         return None, "missing"
@@ -647,7 +657,7 @@ def main(overrides=None):
         "NEUTRALIZATION": [],
         # Region codes the scope is drawn from (see config/scopes.yaml). Empty
         # draws the region uniformly over every region.
-        "REGION": ['GLB'],
+        "REGION": [],
         # Delays the scope is drawn from. Empty draws the delay among the
         # (region, delay) pairs of the region drawn before it.
         "DELAY": [],
@@ -662,7 +672,7 @@ def main(overrides=None):
         # decision about the run, so it outranks the knobs it covers:
         # `REGION=USA` together with `MODE=regular` is a run over every
         # region.
-        "MODE": "theme",
+        "MODE": "regular",
         # How the simulations are posted: `multi` (the default) sends them in
         # batches, `single` sends one simulation per alpha. It is independent
         # of MODE, and the webmail can set it with a `SIM_MODE=` line.
@@ -674,11 +684,11 @@ def main(overrides=None):
         # n leaves need n-1 joins, which eats the operator budget: at n=60
         # only 5 operators remain and the expression degenerates into a bare
         # `add` chain.
-        "FIELD_COUNTS": (2,3),
+        "FIELD_COUNTS": [1],
         # Alphas generated per entry of FIELD_COUNTS.
         # 60 for the re-test after the persona-TTL fix: two full batches of
         # 30, so a refill has to work.
-        "ALPHA_COUNT": 45,
+        "ALPHA_COUNT": 1000,
         # Worker processes. Measured on 1000 alphas (n=2, limit=14, 20 CPUs):
         # sequential 22 alpha/s, 4 processes 89, 8 processes 145, 16 processes
         # 181; threads were slower than one.

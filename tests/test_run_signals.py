@@ -152,8 +152,9 @@ def test_a_run_that_is_stopped_with_sigterm_still_mails_its_csvs(
     produced = list(day[0].glob("*.csv"))
     assert produced, f"no CSV of the run:\n{text}"
 
-    # The session file of the run is the one the mail carries.
-    session_csv = day[0] / "session_theme_potential.csv"
+    # The session file of the run is the one the mail carries. The mode is
+    # the default of `main()` (regular): one branch per delay.
+    session_csv = day[0] / "session_regular_potential_D0.csv"
     assert session_csv.exists(), f"no session CSV:\n{text}"
 
 

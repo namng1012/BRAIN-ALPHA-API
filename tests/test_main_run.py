@@ -277,7 +277,7 @@ def test_the_run_reaches_the_alpha_generation(run):
     """The alphas the worker produced are shown."""
     text = run()
 
-    assert "[1] N=2" in text
+    assert "[1] N=1" in text
     assert "ops=3 identical=True  GLB_1_MINVOL1M  add(a, b)" in text
 
 
@@ -363,7 +363,7 @@ def test_the_run_submits_the_alphas_it_generated(run):
     """Every generated alpha reaches the dispatcher with its payload."""
     text = run()
 
-    assert "[1] N=2" in text
+    assert "[1] N=1" in text
 
 
 def test_every_generated_alpha_reaches_the_dispatcher(run):
@@ -372,14 +372,15 @@ def test_every_generated_alpha_reaches_the_dispatcher(run):
     Printing an alpha and submitting it are two different things, and only
     the second one makes the run worth anything online.
 
-    FIELD_COUNTS is pinned to (2,) here: the test counts the alphas of ONE
-    batch, and the number of batches is a knob of the run, not of the test.
+    FIELD_COUNTS is pinned here: the test counts the alphas of ONE batch,
+    and the number of batches is a knob of the run, not of the test.
 
-    The knob says two alphas and the mode `theme` raises the total to the
-    next whole batch of four (the batch size of GLB), so four alphas reach
-    the dispatcher.
+    `theme` is the mode that raises a partial total to the next whole batch
+    (`regular` refuses it), and GLB posts four alphas per batch, so four
+    alphas reach the dispatcher.
     """
-    run(overrides={"ALPHA_COUNT": 2, "FIELD_COUNTS": (2,)})
+    run(overrides={"MODE": "theme", "REGION": ["GLB"],
+                   "ALPHA_COUNT": 4, "FIELD_COUNTS": (2,)})
 
     dispatcher = FakeDispatcher.instances[-1]
     assert len(dispatcher.items) == 4
@@ -444,14 +445,24 @@ def test_an_offline_run_shows_no_payload_line(run):
 # -- the knobs -------------------------------------------------------------
 
 
+def test_the_run_posts_the_batch_of_the_knob(run):
+    """The knob says four alphas: four are printed and four are posted."""
+    text = run(overrides={"ALPHA_COUNT": 4, "FIELD_COUNTS": (1,)})
+
+    dispatcher = FakeDispatcher.instances[-1]
+    assert len(dispatcher.items) == 4
+    assert "[4] N=1" in text
+
+
 def test_the_batch_size_of_the_run_is_the_number_of_alphas(run, monkeypatch):
     """The run submits as many alphas as the knob says.
 
-    The knob says two alphas, but the mode `theme` posts them in batches of
-    four (the batch size of GLB), so the total of the run is raised to the
-    next whole batch: four alphas, not two.
+    The knob says three alphas, but `theme` posts them in batches of four
+    (the batch size of GLB), so the total of the run is raised to the next
+    whole batch: four alphas, not three.
     """
-    text = run(overrides={"ALPHA_COUNT": 2, "FIELD_COUNTS": (2,)})
+    text = run(overrides={"MODE": "theme", "REGION": ["GLB"],
+                          "ALPHA_COUNT": 3, "FIELD_COUNTS": (2,)})
 
     assert "[1] N=2" in text
     assert "[4] N=2" in text
@@ -461,18 +472,20 @@ def test_the_batch_size_of_the_run_is_the_number_of_alphas(run, monkeypatch):
 def test_the_run_announces_the_total_it_raised(run):
     """The operator is told when the total of the run was raised.
 
-    The knob said two alphas and the run uses four: a change the operator
+    The knob said three alphas and the run uses four: a change the operator
     did not ask for has to be visible.
     """
-    text = run(overrides={"ALPHA_COUNT": 2, "FIELD_COUNTS": (2,)})
+    text = run(overrides={"MODE": "theme", "REGION": ["GLB"],
+                          "ALPHA_COUNT": 3, "FIELD_COUNTS": (2,)})
 
-    assert "Total alpha: 2 → 4" in text
+    assert "Total alpha: 3 → 4" in text
     assert "divisible by 4" in text
 
 
 def test_the_run_announces_nothing_when_the_total_was_whole(run):
     """A total that already fills whole batches is not announced."""
-    text = run(overrides={"ALPHA_COUNT": 4, "FIELD_COUNTS": (2,)})
+    text = run(overrides={"MODE": "theme", "REGION": ["GLB"],
+                          "ALPHA_COUNT": 4, "FIELD_COUNTS": (1,)})
 
     assert "Total alpha:" not in text
 

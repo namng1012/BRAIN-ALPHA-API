@@ -10,7 +10,9 @@ are used, which scope is drawn, what is submitted — so they are asserted
 directly rather than through their printed output.
 """
 
+import os
 import threading
+import time
 from collections import Counter
 
 import pytest
@@ -129,6 +131,57 @@ def test_load_operators_reports_missing_when_there_is_no_way_to_get_it(monkeypat
 
     assert operators is None
     assert source == "missing"
+
+
+def test_load_operators_refetches_a_stale_file(monkeypatch, tmp_path):
+    """An aged CSV is fetched again when a session is open."""
+    csv_path = tmp_path / "operators.csv"
+    csv_path.write_text("name,category,definition\n")
+    old = time.time() - const.CATALOG_MAX_AGE_SECONDS - 60
+    os.utime(csv_path, (old, old))
+    monkeypatch.setattr(const, "OPERATORS_CSV_PATH", csv_path)
+
+    class FakeTable:
+        @staticmethod
+        def load():
+            return ["old"]
+
+        def __init__(self, data):
+            self.data = data
+
+        def fetch(self):
+            return ["new"]
+
+    monkeypatch.setattr("main.OperatorTable", FakeTable)
+
+    operators, source = RunLogic.load_operators(data="SESSION")
+
+    assert source == "written"
+    assert operators == ["new"]
+
+
+def test_load_operators_keeps_a_stale_file_without_a_session(monkeypatch, tmp_path):
+    """An aged CSV is still better than none when no session is open."""
+    csv_path = tmp_path / "operators.csv"
+    csv_path.write_text("name,category,definition\n")
+    old = time.time() - const.CATALOG_MAX_AGE_SECONDS - 60
+    os.utime(csv_path, (old, old))
+    monkeypatch.setattr(const, "OPERATORS_CSV_PATH", csv_path)
+
+    class FakeTable:
+        @staticmethod
+        def load():
+            return ["old"]
+
+        def __init__(self, data):
+            raise AssertionError("no session, so nothing may be fetched")
+
+    monkeypatch.setattr("main.OperatorTable", FakeTable)
+
+    operators, source = RunLogic.load_operators(data=None)
+
+    assert source == "loaded"
+    assert operators == ["old"]
 
 
 # -- the cache -------------------------------------------------------------
