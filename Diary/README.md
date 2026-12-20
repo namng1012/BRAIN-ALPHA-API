@@ -38,6 +38,7 @@ Current tags:
 | `thompson-sampling` | Lấy mẫu Thompson trên hậu nghiệm |
 | `baseline` | Cách tính baseline/trung bình chuẩn hóa reward |
 | `reward-normalization` | Chuẩn hóa reward theo group/mode |
+| `draw-floor` | Sàn khám phá `DRAW_FLOOR` của draw có trọng số |
 | `false-alarm` | Báo động sai của cơ chế phát hiện |
 | `selection-bias` | Thiên lệch do mẫu đã chọn lọc |
 | `feedback-loop` | Vòng phản hồi tự khuếch đại |

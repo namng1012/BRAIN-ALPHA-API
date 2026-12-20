@@ -8859,3 +8859,19 @@ Diary/methodology.md
 **Open questions:** Muốn đo humanization với reasoning bật thì cần Operator duyệt thiết kế mới (tách reasoning khỏi content).
 
 **Sentiment:** 6 — bằng chứng dứt khoát rằng prefix chỉ che chứ không tắt, với marker do model sinh nằm sau prefix.
+
+## 2026-12-20T01:02:40Z | chat-summary | score: 6
+
+**Request:** "tôi không muốn tăng phạt tôi chỉ muốn dựa vào cuốn sổ Evolve/weights.csv chúng ta có thể tối đa hóa việc draw để tạo ra alpha tốt hơn" — rồi hỏi tiếp về Beta Thompson sampling và về việc dùng DeepSeek để cải thiện expression.
+
+**Outcome:** Đo offline trên `Evolve/weights.csv` để so các cấu hình draw: `DRAW_FLOOR` là nút chính (0.05 → 0.02 làm P(top-5) của dataset từ 0.062 lên 0.099), còn đổi `DEFAULT_NOISE` hay thêm shrinkage gần như không đổi (shrinkage còn tệ hơn). Đã hạ `DRAW_FLOOR` xuống 0.02 trong `Functions/evolve/weight_cache.py`. Beta Thompson bị loại: reward là số thực có dấu, không phải Bernoulli, và phương sai không phải nút chính. DeepSeek chỉ có ích offline (phân tích sổ, đề xuất template) hoặc ở `_planner`; nó không sinh expression trong run.
+
+**Files touched:**
+- `Functions/evolve/weight_cache.py`
+- `Docs/research/concept/evolve-field-attribution.md`
+
+**Open questions:** Chưa mua DeepSeek API; chưa dựng script phân tích offline. Cây làm việc còn `skills-lock.json` bị sửa từ trước phiên này.
+
+**Sentiment:** 6 — một tham số được đổi dựa trên đo, không dựa trên trực giác; hai giả thuyết khác bị dữ liệu bác bỏ.
+
+**Tags:** draw-floor, thompson-sampling

@@ -92,7 +92,7 @@ COLUMNS = (
 # candidates of a level, whatever their score. It is the floor of the
 # exploration: a candidate that looks terrible is still drawn once in a
 # while.
-DRAW_FLOOR = 0.05
+DRAW_FLOOR = 0.02
 
 
 def cache_path():

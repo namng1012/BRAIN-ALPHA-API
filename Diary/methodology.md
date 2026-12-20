@@ -6303,3 +6303,21 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Impact on reported results:** Phase 1 humanization kết luận NO-GO; không đổi số nào của simulation hay pipeline.
 
 **Sentiment:** 8 — kết luận âm nhưng được rút ra từ input đã kiểm tay thay vì từ prompt tự viết, nên một reviewer có thể tái lập lập luận.
+
+## 2026-12-20T01:02:40Z | methodology | score: 7
+
+**Decision:** Hạ sàn khám phá của draw từ `DRAW_FLOOR = 0.05` xuống `0.02`; giữ nguyên `DEFAULT_NOISE = 1.0` và không thêm shrinkage về tầng cha.
+
+**Alternatives considered:**
+- Hạ `DEFAULT_NOISE` (0.3) hoặc dùng noise gộp theo tầng — bị loại: P(top-5) chỉ 0.062 → 0.069 (pooled: 0.044), nằm trong nhiễu.
+- Shrinkage hậu nghiệm về trung bình tầng cha (k = 1, 2) — bị loại: làm tệ hơn rõ rệt, P(top-5) 0.062 → 0.022 vì kéo mọi ứng viên về trung bình chung.
+- Beta Thompson sampling (nhị phân hoá reward quanh ngưỡng) — bị loại: reward là khoảng cách liên tục có dấu, nhị phân hoá mất đúng phần thông tin docstring `reward_of` nói là có tác dụng; và nó không giải quyết phương sai.
+- Sàn tương đối theo tổng khối lượng softmax (5%) — tương đương về hiệu quả (P(top-5) 0.197) nhưng là thay đổi lớn hơn về ngữ nghĩa, nên chưa làm.
+
+**Rationale:** Sàn tuyệt đối 0.05 chia một share lớn cho hơn 400 ứng viên, nên phần lớn xác suất rơi vào các mục không phân biệt được. Đo trên chính sổ, hạ sàn là thay đổi duy nhất tăng chất lượng mục được chọn. Không hạ sâu hơn (0.005/0.001) vì `theme`/`theme-regular` có arm đều = 0, sàn là exploration duy nhất của chúng.
+
+**Impact on reported results:** Đổi phân phối draw trong weighted arm, nên alpha sinh ra sẽ khác (không đổi reward, validator hay gate). Không có kết quả nào đã báo cáo bị tính lại.
+
+**Sentiment:** 7 — một quyết định định lượng có bằng chứng offline, nhưng lợi ích thật chỉ xác nhận được qua run tiếp theo.
+
+**Tags:** draw-floor, thompson-sampling

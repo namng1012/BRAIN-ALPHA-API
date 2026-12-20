@@ -1556,7 +1556,7 @@ Lấy mẫu: \(\theta_c \sim \mathcal N(\hat v_c, \text{post.var}_c)\), xác su�
 **Đã hiện thực (2026-11-30), ở dạng rút gọn:** bản đầu tiên dùng `WeightTable.pick()` — nó rút \(\theta\) từ hậu nghiệm của từng candidate, đưa qua **softmax**, cộng sàn `DRAW_FLOOR = 0.05`, rồi bốc theo xác suất đó. Ba điểm phải nói rõ vì đặc tả và code **không** khớp ở chỗ này:
 
 - **\(T = 1\) cố định** — chưa có nhiệt độ trong code, và \(T\) chưa được tune (xem §11.12 #2).
-- **Sàn là hằng số, không phải tham số \(\varepsilon\)** — `DRAW_FLOOR = 0.05` được cộng vào **trọng số** trước khi chuẩn hoá, nên nó là **một share cố định** của draw chứ không phải xác suất tối thiểu tuyệt đối.
+- **Sàn là hằng số, không phải tham số \(\varepsilon\)** — `DRAW_FLOOR` (0.05 lúc hiện thực, **0.02 từ 2026-12-20**) được cộng vào **trọng số** trước khi chuẩn hoá, nên nó là **một share cố định** của draw chứ không phải xác suất tối thiểu tuyệt đối. Lý do hạ: đo offline trên `Evolve/weights.csv` (439 dataset), P(chọn top-5) tăng 0.062 → 0.099 khi sàn 0.05 → 0.02, trong khi đổi `DEFAULT_NOISE` hay thêm shrinkage gần như không đổi. Sàn vẫn giữ exploration nên không hạ sâu hơn.
 - **Softmax là tương đối, không phải argmax** — mọi candidate đều giữ một xác suất khác 0. Một candidate vừa rút giá trị cao chỉ **thành khả năng cao hơn**, không bao giờ chắc chắn (đo: với hậu nghiệm (3, 0.5) / (0, 0.5) / (−3, 0.5), softmax chọn cái đầu 87% và vẫn để 4% cho cái tệ nhất; argmax chọn 100% và không bao giờ thăm dò).
 
 Một hệ quả của cách softmax xử lý candidate **chưa từng biết**: candidate không có hậu nghiệm nhận giá trị 0.0 cố định, còn candidate đã biết có cùng trung bình rút \(\theta \sim \mathcal N(0, 1)\) ⇒ \(\mathbb E[\exp(\theta)] = e^{1/2} \approx 1.65\). Tức candidate **đã biết** nặng hơn ~65% candidate **chưa biết** ở cùng trung bình. Hệ quả tổng thể vẫn đúng hướng (nhóm chưa biết chiếm phần lớn draw — đo trên scope thật: 5 dataset biết / 39 chưa biết ⇒ 84.4% draw về nhóm chưa biết), nhưng nó là **bias có hệ thống**, không phải tính ngẫu nhiên trung tính.
@@ -1714,7 +1714,7 @@ flowchart LR
 |---|---|---|
 | 1 | **Đại lượng phần thưởng** | phép kiểm định H₀ "mọi dataset cùng chất lượng" trên arm đều, sau khi trừ baseline |
 | 2 | **\(T\)** (nhiệt độ) | bộ mô phỏng offline trên ledger sạch — **hiện code chạy \(T = 1\)** |
-| 3 | **\(\varepsilon\)** (sàn) | như trên — **hiện code dùng hằng số `DRAW_FLOOR = 0.05`** (cộng vào trọng số trước khi chuẩn hoá, không phải xác suất tối thiểu) |
+| 3 | **\(\varepsilon\)** (sàn) | như trên — **hiện code dùng hằng số `DRAW_FLOOR = 0.02`** (hạ từ 0.05 ngày 2026-12-20 sau đo offline; cộng vào trọng số trước khi chuẩn hoá, không phải xác suất tối thiểu) |
 | 4 | **\(\gamma\)** (discount) | tần suất drift thật của BRAIN — **chưa biết** (§8B.9: \(\gamma=0.99\) chỉ giúp ở drift ≥ 1.5σ, và tệ hơn không discount khi không drift) |
 | 5 | **Ngưỡng CUSUM \(h\)** | ≥10 theo mô phỏng, nhưng phải kiểm lại trên **phân phối reward thật** — mô phỏng dùng \(\sigma=1.0\) và reward Gaussian, còn reward thật có đuôi nặng |
 | 6 | **Prior của hậu nghiệm** | phân phối hậu nghiệm trên ledger sạch, không phải một con số |
