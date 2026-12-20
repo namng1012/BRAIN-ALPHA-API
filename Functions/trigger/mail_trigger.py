@@ -108,6 +108,11 @@ STOP_SEARCH_SUBJECTS = (
 # takes hours, so a minute of delay costs nothing.
 MAIL_POLL_SECONDS = 60
 
+# How long the watcher waits after a failed poll. The usual failure is the
+# network not being up yet when the server starts at boot, so the retry is
+# short: the mail is read as soon as the network is back.
+MAIL_RETRY_SECONDS = 10
+
 # How long one IMAP operation may take, in seconds. The socket of the
 # mailbox is opened WITH this timeout, so a server that stops answering
 # raises a socket error instead of blocking the watcher for ever.
@@ -974,16 +979,23 @@ class MailTrigger:
 
     def run_forever(self):
         """Watch the mailbox until the watcher is stopped."""
+        # After a failure the next look comes soon: the usual failure is the
+        # network not being up yet when the server starts at boot, and a
+        # full poll interval would leave the operator's mail unseen for a
+        # minute after the network is back.
+        wait = self.poll_seconds
         while not self._stop.is_set():
             try:
                 self.poll_once()
+                wait = self.poll_seconds
             except Exception as error:
                 # A mailbox that cannot be read is not a reason to stop
                 # watching: the network comes back. The error is written
                 # down all the same — a watcher that fails in silence is
                 # a watcher the operator cannot tell from a working one.
                 print(f"[mail] poll failed: {error}")
-            self._stop.wait(self.poll_seconds)
+                wait = MAIL_RETRY_SECONDS
+            self._stop.wait(wait)
 
     def stop(self):
         self._stop.set()
