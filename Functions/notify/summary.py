@@ -13,6 +13,9 @@ from Functions.notify.mail_thread import clear_mail_thread
 from Functions.notify.session_report import SessionReport
 
 
+SUMMARY_SEND_ATTEMPTS = 3
+
+
 class RunSummary:
     """The summary of one run: the numbers and the alphas of this run."""
 
@@ -23,7 +26,12 @@ class RunSummary:
         self.session_start = session_start
 
     def mail(self):
-        """Mail the summary of the run to the operator."""
+        """Mail the summary of the run to the operator, retrying SMTP failures.
+
+        A failed send leaves the conversation in place: a later attempt has
+        to reply in the thread of the run that actually produced the summary.
+        The thread is forgotten only after the server takes the mail.
+        """
         notify = self.notify
         lines = []
         report = SessionReport(self.session_start)
@@ -47,8 +55,8 @@ class RunSummary:
         lines.append(f"Logins today: {notify.counter.used()}/{notify.counter.limit}")
         if notify.run_state.reason:
             lines.append(f"Stop reason: {notify.run_state.reason}")
-        notify.mailer.send_summary(lines, attachments=attachments)
-        # The conversation of the run is over: the thread is forgotten, so
-        # the next run starts its own thread instead of answering the
-        # conversation of the run that is finished.
-        clear_mail_thread()
+        for attempt in range(1, SUMMARY_SEND_ATTEMPTS + 1):
+            if notify.mailer.send_summary(lines, attachments=attachments):
+                clear_mail_thread()
+                return
+            print(f"[notify] summary send failed (attempt {attempt}/{SUMMARY_SEND_ATTEMPTS})")

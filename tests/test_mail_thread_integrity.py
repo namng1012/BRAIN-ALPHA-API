@@ -257,7 +257,7 @@ def test_the_thread_is_forgotten_when_the_run_is_over(state_dir, sent):
         class mailer:
             @staticmethod
             def send_summary(lines, attachments=None):
-                pass
+                return True
 
     class Guard:
         refresh_count = 0
@@ -267,6 +267,82 @@ def test_the_thread_is_forgotten_when_the_run_is_over(state_dir, sent):
     RunSummary(Notify(), None, Guard(), "2026-12-07T20:00:00+07:00").mail()
 
     assert read_mail_thread() == {}
+
+
+def test_a_failed_summary_is_retried_in_the_same_thread(state_dir, capsys):
+    """A transient SMTP failure must not lose the summary or split the thread."""
+    from Functions.notify.summary import RunSummary
+
+    write_run_thread()
+
+    class Notify:
+        class run_state:
+            skips = {}
+            reason = None
+
+        class counter:
+            @staticmethod
+            def used():
+                return 1
+
+            limit = 15
+
+        class mailer:
+            calls = 0
+
+            @classmethod
+            def send_summary(cls, lines, attachments=None):
+                cls.calls += 1
+                return cls.calls >= 3
+
+    class Guard:
+        refresh_count = 0
+        count_401 = 0
+        persona_failed = False
+
+    RunSummary(Notify(), None, Guard(), "2026-12-07T20:00:00+07:00").mail()
+
+    assert Notify.mailer.calls == 3
+    assert read_mail_thread() == {}
+    assert "attempt 1/3" in capsys.readouterr().out
+
+
+def test_a_summary_that_never_sends_keeps_the_thread(state_dir, capsys):
+    """After every attempt fails, the thread stays for the next summary ask."""
+    from Functions.notify.summary import RunSummary
+
+    write_run_thread()
+
+    class Notify:
+        class run_state:
+            skips = {}
+            reason = "persona_timeout"
+
+        class counter:
+            @staticmethod
+            def used():
+                return 1
+
+            limit = 15
+
+        class mailer:
+            calls = 0
+
+            @classmethod
+            def send_summary(cls, lines, attachments=None):
+                cls.calls += 1
+                return False
+
+    class Guard:
+        refresh_count = 0
+        count_401 = 0
+        persona_failed = True
+
+    RunSummary(Notify(), None, Guard(), "2026-12-07T20:00:00+07:00").mail()
+
+    assert Notify.mailer.calls == 3
+    assert read_mail_thread()["in_reply_to"] == "<trigger@test>"
+    assert "attempt 3/3" in capsys.readouterr().out
 
 
 def test_the_thread_of_a_run_that_ended_is_forgotten(monkeypatch, state_dir,
