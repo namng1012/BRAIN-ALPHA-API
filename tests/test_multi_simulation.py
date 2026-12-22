@@ -574,21 +574,23 @@ def test_the_run_of_the_theme_mode_aligns_its_total():
     assert config["ALPHA_COUNT"] == 46
 
 
-def test_regular_is_refused_when_its_total_does_not_fill_a_batch_of_four():
-    """`regular` posts 4 alphas per batch: a total that is not a multiple of
-    4 is a configuration error, not something to raise silently.
+def test_regular_is_aligned_when_its_total_does_not_fill_a_batch_of_four():
+    """`regular` posts 4 alphas per batch: a partial total is raised too.
 
-    The operator asked for an exact number of alphas; simulating more of
-    them without saying so is not what he asked for.
+    The batch size of `regular` does not depend on the region, but a
+    partial batch at the end of the run is the same problem as in `theme`:
+    the total is raised to the next multiple of 4, and the raise is
+    announced through ALPHA_TOTAL_ALIGNED.
     """
-    import pytest
     from Functions.trigger.knobs import apply_mode
 
-    # 2 * 45 = 90, and 90 is not a multiple of 4.
+    # 2 * 45 = 90, and the next multiple of 4 is 92: 92 / 2 = 46.
     config = {"MODE": "regular", "REGION": ["USA"], "FIELD_COUNTS": (2, 3),
               "ALPHA_COUNT": 45}
-    with pytest.raises(ValueError, match="divisible by 4"):
-        apply_mode(config)
+    apply_mode(config)
+    assert config["ALPHA_COUNT"] == 46
+    assert config["ALPHA_TOTAL_ALIGNED"] == {
+        "requested_total": 90, "aligned_total": 92, "batch_divisor": 4}
 
     # 2 * 46 = 92 is a multiple of 4: it is left alone.
     config = {"MODE": "regular", "REGION": ["USA"], "FIELD_COUNTS": (2, 3),

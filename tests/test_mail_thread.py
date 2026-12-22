@@ -793,3 +793,25 @@ def test_the_replies_of_a_run_all_go_to_the_same_conversation(mailer):
     assert {message["In-Reply-To"] for message in sent} == {"<trigger@test>"}
     # One conversation: the same subject for every mail of the run.
     assert {message["Subject"] for message in sent} == {"Re: BRAIN RUN"}
+
+
+def test_a_send_that_times_out_cancels_the_smtp_session(mailer):
+    """The wait is bounded, and the session it gave up on is cancelled.
+
+    `result(timeout)` only stops waiting: without the cancel the SMTP
+    session keeps running on the loop, and the retry queues behind it.
+    """
+    import asyncio
+
+    started = []
+
+    async def never_answers(message):
+        started.append(message)
+        await asyncio.Event().wait()
+
+    mailer = mailer(transport=never_answers, llm=lambda p: "i",
+                    recipient="a@test", sender="a@test")
+    mailer.SEND_TIMEOUT = 0.2
+
+    assert mailer.send_summary(["one line"]) is False
+    assert started

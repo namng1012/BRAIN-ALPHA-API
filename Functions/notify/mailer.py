@@ -501,8 +501,17 @@ class Mailer:
         )
 
     def _run(self, coro):
-        """Run a coroutine on the loop of the mailer and wait for its result."""
+        """Run a coroutine on the loop of the mailer and wait for its result.
+
+        When the wait is over the coroutine is CANCELLED: `result(timeout)`
+        only stops waiting, it leaves the SMTP session running on the loop.
+        A retry that starts while the old session still holds the
+        connection would queue behind it and time out for the same reason.
+        """
         self.start()
-        return asyncio.run_coroutine_threadsafe(coro, self._loop).result(
-            timeout=self.SEND_TIMEOUT
-        )
+        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        try:
+            return future.result(timeout=self.SEND_TIMEOUT)
+        except TimeoutError:
+            future.cancel()
+            raise

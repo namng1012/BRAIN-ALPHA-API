@@ -65,7 +65,7 @@ Thứ tự các bước trong `RunPipeline.run` là cố định và có ý ngh�
 | `multi` (mặc định, mọi mode) | gom theo `(region, delay)`, một `POST` mang cả batch | theo cặp + theo nhóm vùng; `regular`: 4 alpha/batch, tối đa 4 batch |
 | `single` | mỗi alpha một simulation | `SUBMIT_SLOTS` = 8 thread |
 
-Chi tiết trần, buffer và 429: [`submit-pipeline.md`](submit-pipeline.md) §7. Tổng alpha `A = len(FIELD_COUNTS) × ALPHA_COUNT`: ở `theme`/`theme-regular`/`spa-regular` được nâng lên bội số của batch size (LCM khi trộn vùng); ở `regular` **bị từ chối** nếu không chia hết cho 4 — không tự nâng một con số operator đã chốt.
+Chi tiết trần, buffer và 429: [`submit-pipeline.md`](submit-pipeline.md) §7. Tổng alpha `A = len(FIELD_COUNTS) × ALPHA_COUNT`: ở mọi mode multi-simulation (`theme`/`theme-regular`/`spa-regular`/`regular`) được nâng lên bội số của batch size (LCM khi trộn vùng; `regular` luôn 4) và `ALPHA_COUNT` chia lại để vẫn là số nguyên.
 
 Riêng `spa-regular`, bước **draw** ở §4 không chạy: scope được chốt một lần trước bước catalog (`RunLogic.spa_scope`), và mỗi alpha là một template áp lên một cặp hàng của bảng đó. Chi tiết: [`spa-regular.md`](spa-regular.md).
 

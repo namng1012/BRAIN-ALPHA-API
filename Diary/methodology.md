@@ -6321,3 +6321,20 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 7 — một quyết định định lượng có bằng chứng offline, nhưng lợi ích thật chỉ xác nhận được qua run tiếp theo.
 
 **Tags:** draw-floor, thompson-sampling
+
+## 2026-12-22T16:39:23Z | methodology | score: 7
+
+**Decision:** `regular` cũng được **tự động nâng** tổng alpha lên bội số của 4 (batch size của nó), thay vì bị từ chối. `_align_batch_total` (`Functions/trigger/knobs.py`) không còn nhánh `raise` riêng cho `regular`: mọi mode trong `MULTI_SIMULATION_MODES` đi cùng một đường `const.align_alpha_total`, và lần nâng được ghi vào `ALPHA_TOTAL_ALIGNED` để run in ra `Total alpha: X → Y`.
+
+**Alternatives considered:**
+- Giữ từ chối như quyết định 2026-12-09 (`regular` là multi 4 alpha/batch, tổng không chia hết cho 4 là lỗi cấu hình) — rejected: cùng một vấn đề (batch dở ở cuối run) mà các mode khác đã giải bằng cách nâng; từ chối bắt operator tự nhân `len(FIELD_COUNTS) × ALPHA_COUNT` rồi đoán bội số, đúng gánh nặng đã bị bác ở entry 2026-12-08T07:02:29Z.
+- Nâng nhưng không báo — rejected: đổi số alpha operator yêu cầu mà không nói là vi phạm nguyên tắc "thay đổi phải hiện ra" của entry 2026-12-08T07:02:29Z; run vẫn in `Total alpha: X → Y`.
+- Chỉ nâng khi tổng chia hết cho `len(FIELD_COUNTS)` sau khi nâng — không cần: `align_alpha_total` đã nhân bước với `LCM(divisor, field_count)` nên `ALPHA_COUNT` luôn là số nguyên.
+
+**Rationale:** Batch size của `regular` là 4 ở mọi region, nên `multi_batch_divisor` chỉ trả về 4; `align_alpha_total` xử lý sẵn phần còn lại. Việc từ chối là một quy ước nội bộ, không phải ràng buộc của platform: platform nhận batch dở, nó chỉ tốn một slot cho một batch không đầy. Thống nhất ba mode về một quy tắc dễ nhớ hơn "theme nâng, regular từ chối".
+
+**Impact on reported results:** Một run `regular` có tổng không chia hết cho 4 giờ chạy **nhiều alpha hơn** operator yêu cầu (ví dụ 10 → 12, `ALPHA_COUNT` 5 → 6 với `FIELD_COUNTS=(2,)`), và con số đó nằm trong log. So sánh với run `regular` cũ phải nêu rõ cấu hình thực tế. Giá trị số của từng alpha không đổi.
+
+**Sentiment:** 7 — một quyết định đã đảo ngược; reviewer sẽ hỏi vì sao `regular` khác ba mode kia trước đây.
+
+**Tags:** batch-alignment, direct-execution

@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Linux only. systemd is the sole supported server owner.
 # Source this file for shared checks; execute it for start/stop/restart/status.
+#
+# The port is BRAIN_SERVER_PORT, 9000 by default: the server reads the same
+# variable (Functions/trigger/server.py), so the probe and the server cannot
+# disagree. 9000 is the default because 8770 on this machine can be held by
+# an SSH tunnel to another server, and a foreign listener refuses the start.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UNIT=brain-trigger.service
-PORT="${BRAIN_SERVER_PORT:-8770}"
+PORT="${BRAIN_SERVER_PORT:-9000}"
 HEALTH="http://127.0.0.1:$PORT/health"
 OLLAMA_API="http://127.0.0.1:11434"
 READY_TIMEOUT="${BRAIN_READY_TIMEOUT:-60}"

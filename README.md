@@ -177,7 +177,7 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | Knob | Mặc định | Ý nghĩa |
 |---|---|---|
 | `FIELD_COUNTS` | `(2, 3)` | số field mỗi expression, theo từng batch. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform), `spa-regular` ép về 1 |
-| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy. Ở `theme`, `theme-regular` và `spa-regular` nó được nâng lên để tổng alpha chia hết cho kích thước batch (10, hoặc 4 với GLB, LCM khi trộn region); ở `regular` tổng alpha phải chia hết cho 4, nếu không run bị từ chối |
+| `ALPHA_COUNT` | `45` | số alpha **mỗi** batch ⇒ 90 alpha một lần chạy. Tổng alpha được nâng lên để chia hết cho kích thước batch ở **mọi** mode multi-simulation (10, hoặc 4 với GLB, LCM khi trộn region; `regular` luôn 4) |
 | `WORKERS` | `4` | số tiến trình sinh expression |
 | `OPERATOR_LIMIT` | `14` | ngân sách operator của một FASTEXPR (trần platform: 64). `theme` dùng 8, `regular` dùng 64, `theme-regular` dùng đúng giá trị này |
 | `JOIN_COST` | `2` | chi phí operator của một join (thực tế là 3) |

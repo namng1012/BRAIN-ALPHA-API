@@ -295,14 +295,15 @@ def _align_batch_total(config):
     The total of a run is `len(FIELD_COUNTS) * ALPHA_COUNT`, and both
     knobs are the operator's. So the total is raised to the next count
     that fills whole batches — and the count per entry of FIELD_COUNTS
-    follows, because it has to stay an integer.
+    follows, because it has to stay an integer. This holds for `regular`
+    too: its batch size does not depend on the region, but a partial batch
+    is still a partial batch.
 
     The regions of the run decide the batch size, except for `regular`
     whose batch size does not depend on the region.
 
-    `regular` is REFUSED instead of raised: the operator asked for an exact
-    number of alphas, and silently simulating more of them is not what he
-    asked for. The error names the divisor and the total.
+    The raise is recorded in `ALPHA_TOTAL_ALIGNED` so the run announces it:
+    the operator asked for one number and the run uses another.
     """
     mode = config.get("MODE")
     if mode not in const.MULTI_SIMULATION_MODES:
@@ -311,15 +312,6 @@ def _align_batch_total(config):
     field_count = len(field_counts)
     regions = config.get("REGION") or []
     total = field_count * int(config.get("ALPHA_COUNT", 0))
-    if mode == "regular":
-        divisor = const.REGULAR_BATCH_SIZE
-        if total % divisor or total % field_count:
-            raise ValueError(
-                f"MODE=regular simulates {divisor} alphas per batch: "
-                f"total alpha = len(FIELD_COUNTS) * ALPHA_COUNT = {total} "
-                f"must be divisible by {divisor}. "
-                f"Fix ALPHA_COUNT or FIELD_COUNTS and send it again.")
-        return config
     new_total, per_entry = const.align_alpha_total(total, regions, field_count,
                                                    mode=mode)
     if new_total == total:

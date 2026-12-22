@@ -7,13 +7,24 @@ The attachments are the files of the run: the `session_` file of every
 branch (the alphas of the run) and the `total_` file of the same branch
 (the alphas of the day). A branch the run never took has no file to
 attach.
-"""
+        """
 
-from Functions.notify.mail_thread import clear_mail_thread
+import time
+
+from Functions.notify.mail_thread import (
+    clear_mail_thread,
+    close_thread,
+    read_mail_thread,
+)
 from Functions.notify.session_report import SessionReport
 
 
 SUMMARY_SEND_ATTEMPTS = 3
+# The pause between two attempts, doubled after each failure. The three
+# attempts used to run back to back, inside the same few seconds: a mail
+# server that is briefly saturated answered none of them (measured
+# 2026-12-22: three "Timed out waiting for server response" in a row).
+SUMMARY_RETRY_PAUSE_SECONDS = 15
 
 
 class RunSummary:
@@ -31,6 +42,8 @@ class RunSummary:
         A failed send leaves the conversation in place: a later attempt has
         to reply in the thread of the run that actually produced the summary.
         The thread is forgotten only after the server takes the mail.
+        The attempts are spaced out (15 s, then 30 s): a server that is
+        briefly saturated has time to recover between two of them.
         """
         notify = self.notify
         lines = []
@@ -57,6 +70,11 @@ class RunSummary:
             lines.append(f"Stop reason: {notify.run_state.reason}")
         for attempt in range(1, SUMMARY_SEND_ATTEMPTS + 1):
             if notify.mailer.send_summary(lines, attachments=attachments):
+                # The conversation is over: its thread is closed before it is
+                # forgotten, so a reply in it is not read as a fresh mail.
+                close_thread(read_mail_thread().get("in_reply_to"))
                 clear_mail_thread()
                 return
             print(f"[notify] summary send failed (attempt {attempt}/{SUMMARY_SEND_ATTEMPTS})")
+            if attempt < SUMMARY_SEND_ATTEMPTS:
+                time.sleep(SUMMARY_RETRY_PAUSE_SECONDS * 2 ** (attempt - 1))

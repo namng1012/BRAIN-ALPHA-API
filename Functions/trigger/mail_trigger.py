@@ -19,7 +19,10 @@ from datetime import datetime, timedelta
 from Functions import constants as const
 from Functions.notify import progress_report
 from Functions.notify.mail_thread import (
+    close_thread,
+    closed_thread_of,
     clear_mail_thread,
+    mark_closed_notified,
     mark_mail_handled,
     read_handled_mails,
     read_mail_thread,
@@ -641,6 +644,12 @@ class MailTrigger:
             # The body of the mail is the one of the full fetch; the header
             # alone does not hold the knobs of the run.
             message = bodies.get(uid, message)
+            # A reply of a thread that is over is handed back as its own
+            # action: the run of that conversation ended, so nothing said in
+            # it is a command any more. It reaches `poll_once` so the
+            # operator is told once, and then it is silence.
+            if closed_thread_of(message) is not None:
+                return uid, message, "closed", []
             # A STOP is checked FIRST and is allowed to be a reply: the user
             # answers the thread of the run with "BRAIN STOP", and that mail
             # carries an In-Reply-To header. Skipping replies first would
@@ -761,9 +770,19 @@ class MailTrigger:
             # the thread of the run before it. A run that ended without
             # writing its summary (it was killed, the machine went down)
             # leaves the thread behind, and this is where it goes.
+            #
+            # The thread is CLOSED before it is forgotten: the file is the
+            # only trace left of that conversation, and a reply in it would
+            # otherwise be read as a fresh mail.
             status = getattr(self.trigger, "status", lambda: {})()
             if status.get("state") == "finished":
+                thread = read_mail_thread()
+                if thread.get("in_reply_to"):
+                    close_thread(thread["in_reply_to"])
                 clear_mail_thread()
+            answered = self._answer_closed_thread(message)
+            if answered is not None:
+                return answered
             # A run that is going owns the conversation: a mail that is
             # not part of its thread is refused, and the thread of the run
             # is left alone. The mails of the run — the persona link, the
@@ -951,6 +970,31 @@ class MailTrigger:
             "A run is going, and this mail is not part of its conversation.",
             "Your command is not executed now — send it again once the run is "
             "over, or reply inside the thread of the run so it is heard.",
+        ])
+        return False
+
+    def _answer_closed_thread(self, message):
+        """Answer a reply of a thread that is over, or None.
+
+        A thread is over when its run ended: the summary went out, or the run
+        was killed without one. The thread of that run is gone, so without
+        this check a reply in it would be read as a fresh mail and could
+        start a run.
+
+        The operator is told ONCE, in the thread of his own reply: a config
+        sent there would be read as a new run, so the answer says to send it
+        in a new mail. Every reply after that one is silence.
+        """
+        entry = closed_thread_of(message)
+        if entry is None:
+            return None
+        mark_mail_handled(message.get("Message-ID"))
+        if entry.get("notified"):
+            return False
+        mark_closed_notified(entry["root"])
+        self._answer(message, [
+            "The run of this conversation is over.",
+            "Send your config in a NEW mail (not a reply) to start the next run.",
         ])
         return False
 

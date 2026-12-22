@@ -10,10 +10,11 @@
 #   3. that process belongs to the unit (its cgroup is the unit's);
 #   4. GET /health answers with `"ok": true` and a known `state`.
 #
-# The port of the unit is 8770: the unit does not set BRAIN_SERVER_PORT, so
-# the default of `TriggerServer.serve` is what runs.
+# The port of the unit is BRAIN_SERVER_PORT, 9000 by default: the unit is
+# written with that value by `main.py --install-service`, and
+# `TriggerServer.serve` reads the same variable.
 
-PORT="${BRAIN_SERVER_PORT:-8770}"
+PORT="${BRAIN_SERVER_PORT:-9000}"
 HEALTH="http://127.0.0.1:${PORT}/health"
 UNIT="${BRAIN_SERVER_UNIT:-brain-trigger.service}"
 # How long a start/restart waits for the server to be ready.

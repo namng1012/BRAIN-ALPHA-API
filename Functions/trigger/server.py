@@ -21,6 +21,12 @@ from Functions.trigger.process import RunTrigger
 # to the internet, exactly like `BRAIN_NOTIFY` is not read from `.env`.
 TRIGGER_TOKEN_ENV = "BRAIN_TRIGGER_TOKEN"
 
+# The port the server listens on. The scripts that probe `/health`
+# (`scripts/start_server.sh`, `scripts/lib/server_ready.sh`) read the same
+# variable with the same default, so the server and the probe always agree.
+SERVER_PORT_ENV = "BRAIN_SERVER_PORT"
+DEFAULT_SERVER_PORT = "9000"
+
 
 class TriggerServer:
     """The app of the server: three routes and one run at a time.
@@ -88,15 +94,20 @@ class TriggerServer:
 
         return app
 
-    def serve(self, host="127.0.0.1", port=8770, mail=False):
+    def serve(self, host="127.0.0.1", port=None, mail=False):
         """Run the server until it is stopped.
 
         The default host is the loopback: the server is local, and the
-        trigger reaches it by mail.
+        trigger reaches it by mail. The port is `BRAIN_SERVER_PORT` when it
+        is set, 8770 otherwise: the scripts that probe `/health` read the
+        same variable, so the two cannot disagree about where to look.
         """
         import uvicorn
 
         from Functions.trigger.mail_trigger import MailTrigger
+
+        if port is None:
+            port = int(os.environ.get(SERVER_PORT_ENV, DEFAULT_SERVER_PORT))
 
         if mail:
             # The watcher of the mailbox is a daemon thread: the server stops

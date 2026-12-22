@@ -269,10 +269,13 @@ def test_the_thread_is_forgotten_when_the_run_is_over(state_dir, sent):
     assert read_mail_thread() == {}
 
 
-def test_a_failed_summary_is_retried_in_the_same_thread(state_dir, capsys):
+def test_a_failed_summary_is_retried_in_the_same_thread(state_dir, capsys,
+                                                        monkeypatch):
     """A transient SMTP failure must not lose the summary or split the thread."""
+    from Functions.notify import summary as summary_module
     from Functions.notify.summary import RunSummary
 
+    monkeypatch.setattr(summary_module, "SUMMARY_RETRY_PAUSE_SECONDS", 0)
     write_run_thread()
 
     class Notify:
@@ -307,10 +310,13 @@ def test_a_failed_summary_is_retried_in_the_same_thread(state_dir, capsys):
     assert "attempt 1/3" in capsys.readouterr().out
 
 
-def test_a_summary_that_never_sends_keeps_the_thread(state_dir, capsys):
+def test_a_summary_that_never_sends_keeps_the_thread(state_dir, capsys,
+                                                     monkeypatch):
     """After every attempt fails, the thread stays for the next summary ask."""
+    from Functions.notify import summary as summary_module
     from Functions.notify.summary import RunSummary
 
+    monkeypatch.setattr(summary_module, "SUMMARY_RETRY_PAUSE_SECONDS", 0)
     write_run_thread()
 
     class Notify:
@@ -362,6 +368,94 @@ def test_the_thread_of_a_run_that_ended_is_forgotten(monkeypatch, state_dir,
     watcher.poll_once()
 
     assert read_mail_thread() == {}
+
+
+# -- thread đã đóng: trả lời đúng một lần rồi im lặng -----------------------
+
+def test_a_reply_in_a_closed_thread_is_answered_once(monkeypatch, state_dir, sent):
+    """A reply in a thread that is over is told once, then heard no more.
+
+    The run of the thread ended and its thread file is gone. Without the
+    closed mark the reply would be read as a fresh config and would start
+    a run nobody asked for.
+    """
+    from Functions.notify.mail_thread import close_thread
+
+    close_thread("<trigger@test>")
+    trigger = RunningTrigger(running=False)
+    watcher, _ = make_watcher(monkeypatch, ["Re: BRAIN RUN"], trigger=trigger,
+                              bodies=["ALPHA_COUNT=5"],
+                              message_ids=["<late1@test>"],
+                              in_reply_to="<trigger@test>", sent=sent)
+
+    assert watcher.poll_once() is False
+    assert trigger.calls == 0
+    assert len(sent) == 1
+    assert "over" in sent[0][1][0]
+
+    watcher, _ = make_watcher(monkeypatch, ["Re: BRAIN RUN"], trigger=trigger,
+                              bodies=["ALPHA_COUNT=5"],
+                              message_ids=["<late2@test>"],
+                              in_reply_to="<trigger@test>", sent=sent)
+
+    assert watcher.poll_once() is False
+    assert trigger.calls == 0
+    assert len(sent) == 1
+
+
+def test_a_new_mail_still_starts_a_run_when_a_thread_is_closed(monkeypatch,
+                                                               state_dir, sent):
+    """The closed mark is about the old conversation, not the mailbox.
+
+    A config sent as a mail of its own is the way the operator is told to
+    start the next run, so it must start one.
+    """
+    from Functions.notify.mail_thread import close_thread
+
+    close_thread("<trigger@test>")
+    trigger = RunningTrigger(running=False)
+    watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], trigger=trigger,
+                              bodies=["ALPHA_COUNT=5"],
+                              message_ids=["<new@test>"], sent=sent)
+
+    watcher.poll_once()
+
+    assert trigger.calls == 1
+
+
+def test_the_summary_closes_the_thread_of_the_run(state_dir, sent):
+    """The thread of a run that sent its summary is closed, not just forgotten."""
+    from Functions.notify.mail_thread import read_closed_threads
+    from Functions.notify.summary import RunSummary
+
+    write_run_thread("<trigger@test>")
+
+    class Notify:
+        class run_state:
+            skips = {}
+            reason = None
+
+        class counter:
+            @staticmethod
+            def used():
+                return 1
+
+            limit = 15
+
+        class mailer:
+            @staticmethod
+            def send_summary(lines, attachments=None):
+                return True
+
+    class Guard:
+        refresh_count = 0
+        count_401 = 0
+        persona_failed = False
+
+    RunSummary(Notify(), None, Guard(), "2026-12-07T20:00:00+07:00").mail()
+
+    roots = [entry["root"] for entry in read_closed_threads()]
+    assert roots == ["<trigger@test>"]
 
 
 def test_a_run_without_a_thread_protects_nothing(monkeypatch, state_dir, sent):

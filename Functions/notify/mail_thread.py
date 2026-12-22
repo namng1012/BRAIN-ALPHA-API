@@ -1,4 +1,5 @@
-r"""The thread of the conversation of a run, and the mails already acted on.
+r"""The thread of the conversation of a run, the mails already acted on, and
+the threads that are closed.
 
 The mails of a run are REPLIES to the mail that triggered it: the persona
 link, the re-login link and the summary of the run all belong to the
@@ -24,6 +25,13 @@ the mail is read.
 The list is a file, not a number in memory: the server is restarted
 often (a new terminal, an autostart), and a list that lives in RAM would
 make every trigger a first trigger again after a restart.
+
+The closed-threads list is the third part: the root of every thread whose
+run is over. A thread ends with the summary of its run, but a run that was
+killed ends without one and its thread file is gone all the same — a reply
+in that old thread would then be read as a fresh mail. The list keeps the
+thread closed in the eyes of the watcher, and remembers whether the
+operator was already told so.
 """
 
 import json
@@ -266,3 +274,86 @@ def unmark_mail_handled(message_id, path=None):
     handled = [m for m in handled if m != message_id]
     target.write_text(json.dumps(handled, ensure_ascii=False), encoding="utf-8")
     return handled
+
+
+# ---------------------------------------------------------------------------
+# The threads that are closed.
+# ---------------------------------------------------------------------------
+#
+# A thread is closed when its run is over: the summary was sent, or the run
+# ended without one (it was killed, the machine went down). The thread file
+# itself is gone by then, so a reply of the operator in that old thread would
+# be read as a fresh mail and could start a run nobody asked for.
+#
+# The closed list is the durable mark of it: one entry per thread root, with
+# the moment it was closed and whether the operator was already told. The
+# first reply of a closed thread is answered ("the run is over, send the
+# config in a new mail"); the replies after it are silence.
+CLOSED_THREADS_LIMIT = 200
+
+
+def _closed_path(path=None):
+    return Path(path) if path is not None else const.STATE_DIR / "mail_closed.json"
+
+
+def read_closed_threads(path=None):
+    """The closed threads: a list of `{root, closed_at, notified}`."""
+    target = _closed_path(path)
+    if not target.exists():
+        return []
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+
+
+def closed_thread_of(message, path=None):
+    """The entry of the closed thread this mail answers, or None.
+
+    A mail answers a closed thread when its chain touches the root of one:
+    the same test the watcher makes for the thread of a run that is going.
+    """
+    in_reply_to = unfolded(message.get("In-Reply-To") or "")
+    references = (message.get("References") or "").split()
+    chain = {in_reply_to} | set(references)
+    chain.discard("")
+    if not chain:
+        return None
+    for entry in read_closed_threads(path):
+        if entry.get("root") in chain:
+            return entry
+    return None
+
+
+def close_thread(root, path=None):
+    """Remember that the thread of this root is over."""
+    if not root:
+        return []
+    target = _closed_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    closed = read_closed_threads(target)
+    if not any(entry.get("root") == root for entry in closed):
+        closed.append({
+            "root": root,
+            "closed_at": datetime.now(const.TZ).isoformat(timespec="seconds"),
+            "notified": False,
+        })
+        closed = closed[-CLOSED_THREADS_LIMIT:]
+        target.write_text(json.dumps(closed, ensure_ascii=False), encoding="utf-8")
+    return closed
+
+
+def mark_closed_notified(root, path=None):
+    """Remember that the operator was told this thread is over."""
+    target = _closed_path(path)
+    closed = read_closed_threads(target)
+    changed = False
+    for entry in closed:
+        if entry.get("root") == root and not entry.get("notified"):
+            entry["notified"] = True
+            changed = True
+    if changed:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(closed, ensure_ascii=False), encoding="utf-8")
+    return closed

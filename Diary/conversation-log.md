@@ -8875,3 +8875,57 @@ Diary/methodology.md
 **Sentiment:** 6 — một tham số được đổi dựa trên đo, không dựa trên trực giác; hai giả thuyết khác bị dữ liệu bác bỏ.
 
 **Tags:** draw-floor, thompson-sampling
+
+## 2026-12-22T16:39:23Z.1 | chat-summary | score: 6
+
+**Request:** "rà soát lại tôi có NHỚ ĐÃ YÊU CẦU RẰNG NẾU USER KHÔNG GỬI ĐÚNG ALPHAS_COUNTS * SIZE(FIELD_COUNTS ) THÌ HỆ THỐNG TỰ ĐIỀU CHỈNH LÊN CHO PHÙ HỢP ???" rồi "ĐƯỢC HÃY CODE VÀ GHI LẠI DIARY".
+
+**Outcome:** Rà ra `theme`/`theme-regular`/`spa-regular` đã tự nâng từ trước, riêng `regular` bị từ chối (quyết định 2026-12-09, `Diary/methodology.md`). Đổi `_align_batch_total` để `regular` cũng nâng, sửa test pin hành vi cũ thành test nâng, cập nhật README + `Docs/system/system-design.md` + `Docs/system/email-template.md`, và ghi diary.
+
+**Files touched:**
+- Functions/trigger/knobs.py
+- tests/test_multi_simulation.py
+- README.md
+- Docs/system/system-design.md
+- Docs/system/email-template.md
+- Diary/methodology.md
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 6 — đảo một quyết định cũ; hành vi mới đã có test nhưng chưa chạy online.
+
+## 2026-12-22T16:56:30Z | chat-summary | score: 6
+
+**Request:** "cổng 8771 vẫn quá nguy hiểm nếu chúng ta ĐỔI TẤT CẢ SANG 9000 THÌ SAO" rồi "CÓ LÀM NGAY NHƯNG KHOAN RESTART MÁY".
+
+**Outcome:** Đổi default cổng server sang 9000 ở `Functions/trigger/server.py` (`DEFAULT_SERVER_PORT`), `scripts/start_server.sh`, `scripts/lib/server_ready.sh`, `scripts/install_autostart.sh`; đã chạy lại installer để unit ghi `BRAIN_SERVER_PORT=9000`. Chưa restart, vì một run đang chạy trên cổng 8771 và máy không được restart. Lưu ý: đổi cổng không phải cơ chế bảo vệ — script từ chối start khi cổng bị tiến trình lạ giữ, server chỉ listen `127.0.0.1`.
+
+**Files touched:**
+- Functions/trigger/server.py
+- scripts/start_server.sh
+- scripts/lib/server_ready.sh
+- scripts/install_autostart.sh
+- Diary/conversation-log.md
+
+**Open questions:** unit đã ghi 9000 nhưng tiến trình đang chạy vẫn ở 8771 cho tới lần restart kế tiếp.
+
+**Sentiment:** 6 — thay đổi vận hành nhỏ, nhưng trạng thái unit và tiến trình tạm thời lệch cổng.
+## 2026-12-22T17:49:23Z | chat-summary | score: 7
+
+**Request:** "đề xuất của bạn là gì để xử lý vấn đề này" → "CODE" (sau khi chốt luật mail).
+
+**Outcome:** Chốt luật mail với operator: chỉ thread của run được nói chuyện khi run chạy; thread mới bị từ chối mỗi mail cho tới khi operator thôi reply; thread đã đóng trả lời đúng một lần rồi im lặng. Code: `mail_thread.py` thêm danh sách `mail_closed.json` (`read_closed_threads`, `closed_thread_of`, `close_thread`, `mark_closed_notified`); `mail_trigger.py` đóng thread khi run `finished`, trả lời reply trong thread đã đóng; `summary.py` đóng thread khi summary gửi thành công. 3 test mới trong `tests/test_mail_thread_integrity.py` (15 passed), không hết hạn theo thời gian.
+
+**Files touched:**
+- Functions/notify/mail_thread.py
+- Functions/trigger/mail_trigger.py
+- Functions/notify/summary.py
+- tests/test_mail_thread_integrity.py
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 7 — lỗ thật (thread bị kill mất dấu, reply config khởi động run ngoài ý muốn), không hết hạn là quyết định có chủ ý.
+
+**Tags:** mail-thread, closed-thread
