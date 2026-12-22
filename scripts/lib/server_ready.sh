@@ -10,11 +10,22 @@
 #   3. that process belongs to the unit (its cgroup is the unit's);
 #   4. GET /health answers with `"ok": true` and a known `state`.
 #
-# The port of the unit is BRAIN_SERVER_PORT, 9000 by default: the unit is
-# written with that value by `main.py --install-service`, and
-# `TriggerServer.serve` reads the same variable.
+# The port of the unit is BRAIN_SERVER_PORT, exported from the `.env` of the
+# repo: the unit is written with that value by `main.py --install-service`,
+# and `TriggerServer.serve` reads the same variable. The only default lives
+# in Functions/trigger/server.py (DEFAULT_SERVER_PORT); this file has none.
 
-PORT="${BRAIN_SERVER_PORT:-9000}"
+# Export the `.env` of the repo (KEY=VALUE lines, `#` comments) into this
+# shell: sourcing a file of assignments is the export, no parser needed.
+_env_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [[ -f $_env_root/.env ]]; then
+    set -a
+    # shellcheck disable=SC1091
+    source "$_env_root/.env"
+    set +a
+fi
+unset _env_root
+PORT="${BRAIN_SERVER_PORT:?BRAIN_SERVER_PORT is not set in .env}"
 HEALTH="http://127.0.0.1:${PORT}/health"
 UNIT="${BRAIN_SERVER_UNIT:-brain-trigger.service}"
 # How long a start/restart waits for the server to be ready.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Install/update the user service and return success only if ready.
 set -euo pipefail
-# The port of the server: the unit and the scripts read the same variable,
-# so a machine whose 8770 is taken moves with one export.
-export BRAIN_SERVER_PORT="${BRAIN_SERVER_PORT:-9000}"
+# The port of the server comes from the `.env` of the repo: start_server.sh
+# exports it below, and the unit and the scripts read the same variable. No
+# default here: the only default lives in Functions/trigger/server.py.
 source "$(dirname "${BASH_SOURCE[0]}")/start_server.sh"
 [[ $EUID != 0 ]] || { fail 'run as normal user, not sudo'; exit 1; }
 mode=${1:---linger}

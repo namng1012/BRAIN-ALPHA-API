@@ -99,8 +99,9 @@ class TriggerServer:
 
         The default host is the loopback: the server is local, and the
         trigger reaches it by mail. The port is `BRAIN_SERVER_PORT` when it
-        is set, 8770 otherwise: the scripts that probe `/health` read the
-        same variable, so the two cannot disagree about where to look.
+        is set, `DEFAULT_SERVER_PORT` (9000) otherwise: the scripts that
+        probe `/health` read the same variable, so the two cannot disagree
+        about where to look.
         """
         import uvicorn
 
