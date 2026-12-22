@@ -8929,3 +8929,28 @@ Diary/methodology.md
 **Sentiment:** 7 — lỗ thật (thread bị kill mất dấu, reply config khởi động run ngoài ý muốn), không hết hạn là quyết định có chủ ý.
 
 **Tags:** mail-thread, closed-thread
+## 2026-12-22T18:34:58Z | chat-summary | score: 7
+
+**Request:** "trong webmail config tôi cần 1 đại lượng nữa tên là NUM_BATCH chỉ dùng cho SIM_MODE = multi" + "3 mode theme, theme-regular, spa-regular chỉ được 1 region nếu set 2 trở lên thì chỉ lấy cái đầu tiên".
+
+**Outcome:** Thêm knob `NUM_BATCH` (`Functions/trigger/knobs.py`): chỉ đọc khi `SIM_MODE=multi` và `MODE != regular`; rỗng = 5 non-GLB / 4 GLB; trần 8 non-GLB / 4 GLB; vượt trần bị KẸP chứ không từ chối mail (`.brain` không có gì bị dừng). `Functions/constants.py` thêm `num_batch_ceiling`, `NUM_BATCH_MAX_*`, và `multi_concurrent_batches`/`multi_submit_batches` nhận `num_batch`; `SubmitDispatcher(num_batch=...)` đọc nó ở trần cặp và trần nhóm, `slots` khởi tạo từ tổng hai nhóm. Ba mode đơn region cắt `REGION` còn phần tử đầu, ghi `REGION_CUT` và in ra (`Functions/display.py`). `regular` bỏ qua knob hoàn toàn. Docs (`README.md`, `Docs/system/email-template.md`) và test cập nhật.
+
+**Files touched:**
+- Functions/constants.py
+- Functions/trigger/knobs.py
+- Functions/submit/dispatcher.py
+- Functions/pipeline.py
+- Functions/display.py
+- main.py
+- README.md
+- Docs/system/email-template.md
+- tests/test_multi_simulation.py
+- tests/test_mail_knobs.py
+- tests/test_main_logic.py
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 7 — guard "kẹp chứ không dừng run" là yêu cầu rõ của operator, và việc cắt region chạm vào scope mà mọi số liệu được đo.
+
+**Tags:** concurrency-limit, submit-dispatcher, multi vs single simulation

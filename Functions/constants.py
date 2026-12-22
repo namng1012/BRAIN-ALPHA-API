@@ -1139,6 +1139,27 @@ MULTI_CONCURRENT_BATCHES_BY_REGION = {"GLB": 4}
 MULTI_SUBMIT_BATCHES_DEFAULT = 5
 MULTI_SUBMIT_BATCHES_BY_REGION = {"GLB": 4}
 
+# The ceiling of the `NUM_BATCH` knob: how many batches of a region group
+# may run at once, whatever the operator asks for. The knob is the
+# operator's word on the concurrency; these numbers are the platform's
+# limit, measured for the community setup (8 simulations at once, and GLB
+# is run 4 x 4). A value above the ceiling is CLAMPED, never refused: a
+# mail that asks for too many batches still starts its run.
+NUM_BATCH_MAX_DEFAULT = 8
+NUM_BATCH_MAX_BY_REGION = {"GLB": 4}
+
+
+def num_batch_ceiling(region):
+    """The most batches one region group may hold at once.
+
+    `region` None means "the run may draw any region": the ceiling is the
+    largest one, and the per-batch clamp of the dispatcher keeps GLB at
+    its own ceiling.
+    """
+    if region is None:
+        return NUM_BATCH_MAX_DEFAULT
+    return NUM_BATCH_MAX_BY_REGION.get(region, NUM_BATCH_MAX_DEFAULT)
+
 # The platform refuses a multi-simulation of ONE alpha (HTTP 400), so a
 # batch carries at least two. A group that cannot fill a batch is posted as
 # single simulations when the run flushes its buffers.
@@ -1156,29 +1177,36 @@ def multi_batch_size(region, mode=None):
     return MULTI_BATCH_SIZE_BY_REGION.get(region, MULTI_BATCH_SIZE_DEFAULT)
 
 
-def multi_concurrent_batches(region, mode=None):
+def multi_concurrent_batches(region, mode=None, num_batch=None):
     """How many batches of ONE (region, delay) pair run at the same time.
 
     `regular` runs ONE batch per pair: its four batches are four different
     pairs, and the total of them is capped at `REGULAR_CONCURRENT_BATCHES`.
-    The other modes run 5 batches of a normal region and 4 of GLB.
+    The other modes run 5 batches of a normal region and 4 of GLB, or the
+    `NUM_BATCH` the operator asked for, never above the ceiling of the
+    region group (`num_batch_ceiling`).
     """
     if mode == "regular":
         return 1
+    if num_batch is not None:
+        return min(int(num_batch), num_batch_ceiling(region))
     return MULTI_CONCURRENT_BATCHES_BY_REGION.get(
         region, MULTI_CONCURRENT_BATCHES_DEFAULT)
 
 
-def multi_submit_batches(region, mode=None):
+def multi_submit_batches(region, mode=None, num_batch=None):
     """How many batches ONE region group holds on the platform at once.
 
     The group is GLB alone against every other region: a run over GLB and
     USA may hold 4 GLB batches and 5 non-GLB batches at the same time.
     `regular` ignores the group and holds `REGULAR_CONCURRENT_BATCHES`
-    batches in total.
+    batches in total. `NUM_BATCH` sets the figure of every non-`regular`
+    mode, clamped to the ceiling of the region group.
     """
     if mode == "regular":
         return REGULAR_CONCURRENT_BATCHES
+    if num_batch is not None:
+        return min(int(num_batch), num_batch_ceiling(region))
     return MULTI_SUBMIT_BATCHES_BY_REGION.get(
         region, MULTI_SUBMIT_BATCHES_DEFAULT)
 

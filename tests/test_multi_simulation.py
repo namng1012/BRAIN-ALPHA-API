@@ -616,3 +616,73 @@ def test_theme_regular_is_aligned_exactly_like_theme():
         assert theme_regular["ALPHA_COUNT"] == theme["ALPHA_COUNT"], case
         assert (theme_regular.get("ALPHA_TOTAL_ALIGNED")
                 == theme.get("ALPHA_TOTAL_ALIGNED")), case
+
+
+# -- NUM_BATCH: the concurrency the operator asks for ----------------------
+
+def test_num_batch_is_clamped_to_the_ceiling_of_the_region():
+    """A value above the ceiling is lowered, never refused."""
+    from Functions.trigger.knobs import apply_mode
+
+    config = apply_mode({"MODE": "theme", "REGION": ["USA"], "SIM_MODE": "multi",
+                         "NUM_BATCH": 12})
+    assert config["NUM_BATCH"] == 8
+    assert config["NUM_BATCH_CLAMPED"] == {"requested": 12, "used": 8}
+
+    config = apply_mode({"MODE": "theme", "REGION": ["GLB"], "SIM_MODE": "multi",
+                         "NUM_BATCH": 12})
+    assert config["NUM_BATCH"] == 4
+
+    config = apply_mode({"MODE": "theme-regular", "REGION": ["GLB"],
+                         "SIM_MODE": "multi", "NUM_BATCH": 6})
+    assert config["NUM_BATCH"] == 4
+    assert config["NUM_BATCH_CLAMPED"] == {"requested": 6, "used": 4}
+
+
+def test_num_batch_below_the_ceiling_is_kept():
+    from Functions.trigger.knobs import apply_mode
+
+    config = apply_mode({"MODE": const.SPA_MODE, "REGION": ["USA"],
+                         "SIM_MODE": "multi", "NUM_BATCH": 3})
+    assert config["NUM_BATCH"] == 3
+    assert "NUM_BATCH_CLAMPED" not in config
+
+
+def test_num_batch_is_ignored_by_regular():
+    """`regular` keeps its 4 x 4: the knob changes nothing there."""
+    from Functions.trigger.knobs import apply_mode
+
+    config = apply_mode({"MODE": "regular", "SIM_MODE": "multi", "NUM_BATCH": 9})
+    assert "NUM_BATCH" not in config
+
+
+def test_num_batch_is_ignored_in_single_mode():
+    from Functions.trigger.knobs import apply_mode
+
+    config = apply_mode({"MODE": "theme", "REGION": ["USA"],
+                         "SIM_MODE": "single", "NUM_BATCH": 3})
+    assert "NUM_BATCH" not in config
+
+
+def test_num_batch_reaches_the_batch_caps_of_the_dispatcher(mock_brain, results_dir):
+    """The knob is what the pair and the group caps read, per region."""
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8)
+    dispatcher.num_batch = 2
+
+    assert dispatcher.concurrent_batches_cap("USA") == 2
+    assert dispatcher.concurrent_batches_cap("GLB") == 2
+
+    dispatcher.num_batch = 7
+
+    assert dispatcher.concurrent_batches_cap("USA") == 7
+    # GLB keeps its own ceiling whatever the knob says.
+    assert dispatcher.concurrent_batches_cap("GLB") == 4
+
+
+def test_a_partial_num_batch_still_runs_the_pair(mock_brain, results_dir):
+    """The pair cap follows the knob too, not only the group cap."""
+    dispatcher = _dispatcher(mock_brain, results_dir, slots=8)
+    dispatcher.num_batch = 1
+
+    assert const.multi_concurrent_batches("USA", "theme", 1) == 1
+    assert const.multi_concurrent_batches("GLB", "theme", 9) == 4

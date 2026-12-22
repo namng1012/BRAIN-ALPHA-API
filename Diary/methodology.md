@@ -6338,3 +6338,19 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 7 — một quyết định đã đảo ngược; reviewer sẽ hỏi vì sao `regular` khác ba mode kia trước đây.
 
 **Tags:** batch-alignment, direct-execution
+## 2026-12-22T18:34:58Z | methodology | score: 7
+
+**Decision:** `NUM_BATCH` (webmail knob) sets the concurrent batch count of every multi mode except `regular`: default 5 non-GLB / 4 GLB, ceiling 8 non-GLB / 4 GLB, and a value above the ceiling is CLAMPED, never a reason to refuse the mail. `regular` keeps its fixed 4 x 4 behaviour. The three single-region modes (`theme`, `theme-regular`, `spa-regular`) use only the FIRST region the mail names.
+
+**Alternatives considered:**
+- Refuse the mail when `NUM_BATCH` is above the ceiling: rejected by the operator — a config mistake must not cost the run.
+- Clamp only in the mail parser: rejected, the region may be decided later (empty `REGION` draws from the catalog), so the dispatcher clamps per region group as well.
+- Cut `REGION` for every mode: rejected, `regular` empties the knob anyway and its cap is not per region group.
+
+**Rationale:** the platform allocates one simulation per batch, and its measured ceiling is 8 simulations; GLB is run 4 x 4 by the community. A knob may go below the ceiling but never above it, so the guard is a `min` and not a refusal. One region per run for the three modes follows from the batch lock on `(region, delay)`: a run drawing several regions splits its batches, and the operator said these modes are single-region by decision.
+
+**Impact on reported results:** a run with `NUM_BATCH` set holds a different number of batches at once, so throughput and the moment a 429 is met change; the alpha distribution does not. The region cut changes WHICH scopes an existing mail covers when it names several — the operator asked for exactly that.
+
+**Sentiment:** 7 — a platform-facing guard whose failure mode (a stopped run) is what the decision avoids.
+
+**Tags:** concurrency-limit, submit-dispatcher

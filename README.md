@@ -193,6 +193,7 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | `NEUTRALIZATION` | `[]` | ép mode neutralization (rỗng = theo trọng số đo được) |
 | `MODE` | `'theme'` | `'theme'` theo 7 knob; `'regular'` ⇒ mọi region, mọi category, mọi neutralization; `'theme-regular'` theo knob nhưng chấm như `regular`; `'spa-regular'` trộn hai alpha đã đo của một scope trong `SPAlphas/` |
 | `SIM_MODE` | `'multi'` | cách gửi simulation, độc lập với `MODE`: `multi` = batch (mặc định), `single` = mỗi alpha một simulation |
+| `NUM_BATCH` | `None` | chỉ cho `SIM_MODE=multi` và `MODE` khác `regular`: số batch đồng thời của mỗi nhóm vùng. Rỗng = 5 (non-GLB) / 4 (GLB). Trần 8 non-GLB, 4 GLB; vượt trần thì bị kẹp xuống, run vẫn chạy |
 
 Bốn mode khác nhau ở năm điểm, không chỉ ở ngưỡng:
 

@@ -177,7 +177,9 @@ class RunDisplay:
         Every narrowing knob is printed, not only the two the run used to
         have: a knob that is not echoed is a knob whose loss nobody can see.
         The simulation mode is printed too, because it decides how every
-        alpha reaches the platform.
+        alpha reaches the platform. The lines after it say what the run did
+        to the knobs the operator cannot see the effect of: the region cut
+        to one, and the batch count clamped to the ceiling.
         """
         sim_mode = knobs.get("SIM_MODE", const.SIM_MODE_DEFAULT)
         if mode == "regular":
@@ -186,6 +188,17 @@ class RunDisplay:
             return
         parts = ", ".join(f"{name}={knobs[name]}" for name in NARROWING_KNOBS)
         print(f"Run mode: {mode} → {parts} (sim: {sim_mode})")
+        cut = knobs.get("REGION_CUT")
+        if cut:
+            print(f"Region: {', '.join(cut['requested'])} → "
+                  f"{', '.join(cut['used'])} (one region per run)")
+        if "NUM_BATCH" in knobs:
+            clamped = knobs.get("NUM_BATCH_CLAMPED")
+            used = f"Num batch: {knobs['NUM_BATCH']}"
+            if clamped:
+                used += (f" (asked {clamped['requested']} → clamped to the "
+                         f"ceiling of the region)")
+            print(used)
 
     @staticmethod
     def aligned_total(alignment):

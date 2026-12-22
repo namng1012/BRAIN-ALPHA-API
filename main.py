@@ -299,7 +299,8 @@ class RunLogic:
         }
 
     @staticmethod
-    def start_dispatcher(guard, progress, mode="theme", sim_mode=None):
+    def start_dispatcher(guard, progress, mode="theme", sim_mode=None,
+                         num_batch=None):
         """Start the simulation pipeline in its own thread.
 
         The slots run in parallel, sharing ONE session through the
@@ -317,6 +318,7 @@ class RunLogic:
             store=ResultStore(mode=mode),
             mode=mode,
             multi=sim_mode,
+            num_batch=num_batch,
         )
         stop_event = threading.Event()
         dispatcher_thread = threading.Thread(

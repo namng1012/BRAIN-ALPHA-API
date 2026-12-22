@@ -58,7 +58,7 @@ class SubmitDispatcher:
 
     def __init__(self, guard, slots=None, progress_tracker=None, api=None,
                  store=None, trace_path=None, measured_log_path=None,
-                 mode="theme", multi=None, spa_store=None):
+                 mode="theme", multi=None, spa_store=None, num_batch=None):
         self.guard = guard
         self.slots = const.SUBMIT_SLOTS if slots is None else slots
         self.queue_normal = deque()
@@ -86,6 +86,13 @@ class SubmitDispatcher:
         if isinstance(multi, str):
             multi = multi == "multi"
         self.multi = multi
+        # How many batches of a region group run at once, from the
+        # `NUM_BATCH` knob. None is the default of the region group; a value
+        # is still clamped per region group where it is read, so a run that
+        # draws regions it did not name cannot exceed a GLB ceiling.
+        #
+        # `regular` ignores it: its figure is `REGULAR_CONCURRENT_BATCHES`.
+        self.num_batch = None if self.mode == "regular" else num_batch
         if slots is None and self.multi:
             # Threads for the multi path, counted in BATCHES: the whole-run
             # caps of the two region groups (`theme`/`theme-regular`), or
@@ -93,6 +100,11 @@ class SubmitDispatcher:
             # path, where one thread is one simulation.
             if self.mode == "regular":
                 self.slots = const.REGULAR_CONCURRENT_BATCHES
+            elif self.num_batch is not None:
+                # One figure for both region groups, each clamped to its own
+                # ceiling: the GLB group never gets more than its 4.
+                self.slots = (const.multi_submit_batches("GLB", self.mode, self.num_batch)
+                              + const.multi_submit_batches(None, self.mode, self.num_batch))
             else:
                 self.slots = (const.MULTI_SUBMIT_BATCHES_DEFAULT
                               + const.MULTI_SUBMIT_BATCHES_BY_REGION["GLB"])
@@ -643,7 +655,8 @@ class SubmitDispatcher:
         INLINE: the lock of the dispatcher is already held by the caller.
         """
         region = key[0]
-        if self._running_by_pair.get(key, 0) >= const.multi_concurrent_batches(region, self.mode):
+        if self._running_by_pair.get(key, 0) >= const.multi_concurrent_batches(
+                region, self.mode, self.num_batch):
             return False
         return self._group_running(region) < self.concurrent_batches_cap(region)
 
@@ -651,8 +664,9 @@ class SubmitDispatcher:
         """The most batches one region group holds at the same time.
 
         `regular` is capped at `REGULAR_CONCURRENT_BATCHES` in total.
-        `theme`/`theme-regular` are capped per group by
-        `multi_submit_batches`: 5 non-GLB batches and 4 GLB batches.
+        `theme`/`theme-regular`/`spa-regular` are capped per group by
+        `multi_submit_batches`: 5 non-GLB batches and 4 GLB batches, or
+        the `NUM_BATCH` of the run clamped to those ceilings.
         With no region given, the cap of the whole run (the platform
         ceiling learned from a 429, at most the initial batch caps).
         """
@@ -660,7 +674,8 @@ class SubmitDispatcher:
             return const.REGULAR_CONCURRENT_BATCHES
         if region is None:
             return self._platform_limit
-        return min(const.multi_submit_batches(region, self.mode), self._platform_limit)
+        return min(const.multi_submit_batches(region, self.mode, self.num_batch),
+                   self._platform_limit)
 
     def _pick_batch(self):
         """The batch to post next, or None when every pair is busy.

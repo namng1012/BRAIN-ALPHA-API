@@ -48,6 +48,7 @@ MAIL_KNOBS = {
     "WORKERS": "int",
     "MODE": "mode",
     "SIM_MODE": "sim_mode",
+    "NUM_BATCH": "int",
 }
 
 # The shape of a knob NAME: letters, digits and underscores.
@@ -237,6 +238,11 @@ NARROWING_KNOBS = (
 # and the run then pins to this one and refuses.
 DEFAULT_REGION = ("GLB",)
 
+# The modes that run over ONE region: a batch is locked on its region, so a
+# run that drew several of them would split its batches. The operator
+# chooses that region; when the mail names several, the FIRST one is kept.
+SINGLE_REGION_MODES = (MODE_THEME, MODE_THEME_REGULAR, MODE_SPA_REGULAR)
+
 
 def effective_regions(region_codes=()):
     """The regions a run draws from: the knob, or the default when it is empty."""
@@ -277,10 +283,49 @@ def apply_mode(config):
         for knob in ("THEME_FIELD", "SUB_CATEGORY", "DATASET"):
             config[knob] = []
         config["FIELD_COUNTS"] = (1,)
+    if mode in SINGLE_REGION_MODES:
+        # One region per run: the first one the mail named, and nothing else.
+        # A batch is locked on its region, so a run that drew several of them
+        # would split its batches. Recorded so the run announces the cut.
+        regions = list(config.get("REGION") or ())
+        if len(regions) > 1:
+            config["REGION"] = regions[:1]
+            config["REGION_CUT"] = {"requested": regions, "used": regions[:1]}
     budget = const.OPERATOR_LIMIT_BY_MODE.get(mode)
     if budget is not None:
         config["OPERATOR_LIMIT"] = budget
+    _align_num_batch(config)
     _align_batch_total(config)
+    return config
+
+
+def _align_num_batch(config):
+    """Clamp `NUM_BATCH` to what the platform allows, never refusing the mail.
+
+    `NUM_BATCH` is how many batches of a region group run at once, and it is
+    only read in `SIM_MODE=multi` and outside `MODE=regular` (whose figure is
+    fixed at `REGULAR_CONCURRENT_BATCHES`). A value above the ceiling of the
+    region group is lowered to it: the operator asked for more than the
+    platform gives, and the run still starts.
+    """
+    num_batch = config.get("NUM_BATCH")
+    if num_batch is None:
+        return config
+    if config.get("SIM_MODE") != "multi" or config.get("MODE") == MODE_REGULAR:
+        del config["NUM_BATCH"]
+        return config
+    regions = effective_regions(config.get("REGION") or ())
+    region = regions[0] if len(regions) == 1 else None
+    ceiling = const.num_batch_ceiling(region)
+    asked = int(num_batch)
+    # A count below one is not a number of batches: the default of the
+    # region group is used, and the mail still starts its run.
+    default = (const.MULTI_SUBMIT_BATCHES_BY_REGION.get(region, const.MULTI_SUBMIT_BATCHES_DEFAULT)
+               if region is not None else const.MULTI_SUBMIT_BATCHES_DEFAULT)
+    used = min(asked, ceiling) if asked > 0 else default
+    if used != asked:
+        config["NUM_BATCH_CLAMPED"] = {"requested": asked, "used": used}
+    config["NUM_BATCH"] = used
     return config
 
 

@@ -614,3 +614,59 @@ def test_a_mail_with_an_unknown_simulation_mode_starts_no_run(monkeypatch):
 
     assert watcher.poll_once() is False
     assert trigger.calls == 0
+
+
+# -- NUM_BATCH and the one region of the single-region modes ----------------
+
+def test_num_batch_is_a_knob_of_the_mail():
+    knobs, error = main.parse_mail_knobs("SIM_MODE=multi\nNUM_BATCH=3")
+
+    assert error is None
+    assert knobs["NUM_BATCH"] == 3
+
+
+def test_a_num_batch_above_the_ceiling_is_kept_by_the_parser():
+    """The parse stores what the mail said; `apply_mode` clamps it.
+
+    The ceiling depends on the region, and the region is decided by the
+    same config: clamping here would need a second copy of that decision.
+    """
+    knobs, error = main.parse_mail_knobs("REGION=GLB\nNUM_BATCH=12")
+
+    assert error is None
+    assert knobs["NUM_BATCH"] == 12
+
+
+def test_num_batch_is_not_a_number_of_the_mail():
+    knobs, error = main.parse_mail_knobs("NUM_BATCH=lots")
+
+    assert knobs is None
+    assert "not a number" in error
+
+
+def test_the_single_region_modes_keep_the_first_region():
+    from Functions.trigger.knobs import apply_mode
+
+    for mode in ("theme", "theme-regular", "spa-regular"):
+        config = apply_mode({"MODE": mode, "REGION": ["USA", "EUR"]})
+        assert config["REGION"] == ["USA"], mode
+        assert config["REGION_CUT"] == {"requested": ["USA", "EUR"],
+                                       "used": ["USA"]}, mode
+
+
+def test_one_region_is_kept_as_it_is():
+    from Functions.trigger.knobs import apply_mode
+
+    config = apply_mode({"MODE": "theme", "REGION": ["EUR"]})
+
+    assert config["REGION"] == ["EUR"]
+    assert "REGION_CUT" not in config
+
+
+def test_regular_is_not_cut_to_one_region():
+    from Functions.trigger.knobs import apply_mode
+
+    config = apply_mode({"MODE": "regular", "REGION": ["USA", "EUR"]})
+
+    assert config["REGION"] == []
+    assert "REGION_CUT" not in config

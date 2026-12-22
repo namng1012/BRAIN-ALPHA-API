@@ -42,7 +42,8 @@ Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **
 |---|---|---|---|
 | `MODE` | enum | `theme` / `regular` / `theme-regular` / `spa-regular` | `theme_regular` và `THEME_MODE` cũng chạy (alias). Xem bảng mode bên dưới. |
 | `SIM_MODE` | enum | `multi` / `single` | Cách gửi simulation, **độc lập với `MODE`**. Mặc định `multi` (batch, một batch một slot của platform). `single` = mỗi alpha một simulation (lối thoát khi platform từ chối batch). |
-| `REGION` | list | `AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA` | nhiều region cách nhau bằng dấu phẩy. Rỗng = mọi region. |
+| `NUM_BATCH` | int | `1`..`8` (GLB `1`..`4`) | Chỉ có nghĩa khi `SIM_MODE=multi` và `MODE` khác `regular`. Số batch đồng thời của mỗi nhóm vùng; rỗng = 5 cho non-GLB, 4 cho GLB. Giá trị vượt trần bị **kẹp** xuống trần, run không bị từ chối. `MODE=regular` giữ nguyên 4 batch và bỏ qua knob này. |
+| `REGION` | list | `AMR, ASI, CHN, DEU, EUR, GBR, GLB, HKG, IND, KOR, USA` | nhiều region cách nhau bằng dấu phẩy. Rỗng = mọi region. Với `theme`, `theme-regular` và `spa-regular`, run chỉ dùng region **đầu tiên** — một batch bị platform khoá theo region nên nhiều region là nhiều batch bị chia nhỏ; phần bị cắt được in ra trong config của run. |
 | `DELAY` | list int | `0`, `1` | rỗng = mọi delay. `ASI`, `GLB`, `HKG`, `IND`, `KOR` **chỉ có D1** — ép `DELAY=0` sẽ prune chúng. |
 | `UNIVERSE` | list | `TOP3000, TOP1000, TOP500, MINVOL1M, MINVOL10M, TOP600, TOP700, TOPDIV3000, ILLIQUID_MINVOL1M` | rỗng = mọi universe. Tên **không unique toàn cục** (`TOP3000` là của cả USA và GLB). |
 | `THEME_FIELD` | list | `model, analyst, other, pv, fundamental, sentiment, risk, option, news, earnings, socialmedia, insiders, macro, shortinterest, institutions, imbalance` | rỗng = mọi category. |

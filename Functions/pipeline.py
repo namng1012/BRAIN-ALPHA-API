@@ -355,7 +355,8 @@ class RunPipeline:
                 else:
                     guard = guard_class(login, s)
                 dispatcher, dispatcher_thread, stop_event = logic.start_dispatcher(
-                    guard, progress, mode, config.get("SIM_MODE"))
+                    guard, progress, mode, config.get("SIM_MODE"),
+                    config.get("NUM_BATCH"))
                 if notify is not None:
                     notify.run_state.attach(dispatcher=dispatcher, stop_event=stop_event)
 
