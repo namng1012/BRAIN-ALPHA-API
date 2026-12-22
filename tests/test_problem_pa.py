@@ -408,7 +408,8 @@ def test_the_run_drains_the_dispatcher_before_it_reports():
             events.append(("drained", None))
 
         @staticmethod
-        def start_dispatcher(guard, progress, mode="theme", sim_mode=None):
+        def start_dispatcher(guard, progress, mode="theme", sim_mode=None,
+                             num_batch=None):
             return FakeDispatcher(), None, None
 
         @staticmethod

@@ -317,7 +317,9 @@ def patch_the_pipeline(monkeypatch, tmp_path):
             "universes_by_pair": {("GLB", 1): ["MINVOL1M"]},
             "pruned_regions": [],
         }),
-        "start_dispatcher": staticmethod(lambda guard, progress, mode="theme", sim_mode=None: (None, None, None)),
+        "start_dispatcher": staticmethod(
+            lambda guard, progress, mode="theme", sim_mode=None,
+            num_batch=None: (None, None, None)),
         "generate_alphas": staticmethod(lambda *a, **k: None),
         "drain_dispatcher": staticmethod(lambda *a, **k: None),
     }))
