@@ -25,6 +25,12 @@ from Functions.notify.login_budget import LoginCounter
 from Functions.notify.mail_thread import MAIL_THREAD_ENV, read_mail_thread
 from Functions.trigger.knobs import RUN_OVERRIDES_ENV
 
+# The "verify" asks of the run that is going, counted here because the server
+# is the side that reads the mails: one run is one mail thread, and it gets at
+# most const.MAX_VERIFY_ASKS of them. The file survives a restart of the
+# server, and a new run starts with no file, so the cap is per thread.
+VERIFY_COUNT_FILE = const.STATE_DIR / "verify_asks.json"
+
 # The thread of the conversation travels to the run in the ENVIRONMENT.
 #
 # It used to travel through a file in the state folder. A file is a weak
@@ -269,6 +275,8 @@ class RunTrigger:
             self._pgid = os.getpgid(self._process.pid)
             self._started_at = datetime.now(const.TZ).isoformat(timespec="seconds")
             self._write_lock(self._pgid, self._started_at, log_path)
+            # A new run is a new mail thread: the "verify" cap starts over.
+            VERIFY_COUNT_FILE.unlink(missing_ok=True)
             self._finished_at = None
             self._exit_code = None
             return True
@@ -385,9 +393,18 @@ class RunTrigger:
         platform refuses. The check reads the log the run writes, so it is
         the last count the server can see, not a live one.
 
-        False when no run is going, or when the day has no login left.
+        The asks are capped per run (one run is one mail thread): at most
+        `const.MAX_VERIFY_ASKS` of them, counted in `VERIFY_COUNT_FILE`.
+        The file is reset when a run starts, so the cap belongs to the
+        thread and not to the server.
+
+        False when no run is going, when the day has no login left, or
+        when this thread already spent its asks.
         """
         if LoginCounter().remaining() <= 0:
+            return False
+        asks = self._read_verify_asks()
+        if asks >= const.MAX_VERIFY_ASKS:
             return False
         with self._lock:
             process = self._process
@@ -407,4 +424,22 @@ class RunTrigger:
             os.kill(process.pid if process is not None else pgid, signal.SIGUSR1)
         except (ProcessLookupError, PermissionError, OSError):
             return False
+        self._write_verify_asks(asks + 1)
         return True
+
+    def _read_verify_asks(self):
+        """How many "verify" mails this run already spent."""
+        try:
+            return int(json.loads(VERIFY_COUNT_FILE.read_text())["asks"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return 0
+
+    def _write_verify_asks(self, asks):
+        """Remember the asks of this run. A new run removes the file."""
+        try:
+            VERIFY_COUNT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            VERIFY_COUNT_FILE.write_text(json.dumps({"asks": asks}))
+        except OSError:
+            # The count is a guard, not a result: a run that cannot write it
+            # keeps going, and the worst case is one ask more than the cap.
+            pass

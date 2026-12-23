@@ -976,6 +976,12 @@ SESSION_RENEW_POLL_SECONDS = 30
 # reason that has nothing to do with the platform.
 RESEND_INTERVAL_SECONDS = 30
 
+# How many "verify" mails one run may spend. One run is one mail thread, and
+# each ask is a login of the day plus a persona inquiry; the third one is
+# answered with a refusal in the thread instead of being spent. The renewals
+# of the watchdog's own schedule are not counted here.
+MAX_VERIFY_ASKS = 2
+
 # ---------------------------------------------------------------------------
 # Catalog
 # ---------------------------------------------------------------------------

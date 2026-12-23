@@ -851,7 +851,8 @@ class MailTrigger:
                 verify = getattr(self.trigger, "verify", None)
                 if verify is None or not verify():
                     self._answer(message, [
-                        "Could not start a renewal: no login of the day is "
+                        "Could not start a renewal: this run already used its "
+                        f"{const.MAX_VERIFY_ASKS} verify asks, no login of the day is "
                         "left, or the run could not be signalled.",
                     ])
                     return False
