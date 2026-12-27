@@ -31,8 +31,8 @@ ExecStart={uv} run main.py --serve{mail}
 # restart of it would be the opposite of what the operator asked for.
 Restart=on-failure
 # A restart brings the watcher back, but only if the server is enabled at
-# boot: `WantedBy=default.target` plus linger (`install_autostart.sh
-# --linger`) is what makes the mailbox be watched after a reboot.
+# boot: `WantedBy=default.target` plus linger (`brain_server.sh
+# autostart`) is what makes the mailbox be watched after a reboot.
 RestartSec=10
 Environment=BRAIN_NOTIFY=1
 # The port the server binds. The scripts that probe /health read the same

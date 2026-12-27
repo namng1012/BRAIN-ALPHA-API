@@ -54,7 +54,7 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 
 | File | Nội dung |
 |---|---|
-| [notify.md](system/notify.md) | feature notify (email persona, watchdog, ngân sách login) + server trigger |
+| [notify.md](system/notify.md) | feature notify (email persona, watchdog, ngân sách login) + server trigger + vận hành `scripts/brain_server.sh` |
 | [Login.md](system/Login.md) | đăng nhập BRAIN, persona, cache session, ngưỡng re-login |
 | [email-template.md](system/email-template.md) | mẫu mail và các lỗi mà operator gặp |
 | [submit-pipeline.md](system/submit-pipeline.md) | slot của platform, 429, mọi nhánh bỏ rơi một simulation, và đường multi-simulation của mọi mode |

@@ -119,18 +119,18 @@ Lệnh này in ra 3 dòng hướng dẫn tiếp theo — chạy chúng để n�
 **Script tiện lợi** (`scripts/`):
 
 ```bash
-scripts/start_server.sh            # bật server, tách khỏi terminal (đóng shell vẫn chạy)
-scripts/start_server.sh status     # trạng thái + log gần nhất
-scripts/start_server.sh stop       # dừng server
-scripts/install_autostart.sh       # cài luật "tự chạy khi mở máy" (systemd + linger)
-scripts/install_autostart.sh --autostart   # thay bằng XDG autostart (login desktop)
+scripts/brain_server.sh            # mở máy tự bật + listen mail (systemd + linger + boot guard)
+scripts/brain_server.sh start      # bật thủ công, luôn listen mail
+scripts/brain_server.sh restart    # restart sau khi cập nhật code, luôn listen mail
+scripts/brain_server.sh stop       # tắt hẳn: unit, boot guard, linger, desktop entry
+scripts/brain_server.sh status     # trạng thái + kiểm tra mail watcher
 scripts/ollama_kv_cache.sh         # đổi KV cache của Ollama (f16|q8_0|q4_0), tự restart
 scripts/ollama_maintenance.sh      # dọn log Ollama, chuyển model store, chẩn đoán dung lượng
 scripts/send_trigger.py           # gửi mail trigger (BRAIN RUN) chạy pipeline từ xa
 scripts/online_gate_check.py      # kiểm tra gate online trên các alpha đã có trên platform
 ```
 
-Token của server nằm ở `.brain/trigger_token` (chmod 600), sinh tự động nếu chưa có. `start_server.sh` in ra token mỗi lần bật. Dùng:
+Token của server nằm ở `.brain/trigger_token` (chmod 600), sinh tự động nếu chưa có. Dùng:
 
 ```bash
 curl -s -X POST -H "Authorization: Bearer $(cat .brain/trigger_token)" localhost:8770/run

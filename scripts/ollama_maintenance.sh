@@ -4,7 +4,7 @@
 # store may hold relative symlinks (manifests-v2 -> blobs), so they are
 # resolved and checked, not refused outright.
 set -uo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/start_server.sh" || exit 1
+source "$(dirname "${BASH_SOURCE[0]}")/brain_server.sh" || exit 1
 OLLAMA_UNIT=ollama.service
 DROPIN_DIR=/etc/systemd/system/ollama.service.d
 LOG_CONF=$DROPIN_DIR/zz-no-logging.conf
@@ -60,7 +60,7 @@ prepare_service_change() {
         state=$(unit_prop ActiveState) || return 1
         if [[ $state == active ]]; then
             BRAIN_WAS_ACTIVE=1
-            bash "$REPO_ROOT/scripts/start_server.sh" stop || return 1
+            bash "$REPO_ROOT/scripts/brain_server.sh" stop || return 1
         fi
     else
         fail 'unknown BRAIN service state'; return 1
@@ -80,9 +80,9 @@ finish_service_change() {
     # Restore a previously active server even after a failed change/rollback.
     # A successful maintenance also starts an installed server (operator approved).
     if (( BRAIN_WAS_ACTIVE || (BRAIN_INSTALLED && result == 0) )); then
-        bash "$REPO_ROOT/scripts/start_server.sh" start || result=1
+        bash "$REPO_ROOT/scripts/brain_server.sh" start || result=1
     elif (( BRAIN_INSTALLED == 0 )); then
-        echo '[brain] unit not installed yet; run install_autostart.sh after maintenance'
+        echo '[brain] unit not installed yet; run brain_server.sh after maintenance'
     else
         echo '[brain] previously stopped server left stopped after failure'
     fi

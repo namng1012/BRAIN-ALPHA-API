@@ -346,7 +346,7 @@ Máy có `systemd` đang chạy (`systemctl is-system-running` → `running`) �
 |---|---|
 | `ExecStart` | `uv run main.py --serve` (+ `--mail` nếu bật watcher mailbox) |
 | `WorkingDirectory` | gốc repo (đường dẫn tương đối của `uv run`) |
-| `Restart` | `always` ⇒ server sống qua crash |
+| `Restart` | `on-failure`, `RestartSec=10`, `StartLimitIntervalSec=300`, `StartLimitBurst=5` ⇒ server sống qua crash nhưng không vòng restart vô hạn (đo ngày 2026-12-17: `Restart=always` đạt counter 3491 khi cổng bị chiếm) |
 | `Environment` | `BRAIN_NOTIFY=1` (để run gửi mail persona) + token của Bước 3 |
 | Hardening | `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict` + `ReadWritePaths=<repo>/results <repo>/.brain` |
 
@@ -422,20 +422,29 @@ Nguyên tắc test của feature: **không sửa test cũ**. Mọi tham số m�
 
 ## 11. Dùng server
 
+Mọi thao tác vận hành đi qua **một script duy nhất**: `scripts/brain_server.sh` (xem docstring ở đầu file). systemd user unit `brain-trigger.service` là chủ sở hữu duy nhất của server; script không dựng tiến trình thủ công.
+
 ```bash
-# Cài + chạy service (đã làm trên máy này)
-# Lệnh này in ra 3 dòng hướng dẫn tiếp theo — chạy chúng để nạp lại
-# unit và bật service.
-uv run main.py --install-service --mail
+./scripts/brain_server.sh            # mặc định = autostart: cài unit --mail, enable + linger, guard timer, desktop entry, rồi start
+./scripts/brain_server.sh start      # bật thủ công (idempotent, không ngắt run đang chạy)
+./scripts/brain_server.sh restart    # nạp lại unit sau khi cập nhật code, chờ READY
+./scripts/brain_server.sh stop       # tắt hẳn: unit, guard timer, linger, desktop entry
+./scripts/brain_server.sh status     # báo unit, cổng listen, --mail trên unit + process, health
+```
 
-# Xem trạng thái
-curl -s http://127.0.0.1:8770/health
+**Hợp đồng "listen mail"**: `start`, `restart`, `autostart` chỉ trả `READY ... mail watcher enabled` khi **cả** unit đã nạp **lẫn** tiến trình đang listen `BRAIN_SERVER_PORT` đều chạy `main.py --serve --mail` và `/health` trả lời. Nếu unit bị cài thiếu `--mail`, `ensure_mail_unit` tự cài lại từ `uv run main.py --install-service --mail` (giữ token cũ ở `.brain/trigger_token`) rồi `daemon-reload` trước khi bật.
 
-# Chạy run (cần token)
-curl -s -X POST -H "Authorization: Bearer $BRAIN_TRIGGER_TOKEN" http://127.0.0.1:8770/run
+**Hợp đồng `stop`**: `systemctl stop` → `disable` unit + guard timer + linger → xóa `brain-trigger-guard.timer/service` và `~/.config/autostart/brain-trigger.desktop` → xác nhận cổng trống, không còn tiến trình `--serve --mail`. Không có timer/channel nào bật lại server; muốn listen mail lại thì gọi `autostart` hoặc `start`.
 
-# Dừng run
-curl -s -X POST -H "Authorization: Bearer $BRAIN_TRIGGER_TOKEN" http://127.0.0.1:8770/stop
+**Auto-start lúc mở máy**: `autostart` bật `linger` (unit chạy trước cả khi đăng nhập desktop), cài file `.desktop` làm dự phòng khi máy không bật được `linger`, và một guard timer `OnBootSec=60s` **chạy một lần** — xử lý trường hợp mạng/Ollama chưa sẵn lúc boot. Timer **không có chu kỳ lặp**, nên không bao giờ phá lệnh `stop`.
+
+**`.env`**: gitignored, bắt buộc có credentials thật; script chặn sớm nếu thiếu hoặc còn giá trị mẫu của `.env.example` (không tự copy). Cổng đọc `BRAIN_SERVER_PORT` từ `.env` (mặc định của server là `9000`).
+
+```bash
+# Gọi HTTP trực tiếp (cần token)
+curl -s http://127.0.0.1:9000/health
+curl -s -X POST -H "Authorization: Bearer $(cat .brain/trigger_token)" http://127.0.0.1:9000/run
+curl -s -X POST -H "Authorization: Bearer $(cat .brain/trigger_token)" http://127.0.0.1:9000/stop
 ```
 
 **Trigger từ xa bằng mail**: gửi mail (từ địa chỉ khác) tới `SMTP_USER` với subject `BRAIN RUN`. Watcher poll mỗi 60 s.

@@ -22,7 +22,7 @@ from Functions.trigger.process import RunTrigger
 TRIGGER_TOKEN_ENV = "BRAIN_TRIGGER_TOKEN"
 
 # The port the server listens on. The scripts that probe `/health`
-# (`scripts/start_server.sh`, `scripts/lib/server_ready.sh`) read the same
+# (`scripts/brain_server.sh`, `scripts/lib/server_ready.sh`) read the same
 # variable with the same default, so the server and the probe always agree.
 SERVER_PORT_ENV = "BRAIN_SERVER_PORT"
 DEFAULT_SERVER_PORT = "9000"

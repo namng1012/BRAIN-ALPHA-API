@@ -9131,3 +9131,24 @@ Diary/methodology.md
 **Sentiment:** 7 — xác định đúng nguồn gốc rò rỉ nhãn giữa các thread mail và sửa triệt để ở cả chiều đọc lẫn chiều gửi.
 
 **Tags:** mail-threading, run-label
+
+## 2026-12-27T07:37:35Z.1 | chat-summary | score: 7
+
+**Request:** "kiểm tra lại hành vi chúng ta nên xóa 2 file này và tạo lại 1 file sh chung ... CHƯA CODE REDTEAM CHO TÔI LÊN PHƯƠNG ÁN VÀ CHỐT HÀNH VI TRƯỚC", then confirm `stop` kills all mail-listening paths, extend `status`, add docstring, update Docs/diary/README and commit.
+
+**Outcome:** Red-team found the 5-minute guard timer resurrecting the server after `stop`, and that `/health` could not detect a missing `--mail`. Replaced `start_server.sh` + `install_autostart.sh` with `scripts/brain_server.sh` (`autostart`/`start`/`restart`/`stop`/`status`), made `stop` remove unit + guard timer + linger + desktop entry, made `status` print listen/port/`--mail`/autostart/health, and updated callers, `Docs/system/notify.md`, `Docs/README.md` and `README.md`. Verified all 4 actions live, `bash -n` and 51 related tests pass; server left in stopped state.
+
+**Files touched:**
+- scripts/brain_server.sh (new)
+- scripts/start_server.sh, scripts/install_autostart.sh (deleted)
+- scripts/ollama_maintenance.sh, scripts/ollama_kv_cache.sh
+- tests/test_ollama_maintenance.py
+- Functions/trigger/server.py, Functions/trigger/service.py
+- README.md, Docs/system/notify.md, Docs/README.md
+- Diary/code-technique.md, Diary/conversation-log.md
+
+**Open questions:** CI `test` job of commit `459ad4a` failed on GitHub (log download 403, needs admin); full local suite passed 1296/1296+1 skipped.
+
+**Sentiment:** 7 — one-controller design removes two competing sources of truth and makes the mail-watcher contract checkable rather than assumed.
+
+**Tags:** systemd, mail-watcher, script-consolidation

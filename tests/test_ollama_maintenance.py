@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "ollama_maintenance.sh"
 
-# The script sources start_server.sh; the fixture drives only the store checks.
+# The script sources brain_server.sh; the fixture drives only the store checks.
 # `sudo` is a pass-through here: the fixture stores belong to the test user.
 # The script sets LEGACY/DEST itself, so the arguments are captured first.
 DRIVER = r"""

@@ -4486,3 +4486,17 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 8 — loại bỏ hẳn một nhóm lỗi thay vì giảm tần suất của nó, và giữ được fallback tất định.
 
 **Tags:** model-selection, ast-verify
+
+## 2026-12-27T07:37:35Z | code-technique | score: 8
+
+**Where:** `scripts/brain_server.sh` — `unit_watches_mail_loaded`, `owner_watches_mail`, `ensure_mail_unit`, `remove_autostart`
+
+**Pattern:** Readiness that verifies the process's own argv, plus a single reversible teardown of every autostart channel
+
+**Why:** `/health` and `systemctl is-active` say nothing about the mail watcher: a unit launched with `main.py --serve` (without `--mail`) serves HTTP while INBOX is never polled — the exact "restart succeeded but webmail ignored" failure on 2026-12-27. Every live command now passes READY only when the loaded unit AND the process listening on the port both carry `--mail`, and repairs the unit from `--install-service --mail` if not. Conversely, a boot guard timer with `OnUnitActiveSec=5min` resurrects a server after an operator's `stop`; using `OnBootSec=60s` once (no repeat) and having `stop` disable unit + guard timer + linger + desktop entry makes the stopped state durable.
+
+**Reusable in:** Any systemd-managed service whose functional contract is a flag in `ExecStart` rather than an HTTP endpoint, and any operator-facing stop that must not be undone by a supervisor loop.
+
+**Sentiment:** 8 — fixes a silent operational bug (mail watcher absent while health is green) and a supervisor-vs-operator conflict, both verified live on the project's own systemd unit.
+
+**Tags:** systemd, mail-watcher, readiness, boot-guard

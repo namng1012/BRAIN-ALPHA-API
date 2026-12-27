@@ -6,7 +6,7 @@
 # llama-server host RSS. q8_0 is the safe choice: q4_0 saves no more and
 # loses attention precision.
 set -uo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/start_server.sh" || exit 1
+source "$(dirname "${BASH_SOURCE[0]}")/brain_server.sh" || exit 1
 
 UNIT=ollama.service
 DROPIN_DIR=/etc/systemd/system/ollama.service.d
