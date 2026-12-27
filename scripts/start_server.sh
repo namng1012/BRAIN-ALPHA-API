@@ -10,14 +10,23 @@
 # tunnel to another server, and a foreign listener refuses the start.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UNIT=brain-trigger.service
+# `.env` is gitignored and holds real credentials; never create it from
+# `.env.example` automatically — a copied template would only fail later with
+# placeholder credentials. Fail early with an actionable message instead.
+if [[ ! -f $REPO_ROOT/.env ]]; then
+    printf '[brain] .env is missing; copy .env.example to .env and fill in real credentials\n' >&2
+    return 1
+fi
+if grep -Eq 'ABCD@gmail\.com|ABCD1234|aaaaaaaaaaaaaa|SMTP_PORT=123' "$REPO_ROOT/.env"; then
+    printf '[brain] .env still has .env.example placeholder values; fill in real credentials\n' >&2
+    return 1
+fi
 # Export the `.env` of the repo (KEY=VALUE lines, `#` comments) into this
 # shell: sourcing a file of assignments is the export, no parser needed.
-if [[ -f $REPO_ROOT/.env ]]; then
-    set -a
-    # shellcheck disable=SC1091
-    source "$REPO_ROOT/.env"
-    set +a
-fi
+set -a
+# shellcheck disable=SC1091
+source "$REPO_ROOT/.env"
+set +a
 PORT="${BRAIN_SERVER_PORT:?BRAIN_SERVER_PORT is not set in .env}"
 HEALTH="http://127.0.0.1:$PORT/health"
 OLLAMA_API="http://127.0.0.1:11434"
@@ -58,6 +67,33 @@ try:
 except (ValueError, KeyError, TypeError): sys.exit(1)
 '
 }
+unit_watches_mail() {
+    # /health says nothing about the mail watcher: a unit started without
+    # `--mail` serves HTTP while the INBOX is never polled. Checking the
+    # installed ExecStart makes readiness mean "mail triggers work".
+    systemctl --user cat "$UNIT" 2>/dev/null | grep -Eq '^ExecStart=.* main\.py --serve --mail([[:space:]]|$)'
+}
+unit_watches_mail_loaded() {
+    systemctl --user show "$UNIT" -p ExecStart --value 2>/dev/null | grep -Eq 'main\.py --serve --mail([[:space:]]|$)'
+}
+ensure_mail_unit() {
+    local load token_file token
+    load=$(unit_prop LoadState) || return 1
+    if [[ $load == not-found ]]; then
+        (cd "$REPO_ROOT" && uv run main.py --install-service --mail) || return 1
+        systemctl --user daemon-reload || return 1
+        unit_watches_mail || { fail 'installed unit still lacks --mail'; return 1; }
+        return 0
+    fi
+    unit_watches_mail && return 0
+    token_file="$REPO_ROOT/.brain/trigger_token"
+    [[ -f $token_file ]] || { fail "unit has no --mail and $token_file is missing; run scripts/install_autostart.sh"; return 1; }
+    token=$(cat "$token_file")
+    [[ -n $token ]] || { fail 'empty trigger token'; return 1; }
+    (cd "$REPO_ROOT" && BRAIN_TRIGGER_TOKEN="$token" uv run main.py --install-service --mail) || return 1
+    systemctl --user daemon-reload || return 1
+    unit_watches_mail || { fail 'installed unit still lacks --mail'; return 1; }
+}
 project_model() {
     # Read the configured literal without importing generation dependencies.
     python3 - "$REPO_ROOT/Functions/generation/llm/models.py" <<'PY'
@@ -89,14 +125,29 @@ ollama_ready() {
     local model tags
     model=$(project_model) && tags=$(ollama_tags) && grep -Fxq -- "$model" <<< "$tags"
 }
-brain_ready() { systemctl --user is-active --quiet "$UNIT" && owned_port && health_state >/dev/null; }
+owner_watches_mail() {
+    local s pids
+    s=$(listeners) && [[ -n $s ]] || return 1
+    pids=$(printf '%s\n' "$s" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
+    [[ -n $pids ]] || return 1
+    for p in $pids; do
+        tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -Eq 'main\.py --serve --mail([[:space:]]|$)' || return 1
+    done
+}
+brain_ready() {
+    systemctl --user is-active --quiet "$UNIT" && unit_watches_mail_loaded &&
+        owner_watches_mail && owned_port && health_state >/dev/null
+}
 ready_once() { brain_ready && ollama_ready; }
 ready_line() {
-    if ready_once; then echo "[brain] READY: $HEALTH (Ollama model available)"; else fail 'NOT READY: check unit, port ownership, /health and Ollama'; fi
+    if ready_once; then echo "[brain] READY: $HEALTH (Ollama model available, mail watcher enabled)"; else fail 'NOT READY: check unit --mail, port ownership, /health and Ollama'; fi
 }
 wait_ready() {
     local end=$((SECONDS + READY_TIMEOUT))
     while (( SECONDS < end )); do
+        # A server without `--mail` will never pass readiness; repair the unit
+        # rather than time out when the operator starts an older installation.
+        ensure_mail_unit || return 1
         if ready_once; then ready_line; return $?; fi
         sleep 1
     done
@@ -127,26 +178,30 @@ wait_stopped() {
     fail 'NOT STOPPED: unit or port still busy'
 }
 main() {
-    local action=start force=0 seen=0 arg state load
+    local action=start force=0 seen=0 arg state
     for arg in "$@"; do
         case "$arg" in
             --force) force=1 ;;
-            start|stop|restart|status) (( seen == 0 )) || { fail 'specify one command'; return 2; }; action=$arg; seen=1 ;;
+            start|stop|restart|guard|status) (( seen == 0 )) || { fail 'specify one command'; return 2; }; action=$arg; seen=1 ;;
             --manual) fail 'manual mode removed; use systemd (stop legacy manual processes separately)'; return 2 ;;
             *) fail 'usage: start_server.sh [--force] [start|stop|restart|status]'; return 2 ;;
         esac
     done
     [[ $EUID != 0 ]] || { fail 'run as your normal user, not sudo'; return 1; }
     [[ $PORT =~ ^[0-9]+$ && $READY_TIMEOUT =~ ^[1-9][0-9]*$ ]] || { fail 'invalid port or timeout'; return 2; }
-    load=$(unit_prop LoadState) || return 1
     case "$action" in
         start|restart)
-            [[ $load == not-found ]] && { fail "no unit installed; run scripts/install_autostart.sh"; return 1; }
+            ensure_mail_unit || return 1
             ollama_ready || { fail 'Ollama API or configured model unavailable'; return 1; }
             if [[ $action == start ]] && ready_once; then ready_line; return $?; fi
             # A foreign listener must never trigger a second server.
             if ! port_free && ! owned_port; then fail 'port occupied by another process or ownership unknown'; return 1; fi
             if [[ $action == restart && $force == 0 ]]; then require_idle_or_stopped || return 1; fi
+            # A unit whose ExecStart was just repaired must be reloaded before
+            # `start`; systemd does not pick up a rewritten unit file on its own.
+            if ! unit_watches_mail_loaded; then
+                systemctl --user daemon-reload || return 1
+            fi
             if [[ $action == start ]]; then
                 state=$(unit_prop ActiveState) || return 1
                 # Start is idempotent and must not interrupt a run.
@@ -159,8 +214,19 @@ main() {
             fi
             timeout "$READY_TIMEOUT" systemctl --user "$action" "$UNIT" || return 1
             wait_ready ;;
+        guard)
+            # Boot-time recovery: repair a unit that lost `--mail`, clear a
+            # start-limit failure (e.g. network not up yet), and start it.
+            ensure_mail_unit || return 1
+            if [[ $(unit_prop ActiveState) == failed ]]; then
+                systemctl --user reset-failed "$UNIT" || return 1
+            fi
+            if ! systemctl --user is-active --quiet "$UNIT"; then
+                timeout "$READY_TIMEOUT" systemctl --user start "$UNIT" || return 1
+            fi
+            wait_ready ;;
         stop)
-            if [[ $load == not-found ]]; then echo '[brain] STOPPED (no unit installed)'; return 0; fi
+            if [[ $(unit_prop LoadState) == not-found ]]; then echo '[brain] STOPPED (no unit installed)'; return 0; fi
             [[ $force == 1 ]] || require_idle_or_stopped || return 1
             timeout "$READY_TIMEOUT" systemctl --user stop "$UNIT" || return 1
             wait_stopped ;;

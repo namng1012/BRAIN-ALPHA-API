@@ -25,7 +25,9 @@ if [[ $mode == --off ]]; then
 fi
 # Don't install over a foreign listener or rewrite a unit during an unknown transition.
 if ! port_free && ! owned_port; then fail 'foreign listener on server port'; exit 1; fi
-ollama_ready || { fail 'start Ollama and install the configured model first'; exit 1; }
+# Install and enable the unit BEFORE requiring Ollama: on a fresh clone the
+# mail-watching service is registered at boot even while Ollama is still being
+# set up, and the guard timer can start it as soon as the model is available.
 cd "$REPO_ROOT"
 mkdir -p .brain
 TOKEN_FILE=.brain/trigger_token
@@ -77,10 +79,35 @@ Path(sys.argv[2]).write_text('[Desktop Entry]\nType=Application\nName=BRAIN trig
 PY
     echo '[brain] desktop autostart installed (login, not guaranteed at boot)'
 fi
+# The boot guard clears a start-limit failure (e.g. network not yet up) and
+# repairs a unit whose ExecStart lost `--mail`, every boot / every 5 minutes.
+mkdir -p "$HOME/.config/systemd/user"
+cat > "$HOME/.config/systemd/user/brain-trigger-guard.service" <<EOF
+[Unit]
+Description=Guard BRAIN trigger service (mail watcher)
+[Service]
+Type=oneshot
+ExecStart=bash "$REPO_ROOT/scripts/start_server.sh" guard
+EOF
+cat > "$HOME/.config/systemd/user/brain-trigger-guard.timer" <<'EOF'
+[Unit]
+Description=Check BRAIN trigger mail watcher after boot and periodically
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+Unit=brain-trigger-guard.service
+[Install]
+WantedBy=timers.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now brain-trigger-guard.timer
 # A ready server is left alone. An unhealthy active server is not killed.
+if ! ollama_ready; then
+    echo '[brain] unit installed; waiting for Ollama/model before starting'
+    exit 0
+fi
+ensure_mail_unit || exit 1
 if ! ready_once; then
-    state=$(unit_prop ActiveState)
-    if [[ $state == failed ]]; then systemctl --user reset-failed "$UNIT"; fi
     bash "$REPO_ROOT/scripts/start_server.sh" start
 fi
 ready_line
