@@ -26,6 +26,7 @@ from Functions.catalog.snapshot_cache import (
     CatalogCache,
     ScopeCache,
     frame_id,
+    scope_ttl_seconds,
 )
 
 # The columns a draw reads out of an archive. The archive holds 22 columns;
@@ -421,28 +422,31 @@ class CatalogBuilder:
         """True when some scope is absent from disk or written in an old schema."""
         return any(not self.cache.is_current(scope) for scope in self.scopes)
 
-    def stale_scopes(self) -> list[dict]:
-        """Scopes whose cached snapshot has outlived CATALOG_MAX_AGE_SECONDS
-        or was written before the current cache schema.
+    def stale_scopes(self, scopes: list[dict] | None = None) -> list[dict]:
+        """Scopes whose cached snapshot has outlived its TTL or its schema.
 
         A snapshot from an older schema has no `underutilized` column, so it is
         refetched once even when it is young. That is what upgrades an existing
         cache without deleting it first: a clean machine has no snapshots at all
         and simply fetches them in the ordinary way.
 
-        Empty when `refetch_stale` is off: an aged-out snapshot is then pinned and
-        reused as it is, which is what keeps a run that may not log in from
-        reaching the platform at all.
+        Each scope has its own TTL spread over the last quarter of
+        `CATALOG_MAX_AGE_SECONDS` (see `scope_ttl_seconds`), so a cache fetched
+        in one batch ages out gradually instead of all at once. Empty when
+        `refetch_stale` is off: an aged-out snapshot is then pinned and reused
+        as it is, which is what keeps a run that may not log in from reaching
+        the platform at all.
         """
         if not self.refetch_stale:
             return []
         stale = []
-        for scope in self.scopes:
+        for scope in self.scopes if scopes is None else scopes:
             paths = self.cache.cached(scope)
             if paths is None:
                 continue
             if (not self.cache.is_current(scope)
-                    or self.cache.age_seconds(paths) > const.CATALOG_MAX_AGE_SECONDS):
+                    or self.cache.age_seconds(paths) > scope_ttl_seconds(
+                        self.cache.key(scope))):
                 stale.append(scope)
         return stale
 
@@ -829,11 +833,14 @@ class CatalogBuilder:
             self.reload_scopes()
         return changed
 
-    def run(self, data: BrainData | None) -> list[tuple[str, int, int]]:
-        """Bring every scope onto disk, fetching the missing and the expired ones.
+    def run(self, data: BrainData | None, scopes: list[dict] | None = None) -> list[tuple[str, int, int]]:
+        """Bring the scopes in `scopes` onto disk, fetching the missing and expired ones.
 
-        Returns one (scope key, eligible fields, pre-filter total) triple per scope,
-        so the caller decides how to report it.
+        Without `scopes`, every scope of the catalog is brought up to date.
+        With a narrowed list, the other scopes are left alone — an alpha can
+        only draw from the run's pool, so refreshing the rest of the catalog
+        would spend requests without changing the run. Returns one (scope key,
+        eligible fields, pre-filter total) triple per scope handled.
         """
         totals = []
 
@@ -842,12 +849,14 @@ class CatalogBuilder:
         # and a scope it has retired is not fetched at all.
         self.refresh(data)
 
-        # Resolved once: every scope past the cadence is treated as a miss, so the
-        # age is not re-read from disk once per scope per field type.
-        stale = {CatalogCache.key(s) for s in self.stale_scopes()}
+        wanted = self.scopes if scopes is None else scopes
+        wanted_keys = {self.cache.key(scope) for scope in wanted}
+        stale = {self.cache.key(s) for s in self.stale_scopes(wanted)}
 
         for scope in self.scopes:
             key = self.cache.key(scope)
+            if key not in wanted_keys:
+                continue
             paths = None if key in stale else self.cache.cached(scope)
             if paths is None:
                 paths = self.fetch_scope(data, scope)

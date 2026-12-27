@@ -278,7 +278,7 @@ def patch_the_pipeline(monkeypatch, tmp_path):
         def needs_download(self):
             return False
 
-        def run(self, data):
+        def run(self, data, scopes=None):
             pass
 
     class FakeExpressions:

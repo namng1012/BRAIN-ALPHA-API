@@ -101,8 +101,7 @@ RESULTS_ROOT = Path(os.environ.get("BRAIN_RESULTS_DIR", REPO_ROOT / "results"))
 #
 # It lives in its own folder at the root of the repository, and that folder
 # is gitignored: the ledger is the product of a run, not source code, and it
-# is written every day. The README of the folder is the one file of it that
-# IS committed — it says what the folder is for.
+# is written every day.
 #
 # BRAIN_EVOLVE_DIR moves the whole tree somewhere else (a backup disk, a
 # folder outside the repository). The default is inside the repository, so a

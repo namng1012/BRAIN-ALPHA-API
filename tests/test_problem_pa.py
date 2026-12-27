@@ -48,7 +48,7 @@ class _FakeBuilder:
     def needs_download(self):
         return False
 
-    def run(self, data):
+    def run(self, data, scopes=None):
         return None
 
 

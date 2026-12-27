@@ -829,15 +829,9 @@ def _check_ignore(path):
     return result.returncode == 0
 
 
-def test_the_ledger_is_not_in_git_but_the_readme_is():
-    """The ledger is the product of a run, so it is not in git. The README
-    of the folder is the one file of it that IS committed."""
+def test_the_ledger_is_not_in_git():
+    """The ledger is the product of a run, so it is not in git."""
     assert _check_ignore("Evolve/field_ledger_2026-11.jsonl") is True
-    assert _check_ignore("Evolve/README.md") is False
-
-
-def test_the_readme_of_the_folder_is_there():
-    assert (const.REPO_ROOT / "Evolve" / "README.md").exists()
 
 
 def test_the_reward_cap_is_a_finite_number():

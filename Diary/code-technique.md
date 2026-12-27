@@ -4500,3 +4500,17 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 8 — fixes a silent operational bug (mail watcher absent while health is green) and a supervisor-vs-operator conflict, both verified live on the project's own systemd unit.
 
 **Tags:** systemd, mail-watcher, readiness, boot-guard
+
+## 2026-12-27T09:00:40Z | code-technique | score: 8
+
+**Where:** `Functions/trigger/knobs.py` (`_drawable_pool_error`), `Functions/catalog/data.py` (`stale_scopes`, `run`), `Functions/catalog/snapshot_cache.py` (`scope_ttl_seconds`, `expires_in_seconds`), `Functions/pipeline.py`
+
+**Pattern:** Defer uncached-scope validation to the run, narrow the refresh to the effective scope pool, and stagger per-scope TTL by a stable hash of the scope key
+
+**Why:** On a cold machine `_drawable_pool_error()` used `has_drawable()` on every scope before the run spawned, so a missing `cache/` raised `FileNotFoundError` and the webmail was consumed without launching the run — persona verification could never happen. A scope whose snapshot is missing or of an older schema is now marked `unknown` (never refuses the mail); only a pool whose EVERY cached scope is empty is rejected, while `RunLogic.scope_pool` still prunes empties after `builder.run(data)`. Separately, refreshing all 41 scopes on every webmail and expiring them together after 15 days caused a full-catalog stall; `builder.run(data, scopes=effective_scopes(...))` limits downloads to the run's knobs, and `scope_ttl_seconds` spreads expiry across 11.25..15 days via a SHA-256 hash of the scope key so `expires_in_seconds` and `stale_scopes` agree on one deadline.
+
+**Reusable in:** Any watcher that pre-validates data produced by a later authenticated stage, and any batch-fetched cache with a hard TTL that would otherwise expire in a thundering herd.
+
+**Sentiment:** 8 — fixes a cold-start webmail failure and a synchronized 41-scope expiry cliff, both verifiable from the code path and covered by regression tests.
+
+**Tags:** cold-start, catalog-cache, ttl-stagger, mail-trigger

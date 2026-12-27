@@ -59,6 +59,19 @@ FORMAT = "txt-mmap-v1"
 # and refetched once instead of being used without the flag.
 CACHE_VERSION = 2
 
+# A stable hash of the scope key spreads the 41 scopes fetched in one batch
+# across the last quarter of the catalog cadence, so they age out gradually
+# instead of stalling the next run with a full download.
+TTL_STAGGER_FRACTION = 0.25
+
+
+def scope_ttl_seconds(key: str) -> float:
+    """Per-scope cache lifetime, spread over the last quarter of the cadence."""
+    digest = hashlib.sha256(key.encode("utf-8")).digest()
+    fraction = int.from_bytes(digest[:4], "big") / 0xFFFFFFFF
+    return const.CATALOG_MAX_AGE_SECONDS * (1 - TTL_STAGGER_FRACTION * (1 - fraction))
+
+
 # The escaping of the values that cannot sit on a line of their own. A
 # backslash is escaped first, so the escape of a line break cannot be
 # confused with a backslash that was already in the value.
@@ -100,8 +113,8 @@ class CatalogCache:
     snapshots, deciding whether a scope is usable, and writing new ones.
     """
 
-    def __init__(self, root: Path = const.CACHE_DIR):
-        self.root = root
+    def __init__(self, root: Path | None = None):
+        self.root = const.CACHE_DIR if root is None else root
         # The snapshots this instance has open, keyed by (scope key, field type).
         # A draw reads the same snapshot twenty-five times over, and every read
         # of a whole column decodes it again. Holding the snapshot open makes
@@ -201,7 +214,8 @@ class CatalogCache:
         reporting cache health cannot disagree with the run decision about
         whether to refetch.
         """
-        return const.CATALOG_MAX_AGE_SECONDS - self.age_seconds(paths)
+        key = paths[const.FIELD_TYPES[0]].parent.name
+        return scope_ttl_seconds(key) - self.age_seconds(paths)
 
     def open(self, scope: dict, field_type: str) -> "ScopeCache":
         """Open the cached snapshot of one (scope, field type) for reading.

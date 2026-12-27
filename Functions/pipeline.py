@@ -25,6 +25,7 @@ from Functions.evolve.weight_cache import WeightCache
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.notify.run_state import RunState
 from Functions.notify.summary import RunSummary
+from Functions.trigger.knobs import effective_scopes
 
 
 def _mail_summary_of(notify, dispatcher, guard, session_start):
@@ -248,7 +249,10 @@ class RunPipeline:
                 display.cache_incomplete()
                 return
 
-            builder.run(data)
+            wanted = effective_scopes(
+                builder, config["REGION"], config["DELAY"], config["UNIVERSE"],
+            )
+            builder.run(data, scopes=wanted)
 
             # -- 4b. Offline, the run exists only to complete the cache --------
             # With LOGIN_ALLOW off there is no session, so no dispatcher and no

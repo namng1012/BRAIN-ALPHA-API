@@ -1590,15 +1590,15 @@ Vì thế `WeightTable` (`Functions/evolve/weights.py`) và `_weights_from_ledge
 | **Không commit** | `Evolve/` là **sản phẩm của run**, không phải mã nguồn — cùng tiền lệ với `cache/` và `results/`. Không có lý do để commit một file dữ liệu sinh ra mỗi ngày. |
 | **Không mất** | Nó **tích luỹ trên đĩa**, không tích luỹ trong git. Và biến môi trường `BRAIN_EVOLVE_DIR` trỏ cả cây ra ngoài repo (ổ backup, thư mục riêng), nên ledger không nằm trong tầm tay của `git clean`. |
 
-Mâu thuẫn "ledger phải tích luỹ" vs "không muốn dữ liệu trong git" được giải quyết **bằng cơ chế, không bằng ý thức**: `.gitignore` giữ `/Evolve/*` (chỉ `!/Evolve/README.md` được commit), và `BRAIN_EVOLVE_DIR` cho phép đặt ledger ngoài repo.
+Mâu thuẫn "ledger phải tích luỹ" vs "không muốn dữ liệu trong git" được giải quyết **bằng cơ chế, không bằng ý thức**: `.gitignore` giữ `/Evolve/*` (cả thư mục ignore, không còn file nào được commit), và `BRAIN_EVOLVE_DIR` cho phép đặt ledger ngoài repo.
 
-**Hệ quả phải nói với người vận hành:** `git clean -fdx` xoá **mọi** thư mục gitignored, kể cả `Evolve/` ⇒ ledger mất. Cách duy nhất sạch là **sao lưu ra ngoài repo** bằng `BRAIN_EVOLVE_DIR`. `Evolve/README.md` (file duy nhất được commit) ghi lại đúng điều đó.
+**Hệ quả phải nói với người vận hành:** `git clean -fdx` xoá **mọi** thư mục gitignored, kể cả `Evolve/` ⇒ ledger mất. Cách duy nhất sạch là **sao lưu ra ngoài repo** bằng `BRAIN_EVOLVE_DIR`.
 
 **Vì sao không đặt trong `Docs/research/results/`:** đó là nơi của **số đo đã tổng hợp** (kèm ngày đo, kèm kết luận). Ledger là **dữ liệu thô**, chưa tổng hợp, và sẽ lớn dần theo thời gian — đưa nó vào cây tài liệu làm cây đó mang dữ liệu thô.
 
 ⇒ Khi ledger đủ lớn và đã tổng hợp, phần tổng hợp mới chuyển vào `Docs/research/results/` (theo quy tắc thư mục: đã đo, có con số và ngày đo). Ledger thô thì ở lại trong `Evolve/`.
 
-**Đã hiện thực (2026-11-30):** `Functions/evolve/ledger.py` (`ledger_path`, `ensure_ledger_dir`, `append_ledger_row`), `Functions/constants.py` (`EVOLVE_DIR`, `EVOLVE_LEDGER_PREFIX`), `Functions/submit/dispatcher.py` (`_write_ledger`), `.gitignore` (`/Evolve/*` + `!/Evolve/README.md`), `Evolve/README.md`.
+**Đã hiện thực (2026-11-30):** `Functions/evolve/ledger.py` (`ledger_path`, `ensure_ledger_dir`, `append_ledger_row`), `Functions/constants.py` (`EVOLVE_DIR`, `EVOLVE_LEDGER_PREFIX`), `Functions/submit/dispatcher.py` (`_write_ledger`), `.gitignore` (`/Evolve/*`).
 
 **Sự phân biệt về git (2026-12-01):** ledger **không** commit, nhưng cache `Evolve/weights.csv` **có** commit (`.gitignore`: `!/Evolve/weights.csv`). Lý do: cache là **trạng thái hiện tại** của cơ chế — nhỏ, có kích thước giới hạn, và cần được review được để thấy cơ chế đang học gì. Ledger là **lịch sử** — phình vô hạn, và không ai đọc nó bằng mắt. Commit cache làm cho tiến độ của cơ chế nằm trong git; bỏ ledger ra khỏi git làm cho repo không phình theo thời gian.
 

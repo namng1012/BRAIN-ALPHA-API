@@ -758,6 +758,44 @@ def test_a_partially_empty_pool_is_still_accepted():
     assert knobs["UNDERUTILIZED_MODE"] == "ON"
 
 
+def test_a_cold_cache_does_not_refuse_the_mail(monkeypatch, tmp_path):
+    """No snapshot on disk means the drawable check belongs to the run, after login."""
+    from Functions import constants as const
+
+    monkeypatch.setattr(const, "CACHE_DIR", tmp_path / "missing-cache")
+
+    knobs, error = main.parse_mail_knobs(
+        "UNDERUTILIZED_MODE=ON\nREGION=DEU\nDELAY=0\nUNIVERSE=TOP500\n"
+    )
+
+    assert error is None
+    assert knobs == {"UNDERUTILIZED_MODE": "ON", "REGION": ["DEU"],
+                     "DELAY": [0], "UNIVERSE": ["TOP500"]}
+
+
+def test_an_old_schema_snapshot_does_not_refuse_the_mail(monkeypatch, tmp_path):
+    """A version-1 snapshot lacks `underutilized`; the run refetches it."""
+    from Functions import constants as const
+    from Functions.catalog.snapshot_cache import MANIFEST_NAME
+
+    scope_dir = tmp_path / "DEU_0_TOP500"
+    for field_type in ("MATRIX", "VECTOR", "GROUP"):
+        folder = scope_dir / field_type.lower()
+        folder.mkdir(parents=True)
+        (folder / MANIFEST_NAME).write_text(
+            json.dumps({"cache_version": 1, "generation": "g0001"}),
+            encoding="utf-8",
+        )
+    monkeypatch.setattr(const, "CACHE_DIR", tmp_path)
+
+    knobs, error = main.parse_mail_knobs(
+        "UNDERUTILIZED_MODE=ON\nREGION=DEU\nDELAY=0\nUNIVERSE=TOP500\n"
+    )
+
+    assert error is None
+    assert knobs["UNDERUTILIZED_MODE"] == "ON"
+
+
 # -- coverage / score knobs ------------------------------------------------
 
 @pytest.mark.parametrize("line,key,value", [

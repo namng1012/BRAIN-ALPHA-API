@@ -259,6 +259,23 @@ DEFAULT_REGION = ("GLB",)
 SINGLE_REGION_MODES = (MODE_THEME, MODE_THEME_REGULAR, MODE_SPA_REGULAR)
 
 
+def effective_scopes(builder, region_codes, delay_codes=(), universe_names=()):
+    """The scopes of `builder` that the three scope knobs keep.
+
+    Empty knobs do not narrow: an empty `REGION` means every region of the
+    catalog, an empty `DELAY` every delay, an empty `UNIVERSE` every universe.
+    """
+    regions = set(region_codes or ())
+    delays = set(delay_codes or ())
+    universes = set(universe_names or ())
+    return [
+        scope for scope in builder.scopes
+        if (not regions or scope["region"] in regions)
+        and (not delays or scope["delay"] in delays)
+        and (not universes or scope["universe"] in universes)
+    ]
+
+
 def effective_regions(region_codes=()):
     """The regions a run draws from: the knob, or the default when it is empty."""
     return list(region_codes) if region_codes else list(DEFAULT_REGION)
@@ -563,7 +580,7 @@ class TriggerKnobs:
 
     @staticmethod
     def _drawable_pool_error(effective, regions):
-        """Refuse a mail whose every scope is emptied by the draw's filters.
+        """Refuse a mail whose every CACHED scope is emptied by the draw's filters.
 
         The scope snapshot says the triple exists, but the cached archives
         may have no MATRIX/VECTOR field left after `UNDERUTILIZED_MODE` and
@@ -571,6 +588,13 @@ class TriggerKnobs:
         replies in the thread of the mail before a login of the day is
         spent on a run that could draw nothing. A partial prune is fine:
         `RunLogic.scope_pool` drops individual empty scopes at run time.
+
+        A scope whose snapshot is missing or from an older schema cannot be
+        judged yet: on a cold machine there is no cache, and the data can
+        only be fetched after the run has logged in and verified the persona.
+        Such a scope is left for `RunLogic.scope_pool` to check after
+        `builder.run(data)`, so only a pool whose EVERY scope is cached and
+        empty refuses the mail here.
         """
         mode = effective.get("UNDERUTILIZED_MODE") or DEFAULT_UNDERUTILIZED_MODE
         min_alphacount = effective.get("MIN_ALPHACOUNT")
@@ -601,6 +625,7 @@ class TriggerKnobs:
         delays = effective.get("DELAY") or ()
         universes = effective.get("UNIVERSE") or ()
         drawable = []
+        unknown = False
         for scope in builder.scopes:
             if regions and scope["region"] not in regions:
                 continue
@@ -608,9 +633,12 @@ class TriggerKnobs:
                 continue
             if universes and scope["universe"] not in universes:
                 continue
+            if not builder.cache.is_current(scope):
+                unknown = True
+                continue
             if builder.has_drawable(scope):
                 drawable.append(builder.cache.key(scope))
-        if drawable:
+        if drawable or unknown:
             return None
         return (
             f"No scope left: UNDERUTILIZED_MODE={mode}, "

@@ -17,6 +17,7 @@ from Functions.catalog.snapshot_cache import (
     CatalogCache,
     ScopeCache,
     escape_value,
+    scope_ttl_seconds,
     unescape_value,
 )
 
@@ -345,3 +346,63 @@ def test_the_scope_pool_prunes_a_scope_emptied_by_the_new_filters(tmp_path):
     assert pool["regions"] == ["USA"]
     assert pool["universes_by_pair"][("USA", 1)] == ["TOP1000"]
     assert ("USA", 0) not in pool["universes_by_pair"]
+
+
+def test_scopes_fetch_only_the_narrowed_pool(tmp_path):
+    """A mail pinned to one region does not refresh the other scopes."""
+    from Functions.catalog.data import CatalogBuilder
+
+    cache = CatalogCache(root=tmp_path)
+    frame = _filter_frame()
+    for region, delay, universe in (
+        ("USA", 1, "TOP1000"), ("DEU", 0, "TOP500"),
+    ):
+        scope = {"region": region, "delay": delay, "universe": universe}
+        for field_type in ("MATRIX", "VECTOR", "GROUP"):
+            cache.save(scope, frame, field_type)
+
+    builder = CatalogBuilder(0.0)
+    builder.cache = cache
+    builder.pairs = [
+        {"region": "USA", "delay": 1, "universes": ["TOP1000"]},
+        {"region": "DEU", "delay": 0, "universes": ["TOP500"]},
+    ]
+    builder.scopes = [
+        {"region": pair["region"], "delay": pair["delay"], "universe": u}
+        for pair in builder.pairs for u in pair["universes"]
+    ]
+    fetched = []
+    builder.fetch_scope = lambda data, scope: fetched.append(scope["region"])
+    builder.refresh = lambda data: False
+
+    totals = builder.run(None, scopes=[builder.scopes[0]])
+
+    assert len(totals) == 1
+    assert fetched == []
+
+
+def test_staggered_ttl_spreads_the_expiry_of_scopes():
+    """A batch fetched together does not expire together."""
+    from Functions.catalog.snapshot_cache import scope_ttl_seconds
+    from Functions import constants as const
+
+    ttls = [
+        scope_ttl_seconds(f"{region}_{delay}_{universe}")
+        for region, delay, universe in (
+            ("USA", 1, "TOP1000"), ("DEU", 0, "TOP500"), ("GLB", 1, "MINVOL1M"),
+        )
+    ]
+    assert len(set(round(ttl) for ttl in ttls)) > 1
+    assert all(const.CATALOG_MAX_AGE_SECONDS * 0.75 <= ttl <= const.CATALOG_MAX_AGE_SECONDS
+               for ttl in ttls)
+
+
+def test_a_new_snapshot_expires_at_its_staggered_ttl(tmp_path):
+    """`expires_in_seconds` counts down to the scope's staggered deadline."""
+    cache = CatalogCache(root=tmp_path)
+    for field_type in ("MATRIX", "VECTOR", "GROUP"):
+        cache.save(SCOPE, a_frame(), field_type)
+
+    assert cache.expires_in_seconds(cache.cached(SCOPE)) == pytest.approx(
+        scope_ttl_seconds(cache.key(SCOPE)), abs=60
+    )
