@@ -53,6 +53,12 @@ Bảy knob đầu **đều có cùng một nghĩa**: **rỗng = tất cả**, **
 | `FIELD_COUNTS` | int hoặc list int | `1`..`3`, ví dụ `2` hoặc `2,3` | số lá của expression. Theo mode: `theme` 1..3, `regular` 1..2, `theme-regular` 3..64 (trần platform), `spa-regular` chỉ `1` — và `FIELD_COUNTS=` rỗng được chấp nhận riêng cho `spa-regular` (mode bỏ qua nó), các mode khác bị từ chối. |
 | `ALPHA_COUNT` | int | `1`..`5000` | **số alpha MỖI entry của `FIELD_COUNTS`**, không phải tổng. |
 | `WORKERS` | int | `1`..`16` | số worker process. |
+| `MIN_COVERAGE` | float | `0`..`<1`, rỗng = mặc định `0.8` | cắt field theo `coverage` và `dateCoverage`. |
+| `MAX_VALUE_SCORE` / `MIN_VALUE_SCORE` | float | `≥ 0`, rỗng = mặc định `4` / `1` | cắt dataset theo `dataset_valueScore` (trong đoạn `[MIN, MAX]`). |
+| `UNDERUTILIZED_MODE` | enum | `ON` / `OFF` / `BOTH`, rỗng = `BOTH` | lọc theo cờ `underutilized` của field: `ON` chỉ lấy field có cờ, `OFF` chỉ lấy field không có cờ, `BOTH` không cắt. |
+| `MIN_ALPHACOUNT` | int | `≥ 0`, rỗng = `100` | chỉ giữ field có `alphaCount > MIN_ALPHACOUNT`; **không áp dụng** khi `UNDERUTILIZED_MODE=ON`. |
+
+Năm knob catalog này được áp lên cột đã lưu trong cache v2, nên có hiệu lực ngay trên snapshot có sẵn mà không cần fetch lại. Khi một scope không còn field MATRIX/VECTOR nào drawable sau các cắt này, scope đó bị loại khỏi `scope_pool`; nếu **mọi** scope đều rỗng thì email bị từ chối ngay trong thread, trước khi tốn login. Các cắt này không đổi kiểm tra "scope có chứa category/dataset nào" (`ignore_value_score=True`), nên taxonomy vẫn phân biệt được "không có" với "bị cắt mất".
 
 ### ⚠ `ALPHA_COUNT` là số alpha *mỗi* entry của `FIELD_COUNTS`
 
@@ -110,18 +116,38 @@ SIM_MODE=multi
 
 **Trộn alpha đã đo của một scope (mode `spa-regular`):**
 ```
-MODE=spa-regular
-REGION=ASI
+# --- scope & mode ---
+MODE=theme-regular
+REGION=USA
 DELAY=1
-UNIVERSE=MINVOL1M
-ALPHA_COUNT=20
-WORKERS=8
+UNIVERSE=
+
+# --- field narrowing (empty = no narrowing) ---
+THEME_FIELD=
+SUB_CATEGORY=
+DATASET=
+NEUTRALIZATION=
+
+# --- generation & submission ---
+FIELD_COUNTS=3
+ALPHA_COUNT=1000
+WORKERS=4
 SIM_MODE=multi
+NUM_BATCH=8
+
+# --- catalog cuts (empty = config default) ---
+MIN_COVERAGE=0.6
+MAX_VALUE_SCORE=3
+MIN_VALUE_SCORE=1
+UNDERUTILIZED_MODE=ON
+MIN_ALPHACOUNT=
 ```
+
+Các dòng `#` chỉ để chia nhóm chức năng, server bỏ qua im lặng. Tổng alpha = `len(FIELD_COUNTS) × ALPHA_COUNT` = 1000 ở ví dụ này.
 
 Ở mode này `FIELD_COUNTS` không cần khai (bị ép về 1). Thiếu `REGION`/`DELAY`/`UNIVERSE` cũng chạy được: run rút đều một scope trong số bảng đã đủ `SPA_MIN_LEGS` dòng.
 
-**Ví dụ đầy đủ — mọi knob đều có giá trị (ép tất cả):**
+**Ví dụ đầy đủ — mọi knob đều có giá trị (ép tất cả, kể cả 5 knob catalog):**
 ```
 MODE=theme-regular
 REGION=USA
@@ -135,6 +161,11 @@ FIELD_COUNTS=2,3
 ALPHA_COUNT=20
 WORKERS=8
 SIM_MODE=multi
+MIN_COVERAGE=0.6
+MAX_VALUE_SCORE=3
+MIN_VALUE_SCORE=1
+UNDERUTILIZED_MODE=ON
+MIN_ALPHACOUNT=
 ```
 
 Cặp scope ở ví dụ này là `USA` + `1` + `TOP3000` — một scope có thật. `model109` có ở `USA_1_*` nhưng **không có ở `USA_0_*`**, nên `DELAY=1` là bắt buộc ở đây: bỏ nó đi thì scope `USA_0_TOP3000` sẽ không còn dataset nào và run dừng bằng `ValueError`. Ba tầng catalog lồng đúng chiều (`model` ⊃ `model-valuation-models` ⊃ `model109`), nên không có xung đột giữa chúng.
@@ -175,7 +206,7 @@ Trả lời **trong thread** của run đang chạy với một dòng đúng `re
 | `No scope left for MODE=spa-regular: …` | ba knob scope không chọn được bảng nào của `SPAlphas/` đủ `SPA_MIN_LEGS = 9` dòng; thông báo liệt kê riêng scope chưa có bảng, scope dưới sàn, và scope dùng được |
 | `ALPHA_COUNT must be between 1 and 5000` | ngoài trần |
 | `WORKERS must be between 1 and 16` | ngoài trần |
-| `No scope left: …` | ba knob scope không khớp nhau — mail bị từ chối, **không** tốn login |
+| `No scope left: …` | ba knob scope không khớp nhau, **hoặc** 5 knob catalog (`MIN_COVERAGE`, `MAX_VALUE_SCORE`, `MIN_VALUE_SCORE`, `UNDERUTILIZED_MODE`, `MIN_ALPHACOUNT`) làm rỗng pool drawable của mọi scope — mail bị từ chối, **không** tốn login |
 
 Giá trị sai bị **từ chối ngay**, run không bắt đầu — không phải báo lỗi sau vài tiếng bên trong platform. Tên knob lạ cũng bị từ chối theo cùng cách: một knob bị nuốt là knob mà run **chạy bằng giá trị mặc định**, và người vận hành không được báo gì.
 

@@ -184,6 +184,8 @@ Toàn bộ knob nằm trong **một dict `config`** ở đầu `main()`. Những
 | `POST_WRAPPERS` | `1` | số wrapper trên cây đã join |
 | `MIN_COVERAGE` | `0.8` | ngưỡng coverage + dateCoverage của một field |
 | `MAX_VALUE_SCORE` / `MIN_VALUE_SCORE` | `4` / `1` | cắt dataset theo `dataset_valueScore` |
+| `UNDERUTILIZED_MODE` | `'OFF'` | `ON` = chỉ field có cờ `underutilized`, `OFF` = chỉ field không có cờ, `BOTH` = không cắt theo cờ |
+| `MIN_ALPHACOUNT` | `100` | giữ field có `alphaCount > 100`; **không áp dụng** khi `UNDERUTILIZED_MODE=ON`. Scope không còn field drawable nào bị loại khỏi pool |
 | `REGION` | `['GLB']` | region được draw (rỗng = đều 11 region) |
 | `DELAY` | `[]` | delay được draw (rỗng = đều 0 và 1) |
 | `UNIVERSE` | `[]` | universe được draw (rỗng = đều mọi universe của pair) |

@@ -10,6 +10,8 @@ import json
 import os
 import subprocess
 
+import pytest
+
 
 import main
 from Functions.trigger import knobs as knobs_module
@@ -670,3 +672,136 @@ def test_regular_is_not_cut_to_one_region():
 
     assert config["REGION"] == []
     assert "REGION_CUT" not in config
+
+
+# -- underutilized / alphaCount knobs --------------------------------------
+
+def test_the_two_filter_knobs_are_parsed():
+    knobs, error = main.parse_mail_knobs(
+        "UNDERUTILIZED_MODE=ON\nMIN_ALPHACOUNT=500\n"
+    )
+
+    assert error is None
+    assert knobs == {"UNDERUTILIZED_MODE": "ON", "MIN_ALPHACOUNT": 500}
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("UNDERUTILIZED_MODE=", "BOTH"),
+    ("UNDERUTILIZED_MODE=both", "BOTH"),
+    ("UNDERUTILIZED_MODE=OFF", "OFF"),
+])
+def test_underutilized_mode_accepts_the_three_modes_and_empty(line, expected):
+    knobs, error = main.parse_mail_knobs(line)
+
+    assert error is None
+    assert knobs == {"UNDERUTILIZED_MODE": expected}
+
+
+def test_an_unknown_underutilized_mode_is_refused():
+    knobs, error = main.parse_mail_knobs("UNDERUTILIZED_MODE=MAYBE")
+
+    assert knobs is None
+    assert "UNDERUTILIZED_MODE unknown" in error
+
+
+def test_min_alphacount_empty_uses_the_default():
+    knobs, error = main.parse_mail_knobs("MIN_ALPHACOUNT=")
+
+    assert error is None
+    assert knobs == {"MIN_ALPHACOUNT": 100}
+
+
+def test_a_negative_min_alphacount_is_refused():
+    knobs, error = main.parse_mail_knobs("MIN_ALPHACOUNT=-1")
+
+    assert knobs is None
+    assert "MIN_ALPHACOUNT" in error
+
+
+def test_the_two_filter_knobs_travel_through_the_environment():
+    from Functions.trigger.knobs import TriggerKnobs
+
+    overrides = {"UNDERUTILIZED_MODE": "ON", "MIN_ALPHACOUNT": 200, "REGION": ["EUR"]}
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setenv("BRAIN_RUN_OVERRIDES", json.dumps(overrides))
+    try:
+        assert TriggerKnobs.from_env() == overrides
+    finally:
+        monkeypatch.undo()
+
+
+def test_the_user_config_is_refused_when_every_scope_is_emptied():
+    """A mail whose selected scopes have no drawable field is refused in-thread.
+
+    The guard reads the cached archives with the two filter knobs; a scope
+    that survives keeps the mail valid, so only an all-empty pool refuses it.
+    """
+    body = (
+        "MODE=theme-regular\nREGION=DEU\nDELAY=0\nUNIVERSE=TOP500\n"
+        "UNDERUTILIZED_MODE=ON\n"
+    )
+    knobs, error = main.parse_mail_knobs(body)
+
+    assert knobs is None
+    assert "No scope left" in error
+    assert "UNDERUTILIZED_MODE=ON" in error
+
+
+def test_a_partially_empty_pool_is_still_accepted():
+    body = (
+        "MODE=regular\nREGION=DEU,USA\n"
+        "UNDERUTILIZED_MODE=ON\n"
+    )
+    knobs, error = main.parse_mail_knobs(body)
+
+    assert error is None
+    assert knobs["UNDERUTILIZED_MODE"] == "ON"
+
+
+# -- coverage / score knobs ------------------------------------------------
+
+@pytest.mark.parametrize("line,key,value", [
+    ("MIN_COVERAGE=0.75", "MIN_COVERAGE", 0.75),
+    ("MAX_VALUE_SCORE=5", "MAX_VALUE_SCORE", 5.0),
+    ("MIN_VALUE_SCORE=2.5", "MIN_VALUE_SCORE", 2.5),
+])
+def test_coverage_and_score_knobs_are_parsed(line, key, value):
+    knobs, error = main.parse_mail_knobs(line)
+
+    assert error is None
+    assert knobs == {key: value}
+
+
+@pytest.mark.parametrize("line", [
+    "MIN_COVERAGE=1.5",
+    "MAX_VALUE_SCORE=-1",
+    "MIN_VALUE_SCORE=abc",
+])
+def test_an_invalid_coverage_or_score_is_refused(line):
+    knobs, error = main.parse_mail_knobs(line)
+
+    assert knobs is None
+    assert error is not None
+
+
+def test_empty_coverage_and_score_lines_keep_the_defaults():
+    knobs, error = main.parse_mail_knobs(
+        "MIN_COVERAGE=\nMAX_VALUE_SCORE=\nMIN_VALUE_SCORE=\n"
+    )
+
+    assert error is None
+    assert knobs == {}
+
+
+def test_coverage_and_score_knobs_travel_through_the_environment():
+    from Functions.trigger.knobs import TriggerKnobs
+
+    overrides = {
+        "MIN_COVERAGE": 0.75, "MAX_VALUE_SCORE": 5.0, "MIN_VALUE_SCORE": 2.0,
+    }
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setenv("BRAIN_RUN_OVERRIDES", json.dumps(overrides))
+    try:
+        assert TriggerKnobs.from_env() == overrides
+    finally:
+        monkeypatch.undo()

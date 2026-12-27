@@ -18,16 +18,18 @@ from datetime import datetime, timedelta
 
 from Functions import constants as const
 from Functions.notify import progress_report
+from Functions.notify.mail_thread import _strip_label as _strip_run_label
 from Functions.notify.mail_thread import (
+    clear_mail_thread,
     close_thread,
     closed_thread_of,
-    clear_mail_thread,
     mark_closed_notified,
     mark_mail_handled,
     read_handled_mails,
     read_mail_thread,
     restore_mail_thread,
     run_label,
+    run_label_of,
     thread_of,
     unmark_mail_handled,
     write_mail_thread,
@@ -216,6 +218,7 @@ class MailTrigger:
         if not subject:
             return False
         subject = MailTrigger.decode_subject(subject)
+        subject = _strip_run_label(subject)
         return subject.strip().upper() == TRIGGER_SUBJECT
 
     @staticmethod
@@ -239,6 +242,7 @@ class MailTrigger:
         if not subject:
             return False
         normalized = MailTrigger.decode_subject(subject).strip().strip(".!?,;:")
+        normalized = _strip_run_label(normalized).strip(".!?,;:")
         while True:
             stripped = _strip_reply_prefix(normalized)
             if stripped == normalized:
@@ -361,10 +365,12 @@ class MailTrigger:
         answer: a server that watches the mailbox for hours has no
         reason to keep an event loop of its own between two answers.
 
-        The name of the run goes with the answer: the operator has to be
+        The label of the run goes with the answer: the operator has to be
         able to see WHICH run the answer is about — the answer that
         refuses a mail says "a run is going", and without a name the
-        operator cannot tell it from the run of an hour ago.
+        operator cannot tell it from the run of an hour ago. It is taken
+        from the `Run:` line of the mail when it carries one, and only
+        from the active thread when the mail belongs to that thread.
         """
         thread = thread_of(message)
         if thread is None:
@@ -377,13 +383,19 @@ class MailTrigger:
         factory = self.mailer_factory
         if factory is None:
             factory = Mailer
+        label = run_label_of(self._body_of(message))
+        if label is None and (
+                thread["in_reply_to"], thread["references"]) == (
+                    read_mail_thread().get("in_reply_to"),
+                    read_mail_thread().get("references")):
+            label = read_mail_thread().get("label")
         mailer = factory(
             recipient=os.environ.get("NOTIFY_EMAIL") or sender,
             sender=sender,
             in_reply_to=thread["in_reply_to"],
             references=thread["references"],
             thread_subject=thread["subject"],
-            run_label=read_mail_thread().get("label"),
+            run_label=label,
         )
         try:
             if attachments:
@@ -522,7 +534,7 @@ class MailTrigger:
         # A reply of the thread of a run: the subject is the subject of
         # the mail it answers, so it is "Re: BRAIN RUN" — a subject the
         # SEARCH does find, and a subject the operator never writes alone.
-        normalized = decoded.strip()
+        normalized = _strip_run_label(decoded.strip())
         while True:
             stripped = _strip_reply_prefix(normalized)
             if stripped == normalized:

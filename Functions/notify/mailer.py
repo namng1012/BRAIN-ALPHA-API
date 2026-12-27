@@ -302,18 +302,26 @@ class Mailer:
         subject is the identity of the conversation, and it must not
         change from one mail of the run to the next.
 
+        The label of a run is part of the subject (`[BRAIN <label>]`):
+        two runs of the same day would share one conversation without it.
+        A `[BRAIN <label>]` already in the subject is dropped before the
+        new one is added, so answers in an old thread never inherit the
+        label of the run that is going.
+
         A run that was not started by a mail (POST /run) has no thread:
         its mails go out with their own subject, as before.
         """
         if not self.in_reply_to:
             return subject
+        from Functions.notify.mail_thread import _strip_label
+
         # A subject that arrives folded (a long one is split over several
         # lines by the sending server) carries a newline, and a header
         # value with a newline in it is refused by `EmailMessage` — the
         # reply of the server would die instead of going out (measured on
         # the mailbox, 2026-11-17). Folding is whitespace, so the lines
         # are joined with a single space.
-        base = " ".join((self.thread_subject or subject).split())
+        base = _strip_label(" ".join((self.thread_subject or subject).split()))
         # The subject of a reply is the subject of the mail it answers,
         # with "Re:" in front. The subject of that mail may carry a
         # "Re:" of its own ("Re: BRAIN RUN" is the answer of the operator
@@ -326,7 +334,14 @@ class Mailer:
                     base = base[len(prefix):].strip()
                     break
             else:
-                return f"Re: {base}"
+                # The label of the run goes into the subject: the mails of a
+                # run have no `References` of their own (the config mail
+                # starts a conversation), so Gmail falls back to the subject
+                # to group them, and two runs of the same day with the same
+                # "BRAIN RUN" would land in ONE conversation. The label is
+                # the one thing that differs between two runs.
+                named = f"[BRAIN {self.run_label}] {base}" if self.run_label else base
+                return f"Re: {named}"
 
     def _run_line(self):
         """The line that names the run, or nothing.

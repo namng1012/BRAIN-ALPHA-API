@@ -195,6 +195,8 @@ class RunPipeline:
                 config["MIN_COVERAGE"], refetch_stale=effective_submit_allow,
                 max_value_score=config["MAX_VALUE_SCORE"],
                 min_value_score=config["MIN_VALUE_SCORE"],
+                underutilized_mode=config.get("UNDERUTILIZED_MODE", "OFF"),
+                min_alphacount=config.get("MIN_ALPHACOUNT", None),
             )
 
             # The login the run uses: the plain one, or the one that counts the

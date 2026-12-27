@@ -168,6 +168,26 @@ def test_a_subject_that_does_not_start_a_run(subject):
     assert main.mail_trigger_matches(subject) is False
 
 
+@pytest.mark.parametrize("subject", [
+    "Re: [BRAIN 20261223-221324] BRAIN STOP",
+    "[BRAIN 20261223-221324] BRAIN STOP",
+])
+def test_the_label_of_the_run_does_not_hide_a_stop(subject):
+    """The reply inherits the subject of the run, label included.
+
+    A STOP written into the thread of a run is titled
+    "Re: [BRAIN <label>] BRAIN RUN", and the label must not turn it into a
+    mail the watcher does not recognise.
+    """
+    assert main.MailTrigger.subject_stops_run(subject) is True
+
+
+def test_the_label_of_the_run_does_not_hide_a_run_subject():
+    """A fresh `BRAIN RUN` that carries the label is still a run."""
+    assert main.mail_trigger_matches(
+        "[BRAIN 20261223-221324] BRAIN RUN") is True
+
+
 def test_the_host_of_the_mailbox_is_the_imap_one(monkeypatch):
     """`smtp.gmail.com` is not `imap.gmail.com`.
 
@@ -585,3 +605,36 @@ def test_a_full_answer_without_a_uid_still_pairs_by_position(monkeypatch):
     watcher.poll_once()
 
     assert read_handled_mails() == ["<m1@test>"]
+
+
+def test_an_answer_of_an_old_thread_keeps_its_own_run_label(monkeypatch,
+                                                            tmp_path):
+    """A reply quoting an old run's subject is not stamped with the active run's label."""
+    from Functions import constants as const
+    from Functions.notify.mail_thread import write_mail_thread
+
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
+    active = email.message.EmailMessage()
+    active["Subject"] = "BRAIN RUN"
+    active["Message-ID"] = "<active@test>"
+    write_mail_thread(active, label="20261227-104925")
+
+    mailers = []
+    def factory(**kwargs):
+        mailer = FakeAnswerMailer(**kwargs)
+        mailers.append(mailer)
+        return mailer
+
+    watcher = main.MailTrigger(trigger=FakeTrigger(result=False),
+                               mailer_factory=factory)
+    message = email.message.EmailMessage()
+    message["Subject"] = "Re: [BRAIN 20261223-221324] BRAIN RUN"
+    message["Message-ID"] = "<old-refusal@test>"
+    message["In-Reply-To"] = "<active@test>"
+    message.set_content("[trigger reply]\r\nRun: 20261223-221324\r\n"
+                        "Cannot run: knob unknown: MIN_COVERAGE.\r\n")
+
+    watcher._answer(message, ["Cannot run: knob unknown: MIN_COVERAGE."])
+
+    assert mailers[0].kwargs["run_label"] == "20261223-221324"
+    assert mailers[0].kwargs["thread_subject"] == "Re: BRAIN RUN"

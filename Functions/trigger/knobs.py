@@ -49,6 +49,11 @@ MAIL_KNOBS = {
     "MODE": "mode",
     "SIM_MODE": "sim_mode",
     "NUM_BATCH": "int",
+    "UNDERUTILIZED_MODE": "underutilized_mode",
+    "MIN_ALPHACOUNT": "int",
+    "MIN_COVERAGE": "float",
+    "MAX_VALUE_SCORE": "float",
+    "MIN_VALUE_SCORE": "float",
 }
 
 # The shape of a knob NAME: letters, digits and underscores.
@@ -176,6 +181,16 @@ def carries_knob(body):
             return True
     return False
 
+
+# The defaults of the two draw filters in `main()`. The webmail guard has to
+# evaluate the same pool the run will draw from when the mail leaves either
+# knob out.
+DEFAULT_UNDERUTILIZED_MODE = "OFF"
+DEFAULT_MIN_ALPHACOUNT = 100
+DEFAULT_MIN_COVERAGE = 0.8
+DEFAULT_MAX_VALUE_SCORE = 4
+DEFAULT_MIN_VALUE_SCORE = 1
+UNDERUTILIZED_MODES = ("ON", "OFF", "BOTH")
 
 # The maximum of alphas one knob may ask for. It is the DAILY quota of
 # simulations of the platform, so a mail that asks for more is refused
@@ -537,13 +552,71 @@ class TriggerKnobs:
         if pool_error is not None:
             return pool_error
         if effective.get("MODE") != const.SPA_MODE:
-            return None
+            return TriggerKnobs._drawable_pool_error(effective, regions)
         from Functions.submit.spa_store import spa_pool_error
 
         return spa_pool_error(
             regions,
             effective.get("DELAY") or (),
             effective.get("UNIVERSE") or (),
+        )
+
+    @staticmethod
+    def _drawable_pool_error(effective, regions):
+        """Refuse a mail whose every scope is emptied by the draw's filters.
+
+        The scope snapshot says the triple exists, but the cached archives
+        may have no MATRIX/VECTOR field left after `UNDERUTILIZED_MODE` and
+        `MIN_ALPHACOUNT`. Checking here, in the watcher of the mailbox,
+        replies in the thread of the mail before a login of the day is
+        spent on a run that could draw nothing. A partial prune is fine:
+        `RunLogic.scope_pool` drops individual empty scopes at run time.
+        """
+        mode = effective.get("UNDERUTILIZED_MODE") or DEFAULT_UNDERUTILIZED_MODE
+        min_alphacount = effective.get("MIN_ALPHACOUNT")
+        if min_alphacount is None:
+            min_alphacount = DEFAULT_MIN_ALPHACOUNT
+        min_coverage = effective.get("MIN_COVERAGE")
+        if min_coverage is None:
+            min_coverage = DEFAULT_MIN_COVERAGE
+        max_value_score = effective.get("MAX_VALUE_SCORE")
+        if max_value_score is None:
+            max_value_score = DEFAULT_MAX_VALUE_SCORE
+        min_value_score = effective.get("MIN_VALUE_SCORE")
+        if min_value_score is None:
+            min_value_score = DEFAULT_MIN_VALUE_SCORE
+        if (mode == "BOTH" or mode not in UNDERUTILIZED_MODES) and min_alphacount in (None, 0):
+            return None
+
+        from Functions.catalog.data import CatalogBuilder
+
+        builder = CatalogBuilder(
+            min_coverage,
+            max_value_score=max_value_score,
+            min_value_score=min_value_score,
+            underutilized_mode=mode,
+            min_alphacount=min_alphacount,
+        )
+        regions = list(regions)
+        delays = effective.get("DELAY") or ()
+        universes = effective.get("UNIVERSE") or ()
+        drawable = []
+        for scope in builder.scopes:
+            if regions and scope["region"] not in regions:
+                continue
+            if delays and scope["delay"] not in delays:
+                continue
+            if universes and scope["universe"] not in universes:
+                continue
+            if builder.has_drawable(scope):
+                drawable.append(builder.cache.key(scope))
+        if drawable:
+            return None
+        return (
+            f"No scope left: UNDERUTILIZED_MODE={mode}, "
+            f"MIN_ALPHACOUNT={min_alphacount}, MIN_COVERAGE={min_coverage}, "
+            f"MAX_VALUE_SCORE={max_value_score}, MIN_VALUE_SCORE={min_value_score} "
+            f"remove every drawable field from the selected scopes."
         )
 
     @staticmethod
@@ -732,6 +805,26 @@ class TriggerKnobs:
                 if sim_mode not in const.SIM_MODES:
                     return None, f"{key} unknown: {value.strip()}"
                 knobs[key] = sim_mode
+            elif kind == "underutilized_mode":
+                mode = value.strip().upper()
+                if not mode:
+                    mode = "BOTH"
+                if mode not in UNDERUTILIZED_MODES:
+                    return None, f"{key} unknown: {value.strip()}"
+                knobs[key] = mode
+            elif kind == "float":
+                text = value.strip()
+                if text == "":
+                    continue
+                try:
+                    number = float(text)
+                except ValueError:
+                    return None, f"{key} is not a number"
+                if key == "MIN_COVERAGE" and not 0 <= number < 1:
+                    return None, f"{key} must be between 0 and 1"
+                if key in ("MAX_VALUE_SCORE", "MIN_VALUE_SCORE") and number < 0:
+                    return None, f"{key} must be at least 0"
+                knobs[key] = number
             elif kind == "ints":
                 try:
                     items = [int(part.strip()) for part in value.split(",") if part.strip()]
@@ -750,6 +843,9 @@ class TriggerKnobs:
                     return None, f"{key} must be between 1 and 64"
                 knobs[key] = tuple(items)
             else:
+                if key == "MIN_ALPHACOUNT" and value.strip() == "":
+                    knobs[key] = DEFAULT_MIN_ALPHACOUNT
+                    continue
                 try:
                     number = int(value.strip())
                 except ValueError:
@@ -758,6 +854,8 @@ class TriggerKnobs:
                     return None, f"{key} must be between 1 and {MAX_ALPHA_COUNT}"
                 if key == "WORKERS" and not 1 <= number <= MAX_WORKERS:
                     return None, f"{key} must be between 1 and {MAX_WORKERS}"
+                if key == "MIN_ALPHACOUNT" and number < 0:
+                    return None, f"{key} must be at least 0"
                 knobs[key] = number
         max_field_count = MAX_FIELD_COUNT_BY_MODE.get(knobs.get("MODE"))
         if max_field_count is not None:

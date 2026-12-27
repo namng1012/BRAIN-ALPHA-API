@@ -104,6 +104,7 @@ Riêng `spa-regular`, bước **draw** ở §4 không chạy: scope được ch�
 
 - **Dừng thường**: hết alpha cần sinh → `close_input()` seal phần dư → `drain()` chờ hàng đợi rỗng (kèm deadline riêng cho từng simulation, quá hạn thì DELETE + dòng `simulation_cancelled`).
 - **Dừng khẩn (mail `BRAIN STOP` / thread)**: dispatcher ngừng nhận job mới; simulation đang chạy được cho cơ hội kết thúc trong drain, quá hạn bị huỷ trên platform.
+- **Dừng bằng tay ngoài server** (`kill` vào process group của run, ví dụ khi GPU bị tiến trình training khác chiếm): `run.lock` chỉ được server dọn khi `/health` thấy group không còn process sống; nếu server chưa kịp dọn, xoá `.brain/run.lock` sau khi chắc chắn group đã chết, rồi mới gửi trigger tiếp. Không gửi mail tổng kết trên đường này.
 - **Session chết**: guard re-login đúng một lần; không được thì run kết thúc và nói rõ trong tổng kết — không spam login.
 - Mọi đường kết thúc đều gửi mail tổng kết kèm CSV của run. Ngoại lệ lịch sử (lỗi nổ ra trước mail mở đầu) là bài học của [`../research/concept/problem-pa-silent-run.md`](../research/concept/problem-pa-silent-run.md).
 

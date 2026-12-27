@@ -35,6 +35,7 @@ operator was already told so.
 """
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -79,7 +80,9 @@ def thread_of(message):
 
     Only the headers that make a reply a reply are kept: the `Message-ID`
     it answers, the chain of `References` it already carries, and its
-    subject.
+    subject. A `[BRAIN <label>]` tag in the subject is stripped: the label
+    identifies the run of the mail that started the thread, not every
+    answer that quotes its subject.
 
     Returns None when the mail carries no `Message-ID` — a mail without
     one cannot be answered as a reply, so the mails of that run are sent
@@ -92,7 +95,7 @@ def thread_of(message):
     return {
         "in_reply_to": unfolded(message_id),
         "references": unfolded(references),
-        "subject": unfolded(message.get("Subject") or ""),
+        "subject": _strip_label(unfolded(message.get("Subject") or "")),
     }
 
 
@@ -111,6 +114,21 @@ def run_label(started_at=None):
     """
     moment = started_at or datetime.now(const.TZ)
     return moment.strftime("%Y%m%d-%H%M%S")
+
+
+# The label the server puts into the subject of a run's mails.
+_LABEL_RE = re.compile(r"\[BRAIN\s+\d{8}-\d{6}\]", re.IGNORECASE)
+
+
+def _strip_label(subject):
+    """Remove a `[BRAIN <label>]` tag from a subject."""
+    return " ".join(_LABEL_RE.sub("", subject).split())
+
+
+def run_label_of(body):
+    """The `Run: <label>` line of a mail of the server, or None."""
+    match = re.search(r"^Run:\s*(\d{8}-\d{6})\s*$", body or "", re.MULTILINE)
+    return match.group(1) if match else None
 
 
 def unfolded(value):

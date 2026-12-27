@@ -233,3 +233,115 @@ def test_a_snapshot_of_a_scope_that_is_not_there_cannot_be_opened(tmp_path):
     """Opening a snapshot that was never written is an error, not an empty one."""
     with pytest.raises(FileNotFoundError):
         ScopeCache(tmp_path / "USA_1_TOP1000" / "matrix")
+
+
+def test_an_old_schema_snapshot_is_not_current(tmp_path):
+    """A cache written before the schema upgrade is recognised, not opened."""
+    cache = CatalogCache(root=tmp_path)
+    for field_type in ("MATRIX", "VECTOR", "GROUP"):
+        cache.save(SCOPE, a_frame(), field_type)
+    assert cache.is_current(SCOPE) is True
+
+    # Strip the version from one manifest, as a v1 snapshot had it.
+    import json
+    from Functions.catalog.snapshot_cache import MANIFEST_NAME
+    path = cache.paths(SCOPE)["MATRIX"] / MANIFEST_NAME
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest.pop("cache_version")
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert cache.cached(SCOPE) is not None
+    assert cache.is_current(SCOPE) is False
+    assert ScopeCache(cache.paths(SCOPE)["MATRIX"]).cache_version == 1
+
+
+# -- underutilized / alphaCount draw filters --------------------------------
+
+def _filter_frame():
+    return pd.DataFrame({
+        "fieldid": ["u_hi", "u_lo", "p_hi", "p_lo"],
+        "field_description": ["d"] * 4,
+        "categoryid": ["cat"] * 4,
+        "datasetid": ["ds"] * 4,
+        "subcategoryid": ["sub"] * 4,
+        "dataset_valueScore": [2.0] * 4,
+        "underutilized": [True, True, False, False],
+        "alphaCount": [500.0, 50.0, 500.0, 50.0],
+    })
+
+
+def _ids(positions, cache):
+    return set(cache.take(positions, columns=("fieldid",))["fieldid"])
+
+
+@pytest.mark.parametrize("mode,min_alpha,expected", [
+    ("BOTH", None, {"u_hi", "u_lo", "p_hi", "p_lo"}),
+    ("ON", None, {"u_hi", "u_lo"}),
+    ("OFF", None, {"p_hi", "p_lo"}),
+    ("BOTH", 100, {"u_hi", "p_hi"}),
+    ("OFF", 100, {"p_hi"}),
+    ("ON", 100, {"u_hi", "u_lo"}),
+])
+def test_drawable_positions_applies_underutilized_and_alphacount(
+    tmp_path, mode, min_alpha, expected
+):
+    """The three modes and the alphaCount floor select the expected rows."""
+    from Functions.catalog.data import CatalogBuilder
+
+    cache = CatalogCache(root=tmp_path)
+    cache.save(SCOPE, _filter_frame(), "MATRIX")
+    builder = CatalogBuilder(
+        0.0, underutilized_mode=mode, min_alphacount=min_alpha,
+    )
+    handle = cache.open(SCOPE, "MATRIX")
+    try:
+        assert _ids(builder.drawable_positions(handle), handle) == expected
+    finally:
+        handle.close()
+
+
+def test_ignore_value_score_drops_the_new_filters_as_well(tmp_path):
+    """A check of what a scope HOLDS is not emptied by the draw's cuts."""
+    from Functions.catalog.data import CatalogBuilder
+
+    cache = CatalogCache(root=tmp_path)
+    cache.save(SCOPE, _filter_frame(), "MATRIX")
+    builder = CatalogBuilder(0.0, underutilized_mode="OFF", min_alphacount=100)
+    handle = cache.open(SCOPE, "MATRIX")
+    try:
+        assert _ids(builder.drawable_positions(handle, ignore_value_score=True),
+                    handle) == {"u_hi", "u_lo", "p_hi", "p_lo"}
+    finally:
+        handle.close()
+
+
+def test_the_scope_pool_prunes_a_scope_emptied_by_the_new_filters(tmp_path):
+    """An empty scope is left out of the pool instead of breaking the draw."""
+    from Functions.catalog.data import CatalogBuilder
+    from main import RunLogic
+
+    cache = CatalogCache(root=tmp_path)
+    frame = _filter_frame()
+    cache.save(SCOPE, frame, "MATRIX")
+    cache.save(SCOPE, frame, "VECTOR")
+    other = {"region": "USA", "delay": 0, "universe": "TOP500"}
+    empty = pd.DataFrame({
+        "fieldid": ["u_lo"], "field_description": ["d"],
+        "categoryid": ["cat"], "datasetid": ["ds"],
+        "subcategoryid": ["sub"], "dataset_valueScore": [2.0],
+        "underutilized": [True], "alphaCount": [50.0],
+    })
+    cache.save(other, empty, "MATRIX")
+    cache.save(other, empty, "VECTOR")
+
+    builder = CatalogBuilder(0.0, underutilized_mode="OFF", min_alphacount=100)
+    builder.cache = cache
+    builder.pairs = [
+        {"region": "USA", "delay": 0, "universes": ["TOP500"]},
+        {"region": "USA", "delay": 1, "universes": ["TOP1000"]},
+    ]
+    pool = RunLogic.scope_pool(builder, [])
+
+    assert pool["regions"] == ["USA"]
+    assert pool["universes_by_pair"][("USA", 1)] == ["TOP1000"]
+    assert ("USA", 0) not in pool["universes_by_pair"]

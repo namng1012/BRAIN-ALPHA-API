@@ -290,6 +290,10 @@ def test_every_mail_of_a_run_carries_the_name_of_the_run(mailer):
     bodies = [message.get_body(preferencelist=("plain",)).get_content()
               for message in sent]
     assert all("Run: 20261207-221503" in body for body in bodies)
+    # The label is in the subject too: the mailbox groups by subject when
+    # the mails carry no `References` of their own.
+    assert [message["Subject"] for message in sent] == [
+        "Re: [BRAIN 20261207-221503] BRAIN RUN"] * 3
 
 
 def test_a_run_without_a_name_says_nothing(mailer):
@@ -815,3 +819,43 @@ def test_a_send_that_times_out_cancels_the_smtp_session(mailer):
 
     assert mailer.send_summary(["one line"]) is False
     assert started
+
+
+def test_an_answer_in_a_foreign_thread_keeps_its_own_run_label(monkeypatch,
+                                                               tmp_path):
+    """An answer to a foreign mail does not borrow the active run's label.
+
+    Measured on the mailbox (2026-12-27): a refusal of `20261223-221324`
+    appeared inside the thread of `20261227-104925` carrying the label of
+    the newer run, because the answer took the label of the active thread.
+    """
+    monkeypatch.setattr(const, "STATE_DIR", tmp_path)
+    active = email.message.EmailMessage()
+    active["Subject"] = "BRAIN RUN"
+    active["Message-ID"] = "<active@test>"
+    write_mail_thread(active, label="20261227-104925")
+
+    answers = []
+
+    class RecordingMailer(Mailer):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            answers.append(kwargs)
+
+        def send_answer(self, lines):
+            return True
+
+    trigger = FakeTrigger()
+    trigger.status = lambda: {"state": "running"}
+    watcher = main.MailTrigger(trigger=trigger, mailer_factory=RecordingMailer)
+    client = FakeImap(
+        ["BRAIN RUN"],
+        bodies=["ALPHA_COUNT=5"],
+        message_ids=["<other@test>"],
+    )
+    monkeypatch.setattr(watcher, "_connect", lambda: client)
+
+    watcher.poll_once()
+
+    assert len(answers) == 1
+    assert answers[0]["run_label"] != "20261227-104925"

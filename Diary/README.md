@@ -59,6 +59,7 @@ Current tags:
 | `data-provenance` | Quy tắc 14 — dùng cache/log/ledger/history chỉ khi operator yêu cầu |
 | `docstring` | Docstring phải sửa cùng lúc với code (Rule 03 §1c) |
 | `mail-thread` | Thread mail của một run: gốc, chuỗi References, vòng đời |
+| `mail-threading` | Cô lập nhãn và subject giữa các thread mail của nhiều run |
 | `closed-thread` | Thread đã đóng (`mail_closed.json`) — trả lời một lần rồi im lặng |
 | `docs-drift` | Tài liệu mô tả khác với code hiện hành — rà soát docstring + Docs |
 | `exploit-mode` | Mode khai thác bảng trọng số: chỉ đọc, không cập nhật |
@@ -76,6 +77,9 @@ Current tags:
 | `dead-code` | Phát hiện và gỡ code chết / biến chết |
 | `unused-dependencies` | Gỡ dependency không ai import |
 | `dedup-tests` | Gộp fake/helper trùng lặp trong test |
+| `run-label` | Nhãn `YYYYMMDD-HHMMSS` của một run trong subject và body mail |
+| `underutilized-fields` | Cờ `underutilized` của BRAIN: miễn quota simulation, theme Power Pool |
+| `catalog-cache` | Cache catalog theo scope của `Functions/catalog/data.py` |
 | `ast-verify` | Chứng minh tương đương hành vi bằng AST thay vì diff text |
 | `test-seam` | Import trong `main.py` mà test patch vào — không được xoá tùy tiện |
 | `false-positive` | Kết quả của công cụ phân tích không phải là phát hiện thật |
@@ -102,6 +106,8 @@ Current tags:
 | `spa-store` | Kho `SPAlphas/` — alpha đạt ngưỡng SPA lưu mmap+txt theo bảng scope |
 | `secondary-alpha` | Alpha thứ cấp: trộn hai alpha đã đo của cùng một scope bằng một template + một weight |
 | `editor-format-drift` | IDE tự format khi lưu, đổi indent mà không đổi logic — phát hiện bằng `git diff -w` rỗng |
+| `gpu-contention` | Tranh chấp GPU giữa LLM local (Ollama) và training ngoài làm chậm generation |
+| `manual-stop` | Dừng run bằng `kill` ngoài server và dọn `run.lock` |
 
 ## Tra cứu
 

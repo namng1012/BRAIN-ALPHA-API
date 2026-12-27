@@ -54,6 +54,11 @@ MANIFEST_NAME = "meta.json"
 # The format the writer writes.
 FORMAT = "txt-mmap-v1"
 
+# The cache schema version. Version 2 adds the `underutilized` flag to the
+# archive; snapshots written before it are recognised by the missing version
+# and refetched once instead of being used without the flag.
+CACHE_VERSION = 2
+
 # The escaping of the values that cannot sit on a line of their own. A
 # backslash is escaped first, so the escape of a line break cannot be
 # confused with a backslash that was already in the value.
@@ -152,6 +157,24 @@ class CatalogCache:
         if not all((p / MANIFEST_NAME).exists() for p in paths.values()):
             return None
         return paths
+
+    def is_current(self, scope: dict) -> bool:
+        """True when every snapshot of a scope was written in the current schema.
+
+        Snapshots from an earlier schema lack columns the current draw may
+        read, so they are treated as a miss rather than opened. On a clean
+        machine there is no snapshot at all, and this is simply False.
+        """
+        paths = self.cached(scope)
+        if paths is None:
+            return False
+        return all(self._version(p) == CACHE_VERSION for p in paths.values())
+
+    @staticmethod
+    def _version(path: Path) -> int:
+        """The schema version named by a snapshot manifest, 1 when absent."""
+        manifest = json.loads((path / MANIFEST_NAME).read_text(encoding="utf-8"))
+        return int(manifest.get("cache_version", 1))
 
     def age_seconds(self, paths: dict[str, Path]) -> float:
         """Seconds since the oldest snapshot of one scope was fetched.
@@ -259,6 +282,7 @@ class CatalogCache:
 
         manifest = {
             "format": FORMAT,
+            "cache_version": CACHE_VERSION,
             "generation": generation,
             "scope": scope,
             "field_type": field_type,
@@ -368,6 +392,7 @@ class ScopeCache:
         self.catalog_frame_id = manifest.get("catalog_frame_id")
         self.frame_id = manifest.get("frame_id")
         self.fetched_at = manifest.get("fetched_at")
+        self.cache_version = int(manifest.get("cache_version", 1))
         self.generation = manifest["generation"]
         self._dir = self.path / self.generation
         # The files opened for reading, and the indexes of the string columns.

@@ -203,11 +203,12 @@ def test_a_stop_mail_ends_the_run_and_the_run_still_mails_its_csvs(
 
     # The CSVs of the run are on disk.
     # The folder of the day is the one named like a date: the state folder
-    # of the run (`.brain`) sits in the same tree, and a glob of `*/`
-    # would pick it up first.
-    day = [path for path in results.glob("*/") if path.is_dir() and not path.name.startswith(".")]
-    assert day, f"no folder of the day in {results}:\n{text}"
-    assert list(day[0].glob("*.csv")), f"no CSV of the run:\n{text}"
+    # of the run (`.brain`) and the ledger (`Evolve`) sit in the same tree,
+    # and a glob of `*/` would pick them up in filesystem order.
+    day_dirs = [path for path in results.glob("*/")
+                if path.is_dir() and len(path.name) == 10 and path.name[4] == "-"]
+    assert day_dirs, f"no folder of the day in {results}:\n{text}"
+    assert list(day_dirs[0].glob("*.csv")), f"no CSV of the run:\n{text}"
 
 
 def test_the_stop_mail_is_the_last_word_of_the_operator(monkeypatch):

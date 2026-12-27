@@ -28,20 +28,21 @@ from Functions.catalog.snapshot_cache import (
     frame_id,
 )
 
-# The columns a draw reads out of an archive. The archive holds 19 columns;
+# The columns a draw reads out of an archive. The archive holds 22 columns;
 # these are the ones that end up in the profile of an alpha, in the ledger
 # row and in the payload of the LLM.
 #
-# The nine that are NOT read are the ones nobody uses: `dataset_description`
+# The twelve that are NOT read are the ones nobody uses: `dataset_description`
 # (read at fetch time only), `coverage` and `dateCoverage` (the filter that
-# produced the archive), `pyramidMultiplier`, and the four that restate the
+# produced the archive), `pyramidMultiplier`, the catalog metadata
+# (`underutilized`, `alphaCount`, `userCount`), and the four that restate the
 # scope the draw already knows (`region`, `delay`, `universe`) or the moment
 # the field was created (`dateCreated`, `dataset_dateUpdated`).
 #
 # Leaving them out changes nothing about the draw: the positions come from
 # `drawable_positions`, which filters on the stored columns, and the field
 # ids that come out of the draw are the same either way. It changes the
-# PROFILE, which therefore carries these ten columns and not nineteen.
+# PROFILE, which therefore carries these ten columns and not twenty-two.
 DRAW_COLUMNS = (
     "fieldid",
     "type",
@@ -370,10 +371,14 @@ class CatalogBuilder:
         scopes_path: Path | None = None,
         max_value_score: float | None = None,
         min_value_score: float | None = None,
+        underutilized_mode: str = "BOTH",
+        min_alphacount: float | None = None,
     ):
         self.min_coverage = min_coverage
         self.max_value_score = max_value_score
         self.min_value_score = min_value_score
+        self.underutilized_mode = underutilized_mode
+        self.min_alphacount = min_alphacount
         self.refetch_stale = refetch_stale
         self.scopes_path = const.SCOPES_PATH if scopes_path is None else scopes_path
         # The file holds one entry per (region, delay) with its legal
@@ -413,16 +418,17 @@ class CatalogBuilder:
         ]
 
     def needs_download(self) -> bool:
-        """True when some scope is absent from disk, i.e. the run will need auth."""
-        return any(self.cache.cached(scope) is None for scope in self.scopes)
+        """True when some scope is absent from disk or written in an old schema."""
+        return any(not self.cache.is_current(scope) for scope in self.scopes)
 
     def stale_scopes(self) -> list[dict]:
-        """Scopes whose cached snapshot has outlived CATALOG_MAX_AGE_SECONDS.
+        """Scopes whose cached snapshot has outlived CATALOG_MAX_AGE_SECONDS
+        or was written before the current cache schema.
 
-        The BRAIN catalog gains, loses and re-scores fields continuously, so a
-        snapshot older than the cadence is re-fetched rather than sampled. This
-        is what makes a long-lived cache safe to keep on disk: the directory
-        persists, but its contents do not go stale indefinitely.
+        A snapshot from an older schema has no `underutilized` column, so it is
+        refetched once even when it is young. That is what upgrades an existing
+        cache without deleting it first: a clean machine has no snapshots at all
+        and simply fetches them in the ordinary way.
 
         Empty when `refetch_stale` is off: an aged-out snapshot is then pinned and
         reused as it is, which is what keeps a run that may not log in from
@@ -435,7 +441,8 @@ class CatalogBuilder:
             paths = self.cache.cached(scope)
             if paths is None:
                 continue
-            if self.cache.age_seconds(paths) > const.CATALOG_MAX_AGE_SECONDS:
+            if (not self.cache.is_current(scope)
+                    or self.cache.age_seconds(paths) > const.CATALOG_MAX_AGE_SECONDS):
                 stale.append(scope)
         return stale
 
@@ -473,6 +480,19 @@ class CatalogBuilder:
             ]
         ]
         fields = datafields.merge(dataset_meta, on="datasetid", how="left")
+        # The platform tags underutilized fields with a boolean flag and also
+        # reports how many users and alphas used each field. Older API answers
+        # may omit them, so missing values become False / 0 instead of NaN:
+        # the archive writes booleans as int8 and numeric columns as float64.
+        if "underutilized" not in fields:
+            fields["underutilized"] = False
+        else:
+            fields["underutilized"] = fields["underutilized"].fillna(False).astype(bool)
+        for col in ("alphaCount", "userCount"):
+            if col not in fields:
+                fields[col] = 0
+            else:
+                fields[col] = fields[col].fillna(0)
         fields = fields[
             [
                 "dateCreated",
@@ -494,6 +514,9 @@ class CatalogBuilder:
                 "coverage",
                 "dateCoverage",
                 "pyramidMultiplier",
+                "underutilized",
+                "alphaCount",
+                "userCount",
             ]
         ].rename(columns={"id": "fieldid", "description": "field_description"})
 
@@ -552,6 +575,12 @@ class CatalogBuilder:
         ask what the scope HOLDS as opposed to what the draw may pick. It is
         how a level that the scope holds but the score cut empties is told
         apart from a level the scope never held.
+
+        `underutilized_mode` ("ON", "OFF", "BOTH") filters on the stored
+        `underutilized` flag; `min_alphacount` keeps rows whose `alphaCount`
+        is strictly above it and applies to "OFF" and "BOTH" only. Both are
+        dropped by `ignore_value_score`, so a check of what the scope holds
+        is not emptied by the draw's eligibility cuts.
         """
         mask = np.ones(cache.n_rows, dtype=bool)
         if len(theme_field):
@@ -565,6 +594,12 @@ class CatalogBuilder:
                 mask &= cache.column("dataset_valueScore") <= self.max_value_score
             if self.min_value_score is not None:
                 mask &= cache.column("dataset_valueScore") >= self.min_value_score
+            if self.underutilized_mode in ("ON", "OFF"):
+                flag = cache.column("underutilized").astype(bool)
+                mask &= flag if self.underutilized_mode == "ON" else ~flag
+            if (self.min_alphacount is not None
+                    and self.underutilized_mode != "ON"):
+                mask &= cache.column("alphaCount") > self.min_alphacount
         return np.flatnonzero(mask)
 
     def categories_of(self, scope: dict, field_type: str,
@@ -829,3 +864,19 @@ class CatalogBuilder:
             totals.append((key, n_eligible, catalog_total))
 
         return totals
+
+    def has_drawable(self, scope: dict) -> bool:
+        """Whether the scope has any drawable MATRIX or VECTOR field.
+
+        Used by `RunLogic.scope_pool` to prune scopes emptied by the draw's
+        filters, so an alpha never draws a scope whose archives have nothing
+        to offer. GROUP is excluded because it is not an alpha input.
+        """
+        for field_type in ("MATRIX", "VECTOR"):
+            cache = self.cache.open(scope, field_type)
+            try:
+                if self.drawable_positions(cache).size:
+                    return True
+            finally:
+                cache.close()
+        return False

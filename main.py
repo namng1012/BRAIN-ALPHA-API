@@ -251,14 +251,18 @@ class RunLogic:
 
         A region whose scopes are all narrowed away is PRUNED — it is left
         out of the pool and reported (`pruned_regions`), because a region
-        that cannot be drawn from is a fact the operator has to see. A pool
-        left with no scope at all is a configuration error and raises: the
-        run would produce no alpha, and the reason is in the configuration,
-        not in the platform.
+        that cannot be drawn from is a fact the operator has to see. A scope
+        with no drawable field under the catalog's own filters is pruned the
+        same way, so the new `UNDERUTILIZED_MODE` / `MIN_ALPHACOUNT` cuts
+        cannot leave the draw with an empty archive. A pool left with no
+        scope at all is a configuration error and raises: the run would
+        produce no alpha, and the reason is in the configuration, not in the
+        platform.
         """
         regions = region_codes or sorted({p["region"] for p in builder.pairs})
         delays = set(delay_codes) if delay_codes else None
         universes = set(universe_names) if universe_names else None
+        has_drawable = getattr(builder, "has_drawable", None)
         pairs_by_region = {}
         universes_by_pair = {}
         pruned_regions = []
@@ -269,12 +273,19 @@ class RunLogic:
                     continue
                 if delays is not None and pair["delay"] not in delays:
                     continue
-                names = [name for name in pair["universes"]
-                         if universes is None or name in universes]
+                names = []
+                for name in pair["universes"]:
+                    if universes is not None and name not in universes:
+                        continue
+                    if has_drawable is not None and not has_drawable(
+                        {"region": region, "delay": pair["delay"], "universe": name}
+                    ):
+                        continue
+                    names.append(name)
                 if not names:
                     continue
                 pairs.append(pair)
-                universes_by_pair[(region, pair["delay"])] = list(names)
+                universes_by_pair[(region, pair["delay"])] = names
             if not pairs:
                 pruned_regions.append(region)
                 continue
@@ -285,12 +296,18 @@ class RunLogic:
             # of the mailbox caught the empty pool or the run did. The
             # pairs are the ones of THIS builder, so the scopes the
             # message lists are the scopes the run would have drawn from.
-            raise ValueError(
-                TriggerKnobs.scope_pool_error(
-                    region_codes or (), delay_codes or (), universe_names or (),
-                    builder.pairs,
-                )
+            # When every scope was pruned by the draw's filters rather than
+            # by the scope knobs, `scope_pool_error` has nothing to report,
+            # so name the filters that emptied the pool.
+            message = TriggerKnobs.scope_pool_error(
+                region_codes or (), delay_codes or (), universe_names or (),
+                builder.pairs,
+            ) or (
+                f"No scope left under UNDERUTILIZED_MODE="
+                f"{getattr(builder, 'underutilized_mode', None)}, "
+                f"MIN_ALPHACOUNT={getattr(builder, 'min_alphacount', None)}."
             )
+            raise ValueError(message)
         return {
             "regions": [region for region in regions if region in pairs_by_region],
             "pairs_by_region": pairs_by_region,
@@ -618,6 +635,15 @@ def main(overrides=None):
         # and fails the comparison, so those rows are dropped too. None
         # disables the cut.
         "MIN_VALUE_SCORE": 1,
+        # Which side of the BRAIN `underutilized` flag a draw may pick from:
+        # "ON" keeps flagged fields, "OFF" keeps unflagged ones, "BOTH" keeps
+        # both. The default "OFF" preserves the old unfiltered draw on a
+        # catalog where no field is flagged.
+        "UNDERUTILIZED_MODE": "OFF",
+        # Fields must have alphaCount strictly above this to be drawn. It
+        # applies to "OFF" and "BOTH" only: "ON" targets rarely used fields,
+        # so an alphaCount floor would defeat it. None disables the cut.
+        "MIN_ALPHACOUNT": 100,
         # Operators allowed in one FASTEXPR. Counted on the rendered
         # text the way the platform counts it: a function call and an infix
         # arithmetic or comparison operator each count as one (measured on the

@@ -40,11 +40,14 @@ class FakeBuilder:
     instances = []
 
     def __init__(self, min_coverage, refetch_stale=True, max_value_score=None,
-                 min_value_score=None):
+                 min_value_score=None, underutilized_mode="BOTH",
+                 min_alphacount=None):
         self.min_coverage = min_coverage
         self.refetch_stale = refetch_stale
         self.max_value_score = max_value_score
         self.min_value_score = min_value_score
+        self.underutilized_mode = underutilized_mode
+        self.min_alphacount = min_alphacount
         self.pairs = [{"region": "GLB", "delay": 1, "universes": ["MINVOL1M"]}]
         self.scopes = [{"region": "GLB", "delay": 1, "universe": "MINVOL1M"}]
         self.cache = FakeCache()
@@ -497,6 +500,8 @@ def test_the_catalog_builder_gets_the_knobs_of_the_run(run):
     assert builder.refetch_stale is True
     assert builder.max_value_score == 4
     assert builder.min_value_score == 1
+    assert builder.underutilized_mode == "OFF"
+    assert builder.min_alphacount == 100
 
 
 def test_the_run_uses_the_catalog_the_builder_read(run):

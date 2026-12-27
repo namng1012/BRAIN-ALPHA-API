@@ -145,16 +145,18 @@ def test_a_run_that_is_stopped_with_sigterm_still_mails_its_csvs(
 
     # The CSVs of the run are on disk.
     # The folder of the day is the one named like a date: the state folder
-    # of the run (`.brain`) sits in the same tree, and a glob of `*/`
-    # would pick it up first.
-    day = [path for path in results.glob("*/") if path.is_dir() and not path.name.startswith(".")]
-    assert day, f"no folder of the day in {results}:\n{text}"
-    produced = list(day[0].glob("*.csv"))
+    # of the run (`.brain`) and the ledger (`Evolve`) sit in the same tree,
+    # and a glob of `*/` would pick them up in filesystem order.
+    day_dirs = [path for path in results.glob("*/")
+                if path.is_dir() and len(path.name) == 10 and path.name[4] == "-"]
+    assert day_dirs, f"no folder of the day in {results}:\n{text}"
+    day = day_dirs[0]
+    produced = list(day.glob("*.csv"))
     assert produced, f"no CSV of the run:\n{text}"
 
     # The session file of the run is the one the mail carries. The mode is
     # the default of `main()` (regular): one branch per delay.
-    session_csv = day[0] / "session_regular_potential_D0.csv"
+    session_csv = day / "session_regular_potential_D0.csv"
     assert session_csv.exists(), f"no session CSV:\n{text}"
 
 
