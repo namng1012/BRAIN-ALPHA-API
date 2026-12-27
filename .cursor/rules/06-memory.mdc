@@ -60,7 +60,7 @@ Before completing the task:
 |---|---|
 | One `recall_memories` call | ~700 tokens (results + framing + boilerplate) |
 | One stored node | ~1,400 bytes, returned on **every** matching recall |
-| `sessionStart` briefing | ~2,000 tokens, injected once per conversation |
+| `sessionStart` briefing | ≤4.000 ký tự (~2.000 token), inject một lần mỗi phiên qua `memory_hook.py` — **chỉ là context**, không phải nguồn ý tưởng; Rule 14 §2–3 quyết định có được đọc dữ liệu lịch sử hay không |
 
 The graph is cheap; the always-applied rule set is not. Retrieval is a net saving **only when it replaces re-deriving a finding** — with a small graph it saves nothing and still costs ~700 tokens per chat. It pays for itself once the stored findings are specific enough that the next session would otherwise spend more than that rediscovering them.
 

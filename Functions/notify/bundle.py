@@ -4,7 +4,11 @@ import json
 import os
 
 from Functions.notify.login_budget import BudgetedSessionGuard, LoginCounter, LoginTracker
-from Functions.notify.mail_thread import MAIL_THREAD_ENV, read_mail_thread
+from Functions.notify.mail_thread import (
+    MAIL_THREAD_ENV,
+    append_thread_chain,
+    read_mail_thread,
+)
 from Functions.notify.mailer import Mailer
 from Functions.notify.run_state import RunState
 from Functions.notify.watchers import PersonaWatcher, SessionWatchdog
@@ -98,6 +102,7 @@ def build_notify(config, login, mailer_class=Mailer):
         references=thread.get("references"),
         thread_subject=thread.get("subject"),
         run_label=thread.get("label"),
+        chain_callback=lambda message_id: append_thread_chain(message_id),
     )
     mailer.start()
 

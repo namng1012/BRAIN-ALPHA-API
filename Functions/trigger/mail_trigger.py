@@ -15,6 +15,7 @@ import os
 import re
 import threading
 from datetime import datetime, timedelta
+from typing import Protocol
 
 from Functions import constants as const
 from Functions.notify import progress_report
@@ -30,6 +31,7 @@ from Functions.notify.mail_thread import (
     restore_mail_thread,
     run_label,
     run_label_of,
+    thread_chain_matches,
     thread_of,
     unmark_mail_handled,
     write_mail_thread,
@@ -163,6 +165,14 @@ MAIL_RECENT_DAYS = 3
 _UID_IN_HEAD = re.compile(r"\bUID\s+(\d+)")
 
 
+class RunTriggerProtocol(Protocol):
+    """What `MailTrigger` needs from the run trigger it commands."""
+
+    def start(self, overrides=None) -> bool: ...
+
+    def stop(self) -> bool: ...
+
+
 class MailTrigger:
     """The run that a mail starts.
 
@@ -173,8 +183,8 @@ class MailTrigger:
     his mail.
     """
 
-    def __init__(self, trigger=None, mailbox="INBOX", poll_seconds=MAIL_POLL_SECONDS,
-                 mailer_factory=None):
+    def __init__(self, trigger: RunTriggerProtocol, mailbox="INBOX",
+                 poll_seconds=MAIL_POLL_SECONDS, mailer_factory=None):
         self.trigger = trigger
         self.mailbox = mailbox
         self.poll_seconds = poll_seconds
@@ -369,8 +379,10 @@ class MailTrigger:
         able to see WHICH run the answer is about — the answer that
         refuses a mail says "a run is going", and without a name the
         operator cannot tell it from the run of an hour ago. It is taken
-        from the `Run:` line of the mail when it carries one, and only
-        from the active thread when the mail belongs to that thread.
+        from the `Run:` line of the mail when it carries one, and from
+        the active thread whenever the mail answers that thread —
+        including a reply to one of the server's own mails ("stop the
+        run"), whose chain touches the root through `References`.
         """
         thread = thread_of(message)
         if thread is None:
@@ -383,17 +395,18 @@ class MailTrigger:
         factory = self.mailer_factory
         if factory is None:
             factory = Mailer
+        active = read_mail_thread()
         label = run_label_of(self._body_of(message))
-        if label is None and (
-                thread["in_reply_to"], thread["references"]) == (
-                    read_mail_thread().get("in_reply_to"),
-                    read_mail_thread().get("references")):
-            label = read_mail_thread().get("label")
+        references = thread["references"]
+        if thread_chain_matches(message, active):
+            label = label or active.get("label")
+            root = active.get("in_reply_to")
+            references = " ".join(part for part in (root, references) if part)
         mailer = factory(
             recipient=os.environ.get("NOTIFY_EMAIL") or sender,
             sender=sender,
             in_reply_to=thread["in_reply_to"],
-            references=thread["references"],
+            references=references,
             thread_subject=thread["subject"],
             run_label=label,
         )
@@ -618,7 +631,8 @@ class MailTrigger:
         wanted = wanted[-MAIL_HEADER_LIMIT:]
         status, payload = client.uid("FETCH", b",".join(wanted),
                                      "(UID BODY.PEEK[HEADER.FIELDS (SUBJECT "
-                                     "MESSAGE-ID X-BRAIN-TRIGGER IN-REPLY-TO)])")
+                                     "MESSAGE-ID X-BRAIN-TRIGGER IN-REPLY-TO "
+                                     "REFERENCES)])")
         if status != "OK":
             return None
         headers = self._pair_uids(wanted, self._messages_from_payload(payload))
@@ -786,11 +800,11 @@ class MailTrigger:
             # The thread is CLOSED before it is forgotten: the file is the
             # only trace left of that conversation, and a reply in it would
             # otherwise be read as a fresh mail.
-            status = getattr(self.trigger, "status", lambda: {})()
+            status = getattr(self.trigger, "status", dict)()
             if status.get("state") == "finished":
                 thread = read_mail_thread()
                 if thread.get("in_reply_to"):
-                    close_thread(thread["in_reply_to"])
+                    close_thread(thread["in_reply_to"], (thread.get("chain") or "").split())
                 clear_mail_thread()
             answered = self._answer_closed_thread(message)
             if answered is not None:
@@ -844,7 +858,7 @@ class MailTrigger:
                 # Read-only: nothing in the run is touched. With no run
                 # going there is no fresh snapshot to take, so only the
                 # state line is answered.
-                status = getattr(self.trigger, "status", lambda: {})()
+                status = getattr(self.trigger, "status", dict)()
                 if status.get("state") != "running":
                     self._answer(message, ["No run is going."])
                     return False
@@ -856,7 +870,7 @@ class MailTrigger:
                 # A renewal now instead of at the next moment of the clock.
                 # It spends one login of the day, so a run that has none
                 # left is not asked at all.
-                status = getattr(self.trigger, "status", lambda: {})()
+                status = getattr(self.trigger, "status", dict)()
                 if status.get("state") != "running":
                     self._answer(message, ["No run is going."])
                     return False
@@ -913,7 +927,7 @@ class MailTrigger:
                 # run that is going: the mails of that run — and the STOP
                 # that answers them — belong to ITS thread, not to this.
                 restore_mail_thread(previous)
-                status = getattr(self.trigger, "status", lambda: {})()
+                status = getattr(self.trigger, "status", dict)()
                 self._answer(message, [
                     "A run is already going, so this command starts no new run.",
                     f"The run started at {status.get('started_at') or 'unknown'}.",
@@ -957,20 +971,15 @@ class MailTrigger:
         The refusal is sent at once, in the thread of the mail that asked:
         the operator asked something, and silence is the worst answer.
         """
-        status = getattr(self.trigger, "status", lambda: {})()
+        status = getattr(self.trigger, "status", dict)()
         if status.get("state") != "running":
             return None
         thread = read_mail_thread()
-        root = (thread.get("in_reply_to") or "").strip()
-        if not root:
+        if not thread.get("in_reply_to"):
             # The run has no conversation of its own: nothing to protect.
             return None
-        ids = {root}
-        ids.update(part for part in (thread.get("references") or "").split() if part)
-        in_reply_to = (message.get("In-Reply-To") or "").strip()
-        references = (message.get("References") or "").split()
         # The mail is in the thread of the run when its chain touches it.
-        if in_reply_to in ids or any(part in ids for part in references):
+        if thread_chain_matches(message, thread):
             return None
         # The mail is foreign. It is refused, and the thread of the run is
         # NOT touched: the conversation of the run goes on as it was.

@@ -35,6 +35,11 @@ dev = [
 # run of this project.
 testpaths = ["tests"]
 
+[tool.pyright]
+# Tests import their helpers (`fake_smtp_server`, `mock_brain`) by bare name,
+# the same way pytest resolves them from `tests/`.
+extraPaths = ["tests"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py314"

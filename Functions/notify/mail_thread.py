@@ -99,6 +99,26 @@ def thread_of(message):
     }
 
 
+def thread_chain_matches(message, thread):
+    """Does the reply chain of `message` stay inside `thread`?
+
+    A mail belongs to the thread of a run when its `In-Reply-To` or any
+    id of its `References` is the root of the thread or one of the ids
+    the server has already sent in it. That holds for a reply to the
+    config mail AND for a reply to a mail of the run (the operator's
+    "stop the run" replies to a server answer, not to the config).
+    """
+    root = (thread.get("in_reply_to") or "").strip()
+    if not root:
+        return False
+    ids = {root}
+    ids.update(part for part in (thread.get("references") or "").split() if part)
+    ids.update(part for part in (thread.get("chain") or "").split() if part)
+    in_reply_to = unfolded(message.get("In-Reply-To") or "")
+    references = (message.get("References") or "").split()
+    return in_reply_to in ids or any(part in ids for part in references)
+
+
 def run_label(started_at=None):
     """The name of a run, as the operator reads it.
 
@@ -165,6 +185,7 @@ def write_mail_thread(message, path=None, label=None):
     if thread is None:
         return None
     thread["label"] = label or run_label()
+    thread["chain"] = ""
     target = _thread_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(thread, ensure_ascii=False), encoding="utf-8")
@@ -195,6 +216,27 @@ def clear_mail_thread(path=None):
     """
     target = _thread_path(path)
     target.unlink(missing_ok=True)
+
+
+def append_thread_chain(message_id, path=None):
+    """Record a `Message-ID` sent by the run in the thread file.
+
+    The chain is handed to the run through `BRAIN_MAIL_THREAD` so the
+    mailer can append each id as it sends, keeping the conversation
+    recognisable when the operator replies to any mail of the run.
+    """
+    if not message_id:
+        return
+    target = _thread_path(path)
+    thread = read_mail_thread(target)
+    if not thread:
+        return
+    ids = thread.get("chain", "").split()
+    if message_id not in ids:
+        ids.append(message_id)
+        thread["chain"] = " ".join(ids)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(thread, ensure_ascii=False), encoding="utf-8")
 
 
 def restore_mail_thread(thread, path=None):
@@ -329,8 +371,9 @@ def read_closed_threads(path=None):
 def closed_thread_of(message, path=None):
     """The entry of the closed thread this mail answers, or None.
 
-    A mail answers a closed thread when its chain touches the root of one:
-    the same test the watcher makes for the thread of a run that is going.
+    A mail answers a closed thread when its chain touches the `chain` of
+    server Message-IDs recorded with the entry, or its `root` when the
+    entry is one of the older records that only kept the root.
     """
     in_reply_to = unfolded(message.get("In-Reply-To") or "")
     references = (message.get("References") or "").split()
@@ -339,21 +382,33 @@ def closed_thread_of(message, path=None):
     if not chain:
         return None
     for entry in read_closed_threads(path):
-        if entry.get("root") in chain:
+        entry_chain = set((entry.get("chain") or "").split())
+        entry_chain.discard("")
+        if entry.get("root"):
+            entry_chain.add(entry["root"])
+        if entry_chain & chain:
             return entry
     return None
 
 
-def close_thread(root, path=None):
-    """Remember that the thread of this root is over."""
+def close_thread(root, chain=(), path=None):
+    """Remember that the thread of this root is over.
+
+    `chain` holds the Message-IDs of the server mails sent in the thread,
+    so a reply to any one of them is still recognised after the thread
+    file is gone (the operator's "stop the run" replies to a server
+    answer, not to the config mail).
+    """
     if not root:
         return []
+    chain = chain or ()
     target = _closed_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     closed = read_closed_threads(target)
     if not any(entry.get("root") == root for entry in closed):
         closed.append({
             "root": root,
+            "chain": " ".join(part for part in chain if part),
             "closed_at": datetime.now(const.TZ).isoformat(timespec="seconds"),
             "notified": False,
         })

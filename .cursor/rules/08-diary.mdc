@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Rule 08 — Diary Logging
 
-The agent maintains a persistent research diary in `Diary/`. Three files, one per category. Diary writing is a **research record**, not a chat reply — it does not count as scope expansion (Rule 02).
+The agent maintains a persistent research diary in `Diary/`. Three files, one per category. Diary writing is a **research record**, not a chat reply — it does not count as scope expansion (Rule 02). It is distinct from the MemoryGraph written by `memory_hook.py` on `sessionEnd`: the diary is the narrative record, the graph is the retrievable index of facts (Rule 06); do not copy one into the other.
 
 **This rule is the policy.** The mechanics — the entry templates, the header format, the tag table — live in the `research-diary` skill (`.agents/skills/research-diary/SKILL.md`) and in `Diary/README.md`. Pull the skill when you need the exact format; do not carry it in your head.
 

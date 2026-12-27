@@ -3,6 +3,7 @@
 import asyncio
 import os
 import threading
+import uuid
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import format_datetime
@@ -138,7 +139,7 @@ class Mailer:
 
     def __init__(self, transport=None, llm=None, recipient=None, sender=None,
                  in_reply_to=None, references=None, thread_subject=None,
-                 run_label=None):
+                 run_label=None, chain_callback=None):
         # `transport` is the seam the tests use: an awaitable that takes the
         # message. `llm` is the seam of the prose: a callable that takes the
         # prompt and returns (subject, intro).
@@ -161,6 +162,10 @@ class Mailer:
         # recognised (`20261207-221503`). Every mail of the run carries it
         # in the body, so the operator can tell which run a mail is about
         # without reading the log.
+        #
+        # `chain_callback` receives the `Message-ID` of every mail sent, so
+        # the run can record its own ids in the thread file. A reply to one
+        # of those mails is then still recognised as part of the thread.
         self.transport = transport
         self.llm = llm
         self.recipient = recipient
@@ -169,6 +174,7 @@ class Mailer:
         self.references = references
         self.thread_subject = thread_subject
         self.run_label = run_label
+        self.chain_callback = chain_callback
         self._model = None
         self._loop = None
         self._thread = None
@@ -467,6 +473,12 @@ class Mailer:
         # mailbox of the operator (measured 2026-11-17). The offset of the
         # header is the time zone of the project, so the mailbox sorts
         # the mail of the run next to the mail that triggered it.
+        # Every mail of the run gets its own `Message-ID`. Without one the
+        # operator's mail client cannot answer the persona link or the
+        # summary as a real reply, and the watcher cannot recognise the
+        # chain of that answer.
+        message_id = f"<brain-{uuid.uuid4().hex}@brain-alpha>"
+        message["Message-ID"] = message_id
         message["Date"] = format_datetime(datetime.now(const.TZ))
         # The mail is marked as ours: the watcher of the mailbox must
         # never read our own reply as a command of the operator.
@@ -475,6 +487,8 @@ class Mailer:
             # The reply carries the thread: `In-Reply-To` names the mail it
             # answers, `References` the whole chain. A mail client groups
             # them into one conversation because of these two headers.
+            # The root of the conversation is kept first in `References`, so
+            # a reply to any mail of the run still carries it.
             message["In-Reply-To"] = self.in_reply_to
             message["References"] = (
                 f"{self.references} {self.in_reply_to}" if self.references
@@ -492,6 +506,8 @@ class Mailer:
             # goes on without the mail, but the failure is not silent.
             print(f"[notify] mail not sent: {error}")
             return False
+        if self.chain_callback is not None:
+            self.chain_callback(message_id)
         return True
 
     async def _deliver(self, message):

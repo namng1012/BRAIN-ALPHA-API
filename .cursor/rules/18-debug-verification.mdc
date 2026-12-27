@@ -1,0 +1,38 @@
+---
+description: Debug and verification discipline — root cause before fixes, evidence before completion claims, test-first on non-trivial code changes; uses Graphify, pytest and available code-analysis MCPs
+alwaysApply: false
+---
+
+# Rule 18 — Debug and Verification Discipline
+
+Condensed from the four accepted Superpowers skills in `.agents/skills/`: `systematic-debugging`, `verification-before-completion`, `test-driven-development` and `receiving-code-review`. Only the policy lives here; the full skill files stay on demand, never loaded by default.
+
+## 1. Root cause before fixes
+
+Applies to any bug, test failure or unexpected behaviour:
+
+1. Reproduce the failure and read the actual error trace — do not guess.
+2. Locate the failing path with `graphify def/callers/chain` before editing anything.
+3. Form one root-cause hypothesis and check it against the code (Rule 05 §1).
+4. Fix only that cause; re-run the failing check.
+
+No symptom fix, no speculative edit "just in case" (Rule 07).
+
+## 2. Evidence before completion claims
+
+Before reporting a change as done, fixed or passing, run the relevant check **in this session** and report its actual result: `uv run pytest -q` (or a targeted test), `py_compile`, and the applicable guard script (`check_rules.py`, `ruff check/format`, `check_commits.py`). Never claim "all tests pass" from an earlier turn or an unrun command.
+
+## 3. Test first on non-trivial code changes
+
+For a new feature, a bug fix or a behaviour change in application code, write the regression test and watch it fail before implementing the fix. Mechanical edits (a constant, a rename, a knob with an obvious shape) skip this: add or update the test alongside the edit instead.
+
+## 4. Review feedback
+
+Treat code-review feedback as a claim to verify against the code, not an instruction to apply automatically. Check it with Graphify and the test suite first; accept only what the current code supports.
+
+## Boundaries
+
+- This rule does **not** introduce planning files, worktrees, subagent orchestration, or commits (Rules 09 §2, 15 §1–2).
+- `using-superpowers` (mandatory skill invocation before every response) is rejected: Rules 02, 05 §5 and 15 §1 govern response length and when to act.
+- Data provenance and `cache/` / `results/` / `Evolve/` / `Diary/` access stay governed by Rule 14; secrets and excluded directories stay out of scope (Rule 09 §1, Rule 17).
+- Tool division stays unchanged: Graphify = code structure, MemoryGraph = decision history, RTK = shell output, Headroom = optional manual compression of large repetitive blobs. This rule adds no hook and no new tool.

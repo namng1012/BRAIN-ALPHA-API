@@ -56,6 +56,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 15 | `15-direct-execution.mdc` | always | Obey the command; no unsolicited analysis; **never commit without being told to** |
 | 16 | `16-commit-guard.mdc` | on commit | The pre-commit hook and the CI job that enforce Rule 09 §2 and Rule 15 §2 |
 | 17 | `17-secrets.mdc` | on credentials | A secret never reaches a tracked file, a diary entry, a memory node or a chat reply |
+| 18 | `18-debug-verification.mdc` | on bugs and verification | Root cause before fixes, evidence before completion claims, test-first on non-trivial changes, verify review feedback |
 
 `Scope` is the **current frontmatter**. `always` = injected every turn; the others are "Apply Intelligently" (`alwaysApply: false` + a `description`), pulled in when the description matches the task.
 
@@ -105,6 +106,7 @@ The set has **one** decision procedure, not several. In order:
 10. Is it about **reference code or git**? → 09, then 16 (if a commit is at stake).
 11. Is it about **the diary or the memory graph**? → 08, then 06 — and pull the matching skill for the mechanics.
 12. Is it about **the environment**? → 12.
+13. Is it a **bug, a test run or a completion claim**? → 18, with 05 §4 for the tool matrix and 07 for silence.
 
 If the question is still open after that, the agent **names the conflict and asks the user** (Rule 05 §5, decision gate) — it does not pick a side silently.
 
@@ -155,12 +157,13 @@ This rule set is written for two readers: the **agent** that executes, and the *
 | **03** | The code. Nothing outside the requested change moves; nothing is encoded from a single observation without a green light; **the docstring is updated in the same edit as the code**. | The Changed / Untouched / Open report at the end of every non-trivial edit, including which docstrings were updated. |
 | **05** | The manager's **time**. No spiral, no heuristic from stale history, a question instead of a silent hour. | The agent stops and asks with a fork instead of continuing on its own. |
 | **09 §2** | The repository's **history**. Nothing is staged, committed, pushed, branched or reset without an explicit instruction — not even the agent's own edit. | The working tree is left dirty on purpose; the commit is the manager's call. |
-| **16** | The **same** history, enforced by a machine. A commit that touches `.cursor/rules/` or `tests/` needs the `operator-approved:` marker. | The pre-commit hook refuses the commit and says why; CI refuses the push. |
+| **16** | The **same** history, enforced by a machine. Every commit needs the `operator-approved:` marker. | The pre-commit hook refuses the commit and says why; CI refuses the push. |
 | **10** | The **documentation**. A doc lives where its certainty level belongs, and a docstring that contradicts the code is a defect. | The 5-point pre-finish checklist in Rule 10 §6; `Docs/README.md` stays the index. |
 | **08** | The **research record**. The diary captures what a later session needs, without polluting every turn. | Entries appear at session end and are flagged when they score ≥6. |
 | **13** | The manager's **comprehension**. A correct finding the manager cannot read is a finding not delivered. | Definitions appear inline, once, next to the term they explain. |
 | **14** | The manager's **intent**. The answer comes from the request in front of it, not from what the machine happened to remember. | Every answer can say where its data came from, when it was measured, and who asked for it. |
 | **15** | The manager's **time**. The command is executed, not debated; the edit is finished and verified, not left half-done. | Every reply says what changed and that the tree is dirty; no plan slides unless analysis was requested. |
 | **17** | The manager's **credentials**. A token stays in `.env` and `.brain/`, never in a tracked file or a reply. | The agent reports the shape of the problem and points at the file. |
+| **18** | The manager's **evidence**. Root cause before fixes; a passing claim backed by a command run in this session. | Test command and result in the final report; no fix without the failing trace. |
 
 **The one-line summary of the whole set:** the agent does the work that was asked, obeys the command instead of debating it, reads the code rather than the documentation of the code, keeps the docstring in step with the code it documents, changes only what was asked to change, says when it is going beyond, never stages, commits, pushes or rewrites history without being told to, never lets old data answer a question the manager did not ask, and never writes a credential where a stranger could read it.

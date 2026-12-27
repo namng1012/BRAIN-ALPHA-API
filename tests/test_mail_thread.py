@@ -46,12 +46,13 @@ class FakeImap:
     """A mailbox that holds a few mails, in the shape of `imaplib`."""
 
     def __init__(self, subjects, bodies=None, message_ids=None, in_reply_to=None,
-                 own=False):
+                 own=False, references=None):
         self.subjects = list(subjects)
         self.bodies = list(bodies) if bodies else [""] * len(self.subjects)
         self.message_ids = (list(message_ids) if message_ids
                             else [f"<m{n}@test>" for n in range(len(self.subjects))])
         self.in_reply_to = in_reply_to
+        self.references = references
         # True when the mails are the ones of the SERVER: they carry the
         # header that says so.
         self.own = own
@@ -107,6 +108,12 @@ class FakeImap:
                          else self.in_reply_to)
                 if value:
                     raw["In-Reply-To"] = value
+            if self.references:
+                value = (self.references[uid - 1]
+                         if isinstance(self.references, (list, tuple))
+                         else self.references)
+                if value:
+                    raw["References"] = value
             if self.own:
                 raw[Mailer.OWN_HEADER] = Mailer.OWN_VALUE
             raw.set_content(self.bodies[uid - 1])
@@ -140,11 +147,16 @@ class FakeTrigger:
         self.stops += 1
         return True
 
+    def status(self):
+        return {"state": "running"}
+
 
 def make_watcher(monkeypatch, subjects, trigger=None, bodies=None,
-                 message_ids=None, in_reply_to=None, own=False):
+                 message_ids=None, in_reply_to=None, own=False,
+                 references=None):
     watcher = main.MailTrigger(trigger=trigger or FakeTrigger())
-    client = FakeImap(subjects, bodies, message_ids, in_reply_to, own)
+    client = FakeImap(subjects, bodies, message_ids, in_reply_to, own,
+                      references=references)
     monkeypatch.setattr(watcher, "_connect", lambda: client)
     return watcher, client
 
@@ -362,6 +374,7 @@ def test_the_trigger_mail_becomes_the_thread_of_the_run(monkeypatch, tmp_path):
     watcher.poll_once()
 
     thread = read_mail_thread(thread_file)
+    assert thread is not None
     assert thread["in_reply_to"] == "<trigger@test>"
     assert thread["subject"] == "BRAIN RUN"
 
@@ -484,6 +497,7 @@ def test_the_run_reads_the_thread_from_the_environment(monkeypatch, tmp_path):
         "PERSONA_POLL_INTERVAL": 0.05,
         "SESSION_RENEW_POLL_SECONDS": 30,
     }, FakeLogin(), mailer_class=RecordingMailer)
+    assert bundle is not None
     try:
         bundle.mailer.send_persona("https://example.test/persona")
     finally:
@@ -524,7 +538,7 @@ def test_the_thread_of_a_mail_carries_its_own_references(tmp_path):
     raw["References"] = "<first@test>"
 
     thread = write_mail_thread(raw, tmp_path / "t.json")
-
+    assert thread is not None
     assert thread["references"] == "<first@test>"
     assert thread["in_reply_to"] == "<second@test>"
 
@@ -715,7 +729,9 @@ def test_a_refused_trigger_does_not_clobber_the_thread_of_the_run(monkeypatch,
     watcher, _ = make_watcher(monkeypatch, ["BRAIN RUN"], trigger=trigger)
 
     assert watcher.poll_once() is False
-    assert read_mail_thread()["in_reply_to"] == "<first@test>"
+    thread = read_mail_thread()
+    assert thread is not None
+    assert thread["in_reply_to"] == "<first@test>"
 
 
 # -- the whole way to the mail server ----------------------------------------
@@ -756,11 +772,13 @@ def test_the_mail_that_arrives_at_the_server_is_a_reply(monkeypatch, tmp_path):
                 pass
 
         bundle = build_notify({
+            "NOTIFY_ENABLED": True,
             "LOGIN_DAILY_LIMIT": 15,
             "MAX_PERSONA_ATTEMPTS": 1,
             "PERSONA_POLL_INTERVAL": 0.05,
             "SESSION_RENEW_POLL_SECONDS": 30,
         }, FakeLogin())
+        assert bundle is not None
         try:
             bundle.mailer.send_persona("https://example.test/persona")
             bundle.mailer.send_summary(["Alphas của run: 3"])
@@ -842,11 +860,10 @@ def test_an_answer_in_a_foreign_thread_keeps_its_own_run_label(monkeypatch,
             super().__init__(**kwargs)
             answers.append(kwargs)
 
-        def send_answer(self, lines):
+        def send_answer(self, lines, attachments=None):
             return True
 
     trigger = FakeTrigger()
-    trigger.status = lambda: {"state": "running"}
     watcher = main.MailTrigger(trigger=trigger, mailer_factory=RecordingMailer)
     client = FakeImap(
         ["BRAIN RUN"],

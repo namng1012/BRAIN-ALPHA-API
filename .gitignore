@@ -64,6 +64,7 @@ graphify-out/
 # Secrets
 .env
 .brain/
+.cursor/hooks/.env-allow*
 .vscode/
 .shink/
 .agents/

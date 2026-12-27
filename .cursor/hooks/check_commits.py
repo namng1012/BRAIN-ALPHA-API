@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject commits that changed protected paths without the operator's approval.
+"""Reject commits that were made without the operator's approval.
 
 This is the CI layer of the commit guard. `git commit --no-verify` skips the
 local pre-commit hook, but it cannot rewrite a commit that is already pushed —
@@ -13,14 +13,9 @@ repository.
 import subprocess
 import sys
 
-PROTECTED_PREFIXES = (
-    ".cursor/rules/",
-    "tests/",
-)
-
 APPROVAL_MARKER = "operator-approved:"
 
-GUARD_FILE = ".cursor/hooks/guard_commit.py"
+GUARD_FILE = ".cursor/hooks/check_commits.py"
 
 
 def git(*args: str) -> str:
@@ -80,27 +75,24 @@ def main() -> int:
 
     violations = []
     for commit in commits:
-        touched = [f for f in files_in(commit) if f.startswith(PROTECTED_PREFIXES)]
-        if not touched:
-            continue
         if APPROVAL_MARKER in message_of(commit):
             continue
-        violations.append((commit, touched))
+        violations.append((commit, files_in(commit)))
 
     for commit, touched in violations:
         body = message_of(commit)
         subject = body.splitlines()[0] if body.strip() else "(no subject)"
         print(f"FAIL commit {commit[:12]}: {subject}")
-        for f in touched:
+        for f in touched[:10]:
             print(f"  - {f}")
         print(f"  missing marker: {APPROVAL_MARKER}")
         print()
 
     if violations:
-        print(f"{len(violations)} commit(s) changed protected paths without approval.")
+        print(f"{len(violations)} commit(s) lacked operator approval.")
         return 1
 
-    print(f"OK — {len(commits)} commit(s) checked, no unapproved protected-path change.")
+    print(f"OK — {len(commits)} commit(s) checked, all approved by operator.")
     return 0
 
 

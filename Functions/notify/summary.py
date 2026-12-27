@@ -18,7 +18,6 @@ from Functions.notify.mail_thread import (
 )
 from Functions.notify.session_report import SessionReport
 
-
 SUMMARY_SEND_ATTEMPTS = 3
 # The pause between two attempts, doubled after each failure. The three
 # attempts used to run back to back, inside the same few seconds: a mail
@@ -72,7 +71,9 @@ class RunSummary:
             if notify.mailer.send_summary(lines, attachments=attachments):
                 # The conversation is over: its thread is closed before it is
                 # forgotten, so a reply in it is not read as a fresh mail.
-                close_thread(read_mail_thread().get("in_reply_to"))
+                thread = read_mail_thread()
+                if thread.get("in_reply_to"):
+                    close_thread(thread["in_reply_to"], (thread.get("chain") or "").split())
                 clear_mail_thread()
                 return
             print(f"[notify] summary send failed (attempt {attempt}/{SUMMARY_SEND_ATTEMPTS})")

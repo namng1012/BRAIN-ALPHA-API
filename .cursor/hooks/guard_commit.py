@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Block a commit that changes protected paths without the operator's approval.
+"""Block any commit that was not explicitly requested by the operator.
 
-The rules say the agent must never commit on its own (Rule 09 §2, Rule 15 §2).
-A rule is a promise the agent can forget; this hook is the machine that checks.
-It reads the staged file list and the commit message, and refuses the commit
-unless the operator's approval marker is present.
+Rule 09 §2 and Rule 15 §2: the agent must never commit on its own. A rule is a
+promise the agent can forget; this hook is the machine that checks. It reads the
+staged file list and the commit message, and refuses every commit unless the
+operator's approval marker is present.
 
 Bypassing it is possible with `git commit --no-verify`. CI (the second layer)
 is what actually holds the line.
@@ -13,11 +13,6 @@ is what actually holds the line.
 import subprocess
 import sys
 from pathlib import Path
-
-PROTECTED_PREFIXES = (
-    ".cursor/rules/",
-    "tests/",
-)
 
 APPROVAL_MARKER = "operator-approved:"
 
@@ -52,19 +47,18 @@ def commit_message() -> str:
 
 
 def main() -> int:
-    touched = [f for f in staged_files() if f.startswith(PROTECTED_PREFIXES)]
-    if not touched:
+    if not staged_files():
         return 0
 
     if APPROVAL_MARKER in commit_message():
         return 0
 
-    print("BLOCKED: this commit changes protected paths without the operator's approval.")
+    print("BLOCKED: this commit has no operator approval marker.")
     print()
-    for f in touched:
+    print("Staged files:")
+    for f in staged_files():
         print(f"  - {f}")
     print()
-    print(f"Protected paths: {', '.join(PROTECTED_PREFIXES)}")
     print("Rule 09 §2 / Rule 15 §2: the agent must not commit on its own.")
     print()
     print("Ask the operator to approve, then commit with a message containing:")

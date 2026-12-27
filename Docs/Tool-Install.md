@@ -1,14 +1,16 @@
-# Hướng dẫn cài đặt Cursor — Python Audit, Knowledge Graph và AI Research (V6)
+# Hướng dẫn cài đặt Cursor — Python Audit, Knowledge Graph và AI Research và Context Optimization (V8)
 
 **Môi trường:** Ubuntu/Linux, Cursor, Python, Astral UV.  
 **Mục tiêu:** Phân tích toàn bộ dự án Python, tìm lỗi tiềm tàng, kiểm tra logic, bảo mật, chất lượng kiểm thử và thiết lập bộ nhớ Knowledge Graph riêng cho từng dự án; bổ sung nghiên cứu Computer Science, AI, toán học và Agent Skills.  
-**Cập nhật:** 08/12/2026. V6 — giữ quy trình V5; bổ sung MCP Architect (26), Rope MCP (27), lỗi FastMCP đã xử lý thành công và quy trình Structural Refactoring có approval gate (28).
+**Cập nhật:** 27/12/2026. V8 — kế thừa toàn bộ V7 (bao gồm Graphify), bổ sung RTK (30), Headroom (31), workflow phối hợp có điều kiện với Graphify và MemoryGraph (32).
 
 > Fast-anything, Shrink-anything và rust-anything là công cụ tối ưu hiệu năng, rút gọn codebase và chuyển đổi ngôn ngữ, không thuộc quy trình điều tra lỗi bên dưới. Hướng dẫn cài đặt của chúng được giữ ở phụ lục (Fast-anything), Bước 18 (Shrink-anything) và Bước 19 (rust-anything) để tham khảo. Không cần tạo các project demo hoặc thư mục thử nghiệm trong quá trình cài đặt.
 >
 > Agent Engineering Handbook (Bước 20), Cursor Rules Generator (Bước 21) và Rulesync (Bước 22) là nhóm công cụ quản lý **rule**, nằm ngoài quy trình audit chỉ đọc ở Bước 9–10: Cursor Rules Generator và Rulesync đều **ghi file** vào project. Quy trình phối hợp của ba công cụ nằm ở Bước 23.
 
 > Nhóm audit kiến trúc: PySCN (25), MCP Architect (26) và Rope MCP (27). Hai MCP sau đã được người dùng xác nhận cài thành công. Dùng quy trình riêng Bước 28 để phân tích và đề xuất tái cấu trúc; Rope chỉ được ghi file sau khi có duyệt rõ ràng. Không sử dụng write tools trong bug audit Bước 9–10.
+
+> **Nhóm tối ưu context V8:** RTK là CLI + Cursor global hook; Headroom là global MCP nén theo yêu cầu, không phải proxy bắt buộc. Chúng không thay thế audit và không bắt buộc phải kết hợp với hai Knowledge Graph. Xem Bước 30–32. Từ V8, ưu tiên mở file cấu hình bằng lệnh `cursor` thay vì Nano; `cursor -r` để dùng lại cửa sổ.
 
 ## Bước 1. Hiểu cách tổ chức công cụ
 
@@ -21,6 +23,9 @@
 | Python-checkup | Đánh giá chất lượng toàn dự án | Global MCP |
 | Semgrep | Phát hiện lỗi và mẫu code nguy hiểm | Global MCP |
 | MemoryGraph | Bộ nhớ Knowledge Graph lâu dài | Project MCP + database riêng |
+| Graphify | Knowledge Graph cấu trúc codebase | Global UV tool + Project MCP (Bước 29) |
+| RTK | Rút gọn output Shell khi Agent chạy lệnh | Global CLI + Cursor global hook (Bước 30) |
+| Headroom | Nén context theo yêu cầu và truy xuất bản gốc tạm thời | Global UV tool + Global MCP (Bước 31) |
 | Origin | Quản lý và đọc thông tin repository | Tích hợp Cursor (nếu có) |
 | CrossHair | Tìm phản ví dụ vi phạm điều kiện logic | UV project |
 | Hypothesis | Tự sinh dữ liệu kiểm thử | UV project |
@@ -42,7 +47,7 @@
 | SymPy MCP | Symbolic Mathematics | Global MCP (chạy module) |
 | Scientific Agent Skills | Phương pháp nghiên cứu | Project Skills |
 
-Global MCP chỉ cần cài một lần. Riêng MemoryGraph cài executable một lần nhưng chỉ đăng ký MCP và tạo database tại từng project (Bước 11). Các thư viện kiểm thử nên được cài trong môi trường của từng dự án để truy cập đúng dependencies. Không cần mua thêm gói AI để chạy các công cụ cục bộ; một số tính năng dịch vụ nâng cao có thể yêu cầu tài khoản riêng. Trên máy mới, nếu dùng MCP npm, chuẩn bị Node/NVM ở Phụ lục A.1 trước Bước 15, 18–22. Với bất kỳ MCP npm nào lỗi PATH trong Cursor, dùng nguyên tắc tìm launcher và runtime thực tế ở A.4–A.8; không áp dụng mẫu JavaScript của Fast-anything cho binary native.
+Global MCP chỉ cần cài một lần. Riêng MemoryGraph cài executable một lần nhưng chỉ đăng ký MCP và tạo database tại từng project (Bước 11). Graphify cũng cài executable một lần và đăng ký MCP riêng từng project, với graph/cache riêng (Bước 29). RTK chỉ dùng global hook (30), Headroom dùng global MCP (31); phối hợp bốn công cụ là tùy chọn (32). Các thư viện kiểm thử nên được cài trong môi trường của từng dự án để truy cập đúng dependencies. Không cần mua thêm gói AI để chạy các công cụ cục bộ; một số tính năng dịch vụ nâng cao có thể yêu cầu tài khoản riêng. Trên máy mới, nếu dùng MCP npm, chuẩn bị Node/NVM ở Phụ lục A.1 trước Bước 15, 18–22. Với bất kỳ MCP npm nào lỗi PATH trong Cursor, dùng nguyên tắc tìm launcher và runtime thực tế ở A.4–A.8; không áp dụng mẫu JavaScript của Fast-anything cho binary native.
 
 ## Bước 2. Chuẩn bị UV
 
@@ -171,7 +176,7 @@ mkdir -p ~/.cursor
 if [ -f ~/.cursor/mcp.json ]; then
   cp ~/.cursor/mcp.json "${HOME}/.cursor/mcp.json.bak.$(date +%Y%m%d-%H%M%S-%N)"
 fi
-nano ~/.cursor/mcp.json
+cursor ~/.cursor/mcp.json
 ```
 
 Nếu file đã có MCP khác, chỉ thêm các mục mới vào `mcpServers`, không ghi đè các cấu hình đang dùng.
@@ -422,7 +427,7 @@ Mở Terminal tại thư mục gốc của **dự án thực tế**, không ph�
 ```bash
 pwd
 mkdir -p .cursor/rules
-nano .cursor/mcp.json
+cursor .cursor/mcp.json
 ```
 
 **Không chỉnh `~/.cursor/mcp.json` để đăng ký MemoryGraph.** File đó áp dụng toàn Cursor. File `.cursor/mcp.json` trong project chỉ áp dụng cho workspace tương ứng.
@@ -481,7 +486,7 @@ Kiểm tra đường dẫn SQLite trong log đúng project hiện tại. Nhấn 
 ### Bước 11.3. Thiết lập Agent chủ động ghi nhớ bằng Project Rules
 
 ```bash
-nano .cursor/rules/06-memory.mdc
+cursor .cursor/rules/06-memory.mdc
 ```
 
 Dán nội dung sau (bản dùng thực tế trong project này — xem `.cursor/rules/06-memory.mdc`):
@@ -657,7 +662,7 @@ Tài liệu: <https://www.alphaxiv.org/docs/mcp>.
 
 ### Bước 12.1. Cấu hình
 
-Mở `nano ~/.cursor/mcp.json`, thêm mục sau bên trong `mcpServers` (giữ nguyên các server đã có):
+Mở `cursor ~/.cursor/mcp.json`, thêm mục sau bên trong `mcpServers` (giữ nguyên các server đã có):
 
 ```json
 "alphaxiv": {
@@ -2251,7 +2256,7 @@ python3 -m json.tool ~/.cursor/mcp.json > /dev/null
 python3 -c 'import json,pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
 ```
 
-Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything, rust-anything, cursor-rules-generator, rulesync, pyscn (Bước 25). Origin do Cursor cung cấp nếu có. MemoryGraph và agent-engineering-handbook chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. MCP Architect và rope-refactor cũng đăng ký local theo quy trình Bước 26–27 (không đăng ký trùng global). Skills và thư viện UV không xuất hiện như MCP server.
+Kiểm tra Global MCP: fast-anything (tùy chọn), analyzer, python-checkup, semgrep, alphaxiv, scholar, arxsource, sympy, google-stitch, shrink-anything, rust-anything, cursor-rules-generator, rulesync, pyscn (Bước 25). Origin do Cursor cung cấp nếu có. MemoryGraph và agent-engineering-handbook chỉ xuất hiện từ `.cursor/mcp.json` riêng của project. MCP Architect và rope-refactor cũng đăng ký local theo quy trình Bước 26–27 (không đăng ký trùng global). Graphify đăng ký local theo Bước 29, không đăng ký trùng global; chỉ kết nối khi graph hợp lệ đã được tạo. Skills và thư viện UV không xuất hiện như MCP server.
 
 ### Bước 24.1. Prompt nghiên cứu tổng hợp
 
@@ -2353,7 +2358,7 @@ Nếu không có executable, kiểm tra `uv tool list` và danh sách file của
 Sao lưu `~/.cursor/mcp.json` theo Bước 6.2. Nếu chưa có file, tạo cấu trúc JSON có object `mcpServers`. Không thay thế toàn bộ file nếu đã có server khác. Chỉnh:
 
 ```bash
-nano "$HOME/.cursor/mcp.json"
+cursor "$HOME/.cursor/mcp.json"
 ```
 
 Thêm mục `pyscn` bên trong `mcpServers`:
@@ -2681,7 +2686,7 @@ mkdir -p .cursor
 if [ -f .cursor/mcp.json ]; then
   cp .cursor/mcp.json ".cursor/mcp.json.bak.$(date +%Y%m%d-%H%M%S-%N)"
 fi
-nano .cursor/mcp.json
+cursor .cursor/mcp.json
 ```
 
 Thêm mục sau **bên trong** `mcpServers`. Không ghi đè MemoryGraph, Handbook hoặc MCP khác.
@@ -2837,7 +2842,7 @@ mkdir -p .cursor
 if [ -f .cursor/mcp.json ]; then
   cp .cursor/mcp.json ".cursor/mcp.json.bak.$(date +%Y%m%d-%H%M%S-%N)"
 fi
-nano .cursor/mcp.json
+cursor .cursor/mcp.json
 ```
 
 Thêm mục sau vào `mcpServers`:
@@ -3010,6 +3015,614 @@ Perform a rigorous, evidence-backed structural audit of the current project. Pro
 - Trước duyệt: project gốc, tests, rules, hooks, config, database và lịch sử Git không đổi; xác nhận bằng bằng chứng phù hợp, không chỉ lời tuyên bố của Agent.
 - Sau duyệt: diff đúng phạm vi; không thất lạc file, không broken import, entry point và data path vẫn hoạt động; regression test không bị giảm độ bao phủ để hợp thức hóa thay đổi. Với logic tài chính, so sánh output, ordering, seed và tolerance đã duyệt.
 - Nếu chưa chạy baseline, chưa xác nhận dependency hoặc không có isolation an toàn, đánh dấu chưa kiểm chứng và không tự động áp dụng plan.
+
+## Bước 29. Graphify — Knowledge Graph của codebase (Project MCP)
+
+Repository: <https://github.com/Graphify-Labs/graphify>  
+Package: <https://pypi.org/project/graphifyy/>  
+
+### Bước 29.1. Phạm vi và vai trò
+
+Graphify lập chỉ mục cấu trúc code và tài liệu; MemoryGraph lưu kinh nghiệm, quyết định và các phát hiện qua nhiều phiên làm việc. Hai công cụ bổ sung cho nhau.
+
+| Thành phần | Phạm vi |
+|---|---|
+| Graphify CLI và MCP executable | Global, môi trường riêng của `uv tool` |
+| Cursor integration / Skill / Rule | Project |
+| Graph và cache `graphify-out/` | Project |
+| `.cursor/mcp.json` | Project |
+| Watcher / Git hooks | Project, tùy chọn |
+
+Không cần `uv add`, `uv init` hoặc tạo project demo. MCP truy vấn graph cục bộ; bước semantic extraction qua Agent có thể gửi nội dung được chọn tới model của Cursor. Không coi toàn bộ quy trình là offline tuyệt đối.
+
+### Bước 29.2. Cài executable một lần
+
+Trong Terminal Ubuntu:
+
+```bash
+uv tool install --python 3.12 'graphifyy[mcp,watch]'
+```
+
+Tên package là `graphifyy` (hai chữ y). Extra `mcp` bổ sung server, `watch` bổ sung theo dõi thay đổi file. Nếu không cần watcher, chỉ cần `graphifyy[mcp]`.
+
+```bash
+uv tool list
+graphify --help
+command -v graphify
+command -v graphify-mcp
+```
+
+Nếu executable không nằm trong PATH:
+
+```bash
+uv tool update-shell
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Kiểm tra phiên bản thực tế bằng `uv tool list`. Nếu đã cài bản thiếu extra, có thể cài lại bằng `uv tool install --force --python 3.12 'graphifyy[mcp,watch]'`. Không cài lại nếu công cụ đang hoạt động. Không tự áp dụng pin `mcp<2` của MemoryGraph cho Graphify; chỉ xử lý nếu log và metadata dependency chứng minh cần thiết.
+
+### Bước 29.3. Mở dự án cần lập graph
+
+Mở Terminal tích hợp tại thư mục gốc workspace trong Cursor:
+
+```bash
+pwd
+ls -a
+```
+
+Xác nhận đây là project muốn phân tích, không phải thư mục Home. Các bước tiếp theo tạo file cấu hình và artifact trong project; chỉ thực hiện khi đang được phép thiết lập công cụ, không thực hiện trong một audit chỉ đọc.
+
+### Bước 29.4. Cách ly dữ liệu và thư mục không cần phân tích
+
+Mở hoặc tạo file `.graphifyignore` tại root:
+
+```bash
+cursor .graphifyignore
+```
+
+Bổ sung các dòng sau (giữ các quy tắc đang có):
+
+```gitignore
+# External reference projects (giữ nếu có hoặc có thể xuất hiện lại)
+Reference-System/
+Reference-System-md/
+Docs/ACE_API__Gold_/
+# Tool environments and generated artifacts
+.venv/
+.git/
+.cursor/
+.agents/
+.brain/
+__pycache__/
+.pytest_cache/
+.python-checkup-cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+node_modules/
+mutants/
+graphify-out/
+# Secrets, databases and bulky data
+.env
+.env.*
+*.pem
+*.key
+*.db
+*.sqlite
+*.sqlite3
+*.npz
+*.npy
+*.parquet
+*.log
+```
+
+Nếu `Reference-System/` đã bị xóa thì không bắt buộc có dòng này; giữ lại để phòng khi thư mục xuất hiện lại. Các thư mục như `.brain/` và `.cursor/` được loại trừ ở đây để tránh đưa bộ nhớ và cấu hình Agent vào graph; nếu muốn phân tích tài liệu dự án trong đó, chỉ nới phạm vi có chủ đích. Bổ sung đường dẫn dataset, CSV lớn, kết quả backtest và dữ liệu nhạy cảm thực tế của project. Không coi ignore patterns là cơ chế bảo mật tuyệt đối; kiểm tra danh sách file được chọn trước khi giao cho Agent. Graphify cũng có thể tôn trọng `.gitignore` tùy phiên bản.
+
+### Bước 29.5. Cài tích hợp Cursor
+
+Trong Terminal tại root dự án:
+
+```bash
+graphify cursor install
+```
+
+Kiểm tra kết quả lệnh và những file tích hợp đã tạo:
+
+```bash
+ls -la .cursor/rules/ .cursor/skills/ .agents/skills/ 2>/dev/null
+git status --short
+```
+
+Không cần cả ba thư mục đều tồn tại. Vị trí Rule/Skill tùy phiên bản; xem output của installer. Nếu Cursor chưa nhận diện, chạy `Developer: Reload Window` từ Command Palette (`Ctrl+Shift+P`), kiểm tra Customize → Skills/Rules. Không ghi đè rule có sẵn.
+
+### Bước 29.6. Xây dựng graph lần đầu — chạy trong Agent Chat, KHÔNG phải Terminal
+
+Trong Cursor Agent Mode, nhập:
+
+```text
+/graphify .
+```
+
+Dấu `/` là slash command của Agent. Nếu nhập vào Bash sẽ gặp `bash: /graphify: No such file or directory`. Đây không phải lỗi cài CLI.
+
+Nếu không có slash command, yêu cầu Agent dùng skill đã cài:
+
+```text
+Use the installed Graphify skill to build the current project's knowledge graph. First inspect .graphifyignore and verify the permitted input scope. Exclude all reference projects, virtual environments, generated outputs, secrets and private datasets. Generate graphify-out/graph.json, graph.html and GRAPH_REPORT.md where supported. Do not change existing source code, dependencies or Git history. Do not use a cloud graph service. Report any failed extraction steps.
+```
+
+Đối với project lớn, có thể giới hạn thư mục nguồn thực tế thay vì toàn root, sau khi xác định đúng cấu trúc. Bước phân tích AST và semantic có thể tiêu tốn CPU, context và hạn mức Agent; không chạy nhiều lần song song.
+
+### Bước 29.7. Kiểm tra đầu ra và khôi phục khi bị gián đoạn
+
+```bash
+ls -lah graphify-out/
+ls -lh graphify-out/graph.json graphify-out/graph.html graphify-out/GRAPH_REPORT.md
+```
+
+| File | Ý nghĩa |
+|---|---|
+| `graph.json` | Graph để CLI/MCP truy vấn |
+| `graph.html` | Giao diện xem graph, nếu được tạo |
+| `GRAPH_REPORT.md` | Báo cáo phân tích graph |
+| `cache/` và `.graphify_*` | Cache và dữ liệu trung gian |
+
+Trong quá trình cài đặt thực tế đã thấy `.graphify_ast.json`, `.graphify_chunk_06.json`, `.graphify_chunks.txt`, `.graphify_detect.json`, `.graphify_python`, `.graphify_root` và `.graphify_uncached.txt`, nhưng chưa thấy `graph.json`. Đây là dấu hiệu đầu ra chưa hoàn chỉnh, không đủ để kết luận Agent còn đang chạy hay đã dừng.
+
+Nếu Agent đã dừng, kiểm tra:
+
+```bash
+ls -lah graphify-out/
+find graphify-out -maxdepth 1 -name '.graphify_chunk_*.json' -print
+wc -l graphify-out/.graphify_uncached.txt
+```
+
+Lệnh cuối chỉ dùng nếu file tồn tại; số dòng không nhất thiết là số tác vụ còn lại. Yêu cầu Agent:
+
+```text
+Resume the interrupted Graphify extraction using the installed skill. Inspect intermediate files and validate cached results before reusing them. Complete missing extraction and merge steps, then generate and validate the final graph. Do not restart the full build unless necessary. Do not modify existing source code. Report incomplete or failed steps and respect .graphifyignore.
+```
+
+Không xóa `graphify-out/` khi chưa kiểm tra khả năng tận dụng cache. Chỉ chuyển sang MCP sau khi có graph hợp lệ:
+
+```bash
+test -s graphify-out/graph.json && python3 -m json.tool graphify-out/graph.json >/dev/null
+```
+
+Nếu có HTML, mở trên Ubuntu:
+
+```bash
+xdg-open graphify-out/graph.html
+```
+
+### Bước 29.8. Kiểm tra MCP độc lập
+
+Tại root project:
+
+```bash
+graphify-mcp --help
+graphify-mcp "$PWD/graphify-out/graph.json"
+```
+
+Server stdio thường chờ input; nhấn `Ctrl+C` để dừng trước khi Cursor tự khởi động. Việc chờ không chứng minh handshake thành công.
+
+Nếu phiên bản không cung cấp executable `graphify-mcp`, kiểm tra đường dẫn môi trường riêng của UV bằng `uv tool dir`, rồi dùng Python trong môi trường Graphify, ví dụ với đường dẫn mặc định Linux:
+
+```bash
+"$(uv tool dir)/graphifyy/bin/python" -m graphify.serve "$PWD/graphify-out/graph.json"
+```
+
+Không dùng Python của project để chạy module khi Graphify chỉ được cài global. Có thể dùng `uvx --from 'graphifyy[mcp]' graphify-mcp ...` nếu phiên bản hỗ trợ entry point đó, nhưng ưu tiên executable đã cài để không thay đổi phiên bản ngoài ý muốn.
+
+### Bước 29.9. Đăng ký MCP cục bộ bằng đường dẫn generic
+
+Mở `.cursor/mcp.json` tại root (không dùng `~/.cursor/mcp.json`). Sao lưu file hiện có ra ngoài project nếu cần. Thêm một mục bên trong `mcpServers`, không xóa các server khác:
+
+```json
+"graphify": {
+  "command": "${userHome}/.local/bin/graphify-mcp",
+  "args": ["${workspaceFolder}/graphify-out/graph.json"]
+}
+```
+
+Ví dụ file đầy đủ khi chỉ có MemoryGraph và Graphify:
+
+```json
+{
+  "mcpServers": {
+    "memorygraph": {
+      "command": "${userHome}/.local/bin/memorygraph",
+      "args": ["--backend", "sqlite", "--profile", "extended"],
+      "env": {
+        "MEMORY_SQLITE_PATH": "${workspaceFolder}/.cursor/memory.db"
+      }
+    },
+    "graphify": {
+      "command": "${userHome}/.local/bin/graphify-mcp",
+      "args": ["${workspaceFolder}/graphify-out/graph.json"]
+    }
+  }
+}
+```
+
+Nếu đã có Rope MCP hoặc MCP khác, giữ nguyên. `${userHome}` và `${workspaceFolder}` là biến Cursor thay thế khi chạy, không phải cú pháp Bash. Nếu executable ở nơi khác, dùng đường dẫn thật hoặc biến phù hợp. Nếu phải dùng module thay vì executable, cấu hình `command` trỏ tới Python của môi trường Graphify và `args` gồm `-m`, `graphify.serve`, `${workspaceFolder}/graphify-out/graph.json`.
+
+Kiểm tra JSON và tên các server ngang cấp:
+
+```bash
+python3 -m json.tool .cursor/mcp.json > /dev/null
+python3 -c 'import json; print(list(json.load(open(".cursor/mcp.json"))["mcpServers"]))'
+```
+
+Reload Window rồi vào Customize → MCPs. Bật Graphify nếu Disabled; chấm xanh xác nhận kết nối, không phải xác nhận mọi tool chạy được. Nếu lỗi `Connection closed`, kiểm tra log MCP, đường dẫn graph, quyền đọc và lệnh khởi động thủ công. Không đoán nguyên nhân hoặc cài lại hàng loạt dependency.
+
+### Bước 29.10. Ignore graph và cache
+
+Bổ sung vào `.gitignore`:
+
+```gitignore
+# Local Graphify artifacts
+graphify-out/
+```
+
+Trong `.graphifyignore` cũng giữ `graphify-out/` để tránh lập chỉ mục đệ quy. Với nhu cầu cá nhân, không commit graph vì chứa cấu trúc dự án và có thể chứa nội dung nhạy cảm. Nếu đã track, kiểm tra `git ls-files graphify-out/`; chỉ khi muốn bỏ track, chạy `git rm -r --cached -- graphify-out/` (giữ file trên đĩa nhưng thay đổi Git index, cần được phép). `.gitignore` không tự bỏ track file cũ.
+
+Không bắt buộc thêm vào `.cursorignore`: để Agent đọc trực tiếp report khi cần, có thể giữ nguyên. Nếu cần giảm indexing, cân nhắc `.cursorindexingignore` theo phiên bản Cursor; MCP đọc graph trực tiếp từ filesystem, nhưng các ignore của Cursor không phải sandbox cho MCP. Không xóa cache chỉ để dọn Git status.
+
+### Bước 29.11. Kiểm thử và sử dụng
+
+```bash
+graphify query --help
+graphify query "show the main execution flow"
+```
+
+Trong Cursor Agent:
+
+```text
+Use actual Graphify MCP tools to inspect the current project. Retrieve available graph statistics, identify core modules and relationships, trace a main execution path, and cross-check the findings against original source files. Verify excluded paths are absent from the graph. Distinguish extracted edges from inferred relationships. Do not modify source code, graph artifacts, memory databases or Git history. Report tool calls and limitations in Vietnamese.
+```
+
+Các tool thường gặp: `query_graph`, `get_node`, `get_neighbors`, `shortest_path`; danh sách cụ thể phụ thuộc phiên bản. Graph không chứng minh thuật toán đúng; dùng Analyzer, CrossHair, Hypothesis và các công cụ audit để xác minh. Trong audit chỉ đọc, chỉ truy vấn graph có sẵn; không rebuild graph trong project gốc.
+
+### Bước 29.12. Cập nhật graph sau khi code thay đổi
+
+Chạy tại root khi được phép cập nhật artifact:
+
+```bash
+graphify update .
+```
+
+Nếu docs hoặc paper cần semantic extraction lại, dùng `/graphify --update` trong Agent nếu skill hỗ trợ. Kiểm tra `graphify update --help` và `graphify watch --help` của phiên bản cài thực tế.
+
+Tùy chọn theo dõi liên tục:
+
+```bash
+graphify watch .
+```
+
+Tùy chọn Git hook:
+
+```bash
+graphify hook install
+```
+
+Chưa bật watcher hoặc hook nếu chưa xác nhận graph ổn định. Hook thay đổi cấu hình/hook của Git; kiểm tra ảnh hưởng tới hook hiện có và quyền của người dùng trước khi cài. Sau pull/merge, kiểm tra graph có cập nhật; có thể cần chạy update thủ công. Nếu MCP vẫn trả dữ liệu cũ sau rebuild, reload server và kiểm tra lại. Không chạy watcher trong audit chỉ đọc.
+
+### Bước 29.13. Project Rule tùy chọn
+
+Nếu installer chưa cung cấp rule tương đương, có thể thêm `.cursor/rules/graphify.mdc` khi được phép cấu hình:
+
+```markdown
+---
+description: Use Graphify for project architecture and dependency investigation
+alwaysApply: true
+---
+# Graphify usage
+- For architecture, dependency and impact-analysis tasks, query Graphify first when a valid graph exists.
+- Verify relevant graph findings against current source code; distinguish extracted and inferred edges.
+- Respect .graphifyignore and never analyze Reference-System/, Reference-System-md/, Docs/ACE_API__Gold_/ or secrets.
+- If graph data is stale or missing, report it. Do not rebuild during read-only audits.
+- Do not modify source code or project settings without user authorization.
+- Use MemoryGraph for persistent decisions and lessons, not as a substitute for code structure.
+```
+
+Rule chỉ hướng dẫn Agent, không bảo đảm tự động gọi MCP trong mọi phiên. Không bắt buộc dùng Graphify cho câu hỏi không liên quan kiến trúc.
+
+**Trạng thái xác minh:** Người dùng đã bắt đầu xây dựng graph và thấy dữ liệu trung gian. Chưa có xác nhận `graph.json` hoàn chỉnh hoặc Graphify MCP kết nối xanh. Không đánh dấu hoàn thành cho đến khi test truy vấn thực tế thành công.
+
+### Bước 29.14. Phối hợp với bộ công cụ kiến trúc hiện tại
+
+| Công cụ | Nhiệm vụ | Ràng buộc |
+|---|---|---|
+| Graphify | Truy vấn graph cấu trúc, quan hệ và luồng code | Graph phải hiện hành; không rebuild trong audit |
+| MemoryGraph | Truy xuất quyết định, kinh nghiệm và kết quả đã lưu | Chỉ đọc trong audit |
+| PySCN + MCP Architect | Kiểm tra cấu trúc, coupling và impact độc lập | Đối chiếu với source hiện tại |
+| Rope MCP | Đề xuất di chuyển module và kiểm tra imports | Chỉ thực thi ghi sau approval theo Bước 28 |
+
+Khi điều tra kiến trúc, ưu tiên graph có sẵn, đối chiếu với PySCN/MCP Architect và source; không coi các cạnh suy luận là call graph đã chứng minh. Nếu graph thiếu hoặc cũ, báo rõ giới hạn. Quy tắc audit Bước 9–10 và approval gate Bước 28 vẫn được ưu tiên hơn mọi rule cập nhật tự động. Tạm dừng watcher/hook có khả năng ghi artifact trong audit nghiêm ngặt. Không thay đổi code gốc.
+
+### Bước 29.15. Chuyển máy, cập nhật và gỡ cài đặt
+
+Ghi lại phiên bản `graphifyy` từ `uv tool list`, sao lưu cấu hình đã loại secret. Trên máy mới cài executable theo Bước 29.2, kiểm tra biến `${userHome}` / `${workspaceFolder}`, tái tạo graph nếu cần. Không chia sẻ graph/cache chứa code nội bộ khi chưa được phép. Nếu muốn cập nhật, kiểm tra release notes và dùng `uv tool upgrade graphifyy` trong giai đoạn setup; kiểm tra lại CLI, graph schema và MCP. Nếu muốn gỡ, trước tiên dừng watcher, bỏ riêng mục `graphify` khỏi `.cursor/mcp.json`, kiểm tra các hook/rule do installer tạo rồi mới chạy `uv tool uninstall graphifyy`. Giữ graph/cache trừ khi chủ động quyết định xóa; không xóa MemoryGraph hoặc cấu hình MCP khác.
+
+
+## Bước 30. RTK (Rust Token Killer) — giảm token đầu ra Terminal bằng Cursor Hooks
+
+Repository: <https://github.com/rtk-ai/rtk>  
+**Phạm vi:** cài CLI toàn hệ thống theo user (không cần sudo), tích hợp Cursor bằng global hook. Không phải MCP, không phải Skill, không cài bằng `uv add`. Không thêm RTK vào `mcp.json`.
+
+RTK lọc/rút gọn output của các lệnh được hỗ trợ trước khi Agent đọc kết quả, ví dụ Git status/log. Nó không thay thế công cụ kiểm thử, MemoryGraph hay Graphify. Không bảo đảm tiết kiệm một tỷ lệ cố định cho mọi command hay toàn bộ gói Cursor.
+
+### Bước 30.1. Cài executable và kiểm tra
+
+Nếu đã có `rtk`, kiểm tra trước để tránh cài lại nhầm package cùng tên:
+
+```bash
+rtk --version
+command -v rtk
+rtk gain
+```
+
+Nếu chưa cài, dùng installer chính thức; đọc nội dung script từ repo trước khi chạy nếu cần kiểm tra nguồn và bản phát hành:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/master/install.sh | sh
+```
+
+Nếu chưa nhận lệnh, mở Terminal mới hoặc `export PATH="$HOME/.local/bin:$PATH"`. Sau đó chạy lại ba lệnh kiểm tra. Lưu phiên bản thực tế để tái lập trên máy khác. RTK không phụ thuộc `.venv` của Brain-Alpha-API.
+
+### Bước 30.2. Kiểm tra dashboard ban đầu
+
+```bash
+rtk gain
+```
+
+Trong lần cài thực tế, người dùng thấy:
+
+```text
+[warn] No hook installed — run `rtk init -g` for automatic token savings
+No tracking data yet.
+Run some rtk commands to start tracking savings.
+```
+
+Đây không phải lỗi cài đặt. CLI đã chạy, nhưng chưa có hook và chưa có dữ liệu. Không dùng lệnh init mặc định dành cho agent khác; chỉ định Cursor rõ ràng.
+
+### Bước 30.3. Dry-run trước khi thay đổi cấu hình Cursor
+
+```bash
+rtk init --global --agent cursor --dry-run
+```
+
+Kết quả thực tế trên máy người dùng:
+
+```text
+[dry-run] would patch Cursor hooks.json: /home/namduy1012/.cursor/hooks.json
+[dry-run] Nothing written.
+```
+
+Như vậy, vị trí hook được xác định đúng. Không cần sửa code project hay thêm MCP. Đường dẫn trên chỉ là ví dụ đã quan sát, trên máy khác sẽ là `$HOME/.cursor/hooks.json`.
+
+### Bước 30.4. Sao lưu, tích hợp và chọn telemetry
+
+Nếu file hook đã tồn tại, sao lưu trước (không in nội dung có thể nhạy cảm):
+
+```bash
+if [ -f "$HOME/.cursor/hooks.json" ]; then
+  (umask 077; cp "$HOME/.cursor/hooks.json" "$HOME/.cursor/hooks.json.bak.$(date +%Y%m%d-%H%M%S)")
+fi
+rtk init --global --agent cursor
+```
+
+Nếu được hỏi `Enable anonymous telemetry?`:
+
+- Yes: đồng ý gửi thống kê sử dụng theo chính sách RTK, không đồng nghĩa cần đăng ký dịch vụ AI bổ sung.
+- No: không đồng ý gửi thống kê; ưu tiên lựa chọn này nếu muốn hạn chế thu thập dữ liệu. Không phải điều kiện để dùng hook.
+
+Người dùng đã chọn Yes trong lần cài ngày 27/12/2026. Có thể đổi ý:
+
+```bash
+rtk telemetry disable
+```
+
+Nếu muốn yêu cầu xóa dữ liệu telemetry đã gửi, xem trợ giúp/chính sách rồi dùng `rtk telemetry forget` nếu phiên bản hỗ trợ. Chưa có xác nhận người dùng đã tắt telemetry. Thống kê RTK local (`rtk gain`) không đồng nghĩa với công bố số liệu online. Không chạy lệnh share/publish nếu không có nhu cầu.
+
+### Bước 30.5. Kiểm tra hook và reload Cursor
+
+Mở bằng Cursor thay vì Nano:
+
+```bash
+cursor "$HOME/.cursor/hooks.json"
+```
+
+Nếu muốn mở trong cửa sổ Cursor đang dùng, thêm `-r`. Kiểm tra entry đã được installer đăng ký. Phần liên quan đã quan sát trên máy người dùng:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "matcher": "Shell",
+        "command": "rtk hook cursor"
+      }
+    ]
+  }
+}
+```
+
+Đây là ví dụ khi chỉ có RTK. Không chép đè toàn bộ file nếu có hook khác; giữ nguyên các entry hiện hữu. Kiểm tra JSON bằng `python3 -m json.tool "$HOME/.cursor/hooks.json" > /dev/null`. Nếu `rtk init --show` chỉ hiện Usage như đã gặp, kiểm tra file hook trực tiếp; không coi Usage là lỗi kết nối. Trong Cursor, mở Command Palette (`Ctrl+Shift+P`) → `Developer: Reload Window` (hoặc khởi động lại Cursor).
+
+### Bước 30.6. Thử tự động trong Agent Chat và đo thực tế
+
+Mở một Git project được phép phân tích. Gửi prompt:
+
+```text
+Run git status, git log -10 and git diff --stat using the normal Shell tool. Do not manually prefix commands with rtk. Do not change project files, Git state or configuration. Report the commands and results.
+```
+
+Sau khi Agent hoàn thành, chạy trong Terminal:
+
+```bash
+rtk gain
+```
+
+Kết quả người dùng đã gửi ngày 27/12/2026 (global scope, 3 commands):
+
+| Chỉ số | Kết quả |
+|---|---:|
+| Input tokens | 707 |
+| Output tokens | 440 |
+| Token tiết kiệm | 267 (37,8%) |
+| `rtk git log -10` | 166 token (35,7%) |
+| `rtk git status` | 101 token (64,3%) |
+| Git diff passthrough | 0 token (0%) |
+| Tổng thời gian thực thi báo cáo | 5 ms |
+
+Kết quả cho thấy hook rewrite đã hoạt động trong lần thử và có command được passthrough. Đây là số đo output của RTK, không phải 37,8% tổng số token mà Cursor tính tiền hay giảm 37,8% toàn bộ context window. Có thể dùng `rtk gain --history` nếu có trong `rtk gain --help` để xem lịch sử. Không cần cố nén các lệnh vốn đã ngắn.
+
+### Bước 30.7. Sử dụng, troubleshooting, cập nhật và gỡ
+
+- Agent chạy Shell thông thường; hook tự rewrite command phù hợp. Dùng `rtk git status` thủ công trong Terminal nếu cần kiểm tra CLI độc lập, nhưng thử thủ công không chứng minh hook đang hoạt động.
+- Không có dấu tích xanh MCP đối với RTK. Nếu `rtk gain` không tăng, kiểm tra hook ở đúng user/host Cursor, PATH của Cursor, matcher thực tế, reload, rồi thử command được hỗ trợ. Chạy `rtk hook --help`/`rtk init --help` khi cần; không sửa cấu hình của các agent khác. Với Cursor Remote SSH, xác định host thực thi Shell và hook trước khi cài hoặc sửa.
+- Nếu audit cần traceback đầy đủ, diff chính xác, log lỗi hoặc số liệu nghiên cứu, lấy output nguyên bản bằng cách được phiên bản RTK hỗ trợ (kiểm tra `rtk --help`) hoặc tạm vô hiệu hóa riêng RTK hook có chủ đích. Không dùng output rút gọn làm chứng cứ duy nhất. Không chạy command nhạy cảm qua bộ lọc để tìm cách che lỗi hay vượt quyền.
+- Không thêm hook RTK lần thứ hai vào `.cursor/hooks.json` của project khi global hook đã đảm nhiệm. Backup config trước cập nhật, sau đó kiểm tra hook, version và dashboard. Khi gỡ, xem `rtk init --help` để chọn đúng tùy chọn uninstall theo agent Cursor; chỉ xóa entry RTK nếu cần gỡ thủ công, giữ hook khác. Sau khi bỏ hook và reload thành công mới gỡ binary bằng phương thức đã cài.
+
+## Bước 31. Headroom — nén và truy xuất ngữ cảnh theo yêu cầu (Global MCP)
+
+Repository: <https://github.com/headroomlabs-ai/headroom>  
+**Phạm vi:** cài executable toàn hệ thống theo user bằng UV tool; đăng ký MCP global của Cursor. Chạy local stdio; không đưa dependency vào dự án. Cấu hình trong phần này không định tuyến API Cursor qua proxy, không đổi endpoint/model và không yêu cầu API key mới để nén local.
+
+RTK nhắm vào output Shell; Headroom MCP nhắm vào việc nén dữ liệu/context lớn theo yêu cầu của agent và hỗ trợ lấy lại bản gốc. Headroom MCP-only không phải cơ chế nén tự động toàn bộ context trước khi Cursor gửi model. Không cần chạy proxy chỉ để gọi các tool local.
+
+### Bước 31.1. Cài đặt
+
+```bash
+uv tool install --python 3.12 'headroom-ai[mcp]'
+```
+
+Không dùng `uv add` hoặc cài `[all]` khi chỉ cần MCP. Nếu đã cài, kiểm tra `uv tool list` trước khi cài lại.
+
+### Bước 31.2. Kiểm tra executable và MCP stdio
+
+```bash
+headroom --version
+command -v headroom
+headroom mcp --help
+headroom mcp serve
+```
+
+Server stdio có thể đứng chờ client gửi dữ liệu; không cần gõ lệnh khác vào stdin. Nếu không có traceback, nhấn `Ctrl+C` để dừng phiên thủ công trước khi Cursor khởi chạy server. Việc server đứng chờ chưa chứng minh handshake thành công. Nếu version option khác ở bản đang cài, dùng `headroom --help` và `uv tool list`.
+
+### Bước 31.3. Thêm Headroom vào `~/.cursor/mcp.json` (generic)
+
+Mở file bằng Cursor:
+
+```bash
+cursor "$HOME/.cursor/mcp.json"
+```
+
+Nếu file đã có, sao lưu riêng với quyền truy cập phù hợp; có thể chứa API key. Không gửi toàn bộ file cấu hình vào chat hoặc log. Thêm mục sau **bên trong** `mcpServers` và kiểm tra dấu phẩy giữa các server:
+
+```json
+"headroom": {
+  "command": "${userHome}/.local/bin/headroom",
+  "args": ["mcp", "serve"]
+}
+```
+
+Ví dụ hoàn chỉnh nếu chỉ cài Headroom:
+
+```json
+{
+  "mcpServers": {
+    "headroom": {
+      "command": "${userHome}/.local/bin/headroom",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+Không chép đè file hiện hữu bằng ví dụ trên. Giữ toàn bộ MCP đã cài như python-checkup, analyzer, semgrep, research MCP, Stitch, fast-anything, shrink-anything, rust-anything, cursor-rules-generator và rulesync. Graphify và MemoryGraph giữ cấu hình project riêng (Bước 11, 29). RTK vẫn ở hooks.json. Không chạy `headroom mcp install` để đăng ký Cursor vì lệnh đó dành cho Claude Code.
+
+Nếu `command -v headroom` trả về vị trí khác, sử dụng executable phù hợp trên máy đó. `${userHome}` là biến của Cursor, không phải biến Bash. Nếu không nội suy được, dùng đường dẫn tuyệt đối thực tế. Không dùng đường dẫn `/home/namduy1012/` cố định khi chuyển máy.
+
+### Bước 31.4. Xác thực cấu hình và kết nối
+
+```bash
+python3 -m json.tool "$HOME/.cursor/mcp.json" > /dev/null
+python3 -c 'import json, pathlib; print(list(json.loads((pathlib.Path.home()/".cursor/mcp.json").read_text())["mcpServers"]))'
+```
+
+Lệnh thứ hai chỉ in tên server, không in key. Reload Cursor → Settings/Customize → MCPs (vị trí có thể đổi theo bản Cursor), bật Headroom và xác nhận Connected. Công cụ dự kiến:
+
+| Tool | Vai trò |
+|---|---|
+| `headroom_compress` | Nén nội dung theo yêu cầu, lấy kết quả rút gọn và hash nếu có |
+| `headroom_retrieve` | Dùng hash để lấy lại nội dung gốc còn lưu, hoặc tra cứu trong dữ liệu gốc |
+| `headroom_stats` | Thống kê compression/retrieval; có thể bị ẩn tùy cấu hình |
+
+Tìm tên và schema thực tế qua Cursor thay vì giả định tên đầy đủ. Nếu lỗi Connection closed, kiểm tra launcher, PATH, extra `[mcp]`, log stdio và JSON. Không tự pin MCP SDK từ một tool khác nếu chưa thấy bằng chứng lỗi tương thích. Nếu retrieval báo proxy không chạy, phân biệt hash local với hash proxy, không bật proxy tùy tiện.
+
+**Trạng thái 27/12/2026:** người dùng đã xác nhận cài Headroom và đăng ký MCP xong. Chưa có log `tools/list` và kết quả compress/retrieve độc lập; không ghi nhận số liệu tiết kiệm giả định.
+
+### Bước 31.5. Smoke test không đụng mã nguồn
+
+Gửi Agent Chat:
+
+```text
+Use the actual Headroom MCP tools. Create a small synthetic repetitive JSON/log dataset in memory (no project files, secrets or personal data), call headroom_compress, retrieve the original using the returned hash, and compare it to the input. Call headroom_stats if available. Report observed compression and any lost details or errors; do not claim savings without evidence. Do not modify the project or enable a proxy.
+```
+
+Ghi nhận token trước/sau do tool báo, các trường bị loại, khả năng khôi phục và overhead. Nếu không có hash hoặc tool không nén nội dung mẫu, ghi nhận đúng thực tế và thử mẫu tổng hợp phù hợp hơn. Không coi bản nén là bản sao chính xác nếu chưa đối chiếu khi cần. Theo tài liệu, MCP-only lưu bản gốc local trong CompressionStore với TTL khoảng một giờ; hash có thể hết hạn hoặc mất sau restart. Không dùng làm bộ nhớ lâu dài hay cơ chế backup. Không nén secrets, dữ liệu cá nhân, log chứa credentials hoặc kết quả cần giữ nguyên độ chính xác.
+
+### Bước 31.6. Khi nào nên sử dụng?
+
+- Dùng khi output thực sự dài, lặp lại, cần giữ bản tóm lược để làm bước tiếp theo; không nén lại một output RTK đã rút gọn nếu không có bằng chứng lợi ích.
+- Nếu toàn bộ payload đã vào context của Cursor trước khi gọi MCP, không thể thu hồi token đã tiêu thụ; đưa payload lớn vào tool lại có thể còn tốn thêm token. Chỉ sử dụng khi thực sự có lợi ở các bước tiếp theo hoặc có cơ chế truyền dữ liệu phù hợp đã được xác minh.
+- Thống kê Headroom là thống kê của công cụ, không đồng nghĩa tiết kiệm ròng của Cursor. Không cộng trực tiếp tỷ lệ RTK và Headroom. Không ép dùng Headroom trên mọi command, mọi phản hồi MCP hay mọi phiên chat.
+- Khi nâng phiên bản, xem `uv tool list` và `uv tool upgrade headroom-ai` nếu muốn; kiểm tra lại tools và smoke test. Gỡ bằng cách bỏ riêng mục headroom trong đúng MCP config, reload Cursor rồi `uv tool uninstall headroom-ai`. Không xóa hàng loạt cache/bộ nhớ của công cụ khác.
+
+### Bước 31.7. Lưu ý về cấu hình generic khi chuyển máy
+
+Dùng `${userHome}/.local/bin/...` cho executable UV nằm đúng vị trí đó, `${workspaceFolder}/...` cho dữ liệu riêng project và `${env:PATH}` khi cần nối PATH trong MCP config. Với các package NVM, phải kiểm tra vị trí Node và package thực tế như Phụ lục A; không giả định máy mới cũng dùng Node v24.22.1. Với Google Stitch, nếu chọn header `"X-Goog-Api-Key": "${env:STITCH_API_KEY}"` thì process Cursor phải thực sự có biến đó. Nếu chưa có, chọn cách cấu hình key riêng đã thành công ở Bước 17 hoặc thiết lập biến môi trường đúng host. Không ghi giá trị thật trong tài liệu, Git, memory hay log. Thay key đã từng chia sẻ trong chat/cấu hình không an toàn. Không đổi các server đang hoạt động chỉ để đồng nhất hình thức.
+
+## Bước 32. Quy trình phối hợp Graphify + MemoryGraph + RTK + Headroom (tùy chọn theo dự án)
+
+Không có yêu cầu cả bốn phải chạy tự động trên mỗi lượt. Mục tiêu là dùng đúng công cụ tại đúng nơi, không tạo thêm hệ thống điều phối nếu dự án không cần.
+
+| Công cụ | Nhiệm vụ chính | Vị trí | Khi cần gọi |
+|---|---|---|---|
+| Graphify | Hiểu dependency và cấu trúc codebase hiện tại | Project MCP, graphify-out/ | Điều tra kiến trúc, xác định phạm vi liên quan |
+| MemoryGraph | Lưu tri thức/decision đã được xác minh giữa các phiên | Project MCP, SQLite riêng `.cursor/memory.db` | Truy xuất tri thức có liên quan; chỉ lưu khi được phép |
+| RTK | Rút gọn output Shell | Global `~/.cursor/hooks.json` | Tự xử lý command phù hợp qua hook |
+| Headroom | Nén context dài theo yêu cầu, truy xuất bản gốc còn lưu | Global `~/.cursor/mcp.json` | Chỉ khi có lợi ích đo được; không nén hai lần |
+
+### Bước 32.1. Phạm vi cấu hình và kiểm tra có điều kiện
+
+- Cursor dùng file `hooks.json` (global `~/.cursor/hooks.json`, project `.cursor/hooks.json`). Nếu cần script riêng, Agent có thể đề xuất vị trí theo chuẩn project; không tự tạo thêm file `.cursor/hook` hoặc hook trùng. RTK global hook đã hoạt động thì ưu tiên giữ nguyên.
+- Dùng project rules (`.cursor/rules/`) để hướng dẫn Agent chọn MCP theo task. Việc tạo hook mới phải dựa trên event/schema của bản Cursor hiện tại và phải có lý do rõ ràng. Hook không mặc nhiên gọi được MCP; không mô phỏng bridge hoặc tự dựng proxy nếu không có hỗ trợ xác minh được.
+- Khi bắt đầu task, chỉ truy xuất memory liên quan nếu được phép; kiểm tra độ mới, đối chiếu Graphify với source thực tế. Graph không phải bằng chứng duy nhất cho dynamic imports, logic runtime hoặc state. Không sao chép toàn bộ graph vào database memory; chỉ lưu kết luận ngắn, nguồn/file và phiên bản nếu cần, tránh ký ức trùng hoặc lỗi thời.
+- Khi chạy shell, RTK xử lý output phù hợp. Khi có payload lớn khác, cân nhắc Headroom. Nếu cần thông tin đầy đủ, truy xuất raw output hoặc hash còn hiệu lực. Không dùng hash ngắn hạn làm tham chiếu duy nhất trong MemoryGraph.
+- Giữ `.graphifyignore`, `.gitignore`, quy tắc loại trừ và quyền truy cập đã có. Bảo vệ `.env`, secrets, `Reference-System/`, `Reference-System-md/`, `Docs/ACE_API__Gold_/`, `.cursor/mcp-tools/`, `.venv`, dữ liệu và artifacts nhạy cảm. Không gửi chúng qua MCP, nén hoặc đưa vào knowledge graph. Không coi ignore/rules là sandbox.
+- Nếu đang chạy audit chỉ đọc ở Bước 9–10, **không rebuild graph, ghi memory, sửa hook/rule hay ghi bất kỳ file nào trong project gốc**; chỉ dùng graph/memory đã có nếu phạm vi được phép. Việc cài đặt và cấu hình là một task riêng có approval.
+
+### Bước 32.2. Prompt ngắn cho Cursor Agent (đánh giá trước, có quyền từ chối)
+
+```text
+Evaluate whether Graphify, MemoryGraph, RTK and Headroom should cooperate in this project using supported Cursor Hooks (.cursor/hooks.json) and Project Rules. Graphify handles codebase structure; MemoryGraph handles verified long-term project knowledge; RTK handles Shell output; Headroom handles selective context compression and retrieval.
+
+Inspect the existing project and tool configuration first. Verify compatibility, project isolation, permissions, overhead and actual benefits. You may reject, simplify or partially adopt this integration if it is unnecessary, redundant, unsupported or harmful; explain why. Do not implement blindly. Preserve existing global RTK hooks, MCP configuration, exclusions and secret boundaries. Avoid duplicate hooks, recursive calls, duplicate memory, double compression and loss of critical evidence. No application code changes. Propose a minimal plan, ask approval before changing hooks/rules, then test actual behavior if approved. Report evidence, trade-offs and decisions in Vietnamese.
+```
+
+### Bước 32.3. Kiểm tra chấp nhận nếu Agent đề xuất triển khai
+
+1. Kiểm tra scope global/project, schema tool/event đúng, các cấu hình cũ còn nguyên và không có hook trùng.
+2. Dùng truy vấn Graphify và MemoryGraph được phép để chứng minh vai trò riêng; không tự ghi dữ liệu trong audit.
+3. Chạy lệnh Shell nhỏ, kiểm tra `rtk gain`; chỉ thử Headroom bằng dữ liệu giả, kiểm tra retrieve và overhead nếu được phép.
+4. Kết quả raw/chứng cứ quan trọng còn truy xuất được. Project không đổi mã nguồn, test, dependency hay lockfile. Nếu không đạt, hoàn nguyên đúng phần config mới theo bản sao lưu hoặc bỏ tích hợp.
+
+Đây chỉ là workflow và prompt đề xuất; chưa có xác nhận đã triển khai hoặc đo lường tích hợp bốn công cụ trên project người dùng. Agent có thể kết luận giữ cấu hình hiện tại hoặc chỉ sử dụng một phần là tốt hơn.
 
 ## Phụ lục A. Fast-anything MCP — cài đặt, khắc phục lỗi NVM/PATH và kiểm chứng
 
@@ -3208,7 +3821,7 @@ else
   printf '%s\n' '{"mcpServers":{}}' > "$CFG"
 fi
 python3 -m json.tool "$CFG" > /dev/null
-nano "$CFG"
+cursor "$CFG"
 ```
 
 Nếu chỉ có một MCP và PATH hệ thống đã ổn, cấu hình tối giản của upstream là `"command": "fast-anything", "args": ["mcp"]`. Tuy nhiên với NVM, Cursor mở từ biểu tượng desktop có thể không nạp shell profile. Vì vậy khuyến nghị dùng **Node và launcher JavaScript tuyệt đối**, ngay từ lần đầu nếu dùng NVM.
@@ -3406,7 +4019,7 @@ rm -ri ~/crosshair-test ~/hypothesis-test
 
 Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa bằng `uv tool uninstall crosshair-tool`. Không ảnh hưởng bản cài trong project.
 
-## Phụ lục C. Checklist chuyển sang máy Ubuntu khác và kết quả Red Team V4–V6
+## Phụ lục C. Checklist chuyển sang máy Ubuntu khác và kết quả Red Team V4–V8
 
 ### C.1. Trình tự tái lập môi trường
 
@@ -3424,7 +4037,10 @@ Nếu CrossHair đã cài trong project, có thể gỡ bản global dư thừa 
 | 8 | Handbook local (20), Cursor Rules Generator (21), Rulesync (22) | Build/audit sạch theo điều kiện, kiểm tra đường dẫn và tools, chưa sinh/đồng bộ rule |
 | 9 | PySCN (25) nếu cần audit kiến trúc | UV tool, executable, tools/list, config scope và smoke test trên phạm vi được phép |
 | 10 | MCP Architect (26) và Rope MCP (27) | Architect: Python 3.12 + mcp<2, import OK; Rope: môi trường độc lập, schema và quyền ghi được kiểm tra; local registration |
-| 11 | Kiểm tra tổng hợp (24), scope global/local và rules (23), structural audit (28) | Không trùng server, không lộ secrets, không thay đổi rules/source ngoài kế hoạch |
+| 11 | Graphify (29) nếu cần Knowledge Graph codebase | Exclude dữ liệu nhạy cảm, graph JSON hợp lệ, project MCP và truy vấn thật |
+| 12 | RTK (30) nếu muốn giảm output Shell | Dry-run đúng hook Cursor, kiểm tra telemetry, reload, Agent chạy lệnh thường và đo rtk gain |
+| 13 | Headroom (31) nếu cần nén context | UV tool, global MCP, tools/list, thử compress/retrieve bằng dữ liệu giả |
+| 14 | Đánh giá phối hợp bốn công cụ (32), kiểm tra tổng hợp (24), scope global/local và rules (23), structural audit (28) | Không bắt buộc hook mới; không trùng server, không lộ secrets, không thay đổi rules/source ngoài kế hoạch |
 
 Với mọi MCP stdio, ghi nhận bốn mức riêng biệt: (1) executable chạy được, (2) MCP initialize/tools/list thành công, (3) Cursor hiển thị tool thật, (4) một thao tác chỉ đọc đã được gọi thành công. Không dùng trạng thái Connected thay cho các mức còn lại.
 
@@ -3500,7 +4116,43 @@ V5 rà soát có trọng tâm hai phần mới và các tham chiếu liên quan;
 
 V6 rà soát có trọng tâm các phần mới và tham chiếu liên quan; không chạy lại toàn bộ V5. Người dùng xác nhận Architect và Rope cài thành công; chưa có log phiên bản cuối, tool count thực tế, smoke test phân tích hay refactor đã thực thi. Không coi cài thành công là xác nhận an toàn cho mọi tool.
 
+### C.5. Kiểm tra bổ sung V7 — Graphify
+
+- Không nhầm slash command `/graphify .` trong Agent Chat với lệnh Bash.
+- Không đăng ký MCP trước khi graph JSON hợp lệ; file trung gian không chứng minh build hoàn tất.
+- Giữ các MCP cũ khi thêm mục Graphify; dùng đường dẫn generic và kiểm tra nội suy thực tế.
+- Graph/cache được ignore khỏi Git và graph input; không tự động xóa hoặc bỏ track file.
+- Graph semantic có thể dùng model từ xa; không coi quy trình là hoàn toàn offline.
+- Watcher/hook có thể ghi file; không bật trong audit chỉ đọc.
+- Chưa xác nhận Graphify MCP kết nối hoặc truy vấn thành công trên máy người dùng.
+
+### C.6. Kiểm tra bổ sung V8 — RTK, Headroom, phối hợp có điều kiện
+
+| Rủi ro | Cách xử lý |
+|---|---|
+| Cài nhầm RTK hoặc chỉnh nhầm agent | `rtk gain`, init chỉ định Cursor, dry-run, backup và kiểm tra đúng global hook |
+| Thêm RTK vào MCP hoặc đăng ký hook hai lần | RTK không phải MCP; không sao chép hook global xuống project nếu không có lý do |
+| Nhầm tỷ lệ tiết kiệm output với toàn bộ chi phí Cursor | Số đo cục bộ, không cộng tỷ lệ hai công cụ, phân biệt passthrough và overhead thực |
+| Dùng Headroom như proxy tự động hoặc lưu memory lâu dài | MCP-only theo yêu cầu; hash/TTL tạm thời, không sửa API endpoint |
+| Nén lại kết quả RTK hoặc mất lỗi/traces | Chỉ nén khi phù hợp, kiểm chứng raw/retrieve, bảo toàn chứng cứ |
+| Tự tạo hook điều phối không được hỗ trợ hoặc ghi file trong audit | Đánh giá tính khả thi, quyền từ chối, kế hoạch và approval riêng; giữ audit chỉ đọc |
+| Lộ key/secret khi kiểm tra config, graph hoặc memory | Chỉ in tên server, loại trừ dữ liệu nhạy cảm, không đưa key vào tài liệu |
+
+V8 đã bổ sung quy trình cài đặt thực tế RTK và Headroom theo trao đổi ngày 27/12/2026. RTK có số đo 3 lệnh, Headroom mới được xác nhận setup; workflow bốn công cụ chưa được triển khai. Không chạy lại toàn bộ V7.
+
 ## Tài liệu tham khảo
+
+- RTK: <https://github.com/rtk-ai/rtk>
+- RTK installation: <https://github.com/rtk-ai/rtk/blob/develop/docs/guide/getting-started/installation.md>
+- RTK supported agents: <https://github.com/rtk-ai/rtk/blob/develop/docs/guide/getting-started/supported-agents.md>
+- RTK telemetry: <https://github.com/rtk-ai/rtk/blob/master/docs/TELEMETRY.md>
+- Headroom: <https://github.com/headroomlabs-ai/headroom>
+- Headroom MCP: <https://github.com/headroomlabs-ai/headroom/blob/main/docs/content/docs/mcp.mdx>
+- Headroom MCP registry descriptor: <https://github.com/headroomlabs-ai/headroom/blob/main/server.json>
+
+- Graphify: <https://github.com/Graphify-Labs/graphify>
+- Graphify PyPI: <https://pypi.org/project/graphifyy/>
+- Graphify MCP: <https://github.com/Graphify-Labs/docs/blob/main/open-source/mcp-server.mdx>
 
 - MemoryGraph: <https://github.com/memory-graph/memory-graph>
 - MemoryGraph Cursor setup: <https://memorygraph.dev/docs/quickstart/cursor/>
@@ -3589,3 +4241,9 @@ Bước 21 (Cursor Rules Generator) và Bước 22 (Rulesync) được đối ch
 
 
 **Bổ sung V6:** Ngày 08/12/2026, MCP Architect ban đầu lỗi SDK 2.x do `mcp.server.fastmcp` không còn tương thích. Người dùng xác nhận thành công sau gỡ UV tool và cài lại Python 3.12 + `mcp<2`; không cần đổi launcher sang Python trực tiếp. Rope MCP cũng được người dùng xác nhận cài thành công sau hướng dẫn 0.1.2. Chưa có log dependency cuối hoặc kết quả thực thi refactor. PySCN giữ hướng dẫn V5; chưa có xác nhận riêng bằng log. Bước 28 bổ sung prompt và workflow chỉ phân tích trước approval. Các phần mới được đối chiếu với manifest/server công khai; chưa cài lại toàn bộ trên Ubuntu sạch.
+
+
+**Bổ sung V7:** Ngày 15/12/2026, người dùng đã gặp lỗi nhập `/graphify .` vào Bash và đã thấy các artifact trung gian trong `graphify-out/`. Chưa có xác nhận graph hoàn chỉnh hoặc MCP online. Bước 29 tổng hợp quy trình cài đặt và khôi phục từ cuộc trao đổi, chưa chạy lại trên máy Ubuntu sạch. Giữ nguyên các phần V6, chỉ bổ sung mục Graphify và liên kết trong bảng tổng hợp/checklist.
+
+
+**Bổ sung V8:** Ngày 27/12/2026, RTK được cài và tích hợp global Cursor hook thành công theo log người dùng: 707 token đầu vào, 440 đầu ra, tiết kiệm 267 (37,8%) trên 3 command. Headroom cài và cấu hình MCP xong theo người dùng, chưa có dữ liệu xác minh compression/retrieval. Bước 32 là prompt đánh giá tùy project, không phải kết quả tích hợp đã chạy. Các lệnh cài và API MCP được đối chiếu với tài liệu upstream; không tái cài trên máy người dùng trong phiên biên soạn này. V8 giữ các phần V7, đổi ví dụ mở file sang Cursor, hạn chế in JSON config và cập nhật bảng/checklist/tham khảo.
