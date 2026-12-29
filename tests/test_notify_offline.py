@@ -20,7 +20,7 @@ import io
 import tempfile
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -189,7 +189,7 @@ def test_the_counter_counts_the_logins_of_today(tmp_path):
 def test_the_counter_ignores_the_logins_of_yesterday(tmp_path):
     """The budget of the day starts fresh at midnight UTC."""
     path = tmp_path / "login_log.txt"
-    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    yesterday = datetime.now(UTC) - timedelta(days=1)
     path.write_text(yesterday.isoformat(timespec="seconds") + "\n")
 
     counter = LoginCounter(path=path, limit=15)

@@ -1,8 +1,9 @@
 """The SPA store: bar, table routing, mmap/txt alignment, mode independence."""
 
+from conftest import FakeLogin, branch_rows, run_dispatcher
+
 from Functions import constants as const
 from Functions.submit.spa_store import SpaStore
-from conftest import FakeLogin, branch_rows, run_dispatcher
 
 # A book that clears both new gates: 260 long and 270 short, ratio 0.963.
 BOOK = {"long_count": 260, "short_count": 270,
@@ -192,6 +193,7 @@ def test_mode_rejected_alpha_still_enters_spa(mock_brain, results_dir):
     # regular delay-1 threshold is 1.58: |sharpe|=1.2 fails the mode, but
     # 1.2 > 1.1 with |fitness| > 1.0 clears SPA.
     import requests
+
     from Functions.auth.session_guard import SessionGuard
     from Functions.submit.dispatcher import SubmitDispatcher
     from Functions.submit.result_store import ResultStore

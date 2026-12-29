@@ -15,11 +15,10 @@ The fixes under test:
 import json
 
 import pytest
-
 from conftest import all_rows, branch_rows, run_dispatcher
+
 from Functions import constants as const
 from Functions.submit.brain_api import simulation_id
-
 
 # -- 1. The measurement survives a later failure ----------------------------
 

@@ -13,12 +13,11 @@ run that keeps asking is refused and a run that learned is not.
 import threading
 
 import requests
+from conftest import FakeLogin, all_rows
 
 from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
-
-from conftest import FakeLogin, all_rows
 
 
 def _dispatcher(mock_brain, results_dir, slots=8):

@@ -12,10 +12,9 @@ it is a change in behaviour, not a cosmetic edit.
 import contextlib
 import io
 
-
 import main
-from main import RunDisplay
 from Functions import constants as const
+from main import RunDisplay
 
 
 def printed(call, *args, **kwargs):

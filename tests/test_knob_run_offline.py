@@ -8,14 +8,14 @@ expressions that come out of it, and the errors a bad combination raises.
 
 
 import pytest
+from conftest import FakeBuilder, FakeExpressions, FakeWorker
+from test_main_run import InlinePool
 
 import main
 from Functions import constants as const
 from Functions.catalog.data import CatalogBuilder
 from Functions.generation.expression_builder import ExpressionBuilder
 from main import RunLogic
-from test_main_run import InlinePool
-from conftest import FakeBuilder, FakeExpressions, FakeWorker
 
 
 @pytest.fixture(scope="module")

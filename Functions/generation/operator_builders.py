@@ -1574,7 +1574,7 @@ class Group:
     (min, max, step) and boolean flags (skipBoth, NaNGroup), each drawn on
     its own entropy stream for reproducibility.
     """
-    
+
     # Entropy streams for bucket parameters and boolean flags.
     #
     # The numbers are unique across the whole module: a stream is the second
@@ -1602,12 +1602,12 @@ class Group:
     STD_DEV_MODE_STREAM = 55
     SUM_MODE_STREAM = 56
     ZSCORE_MODE_STREAM = 57
-    
+
     # Range bounds for bucket parameters
     BUCKET_MIN_RANGE = (0.0, 0.8)
     BUCKET_MAX_RANGE = (0.2, 1.0)
     BUCKET_STEP_RANGE = (0.02, 0.15)
-    
+
     @staticmethod
     def get(
         name: str,
@@ -1659,7 +1659,7 @@ class Group:
                 bucket_range=bucket_range, skip_both=skip_both, nan_group=nan_group,
                 distribution=distribution
             )
-    
+
     @staticmethod
     def replicate(
         profile: OperatorProfile,
@@ -1697,7 +1697,7 @@ class Group:
             "implicit": implicit or [],
         }
         return (expression, profile)
-    
+
     @staticmethod
     def _sample_bucket_params(
         bucket_range: tuple[float, float, float] | None,
@@ -1715,7 +1715,7 @@ class Group:
         else:
             bucket_min, bucket_max, bucket_step = bucket_range
         return bucket_min, bucket_max, bucket_step
-    
+
     @staticmethod
     def _sample_flags(
         skip_both: int | None,
@@ -1726,11 +1726,11 @@ class Group:
             skip_both = IntegerSampler.sample((0, 1), None, Group.SKIP_BOTH_STREAM, distribution="uniform")
         if nan_group is None:
             nan_group = IntegerSampler.sample((0, 1), None, Group.NAN_GROUP_STREAM, distribution="uniform")
-        
+
         skip_both_bool = "True" if skip_both == 1 else "False"
         nan_group_bool = "True" if nan_group == 1 else "False"
         return skip_both_bool, nan_group_bool
-    
+
     @staticmethod
     def _implicit_by_mode(mode: int, weight_mode: int | None = None) -> list[str]:
         """The operator calls a group operator brings along, given its mode.
@@ -1776,16 +1776,16 @@ class Group:
             window = IntegerSampler.sample((1, 252), None, Group.BACKFILL_WINDOW_STREAM, distribution=distribution)
         if mode is None:
             mode = IntegerSampler.sample((1, 4), None, Group.BACKFILL_MODE_STREAM, distribution="uniform")
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         _x = f"ts_rank({x}, {window})"
-        
+
         config = {"d": d, "std": f"{std:.2f}", "window": window, "mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
-        
+
         if mode == 2:
             expr = f"group_backfill({_x}, densify({group}), {d}, std = {std:.2f})"
         elif mode == 3:
@@ -1799,14 +1799,14 @@ class Group:
             expr = f"group_backfill({_x}, {_group}, {d}, std = {std:.2f})"
         else:
             expr = f"group_backfill({_x}, {group}, {d}, std = {std:.2f})"
-        
+
         return Group._profile(
             "group_backfill",
             config,
             expr,
             implicit_profile(["ts_rank"] + Group._implicit_by_mode(mode)),
         )
-    
+
     @staticmethod
     def group_count(
         x: str,
@@ -1822,14 +1822,14 @@ class Group:
         """Build the `group_count` operator."""
         if mode is None:
             mode = IntegerSampler.sample((1, 4), None, Group.COUNT_MODE_STREAM, distribution="uniform")
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
-        
+
         if mode == 2:
             expr = f"group_count({x}, densify({group}))"
         elif mode == 3:
@@ -1843,14 +1843,14 @@ class Group:
             expr = f"group_count({x}, {_group})"
         else:
             expr = f"group_count({x}, {group})"
-        
+
         return Group._profile(
             "group_count",
             config,
             expr,
             implicit_profile(Group._implicit_by_mode(mode)),
         )
-    
+
     @staticmethod
     def group_mean(
         x: str,
@@ -1870,7 +1870,7 @@ class Group:
 
         if weight_mode is None:
             weight_mode = IntegerSampler.sample((1, 5), None, Group.MEAN_WEIGHT_MODE_STREAM, distribution="uniform")
-        
+
         weight_map = {
             1: "1",
             2: "cap",
@@ -1879,10 +1879,10 @@ class Group:
             5: "ts_step(1)",
         }
         weight = weight_map[weight_mode]
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         config = {"mode": mode, "weight_mode": weight_mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
@@ -1899,14 +1899,14 @@ class Group:
             expr = f"group_mean({x}, {weight}, {_group})"
         else:
             expr = f"group_mean({x}, {weight}, {group})"
-        
+
         return Group._profile(
             "group_mean",
             config,
             expr,
             implicit_profile(Group._implicit_by_mode(mode, weight_mode)),
         )
-    
+
     @staticmethod
     def group_neutralize(
         x: str,
@@ -1922,10 +1922,10 @@ class Group:
         """Build the `group_neutralize` operator."""
         if mode is None:
             mode = IntegerSampler.sample((1, 4), None, Group.NEUTRALIZE_MODE_STREAM, distribution="uniform")
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
@@ -1942,14 +1942,14 @@ class Group:
             expr = f"group_neutralize({x}, {_group})"
         else:
             expr = f"group_neutralize({x}, {group})"
-        
+
         return Group._profile(
             "group_neutralize",
             config,
             expr,
             implicit_profile(Group._implicit_by_mode(mode)),
         )
-    
+
     @staticmethod
     def group_rank(
         x: str,
@@ -1965,10 +1965,10 @@ class Group:
         """Build the `group_rank` operator."""
         if mode is None:
             mode = IntegerSampler.sample((1, 4), None, Group.RANK_MODE_STREAM, distribution="uniform")
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
@@ -1985,14 +1985,14 @@ class Group:
             expr = f"group_rank({x}, {_group})"
         else:
             expr = f"group_rank({x}, {group})"
-        
+
         return Group._profile(
             "group_rank",
             config,
             expr,
             implicit_profile(Group._implicit_by_mode(mode)),
         )
-    
+
     @staticmethod
     def group_scale(
         x: str,
@@ -2008,10 +2008,10 @@ class Group:
         """Build the `group_scale` operator."""
         if mode is None:
             mode = IntegerSampler.sample((1, 4), None, Group.SCALE_MODE_STREAM, distribution="uniform")
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
@@ -2028,14 +2028,14 @@ class Group:
             expr = f"group_scale({x}, {_group})"
         else:
             expr = f"group_scale({x}, {group})"
-        
+
         return Group._profile(
             "group_scale",
             config,
             expr,
             implicit_profile(Group._implicit_by_mode(mode)),
         )
-    
+
     @staticmethod
     def group_std_dev(
         x: str,
@@ -2051,10 +2051,10 @@ class Group:
         """Build the `group_std_dev` operator."""
         if mode is None:
             mode = IntegerSampler.sample((1, 4), None, Group.STD_DEV_MODE_STREAM, distribution="uniform")
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
@@ -2071,14 +2071,14 @@ class Group:
             expr = f"group_std_dev({x}, {_group})"
         else:
             expr = f"group_std_dev({x}, {group})"
-        
+
         return Group._profile(
             "group_std_dev",
             config,
             expr,
             implicit_profile(Group._implicit_by_mode(mode)),
         )
-    
+
     @staticmethod
     def group_sum(
         x: str,
@@ -2094,10 +2094,10 @@ class Group:
         """Build the `group_sum` operator."""
         if mode is None:
             mode = IntegerSampler.sample((1, 4), None, Group.SUM_MODE_STREAM, distribution="uniform")
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
@@ -2114,14 +2114,14 @@ class Group:
             expr = f"group_sum({x}, {_group})"
         else:
             expr = f"group_sum({x}, {group})"
-        
+
         return Group._profile(
             "group_sum",
             config,
             expr,
             implicit_profile(Group._implicit_by_mode(mode)),
         )
-    
+
     @staticmethod
     def group_zscore(
         x: str,
@@ -2137,10 +2137,10 @@ class Group:
         """Build the `group_zscore` operator."""
         if mode is None:
             mode = IntegerSampler.sample((1, 4), None, Group.ZSCORE_MODE_STREAM, distribution="uniform")
-        
+
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
-        
+
         config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
@@ -2157,7 +2157,7 @@ class Group:
             expr = f"group_zscore({x}, {_group})"
         else:
             expr = f"group_zscore({x}, {group})"
-        
+
         return Group._profile(
             "group_zscore",
             config,

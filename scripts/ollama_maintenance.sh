@@ -22,9 +22,11 @@ else
     health_state() { return 1; }
     project_model() { fail 'BRAIN project not configured on this machine'; }
     ollama_tags() {
-        curl -fsS --max-time 5 "$OLLAMA_API/api/tags" | python3 -c '
+        curl -fsS --max-time 5 "$OLLAMA_API/api/tags" 2>/dev/null | python3 -c '
 import json,sys
-x=json.load(sys.stdin)["models"]
+data=sys.stdin.read()
+if not data.strip(): sys.exit(1)
+x=json.loads(data)["models"]
 assert isinstance(x,list)
 print("\n".join(sorted({m["name"] for m in x})))
 '
@@ -45,7 +47,8 @@ OLLAMA_UNIT=ollama.service
 DROPIN_DIR=/etc/systemd/system/ollama.service.d
 LOG_CONF=$DROPIN_DIR/zz-no-logging.conf
 MODEL_CONF=$DROPIN_DIR/zz-models-path.conf
-GPU_CONF=$DROPIN_DIR/zz-nvidia-cuda.conf
+GPU_CONF=$DROPIN_DIR/zz-nvidia.conf
+GPU_LEGACY_CONF=$DROPIN_DIR/zz-nvidia-cuda.conf
 DEST=/home/ollama-models
 LEGACY=/usr/share/ollama/.ollama/models
 BRAIN_WAS_ACTIVE=0
@@ -93,8 +96,16 @@ prepare_service_change() {
         port_free || { fail 'foreign server on BRAIN port'; return 1; }
     elif [[ $load == loaded ]]; then
         BRAIN_INSTALLED=1
-        require_idle_or_stopped || return 1
         state=$(unit_prop ActiveState) || return 1
+        if [[ $state == activating || $state == deactivating ]]; then
+            # Auto-restarting unit (Restart=on-failure) flaps between activating
+            # and failed; require_idle_or_stopped refuses transitional states, so
+            # stop it first or option 6/7 can never run while it is restarting.
+            timeout 10 systemctl --user stop "$UNIT" || true
+            systemctl --user reset-failed "$UNIT" 2>/dev/null || true
+            state=$(unit_prop ActiveState) || return 1
+        fi
+        require_idle_or_stopped || return 1
         if [[ $state == active ]]; then
             BRAIN_WAS_ACTIVE=1
             bash "$REPO_ROOT/scripts/brain_server.sh" stop || return 1
@@ -164,9 +175,12 @@ running_env_var() {
 # API readiness that does not require the BRAIN project model, so the GPU and
 # memory options work on a machine without the BRAIN integration.
 ollama_api_ready() {
-    curl -fsS --max-time 5 "$OLLAMA_API/api/tags" | python3 -c '
+    curl -fsS --max-time 5 "$OLLAMA_API/api/tags" 2>/dev/null | python3 -c '
 import json,sys
-x=json.load(sys.stdin)
+data=sys.stdin.read()
+if not data.strip(): sys.exit(1)
+try: x=json.loads(data)
+except ValueError: sys.exit(1)
 sys.exit(0 if isinstance(x.get("models"), list) else 1)
 '
 }
@@ -177,6 +191,10 @@ wait_ollama_api() {
         sleep 1
     done
     fail 'Ollama API NOT READY'
+}
+show_ollama_unit() {
+    echo '--- systemctl cat ollama.service ---'
+    systemctl cat "$OLLAMA_UNIT"
 }
 finish_gpu_change() {
     local result=$1
@@ -190,47 +208,86 @@ finish_gpu_change() {
     fi
     return "$result"
 }
-restore_gpu_override() {
-    local backup=$1
-    if sudo test -e "$backup/original"; then
-        sudo cp -a -- "$backup/original" "$GPU_CONF" || return 1
+ollama_unit_path() {
+    systemctl show "$OLLAMA_UNIT" -p FragmentPath --value
+}
+# Strip the managed CUDA Environment lines from [Service] of a unit file.
+# Used to clean lines left in ollama.service by the previous option-6 design;
+# option 6 now writes them to the zz-nvidia.conf drop-in instead.
+gpu_unit_strip() {
+    python3 -c '
+import re,sys
+keys=("CUDA_VISIBLE_DEVICES","ROCR_VISIBLE_DEVICES","OLLAMA_VULKAN","GGML_VK_VISIBLE_DEVICES","OLLAMA_NUM_PARALLEL")
+pat=re.compile(r"Environment\s*=\s*\"?\s*("+"|".join(keys)+r")\s*=")
+out=[]; in_service=False
+for line in sys.stdin.read().splitlines():
+    s=line.strip()
+    if s.startswith("[") and s.endswith("]"):
+        in_service=(s=="[Service]"); out.append(line); continue
+    if in_service and pat.match(s): continue
+    out.append(line)
+sys.stdout.write("\n".join(out)+"\n")
+'
+}
+strip_gpu_unit() {
+    # Never read and write the same file in one pipeline: tee truncates the
+    # target before cat has read it, leaving an empty unit (no ExecStart=)
+    # that systemd refuses. Go through a temp file in the same directory and
+    # rename atomically, keeping the original intact on any failure.
+    local unit_file=$1 tmp
+    tmp=$(sudo mktemp "$(dirname -- "$unit_file")/.ollama-unit.XXXXXX") || return 1
+    if ! sudo cat -- "$unit_file" | gpu_unit_strip | sudo tee "$tmp" >/dev/null; then
+        sudo rm -f -- "$tmp"; return 1
+    fi
+    if ! sudo grep -q '^ExecStart=' "$tmp"; then
+        sudo rm -f -- "$tmp"
+        fail "stripped unit lost ExecStart=; original left unchanged: $unit_file"; return 1
+    fi
+    sudo chmod --reference="$unit_file" "$tmp" && sudo chown --reference="$unit_file" "$tmp" && sudo mv -- "$tmp" "$unit_file"
+}
+gpu_dropin_content() {
+    printf '[Service]\nEnvironment="CUDA_VISIBLE_DEVICES=%s"\nEnvironment="ROCR_VISIBLE_DEVICES=-1"\nEnvironment="OLLAMA_VULKAN=0"\nEnvironment="GGML_VK_VISIBLE_DEVICES=-1"\nEnvironment="OLLAMA_NUM_PARALLEL=%s"\n' "$1" "$OLLAMA_NUM_PARALLEL_VALUE"
+}
+save_gpu_state() {
+    local unit_file=$1 backup=$2
+    sudo mkdir -p "$DROPIN_DIR" || return 1
+    sudo test -f "$unit_file" || { fail "Ollama unit file not found: $unit_file"; return 1; }
+    if sudo test -L "$unit_file"; then fail 'Ollama unit file is a symlink; inspect manually'; return 1; fi
+    if sudo test -L "$GPU_CONF"; then fail 'managed GPU drop-in is a symlink; inspect manually'; return 1; fi
+    printf '%s' "$unit_file" > "$backup/unit-path" || return 1
+    sudo cp -a -- "$unit_file" "$backup/original-unit" || return 1
+    if sudo test -e "$GPU_CONF"; then
+        sudo cp -a -- "$GPU_CONF" "$backup/original-dropin" || return 1
+    fi
+    if sudo test -e "$GPU_LEGACY_CONF"; then
+        sudo cp -a -- "$GPU_LEGACY_CONF" "$backup/original-legacy-dropin" || return 1
+    fi
+}
+restore_gpu_state() {
+    local backup=$1 unit_file
+    unit_file=$(cat -- "$backup/unit-path") || return 1
+    sudo cp -a -- "$backup/original-unit" "$unit_file" || return 1
+    if sudo test -e "$backup/original-dropin"; then
+        sudo cp -a -- "$backup/original-dropin" "$GPU_CONF" || return 1
     else
         sudo rm -f -- "$GPU_CONF" || return 1
+    fi
+    if sudo test -e "$backup/original-legacy-dropin"; then
+        sudo cp -a -- "$backup/original-legacy-dropin" "$GPU_LEGACY_CONF" || return 1
+    else
+        sudo rm -f -- "$GPU_LEGACY_CONF" || return 1
     fi
     sudo systemctl daemon-reload && sudo systemctl restart "$OLLAMA_UNIT" && wait_ollama_api
 }
 OLLAMA_NUM_PARALLEL_VALUE=${OLLAMA_NUM_PARALLEL:-2}
-gpu_conf_content() {
-    printf '[Service]\nEnvironment="CUDA_VISIBLE_DEVICES=%s"\nEnvironment="ROCR_VISIBLE_DEVICES=-1"\nEnvironment="OLLAMA_VULKAN=0"\nEnvironment="GGML_VK_VISIBLE_DEVICES=-1"\nEnvironment="OLLAMA_NUM_PARALLEL=%s"\n' "$1" "$OLLAMA_NUM_PARALLEL_VALUE"
-}
-# Same contract as save_override: an existing managed file is kept exactly or
-# the operation refuses; unrelated drop-ins are never inspected or edited.
-save_gpu_override() {
-    local backup=$1 expected=$2 existing
-    sudo mkdir -p "$DROPIN_DIR" || return 1
-    if sudo test -L "$GPU_CONF"; then fail 'managed GPU drop-in is a symlink; inspect manually'; return 1; fi
-    if sudo test -e "$GPU_CONF"; then
-        existing=$(sudo cat -- "$GPU_CONF") || return 1
-        legacy=$(printf '%s\n' "$expected" | grep -v 'OLLAMA_NUM_PARALLEL' || true)
-        [[ $existing == "$expected" || $existing == "$legacy" ]] || { fail "unexpected contents in $GPU_CONF; inspect manually"; return 1; }
-        sudo cp -a -- "$GPU_CONF" "$backup/original" || return 1
-    fi
-}
-gpu_env_conflicts() {
-    local configured
-    configured=$(systemctl show "$OLLAMA_UNIT" -p Environment --value) || return 1
-    python3 -c '
-import shlex,sys
-expected={"CUDA_VISIBLE_DEVICES":sys.argv[2],"ROCR_VISIBLE_DEVICES":"-1","OLLAMA_VULKAN":"0","GGML_VK_VISIBLE_DEVICES":"-1","OLLAMA_NUM_PARALLEL":sys.argv[3]}
-bad=0
-for item in shlex.split(sys.argv[1]):
-    if "=" not in item: continue
-    k,v=item.split("=",1)
-    if k in expected and v != expected[k]:
-        print(f"[ollama] conflicting environment: {k}={v} (expected {expected[k]})", file=sys.stderr)
-        bad=1
-sys.exit(bad)
-' "$configured" "$1" "$OLLAMA_NUM_PARALLEL_VALUE"
+choose_num_parallel() {
+    local answer
+    read -r -p "OLLAMA_NUM_PARALLEL [2/4] (Enter = ${OLLAMA_NUM_PARALLEL_VALUE:-2}): " answer || return 1
+    answer=${answer:-$OLLAMA_NUM_PARALLEL_VALUE}
+    case $answer in
+        2|4) OLLAMA_NUM_PARALLEL_VALUE=$answer ;;
+        *) fail 'invalid OLLAMA_NUM_PARALLEL value (choose 2 or 4); nothing changed'; return 1 ;;
+    esac
 }
 gpu_env_matches() {
     local configured
@@ -266,10 +323,20 @@ verify_gpu_runtime() {
     fi
     model=$(printf '%s\n' "$tags" | head -n 1)
     payload=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1],"prompt":"Say ok.","stream":False,"options":{"num_predict":4}}))' "$model") || return 1
-    curl -fsS --max-time 120 "$OLLAMA_API/api/generate" -H 'Content-Type: application/json' -d "$payload" | python3 -c 'import json,sys; x=json.load(sys.stdin); sys.exit(0 if x.get("done") is True and not x.get("error") else 1)' || { fail 'GPU probe inference failed'; return 1; }
-    curl -fsS --max-time 5 "$OLLAMA_API/api/ps" | python3 -c '
+    curl -fsS --max-time 120 "$OLLAMA_API/api/generate" -H 'Content-Type: application/json' -d "$payload" 2>/dev/null | python3 -c '
 import json,sys
-x=json.load(sys.stdin)
+d=sys.stdin.read()
+if not d.strip(): sys.exit(1)
+try: x=json.loads(d)
+except ValueError: sys.exit(1)
+sys.exit(0 if x.get("done") is True and not x.get("error") else 1)
+' || { fail 'GPU probe inference failed'; return 1; }
+    curl -fsS --max-time 5 "$OLLAMA_API/api/ps" 2>/dev/null | python3 -c '
+import json,sys
+d=sys.stdin.read()
+if not d.strip(): sys.exit(1)
+try: x=json.loads(d)
+except ValueError: sys.exit(1)
 sys.exit(0 if any(m.get("name")==sys.argv[1] and (m.get("size_vram") or 0) > 0 for m in x.get("models", [])) else 1)
 ' "$model" || { fail "GPU probe: model not resident on GPU (CPU fallback): $model"; return 1; }
     echo "[ollama] GPU runtime verified: $model resident with size_vram > 0"
@@ -480,7 +547,14 @@ inference_ok() {
     local model payload
     model=$(project_model) || return 1
     payload=$(python3 -c 'import json,sys; print(json.dumps({"model":sys.argv[1],"prompt":"Say ok.","stream":False,"options":{"num_predict":4}}))' "$model") || return 1
-    curl -fsS --max-time 120 "$OLLAMA_API/api/generate" -H 'Content-Type: application/json' -d "$payload" | python3 -c 'import json,sys; x=json.load(sys.stdin); sys.exit(0 if x.get("done") is True and not x.get("error") else 1)'
+    curl -fsS --max-time 120 "$OLLAMA_API/api/generate" -H 'Content-Type: application/json' -d "$payload" 2>/dev/null | python3 -c '
+import json,sys
+d=sys.stdin.read()
+if not d.strip(): sys.exit(1)
+try: x=json.loads(d)
+except ValueError: sys.exit(1)
+sys.exit(0 if x.get("done") is True and not x.get("error") else 1)
+'
 }
 inventory_preserved() {
     local old=$1 new=$2 name
@@ -570,7 +644,7 @@ migrate_models() {
 # Cold start only: a fresh machine that has an NVIDIA GPU. Refuses when no
 # NVIDIA device is visible instead of silently falling back to CPU/AMD/Vulkan.
 configure_nvidia_cuda() {
-    local rows devices choice idx uuid name driver mem expected backup rc=0
+    local rows devices choice idx uuid name driver mem unit_file backup rc=0
     command -v nvidia-smi >/dev/null || { fail 'nvidia-smi not found; no NVIDIA GPU detected, CUDA configuration NOT applied'; return 1; }
     rows=$(nvidia-smi --query-gpu=index,uuid,name,driver_version,memory.total --format=csv,noheader,nounits 2>/dev/null) || { fail 'nvidia-smi query failed (driver unavailable?); CUDA configuration NOT applied'; return 1; }
     [[ -n $rows ]] || { fail 'no NVIDIA GPU detected; CUDA configuration NOT applied'; return 1; }
@@ -596,27 +670,24 @@ for tok in (t.strip() for t in choice.split(",")):
 if not out: sys.exit(2)
 print(",".join(out))
 ' "$choice") || { fail "invalid GPU selection: $choice; nothing changed"; return 1; }
-    expected=$(gpu_conf_content "$devices")
-    if gpu_env_matches "$devices"; then
-        echo '[ollama] NVIDIA CUDA environment already effective; no restart needed'
-        verify_running_gpu_env "$devices" && verify_gpu_runtime || return 1
-        return 0
-    fi
-    gpu_env_conflicts "$devices" || return 1
+    choose_num_parallel || return 1
+    unit_file=$(ollama_unit_path) || { fail 'cannot resolve ollama.service FragmentPath'; return 1; }
     echo "Devices: $devices"
-    echo "Sets CUDA_VISIBLE_DEVICES, ROCR_VISIBLE_DEVICES=-1, OLLAMA_VULKAN=0, GGML_VK_VISIBLE_DEVICES=-1, OLLAMA_NUM_PARALLEL=$OLLAMA_NUM_PARALLEL_VALUE." 
-    echo 'This restarts Ollama and briefly stops an idle BRAIN server (if installed).'
+    echo "Creates drop-in $GPU_CONF ([Service]): CUDA_VISIBLE_DEVICES, ROCR_VISIBLE_DEVICES=-1, OLLAMA_VULKAN=0, GGML_VK_VISIBLE_DEVICES=-1, OLLAMA_NUM_PARALLEL=$OLLAMA_NUM_PARALLEL_VALUE."
+    echo "Does not edit $unit_file. Removes legacy $GPU_LEGACY_CONF and strips any CUDA lines previously written into $unit_file."
+    echo 'Then: sudo systemctl daemon-reload && sudo systemctl restart ollama. This briefly stops an idle BRAIN server (if installed).'
     confirm 'Configure NVIDIA CUDA exclusively?' || { echo '[ollama] CANCELLED: GPU configuration unchanged'; return 0; }
     prepare_service_change; rc=$?
     (( rc == 0 )) || return "$rc"
     backup=$(mktemp -d) || { finish_gpu_change 1; return 1; }
-    if ! save_gpu_override "$backup" "$expected"; then finish_gpu_change 1; return 1; fi
-    if gpu_conf_content "$devices" | sudo tee "$GPU_CONF" >/dev/null && sudo systemctl daemon-reload && sudo systemctl restart "$OLLAMA_UNIT" && wait_ollama_api && gpu_env_matches "$devices" && verify_running_gpu_env "$devices" && verify_gpu_runtime; then
-        echo "[ollama] NVIDIA CUDA configuration verified: $devices"
+    if ! save_gpu_state "$unit_file" "$backup"; then finish_gpu_change 1; return 1; fi
+    if gpu_dropin_content "$devices" | sudo tee "$GPU_CONF" >/dev/null && sudo rm -f -- "$GPU_LEGACY_CONF" && strip_gpu_unit "$unit_file" && sudo systemctl daemon-reload && sudo systemctl restart "$OLLAMA_UNIT" && wait_ollama_api && gpu_env_matches "$devices" && verify_running_gpu_env "$devices" && verify_gpu_runtime; then
+        echo "[ollama] NVIDIA CUDA configuration verified in $GPU_CONF: $devices"
+        show_ollama_unit
     else
         rc=1
         fail 'NVIDIA CUDA configuration failed; restoring previous GPU configuration'
-        restore_gpu_override "$backup" || fail "rollback failed; backup retained at $backup"
+        restore_gpu_state "$backup" || fail "rollback failed; backup retained at $backup"
     fi
     finish_gpu_change "$rc"
 }
@@ -630,9 +701,12 @@ mem_snapshot() {
     fi
 }
 loaded_models() {
-    curl -fsS --max-time 5 "$OLLAMA_API/api/ps" | python3 -c '
+    curl -fsS --max-time 5 "$OLLAMA_API/api/ps" 2>/dev/null | python3 -c '
 import json,sys
-x=json.load(sys.stdin)
+d=sys.stdin.read()
+if not d.strip(): sys.exit(1)
+try: x=json.loads(d)
+except ValueError: sys.exit(1)
 for m in x.get("models",[]):
     print("\t".join([str(m.get("name","")), str(m.get("size",0)), str(m.get("size_vram",0)), str(m.get("expires_at",""))]))
 '
@@ -683,6 +757,26 @@ for i in idx: print(lines[i].split("\t")[0])
     loaded_models || true
     mem_snapshot
 }
+remove_gpu_conf() {
+    local rc=0 unit_file backup
+    unit_file=$(ollama_unit_path) || { fail 'cannot resolve ollama.service FragmentPath'; return 1; }
+    echo "Undo option 6: sudo rm -f $GPU_CONF (and legacy $GPU_LEGACY_CONF if present), strips any CUDA lines left in $unit_file ([Service]), then: sudo systemctl daemon-reload && sudo systemctl restart ollama"
+    echo 'Other Ollama drop-ins remain untouched. This briefly stops an idle BRAIN server (if installed).'
+    confirm 'Undo NVIDIA CUDA configuration and restart Ollama?' || { echo '[ollama] CANCELLED: GPU configuration unchanged'; return 0; }
+    prepare_service_change; rc=$?
+    (( rc == 0 )) || return "$rc"
+    backup=$(mktemp -d) || { finish_gpu_change 1; return 1; }
+    if ! save_gpu_state "$unit_file" "$backup"; then finish_gpu_change 1; return 1; fi
+    if sudo rm -f -- "$GPU_CONF" "$GPU_LEGACY_CONF" && strip_gpu_unit "$unit_file" && sudo systemctl daemon-reload && sudo systemctl restart "$OLLAMA_UNIT" && wait_ollama_api; then
+        echo "[ollama] removed: $GPU_CONF"
+        show_ollama_unit
+    else
+        rc=1
+        fail 'undoing NVIDIA CUDA configuration or Ollama restart failed; restoring previous GPU configuration'
+        restore_gpu_state "$backup" || fail "rollback failed; backup retained at $backup"
+    fi
+    finish_gpu_change "$rc"
+}
 maintenance_main() {
 [[ $EUID != 0 ]] || { fail 'run as normal user, not sudo'; return 1; }
 [[ $READY_TIMEOUT =~ ^[1-9][0-9]*$ ]] || { fail 'invalid readiness timeout'; return 2; }
@@ -695,7 +789,8 @@ Ollama maintenance V4
   4) Restore Ollama logging (journal)
   5) Move models to /home / remove verified old models on /
   6) Configure NVIDIA CUDA only (cold start)
-  7) Release VRAM: unload loaded models manually
+  7) Undo option 6: remove zz-nvidia.conf + daemon-reload + restart
+  8) Release VRAM: unload loaded models manually
   0) Exit
 MENU
 read -r -p 'Choice: ' choice || return 1
@@ -706,7 +801,8 @@ case "$choice" in
     4) logging on ;;
     5) migrate_models ;;
     6) configure_nvidia_cuda ;;
-    7) release_vram ;;
+    7) remove_gpu_conf ;;
+    8) release_vram ;;
     0) return 0 ;;
     *) fail 'invalid choice' ;;
 esac

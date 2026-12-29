@@ -12,18 +12,17 @@ A plain `print()` from another thread breaks the second rule: it writes
 over the bar and the bar is never redrawn after it. That is invisible in a
 unit test that only captures the lines, and very visible in a terminal.
 """
-from Functions.display import display_lines
-from Functions.auth.session_guard import SessionGuard
-from Functions.submit.dispatcher import SubmitDispatcher
-
 import contextlib
 import io
 import threading
 
 import requests
+from conftest import FakeLogin
 from tqdm import tqdm
 
-from conftest import FakeLogin
+from Functions.auth.session_guard import SessionGuard
+from Functions.display import display_lines
+from Functions.submit.dispatcher import SubmitDispatcher
 
 
 def make_profile(index=1, readable="/* original */\nadd(a, b)"):

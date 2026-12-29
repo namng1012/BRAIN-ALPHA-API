@@ -11,13 +11,13 @@ wrong value" but "the run quietly drew from something the operator
 excluded".
 """
 
-import pytest
 from collections import Counter
+
+import pytest
 
 from Functions.catalog.data import CatalogBuilder
 from Functions.generation.expression_builder import ExpressionBuilder
 from main import RunLogic
-
 
 # -- the fixtures ----------------------------------------------------------
 

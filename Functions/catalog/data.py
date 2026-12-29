@@ -12,7 +12,7 @@ the caller rather than owning one, because the login budget (5 per minute,
 
 import os
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -273,7 +273,7 @@ def refresh_scopes_file(data: CatalogAPI, path: Path | None = None,
     costs one read-only request and no login.
     """
     path = const.SCOPES_PATH if path is None else path
-    stamp = fetched_at or datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stamp = fetched_at or datetime.now(UTC).isoformat(timespec="seconds")
     text = scopes_yaml_text(data, stamp)
     if path.exists() and _scope_body(path.read_text(encoding="utf-8")) == _scope_body(text):
         return False

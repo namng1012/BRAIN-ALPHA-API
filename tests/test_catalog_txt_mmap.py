@@ -245,6 +245,7 @@ def test_an_old_schema_snapshot_is_not_current(tmp_path):
 
     # Strip the version from one manifest, as a v1 snapshot had it.
     import json
+
     from Functions.catalog.snapshot_cache import MANIFEST_NAME
     path = cache.paths(SCOPE)["MATRIX"] / MANIFEST_NAME
     manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -383,8 +384,8 @@ def test_scopes_fetch_only_the_narrowed_pool(tmp_path):
 
 def test_staggered_ttl_spreads_the_expiry_of_scopes():
     """A batch fetched together does not expire together."""
-    from Functions.catalog.snapshot_cache import scope_ttl_seconds
     from Functions import constants as const
+    from Functions.catalog.snapshot_cache import scope_ttl_seconds
 
     ttls = [
         scope_ttl_seconds(f"{region}_{delay}_{universe}")

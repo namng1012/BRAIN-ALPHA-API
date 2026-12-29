@@ -261,10 +261,16 @@ def spa_qualifies(sharpe, fitness, region=None, delay=None,
         return False
     signed = region in SIGNED_REWARD_REGIONS
     value = sharpe if signed else abs(sharpe)
-    try:
-        is_delay0 = int(delay) == 0
-    except (TypeError, ValueError):
-        is_delay0 = False
+    # Normalise the two selector keys before any table lookup: a missing
+    # region/delay selects the default bar, it is never passed to a typed
+    # dict as None (the checkers reject `dict[str, ...].get(None)`).
+    region = region if isinstance(region, str) else ""
+    is_delay0 = False
+    if delay is not None and str(delay).strip() != "":
+        try:
+            is_delay0 = int(delay) == 0
+        except (TypeError, ValueError):
+            is_delay0 = False
     if is_delay0:
         strong = SPA_SHARPE_STRONG_DELAY0_BY_REGION.get(region, SPA_SHARPE_STRONG_DELAY0)
         with_fitness = SPA_SHARPE_WITH_FITNESS_DELAY0_BY_REGION.get(
@@ -730,8 +736,9 @@ def fitness_threshold(checks, delay):
     limit = check_limit(checks, "LOW_FITNESS")
     if limit is not None:
         return limit
-    delay = int(delay) if delay is not None and str(delay).strip() != "" else None
-    return FITNESS_LIMITS_BY_DELAY.get(delay, FITNESS_LIMITS_BY_DELAY[0])
+    if delay is None or str(delay).strip() == "":
+        return FITNESS_LIMITS_BY_DELAY[0]
+    return FITNESS_LIMITS_BY_DELAY.get(int(delay), FITNESS_LIMITS_BY_DELAY[0])
 
 
 def turnover_band(checks, region):
@@ -1285,7 +1292,7 @@ SUBMIT_FETCH_MAX_WAIT_SECONDS = 60
 # simulation that is queued for a long time can hold the connection open
 # past this. Without a timeout the slot stays blocked on a socket for as
 # long as the server keeps it open, and the run never finishes.
-SUBMIT_POLL_TIMEOUT_SECONDS = 120
+SUBMIT_POLL_TIMEOUT_SECONDS: float = 120
 
 # How long the WHOLE poll of one simulation may last, from the POST to the
 # verdict. `SUBMIT_POLL_TIMEOUT_SECONDS` above bounds ONE request; this one

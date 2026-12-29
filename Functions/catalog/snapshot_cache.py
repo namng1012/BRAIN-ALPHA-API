@@ -40,7 +40,7 @@ import mmap
 import os
 import shutil
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -204,7 +204,7 @@ class CatalogCache:
             )
             for path in paths.values()
         ]
-        return (datetime.now(timezone.utc) - min(fetched)).total_seconds()
+        return (datetime.now(UTC) - min(fetched)).total_seconds()
 
     def expires_in_seconds(self, paths: dict[str, Path]) -> float:
         """Seconds until the snapshot goes stale, negative once it already is.
@@ -300,7 +300,7 @@ class CatalogCache:
             "generation": generation,
             "scope": scope,
             "field_type": field_type,
-            "fetched_at": datetime.now(timezone.utc).isoformat(),
+            "fetched_at": datetime.now(UTC).isoformat(),
             "n_rows": len(frame),
             "columns": list(frame.columns),
             "numpy_dtypes": numpy_dtypes,

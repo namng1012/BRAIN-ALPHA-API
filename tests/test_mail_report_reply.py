@@ -19,7 +19,6 @@ from Functions import constants as const
 from Functions.notify import progress_report
 from Functions.notify.session_report import SessionReport
 
-
 COLUMNS = const.METRICS_CSV_COLUMNS
 
 

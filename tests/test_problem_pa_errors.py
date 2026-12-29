@@ -2,7 +2,6 @@ import pytest
 
 from Functions.catalog.data import CatalogBuilder
 
-
 SCOPE = {"region": "USA", "delay": 1, "universe": "TOP3000"}
 
 

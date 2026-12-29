@@ -17,10 +17,9 @@ from collections import Counter
 
 import pytest
 
-from main import RunLogic
 from Functions import constants as const
 from Functions.generation.expression_builder import ExpressionBuilder
-
+from main import RunLogic
 
 # -- the session -----------------------------------------------------------
 

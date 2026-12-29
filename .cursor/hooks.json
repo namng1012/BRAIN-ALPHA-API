@@ -19,13 +19,13 @@
     ],
     "afterFileEdit": [
       {
-        "command": ".cursor/hooks/graphify_hook.py",
-        "timeout": 30
+        "command": "uv run python .cursor/hooks/graphify_hook.py",
+        "timeout": 180
       }
     ],
     "preToolUse": [
       {
-        "command": ".cursor/hooks/guard_env.py",
+        "command": "uv run python .cursor/hooks/guard_env.py",
         "failClosed": true
       }
     ]

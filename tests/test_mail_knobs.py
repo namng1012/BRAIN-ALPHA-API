@@ -12,7 +12,6 @@ import subprocess
 
 import pytest
 
-
 import main
 from Functions.trigger import knobs as knobs_module
 from Functions.trigger.knobs import RUN_OVERRIDES_ENV

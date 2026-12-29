@@ -8,10 +8,10 @@ The simulation pipeline trusts the platform in two places where it must not:
    never closes held a slot for ever.
 """
 
-from Functions import constants as const
-from Functions.submit.brain_api import retry_after_seconds
 from conftest import branch_rows, run_dispatcher
 
+from Functions import constants as const
+from Functions.submit.brain_api import retry_after_seconds
 
 # -- 1. Retry-After that is not a number -------------------------------------
 
@@ -46,9 +46,10 @@ def test_every_http_call_carries_a_timeout():
     would have to go through it. The request is checked by intercepting the
     call the session makes.
     """
+    from conftest import FakeLogin
+
     from Functions import constants as const
     from Functions.auth.session_guard import SessionGuard
-    from conftest import FakeLogin
 
     seen = []
 

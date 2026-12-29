@@ -18,10 +18,10 @@ and into the `total_` file of the same branch (the alphas of the day).
 
 import csv
 
+from conftest import branch_rows, day_dir, read_rows, total_rows
+
 from Functions import constants as const
 from Functions.submit.result_store import ResultStore
-
-from conftest import branch_rows, day_dir, read_rows, total_rows
 
 
 def _store(results_dir, mode="theme"):

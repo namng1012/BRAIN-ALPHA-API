@@ -17,13 +17,11 @@ The fixes under test:
 
 from datetime import datetime, timedelta
 
+from conftest import FakeLogin, branch_rows, run_dispatcher
 
-from conftest import branch_rows, run_dispatcher
 from Functions import constants as const
-from Functions.submit.brain_api import BrainAPI
 from Functions.auth.session_guard import SessionGuard
-from conftest import FakeLogin
-
+from Functions.submit.brain_api import BrainAPI
 
 # -- 1. A 4xx is permanent ---------------------------------------------------
 

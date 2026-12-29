@@ -19,6 +19,7 @@ Không mạng: hộp thư là IMAP giả.
 import email.message
 
 import pytest
+from test_mail_thread import FakeImap, FakeTrigger
 
 import main
 from Functions import constants as const
@@ -28,7 +29,6 @@ from Functions.notify.mail_thread import (
     read_mail_thread,
     write_mail_thread,
 )
-from test_mail_thread import FakeImap, FakeTrigger
 
 
 class RunningTrigger(FakeTrigger):

@@ -19,9 +19,9 @@ answers, so the refused config comes back inside the reply, and reading
 it would start the run the operator is fixing.
 """
 
-import main
 from test_mail_thread import FakeTrigger, make_watcher
 
+import main
 
 # -- the reply that corrects a refused config --------------------------------
 

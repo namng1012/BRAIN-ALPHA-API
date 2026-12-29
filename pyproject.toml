@@ -27,8 +27,12 @@ dev = [
     "crosshair-tool>=0.0.114",
     "hypothesis>=6.170.23",
     "mutmut>=3.9.0",
+    "pyrefly>=1.5.3",
+    "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
+    "types-psutil>=7.2.2.20261223",
 ]
 
 [tool.pytest.ini_options]
@@ -39,9 +43,48 @@ dev = [
 testpaths = ["tests"]
 
 [tool.pyright]
+# All three checkers read the SAME venv: the uv env of this project
+# (`.venv`), never the system/miniconda interpreter. Without this pin both
+# type checkers report phantom `missing-import` errors for every
+# dependency that exists only in `.venv` (pytest, fastapi, ...).
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.14"
 # Tests import their helpers (`fake_smtp_server`, `mock_brain`) by bare name,
 # the same way pytest resolves them from `tests/`.
 extraPaths = ["tests"]
+# Same exclusions as [tool.ruff] below: reference/MCP/skill folders are
+# other people's code (Rule 09 §1) and must not be type-checked here.
+exclude = [
+    "**/Docs/ACE_API__Gold_/**",
+    "**/Docs/LLM_example/**",
+    "**/.cursor/mcp-tools/**",
+    "**/.agents/skills/**",
+    "**/.venv/**",
+]
+
+[tool.pyrefly]
+# Pyrefly's key is `python-interpreter` (verified against 1.5.3
+# `dump-config`); it must point at the same uv venv as Pyright above.
+python-interpreter = ".venv/bin/python"
+search-path = ["tests"]
+project-includes = [
+    "Functions/**/*.py",
+    "main.py",
+    "alpha_engine_ui.py",
+    "scripts/**/*.py",
+    ".cursor/hooks/*.py",
+    "tests/**/*.py",
+]
+project-excludes = [
+    "Docs/**",
+    ".cursor/mcp-tools/**",
+    ".agents/skills/**",
+]
+# A deprecated-API use (e.g. `@contextmanager` annotated `-> Iterator[None]`
+# instead of `-> Generator[None]`) is an error here, not a warning: it
+# surfaces in the editor as a red squiggle and fails the afterFileEdit hook.
+errors = { deprecated = "error" }
 
 [tool.ruff]
 line-length = 120
@@ -62,4 +105,19 @@ ignore = [
     # A hook wraps a system boundary (an MCP subprocess over stdio) and must
     # never break the session it decorates — Rule 07 §1 explicitly allows it.
     "BLE001",
+    # Line length stays as a formatting intent (line-length above), but
+    # E501 as a lint error is noise here: long lines are data tables,
+    # docstrings and deliberate one-line literals whose wrapping is churn
+    # with diff risk and no correctness value.
+    "E501",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Test doubles deliberately mirror lowercase stub names (`api`, `cache`,
+# `run_state`, ...) and module-level constants (`HALVES`); renaming them
+# would diverge the doubles from the objects they fake.
+"tests/**" = ["N801", "N806"]
+# The top-level package is named `Functions` (capital F) throughout the
+# codebase and every import; it is not a naming slip to fix per file.
+"Functions/**" = ["N999"]
+# (E501 is waived globally in [tool.ruff.lint] ignore above.)

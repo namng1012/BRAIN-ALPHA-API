@@ -10,12 +10,11 @@ and both are easy to break:
 """
 import threading
 
-from Functions.display import ProgressTracker
-from Functions.auth.session_guard import SessionGuard
-from Functions.submit.dispatcher import SubmitDispatcher
-
-
 from conftest import branch_rows, run_dispatcher
+
+from Functions.auth.session_guard import SessionGuard
+from Functions.display import ProgressTracker
+from Functions.submit.dispatcher import SubmitDispatcher
 
 
 def test_progress_tracker_starts_at_zero():

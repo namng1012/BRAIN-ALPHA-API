@@ -8,12 +8,11 @@ that carries newlines and that used to spread a record over 25 lines.
 
 
 import requests
+from conftest import FakeLogin, day_dir, read_rows
 
 from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
 from Functions.submit.result_store import ResultStore
-
-from conftest import FakeLogin, day_dir, read_rows
 
 READABLE = (
     "/*\nHYPOTHESIS [tentative]: the signal captures a gap.\n"

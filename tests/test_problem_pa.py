@@ -18,6 +18,8 @@ serve reaches the operator as nothing at all:
            every one of them has to say why in its summary mail.
 """
 
+from datetime import UTC
+
 import pytest
 
 import main
@@ -30,7 +32,7 @@ def _a_start():
     """A moment the run could have started at, for the summary to read."""
     from datetime import datetime, timezone
 
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 class _FakeBuilder:

@@ -16,12 +16,6 @@ import threading
 from datetime import datetime
 
 import requests
-
-from Functions.auth.session_guard import SessionGuard
-from Functions.submit.simulation_registry import SimulationRegistry
-from Functions.submit.dispatcher import SubmitDispatcher
-from Functions import constants as const
-
 from conftest import (
     FakeLogin,
     all_rows,
@@ -29,6 +23,11 @@ from conftest import (
     day_dir,
     run_dispatcher,
 )
+
+from Functions import constants as const
+from Functions.auth.session_guard import SessionGuard
+from Functions.submit.dispatcher import SubmitDispatcher
+from Functions.submit.simulation_registry import SimulationRegistry
 
 # The branch each outcome is written into. The candidates of a `theme` run
 # go to their own branch; every other outcome — the errors of the system
@@ -102,7 +101,6 @@ def test_sharpe_below_threshold(mock_brain, dispatcher, results_dir):
     run_dispatcher(dispatcher, items=1)
 
     assert_invariants(results_dir, mock_brain, {"sharpe_below_threshold": 1})
-    row = branch_rows(results_dir, const.FAIL_BRANCH)[0]
     assert mock_brain.count("GET", "/alphas/") == 1
 
 
@@ -282,6 +280,36 @@ def test_registry_claim_gives_the_alpha_to_one_slot_only():
     # The second one finds nothing left to take.
     assert registry.complete("http://x/simulations/1") is False
     assert registry.pending_items() == []
+
+
+def test_registry_claim_returns_the_item_it_removed():
+    """`claim` is atomic: the winner gets the item, the loser gets None.
+
+    `_run_poll` used to pair a separate `get()` with a separate
+    `complete()`; between the two calls another slot could take the
+    entry, leaving `item` as None to be subscripted. The claim returns
+    the item it removed, so the winner never works with None.
+    """
+    registry = SimulationRegistry()
+    item = {"progress_url": "http://x/simulations/1", "source": "original"}
+    registry.track("http://x/simulations/1", item)
+
+    assert registry.claim("http://x/simulations/1") is item
+    assert registry.claim("http://x/simulations/1") is None
+    assert registry.pending_items() == []
+
+
+def test_run_poll_on_an_untracked_url_is_a_no_op(dispatcher, results_dir, mock_brain):
+    """A poll job whose entry another slot already claimed does nothing.
+
+    Regression: the entry was gone, `registry.get` returned None, and the
+    poll went on to subscript None (`item["source"]`) once the
+    simulation reported no alpha.
+    """
+    dispatcher._run_poll("http://x/simulations/never-tracked")
+
+    assert all_rows(results_dir) == []
+    assert mock_brain.count("GET", "/simulations/") == 0
 
 
 def test_refresh_does_not_stop_the_run_when_the_session_was_already_replaced():

@@ -47,6 +47,22 @@ torch = [
 
 Never commit `.venv/` or `__pycache__/`. Both are gitignored by convention.
 
+## Type checkers and linter — one venv, dev dependencies
+
+`ruff`, `pyright` and `pyrefly` are dev dependencies in `pyproject.toml`;
+run them only via `uv run` (never bare `ruff`/`pyright`/`pyrefly` from
+`PATH`, which resolve to other installs). All three are pinned to the
+project `.venv` in `pyproject.toml` (`[tool.pyright]` `venvPath`/`venv`,
+`[tool.pyrefly]` `python-interpreter = ".venv/bin/python"`). This is
+mandatory, not cosmetic: without the pin both type checkers fall back to
+the system/miniconda interpreter and report phantom `missing-import`
+errors for every dependency that exists only in `.venv`. The reference /
+MCP / skill folders (`Docs/ACE_API__Gold_`, `Docs/LLM_example`,
+`.cursor/mcp-tools`, `.agents/skills`) are excluded from all three
+checkers alike (Rule 09 §1). After any Python edit, run
+`uv run python -m py_compile <file>` before tests or a server restart
+(Rule 15 §2).
+
 ## When uv is unavailable
 
 On a machine without `uv` (rare), install it first:

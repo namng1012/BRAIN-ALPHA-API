@@ -1,7 +1,7 @@
 """The login of the run: the budget, the persona timeout, the session guard."""
 
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 
 from Functions import constants as const
@@ -477,7 +477,7 @@ class LoginCounter:
 
     def used(self):
         """How many logins of the current UTC day were spent."""
-        today = datetime.now(timezone.utc).date()
+        today = datetime.now(UTC).date()
         if not self.path.exists():
             return 0
         count = 0
@@ -491,7 +491,7 @@ class LoginCounter:
                 # A line the counter cannot read is a line it cannot count;
                 # it is skipped rather than allowed to break the count.
                 continue
-            if stamp.astimezone(timezone.utc).date() == today:
+            if stamp.astimezone(UTC).date() == today:
                 count += 1
         return count
 

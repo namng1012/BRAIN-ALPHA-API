@@ -30,7 +30,6 @@ from Functions.trigger.knobs import (
     canonical_mode,
 )
 
-
 # -- the numbers -----------------------------------------------------------
 
 

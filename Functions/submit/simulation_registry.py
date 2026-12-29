@@ -25,17 +25,29 @@ class SimulationRegistry:
         with self._lock:
             self._pending[progress_url] = item
 
+    def claim(self, progress_url):
+        """Take the item of a progress_url out of the registry, atomically.
+
+        Returns the item when THIS call is the one that took it, None when
+        somebody else already did. This is the claim: two slots that poll
+        the same progress_url (a slot and the recovery sweep, say) get the
+        alpha_id exactly once, because only the one that removed the entry
+        from the registry continues — and it continues with the item it
+        removed, so no caller ever has to pair a separate `get()` with a
+        separate `complete()` and guess whether the entry is still there.
+        """
+        with self._lock:
+            return self._pending.pop(progress_url, None)
+
     def complete(self, progress_url):
         """Drop the progress_url from the registry (finished or failed).
 
         Returns True when THIS call is the one that dropped it, False when
-        somebody else already did. The return value is what makes the
-        registry a claim: two slots that poll the same progress_url (a slot
-        and the recovery sweep, say) get the alpha_id exactly once, because
-        only the one that removed the entry from the registry continues.
+        somebody else already did. Kept for callers that already hold the
+        item and only need the ownership answer; callers that do not hold
+        it must use `claim()` and work with the item it returns.
         """
-        with self._lock:
-            return self._pending.pop(progress_url, None) is not None
+        return self.claim(progress_url) is not None
 
     def get(self, progress_url):
         """Get the original item of a tracked progress_url."""

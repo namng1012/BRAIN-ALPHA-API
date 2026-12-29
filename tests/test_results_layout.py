@@ -11,7 +11,7 @@ day would let a run before 15:00 and a run after 15:00 both count a full
 quota of 4, i.e. 8 submissions a day against a platform limit of 4.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 
 from Functions import constants as const
 
@@ -37,7 +37,7 @@ def test_the_day_is_the_utc_plus_seven_day():
 
 def test_a_moment_of_another_zone_is_put_into_its_utc_plus_seven_day():
     """The day is decided in UTC+7, whatever the zone of the moment."""
-    utc_moment = datetime(2026, 11, 15, 18, 0, tzinfo=timezone.utc)
+    utc_moment = datetime(2026, 11, 15, 18, 0, tzinfo=UTC)
 
     assert const.daily_results_dir(utc_moment).name == "2026-11-16"
 

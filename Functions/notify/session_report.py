@@ -16,7 +16,6 @@ from pathlib import Path
 
 from Functions import constants as const
 
-
 # The branches a report reads, in the order they are read: the candidates
 # of the run first, the alphas that did not make it last.
 BRANCHES = const.all_branches()

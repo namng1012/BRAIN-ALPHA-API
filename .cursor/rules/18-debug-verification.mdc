@@ -22,6 +22,40 @@ No symptom fix, no speculative edit "just in case" (Rule 07).
 
 Before reporting a change as done, fixed or passing, run the relevant check **in this session** and report its actual result: `uv run pytest -q` (or a targeted test), `py_compile`, and the applicable guard script (`check_rules.py`, `ruff check/format`, `check_commits.py`). Never claim "all tests pass" from an earlier turn or an unrun command.
 
+**Every Python edit must leave Ruff, Pyright and Pyrefly clean on the
+edited file.** The `afterFileEdit` hook (`.cursor/hooks/graphify_hook.py`)
+runs all three on the just-edited file and reports any failure in the
+same turn; an edit is not done while one of them reports an error there.
+Fix the error at its definition — never silence it with a `# noqa`, a
+type-ignore comment or a per-file ignore added just for the edit.
+
+## 2b. Optional keys and overridable constants (checker-shaped bugs)
+
+Two recurring agent errors, both fixed at the definition — never by
+silencing the checker at the call site:
+
+- **Optional key passed to a typed dict.** `dict[str, ...].get(region)` /
+  `dict[int, ...].get(delay)` with a parameter that defaults to `None`
+  (`region=None`, `delay=None`) is rejected by both Pyright and Pyrefly
+  (`Key type is Unknown | None`, but expected `str`/`int`). Normalise the
+  selector **before** the lookup, at the boundary: `region = region if
+  isinstance(region, str) else ""`, and for a missing delay return the
+  default entry directly instead of `get(None, default)`. The same shape
+  applies to a `get()` + `complete()` pair on a registry: replace it with
+  one atomic `claim()` that returns the item it removed.
+- **Constant inferred as `Literal[...]`.** A module constant without an
+  annotation (`X = 120`) gets type `Literal[120]`; tests that assign a
+  different value then fail type checking. Annotate the constant at its
+  definition (`X: float = 120`) — one line fixes every assignment site.
+- **Deprecated API use.** Pyrefly reports `deprecated` as an **error**
+  (`[tool.pyrefly] errors` in `pyproject.toml`), Ruff flags the modern
+  replacement (`UP017`, `UP035`, `UP037`, `UP043`, ...), and the
+  `afterFileEdit` hook runs both on the just-edited file — a deprecated
+  use therefore fails in the same turn it is written. Fix it at the
+  definition (e.g. `@contextmanager` functions annotate
+  `-> Generator[None]`, never `-> Iterator[None]`); never silence it
+  with a `# noqa` or a per-file ignore.
+
 ## 3. Test first on non-trivial code changes
 
 For a new feature, a bug fix or a behaviour change in application code, write the regression test and watch it fail before implementing the fix. Mechanical edits (a constant, a rename, a knob with an obvious shape) skip this: add or update the test alongside the edit instead.

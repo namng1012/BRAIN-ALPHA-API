@@ -13,14 +13,14 @@ the knobs name, and the row lands in the right branch.
 import threading
 
 import pytest
+from mock_brain import MockBrain
 
+from Functions import constants as const
 from Functions.auth.login import BrainLogin
 from Functions.auth.session_guard import SessionGuard
-from Functions.submit.dispatcher import SubmitDispatcher
 from Functions.generation.expression_builder import ExpressionBuilder
+from Functions.submit.dispatcher import SubmitDispatcher
 from Functions.submit.result_store import ResultStore
-from mock_brain import MockBrain
-from Functions import constants as const
 
 
 @pytest.fixture

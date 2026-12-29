@@ -21,13 +21,12 @@ of the alpha (`is.checks[]`), so the fake platform has to carry them.
 """
 
 import requests
+from conftest import FakeLogin, all_rows, branch_rows, run_dispatcher
 
+from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
 from Functions.submit.dispatcher import SubmitDispatcher
 from Functions.submit.result_store import ResultStore
-from Functions import constants as const
-
-from conftest import FakeLogin, all_rows, branch_rows, run_dispatcher
 
 
 def _dispatcher(mock_brain, results_dir, mode):
