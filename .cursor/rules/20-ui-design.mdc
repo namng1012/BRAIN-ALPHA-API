@@ -1,0 +1,28 @@
+---
+description: UI design discipline for NiceGUI prototypes and production views — load frontend-design before designing or editing alpha_engine_ui.py or any UI screen, and web-design-guidelines before auditing it
+alwaysApply: false
+---
+
+# Rule 20 — NiceGUI UI Design Discipline
+
+When designing, changing layout, colors or typography, or adding a screen to `alpha_engine_ui.py` (and any later NiceGUI UI), **read `.agents/skills/frontend-design/SKILL.md` before writing code**. When auditing a screen for accessibility, contrast, responsive behavior or UX compliance, **read `.agents/skills/web-design-guidelines/SKILL.md` plus its `references/command.md`** (bundled, no network fetch) and report findings in `file:line` form. The skills hold the mechanics; this rule holds the policy.
+
+## 1. Two-pass process
+
+1. **Plan first:** a compact token system — 4–6 named hex values for the palette, typeface roles, a layout concept with one-sentence descriptions and ASCII wireframes, and principles specific to this screen.
+2. **Review before building:** check the plan against generic AI-generated defaults (`#0b0b0b` plus one loud accent, four identical rounded cards, ALL-CAPS eyebrows, `A · B · C`, `WORD — fragment`, `→` appended to buttons). If it matches a default, revise the plan and state what changed and why before writing code.
+
+## 2. NiceGUI application
+
+- Keep state in the page closure (`@ui.page`); keep domain logic out of widgets, and do not call the BRAIN API from `alpha_engine_ui.py` while it is a sandbox.
+- Inject CSS through `ui.add_head_html` / `.classes(...)`; check selector specificity so later classes do not cancel earlier ones (especially padding/margin between sections).
+- Spend boldness in one deliberate place; keep everything around it quiet. No scattered auto-playing animation; motion responds to user action only.
+- Respect keyboard focus, reduced motion, contrast and both width- and height-based responsiveness (preserve the sandbox's `@media (max-height: ...)` rules).
+
+## 3. Interface language
+
+Labels and messages address the operator: plain Vietnamese, with standard technical terms kept in English (`Sharpe`, `Fitness`, `Turnover`, `PnL`, `run summary`). No decorative ALL-CAPS, no `·` or `—` merely joining meta strings, no redundant `→` on buttons.
+
+## 4. Boundaries with Rule 02 / Rule 03
+
+`alpha_engine_ui.py` is an aesthetic sandbox: do not wire the real engine, install new dependencies or commit on your own. Audit changes before and after by rendering or taking screenshots when the environment supports it. Reuse the existing browser tab on a fixed port for every render check (Rule 21).

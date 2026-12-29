@@ -452,10 +452,11 @@ class SecondaryExpressionBuilder:
         neutralization = self.settings_draw._draw_neutralization(self.scope)
         family = ExpressionBuilder.NEUTRALIZATION_FAMILY[neutralization]
         fields = self._fields(expression)
+        platform_count, effective_count = ExpressionBuilder._operator_counts(expression)
         return {
             "expression": expression,
-            "operator_count": ExpressionBuilder.operator_count(expression),
-            "operator_count_effective": ExpressionBuilder.effective_operator_count(expression),
+            "operator_count": platform_count,
+            "operator_count_effective": effective_count,
             "unique_data_fields": len({f["fieldid"] for f in fields}),
             "scope": dict(self.scope),
             "settings": {

@@ -29,6 +29,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import lexer
 
+_NUMBER_RE = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+_SLOT_RE = re.compile(r"[A-Za-z_]\w*")
+_SIG_RE = re.compile(r"\s*[A-Za-z_]\w*\s*\((.*)\)")
+_SAFE_CUT_RE = re.compile(r"(?:[;.]|\))(?=\s|$)")
+
 
 class ParseError(ValueError):
     """The expression is not a subset of the syntax this parser accepts.
@@ -101,14 +106,16 @@ def tokenize(source: str) -> list[Token]:
     belongs to no token class raises ParseError rather than being skipped.
     """
     result: list[Token] = []
+    append = result.append
+    token = Token
     for m in lexer.TOKEN_RE.finditer(source):
         typ = m.lastgroup or "BAD"
-        value = m.group()
         if typ == "WS":
             continue
+        value = m.group()
         if typ == "BAD":
             raise ParseError(f"Unsupported character {value!r} at offset {m.start()}")
-        result.append(Token(typ, value, m.start(), m.end()))
+        append(token(typ, value, m.start(), m.end()))
     result.append(Token("EOF", "", len(source), len(source)))
     return result
 
@@ -153,8 +160,9 @@ class FastExprParser:
 
     def peek(self, n: int = 0) -> Token:
         """The token `n` positions ahead, without consuming it."""
-        idx = min(self.i + n, len(self.tokens) - 1)
-        return self.tokens[idx]
+        idx = self.i + n
+        tokens = self.tokens
+        return tokens[idx] if idx < len(tokens) else tokens[-1]
 
     def take(self, text: str | None = None) -> Token:
         """Consume the next token, optionally asserting its text."""
@@ -266,9 +274,11 @@ def number_nodes(root: Node) -> None:
 
 def walk(root: Node):
     """Every node, root first."""
-    yield root
-    for child in root.children:
-        yield from walk(child)
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        yield node
+        stack.extend(reversed(node.children))
 
 
 def postorder(root: Node):
@@ -277,9 +287,13 @@ def postorder(root: Node):
     This is the order an assignment file needs: a name may only use names
     that were defined above it.
     """
-    for child in root.children:
-        yield from postorder(child)
-    yield root
+    order = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        order.append(node)
+        stack.extend(node.children)
+    yield from reversed(order)
 
 
 def node_size(node: Node) -> int:
@@ -319,6 +333,30 @@ def node_signature(node: Node, aliases: dict[str, Node] | None = None,
 # future operator) is not shared, because its semantics are unknown.
 UNSHAREABLE_OPERATORS = ("random", "sample", "shuffle", "noise", "jitter", "stoch")
 
+_KEY_OPS = {
+    "ts_regression", "ts_covariance", "ts_corr", "signed_power", "if_else",
+    "multiply", "subtract", "add", "max", "min", "group_rank",
+    "group_zscore", "vector_neut", "kth_element", "normalize",
+    "ts_av_diff", "vec_range", "vec_avg", "vec_sum", "vec_count",
+    "ts_arg_min", "ts_arg_max", "ts_rank", "ts_mean", "ts_product",
+}
+
+_OP_STEM = {
+    "ts_regression": "regression_component", "ts_covariance": "covariance_component",
+    "ts_corr": "correlation_component", "kth_element": "selected_history",
+    "vec_min": "vector_minimum", "vec_max": "vector_maximum",
+    "vec_avg": "vector_average", "vec_range": "vector_range",
+    "vec_sum": "vector_sum", "vec_count": "vector_count",
+    "group_rank": "grouped_rank", "group_zscore": "grouped_zscore",
+    "normalize": "normalized_value", "rank": "ranked_value",
+    "multiply": "interaction_component", "signed_power": "power_component",
+    "max": "maximum_component", "min": "minimum_component",
+    "ts_av_diff": "historical_deviation", "ts_rank": "historical_rank",
+    "if_else": "conditional_component", "vector_neut": "neutralized_component",
+    "ts_mean": "moving_average", "ts_product": "rolling_product",
+    "subtract": "difference_component", "add": "sum_component",
+}
+
 
 def shareable(node: Node, known_operators: set[str] | None = None) -> bool:
     """True when `node` is a non-trivial, pure subexpression that may be named.
@@ -353,6 +391,65 @@ def shareable(node: Node, known_operators: set[str] | None = None) -> bool:
     return True
 
 
+def _subtree_maps(root: Node, known_operators: set[str] | None = None):
+    """Per-subtree size, structural signature and shareable flag, one pass.
+
+    One postorder pass replaces the per-node `node_size` recursion, the
+    per-node subtree walk in `shareable`, and the recursive `node_signature`
+    rebuilds, which together made every caller quadratic in the tree size.
+    The values are exactly what those functions compute: the signature is
+    `(kind, label, child signatures)` with no alias expansion, and the flag
+    is `shareable(node, known_operators)` -- purity propagates from the
+    children because `shareable` already descends the whole subtree.
+    """
+    info: dict[int, tuple[int, tuple, bool]] = {}
+    for n in postorder(root):
+        size = 1
+        sig_parts = []
+        pure = True
+        for c in n.children:
+            child_size, child_sig, child_pure = info[id(c)]
+            size += child_size
+            sig_parts.append(child_sig)
+            pure = pure and child_pure
+        if n.kind == "call" and pure:
+            callee = n.children[0] if n.children else None
+            name = (callee.label if callee is not None and callee.kind == "atom"
+                    else n.kind).lower()
+            pure = (not any(marker in name for marker in UNSHAREABLE_OPERATORS)
+                    and known_operators is not None and name in known_operators)
+        elif n.kind == "call":
+            pure = False
+        info[id(n)] = (size, (n.kind, n.label, tuple(sig_parts)), pure)
+    sizes = {key: value[0] for key, value in info.items()}
+    signatures = {key: value[1] for key, value in info.items()}
+    kind_by_id = {id(n): n.kind for n in walk(root)}
+    flags = {
+        key: (pure and info[key][0] >= 3 and kind_by_id[key] in ("call", "binary", "ternary"))
+        for key, (_, _, pure) in info.items()
+    }
+    return sizes, signatures, flags
+
+
+def _subtree_sizes(root: Node) -> dict[int, int]:
+    """Subtree node counts for every node, one postorder pass (sizes only)."""
+    sizes: dict[int, int] = {}
+    for n in postorder(root):
+        sizes[id(n)] = 1 + sum(sizes[id(c)] for c in n.children)
+    return sizes
+
+
+def _repeated_signatures(root: Node, signatures: dict[int, tuple],
+                         flags: dict[int, bool]) -> dict[tuple, list[Node]]:
+    """`repeated_signatures` from precomputed maps: postorder, first wins."""
+    occurrences: dict[tuple, list[Node]] = {}
+    for n in postorder(root):
+        if n is root or not flags[id(n)]:
+            continue
+        occurrences.setdefault(signatures[id(n)], []).append(n)
+    return {sig: nodes for sig, nodes in occurrences.items() if len(nodes) > 1}
+
+
 def repeated_signatures(root: Node, known_operators: set[str] | None = None) -> dict[tuple, list[Node]]:
     """Every shareable subtree computed more than once, by signature, in postorder.
 
@@ -360,12 +457,8 @@ def repeated_signatures(root: Node, known_operators: set[str] | None = None) -> 
     is the one an assignment can be defined from: everything it depends on is
     already defined above it.
     """
-    occurrences: dict[tuple, list[Node]] = {}
-    for n in postorder(root):
-        if n is root or not shareable(n, known_operators):
-            continue
-        occurrences.setdefault(node_signature(n), []).append(n)
-    return {sig: nodes for sig, nodes in occurrences.items() if len(nodes) > 1}
+    _, signatures, flags = _subtree_maps(root, known_operators)
+    return _repeated_signatures(root, signatures, flags)
 
 
 def mandatory_dedup_nodes(root: Node, known_operators: set[str] | None = None) -> list[Node]:
@@ -379,10 +472,17 @@ def mandatory_dedup_nodes(root: Node, known_operators: set[str] | None = None) -
     already chosen parent is skipped, since naming it would add a line
     without removing a second computation.
     """
+    sizes, signatures, flags = _subtree_maps(root, known_operators)
+    repeats = _repeated_signatures(root, signatures, flags)
+    return _mandatory_dedup_nodes(repeats, sizes)
+
+
+def _mandatory_dedup_nodes(repeats: dict[tuple, list[Node]],
+                           sizes: dict[int, int]) -> list[Node]:
+    """The largest-first, children-pruned selection over precomputed repeats."""
     chosen: list[Node] = []
     covered: set[str] = set()
-    repeats = repeated_signatures(root, known_operators)
-    for _, nodes in sorted(repeats.items(), key=lambda item: -node_size(item[1][0])):
+    for _, nodes in sorted(repeats.items(), key=lambda item: -sizes[id(item[1][0])]):
         if all(n.node_id in covered for n in nodes):
             continue
         chosen.append(nodes[0])
@@ -409,11 +509,12 @@ def candidate_nodes(root: Node, source: str, max_candidates: int = 60) -> list[d
     already see. The root is excluded: naming the whole expression says
     nothing about it.
     """
+    sizes = _subtree_sizes(root)
     candidates: list[dict] = []
     for n in walk(root):
         if n is root or n.kind not in ("call", "binary", "ternary"):
             continue
-        size = node_size(n)
+        size = sizes[id(n)]
         if size < 3:
             continue
         substring = source[n.start:n.end]
@@ -438,8 +539,12 @@ def max_call_depth(node: Node) -> int:
     This is the measure of how hard the expression is to read: the number of
     parentheses a reader has to hold in mind at once.
     """
-    increment = 1 if node.kind == "call" else 0
-    return increment + max((max_call_depth(c) for c in node.children), default=0)
+    depths: dict[int, int] = {}
+    for n in postorder(node):
+        depths[id(n)] = (1 if n.kind == "call" else 0) + max(
+            (depths[id(c)] for c in n.children), default=0
+        )
+    return depths[id(node)]
 
 
 def desired_alias_count(source: str, root: Node, eligible_count: int, limit: int) -> int:
@@ -499,26 +604,21 @@ def deterministic_choices(root: Node, candidates: list[dict], source: str,
     of a plain field scores negative, because naming it says nothing.
     """
     all_nodes = {n.node_id: n for n in walk(root)}
-    mandatory = mandatory_dedup_nodes(root, known_operators)
+    sizes, signatures, flags = _subtree_maps(root, known_operators)
+    mandatory = _mandatory_dedup_nodes(
+        _repeated_signatures(root, signatures, flags), sizes
+    )
     mandatory_ids = [n.node_id for n in mandatory]
     eligible = [c for c in candidates if c["kind"] == "call"]
     desired = desired_alias_count(
         source, root, len(eligible), max(0, max_aliases - len(mandatory_ids))
     )
 
-    key_ops = {
-        "ts_regression", "ts_covariance", "ts_corr", "signed_power", "if_else",
-        "multiply", "subtract", "add", "max", "min", "group_rank",
-        "group_zscore", "vector_neut", "kth_element", "normalize",
-        "ts_av_diff", "vec_range", "vec_avg", "vec_sum", "vec_count",
-        "ts_arg_min", "ts_arg_max", "ts_rank", "ts_mean", "ts_product",
-    }
-
     def score(c: dict) -> tuple:
         n = all_nodes[c["node_id"]]
         size = len(source[n.start:n.end])
         op = c["operator"]
-        special = 25 if op in key_ops else 0
+        special = 25 if op in _KEY_OPS else 0
         if op == "rank":
             # A rank of another call is occasionally useful, a rank of a field is not.
             special = 8 if any(ch.kind == "call" for ch in n.children[1:]) else -20
@@ -533,17 +633,17 @@ def deterministic_choices(root: Node, candidates: list[dict], source: str,
     # A subtree that is structurally identical to one already chosen is the
     # same computation: it reuses that name instead of getting a second one.
     chosen_signatures = {
-        node_signature(all_nodes[node_id]) for node_id in mandatory_ids
+        signatures[id(all_nodes[node_id])] for node_id in mandatory_ids
     }
     for c in sorted_c:
         if len(chosen_ids) >= len(mandatory_ids) + desired:
             break
         node = all_nodes[c["node_id"]]
-        if not shareable(node, known_operators):
+        if not flags[id(node)]:
             # A name on a subtree that may not be shared would suggest a reuse
             # the operator semantics do not allow.
             continue
-        signature = node_signature(node)
+        signature = signatures[id(node)]
         if signature in chosen_signatures:
             continue
         chosen_signatures.add(signature)
@@ -551,28 +651,14 @@ def deterministic_choices(root: Node, candidates: list[dict], source: str,
     # The chosen ids are turned back into nodes and emitted in postorder, so
     # an assignment never refers to a name that is defined below it.
 
-    nodes_in_order = [n for n in postorder(root) if n.node_id in set(chosen_ids)]
+    chosen_set = set(chosen_ids)
+    nodes_in_order = [n for n in postorder(root) if n.node_id in chosen_set]
     reserved = original_identifiers(source) | lexer.RESERVED | (extra_forbidden or set())
     names: list[AliasChoice] = []
     used: dict[str, int] = {}
-    op_stem = {
-        "ts_regression": "regression_component", "ts_covariance": "covariance_component",
-        "ts_corr": "correlation_component", "kth_element": "selected_history",
-        "vec_min": "vector_minimum", "vec_max": "vector_maximum",
-        "vec_avg": "vector_average", "vec_range": "vector_range",
-        "vec_sum": "vector_sum", "vec_count": "vector_count",
-        "group_rank": "grouped_rank", "group_zscore": "grouped_zscore",
-        "normalize": "normalized_value", "rank": "ranked_value",
-        "multiply": "interaction_component", "signed_power": "power_component",
-        "max": "maximum_component", "min": "minimum_component",
-        "ts_av_diff": "historical_deviation", "ts_rank": "historical_rank",
-        "if_else": "conditional_component", "vector_neut": "neutralized_component",
-        "ts_mean": "moving_average", "ts_product": "rolling_product",
-        "subtract": "difference_component", "add": "sum_component",
-    }
     for n in nodes_in_order:
         op = operator_name(n)
-        base = op_stem.get(op, "intermediate_component")
+        base = _OP_STEM.get(op, "intermediate_component")
         used[base] = used.get(base, 0) + 1
         name = f"{base}_{used[base]}"
         # The stem may already be taken by an identifier of the expression or
@@ -630,7 +716,7 @@ def render_node(source: str, node: Node, selected: dict[str, str],
         return selected[node.node_id]
     cursor = node.start
     pieces = []
-    for child in sorted(node.children, key=lambda n: n.start):
+    for child in node.children:
         if child.start < cursor or child.end > node.end:
             raise AssertionError("Parser generated inconsistent source spans")
         # The text between two children is copied verbatim, so punctuation and
@@ -661,22 +747,24 @@ def compile_aliases(source: str, root: Node, choices: list[AliasChoice]) -> tupl
     name (an alias chain) is dropped and remapped, so no line stands for
     nothing.
     """
+    _, signatures, _ = _subtree_maps(root)
+    by_node_id = {n.node_id: n for n in walk(root)}
     named_signatures = {
-        node_signature(n): choice.name
+        signatures[id(by_node_id[choice.node_id])]: choice.name
         for choice in choices
-        for n in walk(root) if n.node_id == choice.node_id
+        if choice.node_id in by_node_id
     }
     selected = {
-        n.node_id: named_signatures[node_signature(n)]
+        n.node_id: named_signatures[signatures[id(n)]]
         for n in walk(root)
-        if node_signature(n) in named_signatures
+        if signatures[id(n)] in named_signatures
     }
     by_signature: dict[tuple, str] = {}
     out = []
     for n in postorder(root):
         if n.node_id not in selected:
             continue
-        signature = node_signature(n)
+        signature = signatures[id(n)]
         if signature in by_signature:
             selected[n.node_id] = by_signature[signature]
             continue
@@ -761,10 +849,10 @@ def repeated_computations(assignments: list[Assignment], alpha: str,
     counts: dict[tuple, int] = {}
     for text in [a.expression for a in assignments] + [alpha]:
         root = FastExprParser(text).parse()
+        _, signatures, flags = _subtree_maps(root, known_operators)
         for n in walk(root):
-            if n.kind in ("call", "binary", "ternary") and node_size(n) >= 3 \
-                    and shareable(n, known_operators):
-                signature = node_signature(n)
+            if flags[id(n)]:
+                signature = signatures[id(n)]
                 counts[signature] = counts.get(signature, 0) + 1
     return sum(count - 1 for count in counts.values() if count > 1)
 
@@ -777,7 +865,8 @@ def pretty_expression(source: str, line_width: int = 86, indent_step: int = 4) -
     returned: the non-whitespace tokens must be identical to the original's,
     and the AST must be unchanged. Only the layout may differ.
     """
-    root = FastExprParser(source).parse()
+    parser = FastExprParser(source)
+    root = parser.parse()
 
     def fmt(n: Node, indent: int) -> str:
         kind = n.kind
@@ -804,7 +893,9 @@ def pretty_expression(source: str, line_width: int = 86, indent_step: int = 4) -
             args = n.children[1:]
             compact_parts = [fmt(a, indent) for a in args]
             compact = f"{callee}({', '.join(compact_parts)})"
-            has_nested = any(a.kind == "call" or any(c.kind == "call" for c in walk(a)) for a in args)
+            has_nested = any(
+                c.kind == "call" for a in args for c in walk(a)
+            )
             # A nested call that is still long is split even when it fits, so
             # that one argument per line is what the reader sees.
             if ("\n" not in compact and indent + len(compact) <= line_width and
@@ -817,7 +908,7 @@ def pretty_expression(source: str, line_width: int = 86, indent_step: int = 4) -
         raise ParseError(f"Cannot pretty-format unsupported node kind: {kind}")
 
     formatted = fmt(root, 0)
-    original_tokens = [(x.typ, x.text) for x in tokenize(source) if x.typ != "EOF"]
+    original_tokens = [(x.typ, x.text) for x in parser.tokens if x.typ != "EOF"]
     output_tokens = [(x.typ, x.text) for x in tokenize(formatted) if x.typ != "EOF"]
     if output_tokens != original_tokens:
         raise ValueError("Pretty-printer changed non-whitespace FASTEXPR tokens")
@@ -924,15 +1015,17 @@ def model_payload(source: str, profile: dict | None, operators: Any,
     parse is the authority on what the expression says.
     """
     used = sorted({operator_name(n) for n in walk(root) if n.kind == "call"})
+    used_set = set(used)
     descriptions = []
     for row in operator_rows(operators):
-        if str(row.get("name", "")) in used:
+        if str(row.get("name", "")) in used_set:
             descriptions.append({
                 "name": str(row["name"]),
                 "description": first_sentence(str(row.get("description", "")), 200),
             })
+    profile_records = profile_fields(profile)
     fields = []
-    for f in profile_fields(profile):
+    for f in profile_records:
         fields.append({
             "fieldid": f.get("fieldid", ""),
             "type": f.get("type", ""),
@@ -941,7 +1034,7 @@ def model_payload(source: str, profile: dict | None, operators: Any,
         })
     group = profile_group(profile)
     meta = field_meta if field_meta is not None else {
-        f.get("fieldid", ""): f for f in profile_fields(profile)
+        f.get("fieldid", ""): f for f in profile_records
     }
     # The candidate nodes are listed as plain text. The model reads this as a
     # description of the expression; the same list as a JSON array makes it
@@ -959,13 +1052,24 @@ def model_payload(source: str, profile: dict | None, operators: Any,
             describe_arguments(node, source, meta, group) if node.kind == "call" else ""
         )
         entries.append((candidate["node_id"], candidate["operator"], arguments))
+    # An entry is skipped when its argument text appears inside another
+    # candidate's (a different node id): the same text twice, or a strict
+    # substring of a longer text. That depends only on the argument texts,
+    # so resolve it over the distinct texts instead of rescanning per entry.
+    counts_by_text: dict[str, int] = {}
+    for _, _, arguments in entries:
+        if arguments:
+            counts_by_text[arguments] = counts_by_text.get(arguments, 0) + 1
+    texts = set(counts_by_text)
+    redundant = {
+        text for text in texts
+        if counts_by_text[text] > 1
+        or any(other != text and text in other for other in texts)
+    }
     kept = []
     seen = set()
     for node_id, operator, arguments in entries:
-        if arguments and any(
-            other_id != node_id and arguments in other_arguments
-            for other_id, _, other_arguments in entries
-        ):
+        if arguments and arguments in redundant:
             continue
         block = f"{node_id}: {operator}" + (f"\n{arguments}" if arguments else "")
         if block in seen:
@@ -1036,7 +1140,7 @@ def safe_trim(text: str, limit: int) -> str:
         return text
     window = text[:limit]
     cuts = sorted(
-        {match.end() for match in re.finditer(r"(?:[;.]|\))(?=\s|$)", window)},
+        {match.end() for match in _SAFE_CUT_RE.finditer(window)},
         reverse=True,
     )
     for cut in cuts:
@@ -1061,9 +1165,10 @@ def factual_implementation(root: Node, source: str, profile: dict | None) -> str
     """
     calls = [n for n in postorder(root) if n.kind == "call"]
     used_names = original_identifiers(source)
-    field_names = {f.get("fieldid", "") for f in profile_fields(profile)} & used_names
+    profile_records = profile_fields(profile)
+    field_names = {f.get("fieldid", "") for f in profile_records} & used_names
     fields = [
-        f for f in profile_fields(profile)
+        f for f in profile_records
         if f.get("fieldid") in field_names and f.get("field_description")
     ]
     sentences = [
@@ -1084,7 +1189,7 @@ def factual_implementation(root: Node, source: str, profile: dict | None) -> str
             if a.kind == "kwarg" or (
                 a.kind == "atom"
                 and a.label not in used_names
-                and (re.fullmatch(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?", a.label)
+                and (_NUMBER_RE.fullmatch(a.label)
                      or a.label in {"true", "false"})
             )
         ]
@@ -1135,6 +1240,7 @@ def ast_facts(root: Node, source: str, profile: dict | None,
     }
     fields = []
     seen = set()
+    steps = []
     for node in walk(root):
         if node.kind == "atom" and node.label in meta and node.label not in seen:
             seen.add(node.label)
@@ -1144,8 +1250,6 @@ def ast_facts(root: Node, source: str, profile: dict | None,
                     str(meta[node.label].get("field_description", "") or "")
                 ),
             })
-    steps = []
-    for node in walk(root):
         if node.kind != "call":
             continue
         parameters = [
@@ -1157,9 +1261,10 @@ def ast_facts(root: Node, source: str, profile: dict | None,
                 and arg.label not in meta
             )
         ]
+        op = operator_name(node)
         steps.append({
-            "operator": operator_name(node),
-            "definition": first_sentence(definitions.get(operator_name(node), "")),
+            "operator": op,
+            "definition": first_sentence(definitions.get(op, "")),
             "parameters": parameters,
             "operands": [_operand_fact(arg, source, meta) for arg in node.children[1:]],
         })
@@ -1386,7 +1491,7 @@ def signature_parameters(operators: Any) -> dict[str, list[str]]:
     for row in operator_rows(operators):
         name = str(row.get("name", ""))
         text = str(row.get("expression", "") or "")
-        match = re.match(r"\s*[A-Za-z_]\w*\s*\((.*)\)", text)
+        match = _SIG_RE.match(text)
         if not name or not match:
             continue
         slots, depth, current = [], 0, ""
@@ -1402,8 +1507,8 @@ def signature_parameters(operators: Any) -> dict[str, list[str]]:
                 current += char
         slots.append(current)
         table[name] = [
-            slot.strip() for slot in slots
-            if slot.strip() and "=" not in slot and re.fullmatch(r"[A-Za-z_]\w*", slot.strip())
+            stripped for stripped in (slot.strip() for slot in slots)
+            if stripped and "=" not in stripped and _SLOT_RE.fullmatch(stripped)
         ]
     return table
 

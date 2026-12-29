@@ -35,6 +35,7 @@ from Functions import constants as const
 
 from . import prompts
 from .deadline import Deadline
+from .models import cpu_fallback_llm, is_gpu_failure
 
 # The order the labels appear in, so the output always reads in the same way.
 # A label is recognised anywhere in the text, not only at the start of a line:
@@ -221,14 +222,25 @@ def _render_from_model(llm, payload, profile, operators, deadline=None, stats=No
     answer = ""
     deadline = deadline or Deadline()
     if llm is not None and not deadline.expired():
+        messages = [
+            ("system", prompts.DESCRIPTION_PROMPT),
+            ("human", "Return the three labelled lines. Input:\n"
+                + json.dumps(payload, default=str, separators=(",", ":"))),
+        ]
         try:
-            answer = deadline.ask(llm, [
-                ("system", prompts.DESCRIPTION_PROMPT),
-                ("human", "Return the three labelled lines. Input:\n"
-                    + json.dumps(payload, default=str, separators=(",", ":"))),
-            ], stats).content
-        except Exception:
-            answer = ""
+            answer = deadline.ask(llm, messages, stats).content
+        except Exception as error:
+            fallback = cpu_fallback_llm(llm) if is_gpu_failure(error) else None
+            if fallback is None:
+                answer = ""
+            else:
+                try:
+                    answer = deadline.ask(fallback, messages, stats).content
+                except Exception:
+                    answer = ""
+                else:
+                    if stats is not None:
+                        stats.add(cpu_fallbacks=1)
 
     parts = parse(answer)
     for label in const.LABELS:

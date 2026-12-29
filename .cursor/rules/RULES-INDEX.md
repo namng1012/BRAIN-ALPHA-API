@@ -21,8 +21,10 @@ The single precedence table for `.cursor/rules/`. Every rule file points back he
 | 13 | **Diary** | `08-diary.mdc` | When a research-log entry is written. |
 | 14 | **Tooling** | `12-tooling-uv.mdc` | uv only; `uv.lock` is the source of truth. |
 | 15 | **Direct execution** | `15-direct-execution.mdc` | Obey the command; analyse only when asked; never commit without being told to. |
+| 16 | **UI design** | `20-ui-design.mdc` | Load `frontend-design` before designing NiceGUI screens; two-pass plan, no AI-template defaults. |
+| 17 | **Browser test reuse** | `21-browser-test-reuse.mdc` | `browser_tabs list` first; reload the existing UI tab on a fixed port, never open a new tab per test. |
 
-Domain rules always apply: `01` language, `02` scope, `03` edit discipline, `05` investigation, `07` safety, `14` data provenance, `15` direct execution. They rarely collide, so they sit outside the ranking.
+Domain rules always apply: `01` language, `02` scope, `03` edit discipline, `05` investigation, `07` safety, `14` data provenance, `15` direct execution, `21` browser test reuse. They rarely collide, so they sit outside the ranking.
 
 ## The single gate for asking the user
 
@@ -57,6 +59,9 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 16 | `16-commit-guard.mdc` | on commit | The pre-commit hook and the CI job that enforce Rule 09 §2 and Rule 15 §2 |
 | 17 | `17-secrets.mdc` | on credentials | A secret never reaches a tracked file, a diary entry, a memory node or a chat reply |
 | 18 | `18-debug-verification.mdc` | on bugs and verification | Root cause before fixes, evidence before completion claims, test-first on non-trivial changes, verify review feedback |
+| 19 | `19-graphify.mdc` | on code exploration | Use the Graphify knowledge graph before Read/Grep/Glob; MemoryGraph for history, Graphify for current structure |
+| 20 | `20-ui-design.mdc` | on UI design | NiceGUI UI discipline via the `frontend-design` skill; two-pass plan and anti-template check |
+| 21 | `21-browser-test-reuse.mdc` | always | Reuse the existing browser tab on a fixed port; list tabs before any UI check |
 
 `Scope` is the **current frontmatter**. `always` = injected every turn; the others are "Apply Intelligently" (`alwaysApply: false` + a `description`), pulled in when the description matches the task.
 
@@ -68,6 +73,8 @@ A rule carries the *policy*; a skill carries the *mechanics* — the long call r
 |---|---|---|
 | `memory-graph` | `06-memory.mdc` | the `store_memory` call shape, the eight server constraints, the session-hook behaviour |
 | `research-diary` | `08-diary.mdc` | the three entry templates, the header format, the tag registration |
+| `frontend-design` | `20-ui-design.mdc` | aesthetic direction, typography/color/layout tokens, two-pass plan, anti-AI-default calibration |
+| `web-design-guidelines` | `20-ui-design.mdc` | bundled Web Interface Guidelines for `file:line` accessibility, contrast and UX audits |
 
 Skills live in `.agents/skills/<name>/SKILL.md`. The rule says *when* and *why*; the skill says *how*.
 

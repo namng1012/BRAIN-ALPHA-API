@@ -80,6 +80,17 @@ def test_a_backfill_in_the_comment_of_the_readable_form_is_not_counted():
     assert ExpressionBuilder.effective_operator_count(commented) == 2
 
 
+def test_both_counts_come_from_one_pass_without_changing_either():
+    """`_operator_counts` is exactly the pair the two public counts return."""
+    for expression in ("rank(ts_mean(ts_backfill(x, 5), 5))",
+                       "group_backfill(x, 5)",
+                       "a + ts_rank(b, 5)"):
+        assert ExpressionBuilder._operator_counts(expression) == (
+            ExpressionBuilder.operator_count(expression),
+            ExpressionBuilder.effective_operator_count(expression),
+        )
+
+
 def test_the_effective_count_is_never_above_the_platform_count():
     """The exemption only ever takes operators away."""
     for expression in ("ts_backfill(x, 5)",

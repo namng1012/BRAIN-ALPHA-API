@@ -519,6 +519,19 @@ class ExpressionBuilder:
         return text
 
     @classmethod
+    def _operator_counts(cls, expression):
+        """Both operator counts of one expression, from one code text.
+
+        The platform count and the effective (project) count differ only by
+        the free backfill calls, and both are read on the same code text, so
+        computing them together halves the regex passes of `_profile` without
+        changing either number.
+        """
+        text = cls._code_text(expression)
+        platform = len(cls.OPERATOR_CALL.findall(text)) + len(cls.OPERATOR_INFIX.findall(text))
+        return platform, platform - len(cls.OPERATOR_BACKFILL.findall(text))
+
+    @classmethod
     def operator_count(cls, expression):
         """The number of operators the platform counts in `expression`.
 
@@ -534,8 +547,7 @@ class ExpressionBuilder:
         charges — the one that exempts the backfill operators — is
         `effective_operator_count`.
         """
-        text = cls._code_text(expression)
-        return len(cls.OPERATOR_CALL.findall(text)) + len(cls.OPERATOR_INFIX.findall(text))
+        return cls._operator_counts(expression)[0]
 
     @classmethod
     def effective_operator_count(cls, expression):
@@ -556,9 +568,7 @@ class ExpressionBuilder:
         project, not a mode. What differs per mode is the BUDGET the number
         is compared against.
         """
-        text = cls._code_text(expression)
-        count = len(cls.OPERATOR_CALL.findall(text)) + len(cls.OPERATOR_INFIX.findall(text))
-        return count - len(cls.OPERATOR_BACKFILL.findall(text))
+        return cls._operator_counts(expression)[1]
 
     @staticmethod
     def _pick(pool):
@@ -1489,14 +1499,28 @@ class ExpressionBuilder:
                         "neutralization": neutralization,
                         "truncation": self._draw_truncation(family),
                     }
-                    profile = self._profile(expression, post, field_meta, settings, scope)
+                    platform_count, effective_count = self._operator_counts(expression)
+                    profile = self._profile(
+                        expression, post, field_meta, settings, scope,
+                        platform_count=platform_count, effective_count=effective_count,
+                    )
                     if llm is not None and operators is not None:
-                        readable_text, description_text = self._explain(
-                            llm, description_llm, expression, profile, operators,
-                            stats=stats, deadline_seconds=deadline_seconds,
-                        )
-                        profile["readable_expression"] = readable_text
-                        profile["description"] = description_text
+                        # The worker keeps only an alpha inside the mode's
+                        # operator band (see `AlphaWorker.generate`); an
+                        # expression outside it is redrawn, so it must not
+                        # pay for a model request whose text is thrown away.
+                        # For `theme-regular` the band floor is 9; every other
+                        # mode has no floor. The ceiling is already enforced
+                        # above (`effective <= operator_limit` after post
+                        # wrappers), so only the floor can still reject.
+                        floor = 9 if self.mode == "theme-regular" else 0
+                        if floor < effective_count:
+                            readable_text, description_text = self._explain(
+                                llm, description_llm, expression, profile, operators,
+                                stats=stats, deadline_seconds=deadline_seconds,
+                            )
+                            profile["readable_expression"] = readable_text
+                            profile["description"] = description_text
                     return profile
                 if allowance == 1:
                     break
@@ -1540,7 +1564,8 @@ class ExpressionBuilder:
         description_text = describe_description(profile, operators, facts)
         return readable_text, description_text
 
-    def _profile(self, expression, tree, field_meta, settings, scope=None):
+    def _profile(self, expression, tree, field_meta, settings, scope=None,
+                 platform_count=None, effective_count=None):
         """Assemble the profile of one built expression.
 
         The profile has six parts:
@@ -1577,8 +1602,8 @@ class ExpressionBuilder:
             # the number the PROJECT charges (the backfill operators are
             # free). Both are kept: the first is what the platform says, the
             # second is what the budget of the mode is compared against.
-            "operator_count": self.operator_count(expression),
-            "operator_count_effective": self.effective_operator_count(expression),
+            "operator_count": platform_count if platform_count is not None else self.operator_count(expression),
+            "operator_count_effective": effective_count if effective_count is not None else self.effective_operator_count(expression),
             # The number of unique data fields the Power Pool rule counts.
             "unique_data_fields": self._unique_data_fields(fields),
             "scope": {

@@ -62,6 +62,7 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [spa-regular.md](system/spa-regular.md) | **mode thứ tư**: alpha thứ cấp trộn hai alpha đã đo của cùng một scope — sàn `SPA_MIN_LEGS`, pin scope, 20 template (5 hình dạng × 4 gia số), bốn cột recipe |
 | [exploration.md](system/exploration.md) | **Shuffled Cycle**: vòng xáo không lặp và hai mode dùng nó — `regular` (20% alpha, `EXPLORATION_SHARE`) và `spa-regular` (vòng chọn leg và template) |
 | [system-design.md](system/system-design.md) | **thiết kế hệ thống end-to-end**: các tầng của một run, invariant theo tầng, và đường đi của một alpha từ mail tới dòng CSV |
+| [ui-context.md](system/ui-context.md) | **ngữ cảnh cho blind review / thiết kế UI NiceGUI**: hệ thống làm gì, vai trò webmail và thread mail, template config khởi tạo run, và khung xương hiển thị chốt trước khi tích hợp chức năng |
 
 ## research/ — nghiên cứu
 

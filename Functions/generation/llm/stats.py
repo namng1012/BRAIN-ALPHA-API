@@ -47,6 +47,7 @@ REQUEST_COUNTERS = (
     "verifier_rejections",
     "skipped_by_deadline",
     "plan_fallbacks",
+    "cpu_fallbacks",
 )
 
 

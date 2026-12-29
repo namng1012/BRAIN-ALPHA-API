@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from . import prompts, readable
 from .deadline import Deadline
+from .models import cpu_fallback_llm, is_gpu_failure
 
 
 class ReadableAlphaBuilder:
@@ -149,19 +150,45 @@ class ReadableAlphaBuilder:
         # that is not a fallback from a failed request.
         asked = llm is not None and bool(required)
         if asked:
+            messages = [
+                ("system", prompts.READABLE_PLAN_PROMPT.format(
+                    max_aliases=cls.MAX_ALIASES)),
+                ("human", "Return JSON. Input:\n" + cls._plan_payload(
+                    source, profile, operators, root, available, candidates)),
+            ]
             try:
                 plan = deadline.ask(
                     cls._planner(llm, candidates, max(cls.MAX_ALIASES, len(required))),
-                    [
-                        ("system", prompts.READABLE_PLAN_PROMPT.format(
-                            max_aliases=cls.MAX_ALIASES)),
-                        ("human", "Return JSON. Input:\n" + cls._plan_payload(
-                            source, profile, operators, root, available, candidates)),
-                    ],
+                    messages,
                     stats,
                 )
             except Exception as error:
-                notes.append(f"LLM unavailable or invalid: {type(error).__name__}: {error}")
+                # A GPU failure is not a model failure: retry the same request
+                # once on the CPU. Only a GPU-blaming error qualifies, so a
+                # transport/timeout error is never retried pointlessly, and a
+                # client already on the CPU has no CPU copy to retry with.
+                fallback = cpu_fallback_llm(llm) if is_gpu_failure(error) else None
+                if fallback is None:
+                    notes.append(f"LLM unavailable or invalid: {type(error).__name__}: {error}")
+                else:
+                    try:
+                        plan = deadline.ask(
+                            cls._planner(fallback, candidates,
+                                         max(cls.MAX_ALIASES, len(required))),
+                            messages,
+                            stats,
+                        )
+                    except Exception as retry_error:
+                        notes.append(
+                            f"LLM unavailable or invalid: {type(retry_error).__name__}: {retry_error}"
+                        )
+                    else:
+                        notes.append(
+                            "GPU inference failed; the request was retried on the CPU: "
+                            f"{type(error).__name__}: {error}"
+                        )
+                        if stats is not None:
+                            stats.add(cpu_fallbacks=1)
 
         if plan is None:
             choices = required

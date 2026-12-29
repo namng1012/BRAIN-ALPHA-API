@@ -108,6 +108,8 @@ Current tags:
 | `editor-format-drift` | IDE tự format khi lưu, đổi indent mà không đổi logic — phát hiện bằng `git diff -w` rỗng |
 | `gpu-contention` | Tranh chấp GPU giữa LLM local (Ollama) và training ngoài làm chậm generation |
 | `manual-stop` | Dừng run bằng `kill` ngoài server và dọn `run.lock` |
+| `ui-design` | Thiết kế giao diện NiceGUI / thẩm mỹ dashboard cho alpha engine |
+| `nicegui` | Sandbox `alpha_engine_ui.py` — UI prototype NiceGUI, demo data |
 
 ## Tra cứu
 

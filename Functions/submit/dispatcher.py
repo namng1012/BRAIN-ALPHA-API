@@ -1894,33 +1894,33 @@ class SubmitDispatcher:
         outcome = "unknown"
         metrics = None
         try:
-            try:
-                metrics = self.api.fetch_alpha(alpha_id)
-            except MeasurementError as exc:
-                # The measurement never came back. The alpha exists but is
-                # unmeasured, so there is nothing to decide about it — it goes
+        try:
+            metrics = self.api.fetch_alpha(alpha_id)
+        except MeasurementError as exc:
+            # The measurement never came back. The alpha exists but is
+            # unmeasured, so there is nothing to decide about it — it goes
                 # to the fail branch with its own outcome, which says "not
-                # measured yet" and not "measured and blocked".
-                # It is KEPT, so it carries its description: it is read again
-                # on another day, and whoever opens it has to see what it is.
-                self._attach_description(alpha_id, item)
-                self._log({"alpha_id": alpha_id, "source": item["source"],
-                           "error": str(exc)})
-                with self._lock:
-                    self.store.save_failure(
-                        item, simulated_at,
+            # measured yet" and not "measured and blocked".
+            # It is KEPT, so it carries its description: it is read again
+            # on another day, and whoever opens it has to see what it is.
+            self._attach_description(alpha_id, item)
+            self._log({"alpha_id": alpha_id, "source": item["source"],
+                       "error": str(exc)})
+            with self._lock:
+                self.store.save_failure(
+                    item, simulated_at,
                         const.MEASUREMENT_ERROR_REASON.format(error=exc),
-                        outcome="measurement_error", alpha_id=alpha_id)
+                    outcome="measurement_error", alpha_id=alpha_id)
                 outcome = "measurement_error"
                 return outcome
-            sharpe = metrics["sharpe"]
-            turnover = metrics["turnover"]
-            # The measurement is put on the item so that a failure AFTER this
+        sharpe = metrics["sharpe"]
+        turnover = metrics["turnover"]
+        # The measurement is put on the item so that a failure AFTER this
             # point still writes the numbers it obtained: an alpha written down
             # with empty numbers reads as an alpha the platform never measured,
             # which is a different thing from an alpha whose processing failed
             # after it was measured.
-            item["metrics"] = metrics
+        item["metrics"] = metrics
 
             # -- 0. A broken measurement. A NaN sharpe compares False with every
             # threshold, so it would slip through the sharpe test and be written
@@ -1928,18 +1928,18 @@ class SubmitDispatcher:
             # with an incomplete measurement. Neither is a verdict on the alpha, so
             # the alpha is KEPT: it goes to the fail branch with its own
             # outcome, to be measured again.
-            broken_metrics = is_broken_metrics(sharpe, turnover)
+        broken_metrics = is_broken_metrics(sharpe, turnover)
             if broken_metrics:
                 self._attach_description(alpha_id, item)
                 reason = const.BROKEN_METRICS_REASON
-                with self._lock:
-                    row = self.store.save_results(metrics, item["source"], item["scope"],
+            with self._lock:
+                row = self.store.save_results(metrics, item["source"], item["scope"],
                                                   item["expression"], "measurement_error",
                                                   simulated_at=simulated_at, reason=reason,
                                                   operator_count=item.get("operator_count"),
                                                   operator_count_effective=item.get("operator_count_effective"),
                                                   sources=item.get("sources"))
-                self._log(row)
+            self._log(row)
                 outcome = "measurement_error"
                 return outcome
 
@@ -1982,14 +1982,14 @@ class SubmitDispatcher:
                           f"{short_count} do not both reach the floor of "
                           f"{const.COUNT_FLOOR} positions, so the book is too "
                           f"thin on one side to be a candidate of any mode.")
-                with self._lock:
+            with self._lock:
                     row = self.store.save_results(
                         metrics, item["source"], item["scope"], item["expression"],
                         "count_below_floor", simulated_at=simulated_at, reason=reason,
                         operator_count=item.get("operator_count"),
                         operator_count_effective=item.get("operator_count_effective"),
                         sources=item.get("sources"))
-                self._log(row)
+            self._log(row)
                 outcome = "count_below_floor"
                 return outcome
 
@@ -2004,14 +2004,14 @@ class SubmitDispatcher:
                           f"{short_count} give a long/short ratio outside "
                           f"[{low}, {high}], so the book is lopsided to one "
                           f"side and is not a candidate of any mode.")
-                with self._lock:
+            with self._lock:
                     row = self.store.save_results(
                         metrics, item["source"], item["scope"], item["expression"],
                         "balance_out_of_band", simulated_at=simulated_at, reason=reason,
                         operator_count=item.get("operator_count"),
                         operator_count_effective=item.get("operator_count_effective"),
                         sources=item.get("sources"))
-                self._log(row)
+            self._log(row)
                 outcome = "balance_out_of_band"
                 return outcome
 
@@ -2032,7 +2032,7 @@ class SubmitDispatcher:
             # the guard they would be counted as "below the threshold".
             if self.mode in const.PLATFORM_THRESHOLD_MODES:
                 if metrics.get("fitness") is None:
-                    self._attach_description(alpha_id, item)
+            self._attach_description(alpha_id, item)
                     with self._lock:
                         row = self.store.save_results(
                             metrics, item["source"], item["scope"], item["expression"],
@@ -2063,14 +2063,14 @@ class SubmitDispatcher:
             region = item["scope"]["region"]
             threshold = const.sharpe_threshold(self.mode, delay, region=region)
             if not const.clears_threshold(sharpe, threshold, region):
-                with self._lock:
-                    row = self.store.save_results(metrics, item["source"], item["scope"],
+            with self._lock:
+                row = self.store.save_results(metrics, item["source"], item["scope"],
                                                   item["expression"], "sharpe_below_threshold",
                                                   simulated_at=simulated_at,
                                                   operator_count=item.get("operator_count"),
                                                   operator_count_effective=item.get("operator_count_effective"),
                                                   sources=item.get("sources"))
-                self._log(row)
+            self._log(row)
                 outcome = "sharpe_below_threshold"
                 return outcome
 
@@ -2088,14 +2088,14 @@ class SubmitDispatcher:
                 verdict = self._platform_gate(metrics, item)
                 if verdict is not None:
                     outcome, reason = verdict
-                    with self._lock:
-                        row = self.store.save_results(metrics, item["source"], item["scope"],
+            with self._lock:
+                row = self.store.save_results(metrics, item["source"], item["scope"],
                                                       item["expression"], outcome,
                                                       simulated_at=simulated_at, reason=reason,
                                                       operator_count=item.get("operator_count"),
                                                       operator_count_effective=item.get("operator_count_effective"),
                                                       sources=item.get("sources"))
-                    self._log(row)
+            self._log(row)
                     return outcome
 
             # -- 3b. The STABILITY of the measurement. `is` is the whole
@@ -2110,14 +2110,14 @@ class SubmitDispatcher:
             unstable = self._stability_gate(metrics, item)
             if unstable is not None:
                 outcome, reason = unstable
-                with self._lock:
-                    row = self.store.save_results(metrics, item["source"], item["scope"],
+            with self._lock:
+                row = self.store.save_results(metrics, item["source"], item["scope"],
                                                   item["expression"], outcome,
                                                   simulated_at=simulated_at, reason=reason,
                                                   operator_count=item.get("operator_count"),
                                                   operator_count_effective=item.get("operator_count_effective"),
                                                   sources=item.get("sources"))
-                self._log(row)
+            self._log(row)
                 return outcome
 
             # -- 4. The SHAPE of the alpha. The mode `theme` is the mode of the
@@ -2158,7 +2158,7 @@ class SubmitDispatcher:
             # already, and the operator reads them on the web when it tunes
             # the alpha by hand. A candidate whose platform checks are mostly
             # FAIL has to be visible as such from the CSV alone.
-            self._attach_description(alpha_id, item)
+        self._attach_description(alpha_id, item)
             reason = const.OUTCOME_REASON["potential"]
             free = const.free_check_results(metrics.get("checks"))
             if free:
@@ -2169,14 +2169,14 @@ class SubmitDispatcher:
             # alpha on the web and sees a red check.
             if const.check_result(metrics.get("checks"), "LOW_FITNESS") == "FAIL":
                 reason = f"{reason} {const.NEGATIVE_FITNESS_HINT}"
-            with self._lock:
-                row = self.store.save_results(metrics, item["source"], item["scope"],
+        with self._lock:
+            row = self.store.save_results(metrics, item["source"], item["scope"],
                                               item["expression"], "potential",
                                               simulated_at=simulated_at, reason=reason,
                                               operator_count=item.get("operator_count"),
                                               operator_count_effective=item.get("operator_count_effective"),
                                               sources=item.get("sources"))
-            self._log(row)
+        self._log(row)
             outcome = "potential"
             return outcome
         finally:

@@ -13,7 +13,7 @@ import aiosmtplib
 from pydantic import create_model
 
 from Functions import constants as const
-from Functions.generation.llm.models import local_llm
+from Functions.generation.llm.models import cpu_fallback_llm, is_gpu_failure, local_llm
 
 # The paragraphs the model may pick for the opening of the persona mail. Each
 # one is complete and true on its own: it says that BRAIN waits for the
@@ -176,6 +176,8 @@ class Mailer:
         self.run_label = run_label
         self.chain_callback = chain_callback
         self._model = None
+        self._model_base = None
+        self._model_schema = None
         self._loop = None
         self._thread = None
         # The lock that keeps two senders from starting two event loops.
@@ -234,13 +236,30 @@ class Mailer:
         """
         if self._model is None:
             ids = tuple(CHOICES)
-            schema = create_model("IntroChoice", choice=(Literal[ids], ...))
+            self._model_schema = create_model("IntroChoice", choice=(Literal[ids], ...))
+            self._model_base = local_llm(temperature=self.MAIL_TEMPERATURE)
             self._model = (
-                local_llm(temperature=self.MAIL_TEMPERATURE)
+                self._model_base
                 .bind(num_predict=self.MAIL_NUM_PREDICT)
-                .with_structured_output(schema)
+                .with_structured_output(self._model_schema)
             )
-        answer = self._model.invoke([("system", SYSTEM), ("human", prompt)])
+        try:
+            answer = self._model.invoke([("system", SYSTEM), ("human", prompt)])
+        except Exception as error:
+            # A GPU failure retries once on the CPU and sticks: the bound
+            # chain has no `num_gpu` of its own, so the retry is built from
+            # the base client. Any other failure propagates to `_draft`,
+            # which falls back to the template as before.
+            fallback = cpu_fallback_llm(self._model_base) if is_gpu_failure(error) else None
+            if fallback is None:
+                raise
+            self._model_base = fallback
+            self._model = (
+                fallback
+                .bind(num_predict=self.MAIL_NUM_PREDICT)
+                .with_structured_output(self._model_schema)
+            )
+            answer = self._model.invoke([("system", SYSTEM), ("human", prompt)])
         choice = str(getattr(answer, "choice", ""))
         return CHOICES.get(choice, "")
 

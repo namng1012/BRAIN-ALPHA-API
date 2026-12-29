@@ -1,0 +1,32 @@
+---
+description: Browser-tab hygiene for UI checks — list open tabs and reuse the existing Alpha Engine tab instead of creating a new one on every test
+alwaysApply: true
+---
+
+# Rule 21 — Reuse the browser tab during UI tests
+
+**Precedence:** safety/cost. Applies to every agent, subagent and browser-tool call that checks `alpha_engine_ui.py` or any local UI.
+
+## 1. List first, reuse second
+
+Before any browser action against a local UI:
+
+1. Call `browser_tabs` with `action: "list"`.
+2. If a tab with the target URL (or the same app origin) is already open, **select that tab by `index`** (`browser_tabs` `action: "select"`) and then use `browser_snapshot` / `browser_cdp` — never open another tab.
+3. Only create a new tab when `browser_tabs` lists none for that app.
+
+`browser_tabs` takes `action: "list" | "select" | "close" | "new"`; select the existing tab by `index` (or reload it in place) before checking. `browser_tabs` has no `viewId` parameter — `browser_navigate` creates a new tab whenever no matching tab is targeted, so select the existing tab first.
+
+## 2. Restart the server, not the browser tab
+
+When reloading code changes into the UI: restart the local NiceGUI server (`uv run alpha_engine_ui.py --web --port <PORT>`) on the **same port**, then select the existing tab by `index` and reload it in place (or call `browser_navigate` only after selecting it). Do not change ports across iterations; a new port creates a new tab by definition.
+
+## 3. Cleanup when tabs were already duplicated
+
+If duplicate app tabs exist from earlier iterations, close extras through `browser_tabs` (`action: "close"`, `index: <duplicate>`) and keep exactly one. Do not leave new duplicates behind.
+
+## 4. Forbidden
+
+- Calling `browser_navigate` blindly at the start of each test iteration without `browser_tabs list`.
+- Incrementing ports, launching a fresh browser profile, or spawning a browser-use subagent for each check.
+- Treating "reload the page" as "open the URL in a new tab".

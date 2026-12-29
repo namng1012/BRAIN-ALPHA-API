@@ -10,7 +10,7 @@ pickled into a worker process.
 """
 
 from Functions import constants as const
-from Functions.generation.llm.models import REQUEST_TIMEOUT_SECONDS, local_llm
+from Functions.generation.llm.models import REQUEST_TIMEOUT_SECONDS, local_llm, preload_model
 from Functions.generation.llm.stats import LlmStats
 from Functions.generation.secondary import SecondaryExpressionBuilder
 from Functions.submit.spa_store import SpaStore
@@ -55,6 +55,10 @@ class AlphaWorker:
         the per-alpha draw of `generate`.
         """
         cls.state = cls(expressions, operators)
+        # Pay the model load here, at pool start, not inside the first
+        # alpha's deadline. Best effort: a down server must not kill pool
+        # initialisation — alphas already fall back deterministically.
+        preload_model()
         if spa is not None:
             scope, rows, universes, neutralization = spa
             cls.state.spa_scope = scope

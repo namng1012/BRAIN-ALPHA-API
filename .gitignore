@@ -69,3 +69,6 @@ graphify-out/
 .shink/
 .agents/
 AGENTS.md
+
+# Local UI prototype at repo root
+/alpha_engine_ui.py

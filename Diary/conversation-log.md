@@ -9152,3 +9152,19 @@ Diary/methodology.md
 **Sentiment:** 7 — one-controller design removes two competing sources of truth and makes the mail-watcher contract checkable rather than assumed.
 
 **Tags:** systemd, mail-watcher, script-consolidation
+
+## 2026-12-28T16:40:45Z | chat-summary | score: 6
+
+**Request:** "kể từ bây giờ chúng ta sẽ lên kế hoạch thiết kế UI cho dự án này. và @alpha_engine_ui.py chính là sandbox bạn bây hãy đọc kĩ code viết UI ở đây. chỉ đọc chưa làm gì", sau đó "ghi lại Diary và dùng npx skills find để tìm vài skill về thẩm mỹ khi thiết kế UI. cho python lang càng tốt".
+
+**Outcome:** Đã đọc toàn bộ `alpha_engine_ui.py` (NiceGUI + psutil + pywebview, demo data, không BRAIN API; shell viewport-aware, 8 mục NAV, state trong closure `@ui.page('/')`, timer 1 s cho CPU/RAM). Chưa sửa code. Tìm skill qua `npx skills find` với các truy vấn thẩm mỹ UI và Python/NiceGUI; ứng viên phù hợp nhất: `anthropics/skills@frontend-design`, `vercel-labs/agent-skills@web-design-guidelines`, `nickcrew/claude-cortex@ui-design-aesthetics`, `uizze.sh/ui-taste`, `mattpocock/skills@prototype`, `daniel-dan-conrad/ui-designer-skill@ui-designer`, `alfredisabug/skills@python-clean-architecture-gui`, `aminechraibi/pyqt6-ui-designer@pyqt6-ui-designer`. Không có skill NiceGUI chuyên biệt.
+
+**Files touched:**
+- Diary/conversation-log.md
+- Diary/README.md
+
+**Open questions:** Chưa chọn skill để cài; chưa chốt scope UI (sandbox NiceGUI hay nối engine thật), chưa thiết kế wireframe.
+
+**Sentiment:** 6 — ghi nhận sandbox UI và nguồn tham khảo thẩm mỹ trước khi lên kế hoạch, chưa có quyết định thiết kế nào được chốt.
+
+**Tags:** ui-design, nicegui
