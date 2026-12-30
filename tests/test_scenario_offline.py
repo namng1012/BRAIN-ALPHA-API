@@ -85,7 +85,7 @@ class FakeImap:
 
     def fetch(self, message_set, parts):
         wanted = [int(uid) for uid in message_set.split(b",")]
-        payload = []
+        payload: list = []
         for uid in wanted:
             raw = email.message.EmailMessage()
             raw["Subject"] = self.subjects[uid - 1]
@@ -355,6 +355,7 @@ def test_the_mail_goes_to_the_mailbox_of_the_account(monkeypatch):
             pass
 
     bundle = build_notify(config, FakeLogin(), mailer_class=RecordingMailer)
+    assert bundle is not None
     try:
         assert made["recipient"] == "operator@example.test"
         assert made["sender"] == "operator@example.test"
@@ -402,6 +403,7 @@ def test_an_explicit_notify_email_still_wins(monkeypatch):
             pass
 
     bundle = build_notify(config, FakeLogin(), mailer_class=RecordingMailer)
+    assert bundle is not None
     try:
         assert made["recipient"] == "other@example.test"
     finally:
@@ -528,7 +530,6 @@ def test_the_mails_of_the_run_reply_to_the_trigger_mail(monkeypatch, tmp_path):
     Without the reply headers every one of them is a mail of its own, and
     a run that renews its session ten times leaves ten stray mails behind.
     """
-    thread_file = tmp_path / "mail_thread.json"
     monkeypatch.setattr(const, "STATE_DIR", tmp_path)
 
     sent = []
@@ -648,6 +649,7 @@ def test_the_mail_that_reaches_the_server_is_a_reply_to_the_trigger(monkeypatch,
             "PERSONA_POLL_INTERVAL": 0.05,
             "SESSION_RENEW_POLL_SECONDS": 30,
         }, FakeLogin())
+        assert bundle is not None
         try:
             bundle.mailer.send_persona("https://example.test/persona")
             bundle.mailer.send_summary(["Alphas của run: 3"])

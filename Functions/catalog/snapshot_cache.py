@@ -40,7 +40,7 @@ import mmap
 import os
 import shutil
 from collections import OrderedDict
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -217,7 +217,7 @@ class CatalogCache:
         key = paths[const.FIELD_TYPES[0]].parent.name
         return scope_ttl_seconds(key) - self.age_seconds(paths)
 
-    def open(self, scope: dict, field_type: str) -> "ScopeCache":
+    def open(self, scope: dict, field_type: str) -> ScopeCache:
         """Open the cached snapshot of one (scope, field type) for reading.
 
         The snapshot stays open: the same handle is handed out every time, so
@@ -436,8 +436,8 @@ class ScopeCache:
             self._handles[col] = got
         return got[1]
 
-    def _array_of(self, col: str) -> np.ndarray:
-        """The raw array of one numeric column."""
+    def _array_of(self, col: str) -> np.ndarray | None:
+        """The raw array of one numeric column, or None for an empty file."""
         got = self._handles.get(col)
         if got is None:
             path = self._dir / f"{col}.bin"

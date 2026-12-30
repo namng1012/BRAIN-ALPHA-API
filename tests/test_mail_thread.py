@@ -97,7 +97,7 @@ class FakeImap:
 
     def fetch(self, message_set, parts):
         wanted = [int(uid) for uid in message_set.split(b",")]
-        payload = []
+        payload: list = []
         for uid in wanted:
             raw = email.message.EmailMessage()
             raw["Subject"] = self.subjects[uid - 1]
@@ -147,7 +147,7 @@ class FakeTrigger:
         self.stops += 1
         return True
 
-    def status(self):
+    def status(self) -> dict:
         return {"state": "running"}
 
 

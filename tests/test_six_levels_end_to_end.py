@@ -180,6 +180,7 @@ def test_an_empty_setting_knob_keeps_the_measured_draw(builder):
     archive, so more than one mode appears.
     """
     knobs, _ = TriggerKnobs.parse("REGION=USA\nDELAY=1\n")
+    assert knobs is not None
     knobs["NEUTRALIZATION"] = []
     expr = _expr(builder, _pool(builder, knobs), knobs)
 

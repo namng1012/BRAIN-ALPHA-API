@@ -12,9 +12,10 @@ the caller rather than owning one, because the login budget (5 per minute,
 
 import os
 import time
-from datetime import UTC, datetime, timezone
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Protocol, cast
 
 import numpy as np
 import pandas as pd
@@ -72,7 +73,7 @@ class CatalogAPI:
         self.session = session
         self.base_url = base_url
 
-    def _get(self, url: str) -> dict:
+    def _get(self, url: str) -> dict[str, Any]:
         """GET a catalog endpoint, respecting the per-second rate limit.
 
         The rate limit is enforced per second across the whole session, so a
@@ -89,6 +90,7 @@ class CatalogAPI:
                 if attempt == const.GET_MAX_ATTEMPTS:
                     raise
                 time.sleep(const.GET_RETRY_INTERVAL_SECONDS)
+        raise RuntimeError(f"GET {url} returned no JSON")
 
     def settings(self) -> dict:
         """Return the valid simulation settings: instrumentType, region, delay, universe.
@@ -126,7 +128,18 @@ class CatalogAPI:
         )
 
 
-def scopes_yaml_text(data: CatalogAPI, fetched_at: str) -> str:
+class ScopeSource(Protocol):
+    """What a scope refresh reads: the settings tree of the platform.
+
+    `CatalogAPI` is the real thing; a fake platform in the tests carries
+    the same one method, so the refresh functions take this slice instead
+    of the whole transport class.
+    """
+
+    def settings(self) -> dict: ...
+
+
+def scopes_yaml_text(data: ScopeSource, fetched_at: str) -> str:
     """Render the scope snapshot of the platform as the text of scopes.yaml.
 
     The shape is the one the file has always had: one entry per (region, delay)
@@ -252,7 +265,7 @@ def _scope_body(text: str) -> str:
     return "\n".join(body)
 
 
-def refresh_scopes_file(data: CatalogAPI, path: Path | None = None,
+def refresh_scopes_file(data: ScopeSource, path: Path | None = None,
                         fetched_at: str | None = None) -> bool:
     """Rewrite the scope snapshot when the platform no longer agrees with it.
 
@@ -386,7 +399,7 @@ class CatalogBuilder:
         # universes, so a scope is a universe drawn from a pair. The flat list
         # of scopes is what the cache and the catalog requests need, because a
         # scope is identified by the full triple.
-        self.pairs = yaml.safe_load(self.scopes_path.read_text(encoding="utf-8"))["scopes"]
+        self.pairs: list[dict[str, Any]] = yaml.safe_load(self.scopes_path.read_text(encoding="utf-8"))["scopes"]
         self.scopes = [
             {"region": pair["region"], "delay": pair["delay"], "universe": universe}
             for pair in self.pairs
@@ -411,7 +424,7 @@ class CatalogBuilder:
         run would keep drawing from the scopes the file had before the
         refresh — the ones the platform may no longer accept.
         """
-        self.pairs = yaml.safe_load(self.scopes_path.read_text(encoding="utf-8"))["scopes"]
+        self.pairs: list[dict[str, Any]] = yaml.safe_load(self.scopes_path.read_text(encoding="utf-8"))["scopes"]
         self.scopes = [
             {"region": pair["region"], "delay": pair["delay"], "universe": universe}
             for pair in self.pairs
@@ -483,7 +496,7 @@ class CatalogBuilder:
                 "dataset_dateCoverage",
             ]
         ]
-        fields = datafields.merge(dataset_meta, on="datasetid", how="left")
+        fields: pd.DataFrame = datafields.merge(dataset_meta, on="datasetid", how="left")
         # The platform tags underutilized fields with a boolean flag and also
         # reports how many users and alphas used each field. Older API answers
         # may omit them, so missing values become False / 0 instead of NaN:
@@ -497,7 +510,8 @@ class CatalogBuilder:
                 fields[col] = 0
             else:
                 fields[col] = fields[col].fillna(0)
-        fields = fields[
+        fields = fields.loc[
+            :,
             [
                 "dateCreated",
                 "dataset_dateUpdated",
@@ -534,7 +548,7 @@ class CatalogBuilder:
         eligible = (fields["coverage"] > self.min_coverage) & (
             fields["dateCoverage"] > self.min_coverage
         )
-        fields = fields[eligible].reset_index(drop=True)
+        fields = fields.loc[eligible].reset_index(drop=True)
 
         # Cache each field type separately: MATRIX and VECTOR feed different
         # expression semantics, GROUP is not an alpha input at all, so keeping the
@@ -547,7 +561,7 @@ class CatalogBuilder:
         catalog_frame_id = frame_id(fields["fieldid"])
         paths = {}
         for field_type in const.FIELD_TYPES:
-            subset = fields[fields["type"] == field_type].reset_index(drop=True)
+            subset = fields.loc[fields["type"] == field_type].reset_index(drop=True)
             paths[field_type] = self.cache.save(
                 scope,
                 subset,
@@ -635,7 +649,7 @@ class CatalogBuilder:
         if positions.size == 0:
             return {}
         names, counts = np.unique(categories[positions], return_counts=True)
-        answer = {str(name): int(count) for name, count in zip(names, counts)}
+        answer = {str(name): int(count) for name, count in zip(names, counts, strict=True)}
         self._keep(memo_key, answer)
         return dict(answer)
 
@@ -684,7 +698,7 @@ class CatalogBuilder:
             if positions.size == 0:
                 return {}
         names, counts = np.unique(datasets[positions], return_counts=True)
-        answer = {str(name): int(count) for name, count in zip(names, counts)}
+        answer = {str(name): int(count) for name, count in zip(names, counts, strict=True)}
         self._keep(memo_key, answer)
         return dict(answer)
 
@@ -724,7 +738,7 @@ class CatalogBuilder:
             if positions.size == 0:
                 return {}
         names, counts = np.unique(subcategories[positions], return_counts=True)
-        answer = {str(name): int(count) for name, count in zip(names, counts)}
+        answer = {str(name): int(count) for name, count in zip(names, counts, strict=True)}
         self._keep(memo_key, answer)
         return dict(answer)
 
@@ -806,7 +820,7 @@ class CatalogBuilder:
         cache.close()
         return frame
 
-    def refresh(self, data: BrainData | None) -> bool:
+    def refresh(self, data: CatalogAPI | ScopeSource | None) -> bool:
         """Bring the scope snapshot back in line with the platform.
 
         The scope file is a snapshot of what the platform accepts, and it
@@ -833,7 +847,7 @@ class CatalogBuilder:
             self.reload_scopes()
         return changed
 
-    def run(self, data: BrainData | None, scopes: list[dict] | None = None) -> list[tuple[str, int, int]]:
+    def run(self, data: BrainData | CatalogAPI | ScopeSource | None, scopes: list[dict] | None = None) -> list[tuple[str, int, int]]:
         """Bring the scopes in `scopes` onto disk, fetching the missing and expired ones.
 
         Without `scopes`, every scope of the catalog is brought up to date.
@@ -859,7 +873,9 @@ class CatalogBuilder:
                 continue
             paths = None if key in stale else self.cache.cached(scope)
             if paths is None:
-                paths = self.fetch_scope(data, scope)
+                if data is None:
+                    continue
+                paths = self.fetch_scope(cast(BrainData, data), scope)
 
             n_eligible = 0
             catalog_total = 0

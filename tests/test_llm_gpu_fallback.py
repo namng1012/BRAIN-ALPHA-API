@@ -7,8 +7,6 @@ Nousable GPU at client build time -> `num_gpu=0`. A request that fails
 
 from types import SimpleNamespace
 
-import pytest
-
 from Functions.generation.llm import models
 from Functions.generation.llm.builder import ReadableAlphaBuilder
 from Functions.generation.llm.stats import LlmStats

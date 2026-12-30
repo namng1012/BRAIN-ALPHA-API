@@ -43,7 +43,7 @@ class PersonaWatcher(threading.Thread):
         self.path = Path(path)
         self.mailer = mailer
         self.interval = interval
-        self.stats = stats or (lambda: {})
+        self.stats = stats or (dict)
         # The tracker keeps the last link it saw. The login deletes the file
         # once the persona is verified, so the file alone is not enough: a
         # confirmation faster than the poll would leave no link to mail.

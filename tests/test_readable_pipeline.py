@@ -78,8 +78,7 @@ def test_parser_reads_unary_ternary_attr_and_index():
 
 
 def test_parser_reads_variadic_and_scientific_numbers():
-    root = readable.FastExprParser("max(a, b, c, 1.5e-3)").parse()
-    call = root
+    call = readable.FastExprParser("max(a, b, c, 1.5e-3)").parse()
     assert call.kind == "call"
     assert len(call.children) == 5
 
@@ -118,7 +117,6 @@ def test_verifier_accepts_the_deterministic_plan():
 
 def test_verifier_rejects_a_self_reference():
     root = readable.FastExprParser("rank(close)").parse()
-    call = root
     assignments = [readable.Assignment(name="close", expression="rank(close)")]
     alpha = "close"
     with pytest.raises(ValueError, match="Self-reference"):

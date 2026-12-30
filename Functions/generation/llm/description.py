@@ -54,7 +54,7 @@ def parse(text):
     not carry is an empty string, so a missing part is visible to the caller
     instead of raising.
     """
-    parts = dict.fromkeys(const.LABELS, "")
+    parts: dict[str, str] = dict.fromkeys(const.LABELS, "")
     text = text or ""
     matches = list(_HEAD.finditer(text))
     for index, match in enumerate(matches):

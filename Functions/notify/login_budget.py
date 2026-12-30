@@ -1,8 +1,9 @@
 """The login of the run: the budget, the persona timeout, the session guard."""
 
 import threading
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
@@ -413,6 +414,7 @@ class BudgetedSessionGuard(SessionGuard):
         tried again after the round, up to MAX_REFRESH_PER_REQUEST rounds.
         """
         url = path if path.startswith("http") else self.login.base_url + path
+        response: Any = None
         for _ in range(self.MAX_REFRESH_PER_REQUEST):
             with self._lock:
                 observed = self.refresh_count

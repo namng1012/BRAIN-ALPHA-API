@@ -2,6 +2,8 @@
 
 import json
 import os
+from collections.abc import Callable
+from typing import Any
 
 from Functions.notify.login_budget import BudgetedSessionGuard, LoginCounter, LoginTracker
 from Functions.notify.mail_thread import (
@@ -38,7 +40,7 @@ class NotifyBundle:
         self.mailer.stop()
 
 
-def build_notify(config, login, mailer_class=Mailer):
+def build_notify(config, login, mailer_class: Callable[..., Any] = Mailer) -> NotifyBundle | None:
     """Assemble the notify feature, or None when it is switched off.
 
     The switch is the environment variable BRAIN_NOTIFY=1, read from

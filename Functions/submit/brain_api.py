@@ -60,7 +60,7 @@ class BrainAPI:
 
     # -- 1. Simulation -------------------------------------------------------
 
-    def post_simulation(self, payload):
+    def post_simulation(self, payload) -> requests.Response:
         """POST one payload to /simulations, retrying on HTTP errors.
 
         The retry follows the reference (ace_lib.simulation_progress): an HTTP
@@ -101,6 +101,7 @@ class BrainAPI:
         throttled), and the counter is the only place that knows it — the
         response does not say how many refusals came before it.
         """
+        r: requests.Response
         for attempt in range(const.SUBMIT_RETRY_ATTEMPTS + 1):
             r = self.guard.request("POST", "/simulations", json=payload)
             if r.status_code // 100 == 2:
@@ -126,9 +127,11 @@ class BrainAPI:
                 return r
             if attempt < const.SUBMIT_RETRY_ATTEMPTS:
                 time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
-        return r
+            else:
+                return r
+        raise AssertionError("unreachable: the retry loop always runs at least once")
 
-    def post_multi_simulation(self, payloads):
+    def post_multi_simulation(self, payloads) -> requests.Response:
         """POST a LIST of payloads to /simulations as ONE multi-simulation.
 
         The platform takes a JSON array of 2..10 simulation objects and runs
@@ -155,6 +158,7 @@ class BrainAPI:
         Returns the response of the platform. The caller reads the Location
         header: it is the progress url of the PARENT simulation.
         """
+        r: requests.Response
         for attempt in range(const.SUBMIT_RETRY_ATTEMPTS + 1):
             r = self.guard.request("POST", "/simulations", json=payloads)
             if r.status_code // 100 == 2:
@@ -172,7 +176,9 @@ class BrainAPI:
                 return r
             if attempt < const.SUBMIT_RETRY_ATTEMPTS:
                 time.sleep(const.SUBMIT_RETRY_WAIT_SECONDS)
-        return r
+            else:
+                return r
+        raise AssertionError("unreachable: the retry loop always runs at least once")
 
     def poll_multi_simulation(self, progress_url, once=False, timeout=None,
                               budget=None):

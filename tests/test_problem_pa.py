@@ -30,7 +30,7 @@ from Functions.trigger.knobs import TriggerKnobs
 
 def _a_start():
     """A moment the run could have started at, for the summary to read."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -94,6 +94,7 @@ def test_a_scope_pool_that_is_empty_is_refused_at_the_mail():
     knobs, error = main.parse_mail_knobs("REGION=ASI\nDELAY=0")
 
     assert knobs is None
+    assert error is not None
     assert "No scope left" in error
 
 
@@ -101,6 +102,7 @@ def test_the_refusal_names_the_region_that_was_lost():
     """The operator has to see WHICH region the knobs left nothing of."""
     _, error = main.parse_mail_knobs("REGION=ASI\nDELAY=0")
 
+    assert error is not None
     assert "ASI" in error
 
 
@@ -108,6 +110,7 @@ def test_the_refusal_shows_the_scopes_the_region_does_have():
     """The operator needs to see what to write instead of guessing."""
     _, error = main.parse_mail_knobs("REGION=ASI\nDELAY=0")
 
+    assert error is not None
     assert "ASI_1_TOP500" in error
 
 
@@ -115,6 +118,7 @@ def test_a_pool_that_is_not_empty_is_accepted():
     knobs, error = main.parse_mail_knobs("REGION=USA\nDELAY=1")
 
     assert error is None
+    assert knobs is not None
     assert knobs["REGION"] == ["USA"]
 
 
@@ -133,6 +137,7 @@ def test_a_universe_that_the_region_does_not_have_is_refused():
     """The universe narrows the pool too, not only the region and delay."""
     _, error = main.parse_mail_knobs("REGION=ASI\nUNIVERSE=TOP3000")
 
+    assert error is not None
     assert "No scope left" in error
 
 
@@ -146,6 +151,7 @@ def test_the_regular_mode_empties_the_scope_knobs_before_the_check():
     knobs, error = main.parse_mail_knobs("MODE=regular\nREGION=ASI\nDELAY=0")
 
     assert error is None
+    assert knobs is not None
     assert knobs["REGION"] == ["ASI"]
 
 
@@ -268,7 +274,7 @@ class _FakeLogic:
         return None
 
     @staticmethod
-    def scope_pool(builder, region, delay=(), universe=()):
+    def scope_pool(builder, region, delay=(), universe=()) -> dict:
         raise ValueError("No scope left: REGION=['ASI']")
 
     @staticmethod
@@ -482,7 +488,7 @@ def test_the_run_reports_a_scope_the_spa_store_cannot_serve():
 
     notices = [lines for name, lines in events if name == "notice"]
     assert notices
-    assert "spa-regular" in " ".join(notices[0])
+    assert "spa-regular" in " ".join(notices[0] or [])
     assert ("summary_called", None) in events
 
 

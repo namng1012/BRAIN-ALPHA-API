@@ -56,7 +56,7 @@ class LlmStats:
 
     def __init__(self):
         self._lock = threading.Lock()
-        self.counts = dict.fromkeys(ALPHA_COUNTERS + REQUEST_COUNTERS, 0)
+        self.counts: dict[str, int] = dict.fromkeys(ALPHA_COUNTERS + REQUEST_COUNTERS, 0)
 
     def add(self, reason=None, **increments):
         """Add `increments` to the counters, and one to `reason` when given.

@@ -298,7 +298,7 @@ def test_a_simulation_cancelled_on_the_platform_ends_its_poll(
     """
     monkeypatch.setattr(const, "SUBMIT_POLL_BUDGET_SECONDS", 30)
     mock_brain.plan = {"simulate": "stuck", "stuck_retry_after": 0.2}
-    dispatcher = _dispatcher(mock_brain, results_dir)
+    _dispatcher(mock_brain, results_dir)
     login = FakeLogin(mock_brain.base_url)
     guard = SessionGuard(login, requests.Session())
     api = BrainAPI(guard)

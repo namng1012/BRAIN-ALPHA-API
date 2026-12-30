@@ -84,7 +84,7 @@ import json
 import re
 import threading
 import time
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -138,8 +138,8 @@ class MockBrain:
         self._alpha_error = {}   # alpha id -> the broken metric ("NaN" / "null")
         self._poll_401_done = set()  # the simulations that already answered 401
         self._fetch_refusals = {}  # alpha id -> how many times the measurement was refused
-        self._server = None
-        self._thread = None
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -159,6 +159,7 @@ class MockBrain:
 
     @property
     def base_url(self):
+        assert self._server is not None
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}"
 
@@ -588,7 +589,7 @@ def _make_handler(mock):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             """Silence the default stderr logging of the http server."""
 
         # -- helpers ------------------------------------------------------
@@ -734,6 +735,7 @@ def _make_handler(mock):
             # platform would hold more simulations than its own limit, and
             # the 429 it produced would not be the 429 of the real one.
             limit = mock.plan.get("concurrency_limit")
+            sim_id = ""
             with mock._lock:
                 alive = mock.alive_count()
                 if limit is not None and alive >= int(limit):
@@ -796,6 +798,7 @@ def _make_handler(mock):
                                            "within a multi-simulation."})
                 return
             limit = mock.plan.get("concurrency_limit")
+            parent_id = ""
             with mock._lock:
                 alive = mock.alive_count()
                 if limit is not None and alive >= int(limit):

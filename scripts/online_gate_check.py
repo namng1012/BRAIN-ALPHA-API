@@ -36,7 +36,6 @@ alpha with the numbers the decision was made on.
 import csv
 import sys
 import tempfile
-import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

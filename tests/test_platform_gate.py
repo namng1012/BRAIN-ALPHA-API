@@ -359,8 +359,9 @@ def test_the_stability_is_signed_in_chn():
     CHN the magnitude is what counts."""
     dispatcher = SubmitDispatcher.__new__(SubmitDispatcher)
     metrics = {"fitness_train": -0.9, "fitness_test": 1.5}
-    assert dispatcher._stability_gate(
-        metrics, {"scope": {"region": "CHN"}})[0] == "fitness_train"
+    gate = dispatcher._stability_gate(metrics, {"scope": {"region": "CHN"}})
+    assert gate is not None
+    assert gate[0] == "fitness_train"
     assert dispatcher._stability_gate(
         metrics, {"scope": {"region": "GLB"}}) is None
 

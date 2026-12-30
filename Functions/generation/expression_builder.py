@@ -26,6 +26,7 @@ rebuilds the expression from that profile without drawing anything again.
 import os
 import re
 from collections import Counter
+from typing import TypeVar
 
 import numpy as np
 import pandas as pd
@@ -36,6 +37,8 @@ from Functions.generation.llm.deadline import Deadline
 from Functions.generation.llm.description import describe as describe_description
 from Functions.generation.operator_builders import Group, MatrixBinary, MatrixUnary, Variadic, Vector
 from Functions.utils.random import FloatSampler, IntegerSampler, ShuffledCycle
+
+_CycleItem = TypeVar("_CycleItem")
 
 
 class ExpressionBuilder:
@@ -471,7 +474,7 @@ class ExpressionBuilder:
         #
         # None means the run names no mode — the builder is then not told
         # what the run is, and the share is the constant alone.
-        self.mode = None
+        self.mode: str | None = None
         # The arm of the alpha being built. It is drawn ONCE per alpha, so
         # an alpha is either entirely weighted or entirely uniform: an
         # alpha that mixed the two would describe neither.
@@ -1220,7 +1223,7 @@ class ExpressionBuilder:
         self.arm = "uniform" if coin < threshold else "weighted"
         return self.arm
 
-    def _cycle(self, level, items):
+    def _cycle(self, level: str, items: list[_CycleItem]) -> _CycleItem | None:
         """The next item of the flat cycle of `level`, over `items`.
 
         None outside the exploration arm: every other arm keeps its own draw
@@ -1320,7 +1323,8 @@ class ExpressionBuilder:
         decay and the truncation follow it (see `DECAY_BY_FAMILY` and
         `TRUNCATION_BY_FAMILY`): the three settings are one decision.
         """
-        region = (scope or {}).get("region")
+        region_value = (scope or {}).get("region")
+        region = region_value if isinstance(region_value, str) else ""
         allowed = self.NEUTRALIZATIONS_BY_REGION.get(region, self.NEUTRALIZATIONS)
         if self.neutralization:
             modes = [name for name in self.neutralization if name in allowed]
@@ -1607,9 +1611,9 @@ class ExpressionBuilder:
             # The number of unique data fields the Power Pool rule counts.
             "unique_data_fields": self._unique_data_fields(fields),
             "scope": {
-                "region": scope["region"],
-                "delay": scope["delay"],
-                "universe": scope["universe"],
+                "region": (scope or {}).get("region"),
+                "delay": (scope or {}).get("delay"),
+                "universe": (scope or {}).get("universe"),
             },
             "settings": settings,
             "arm": self.arm,
@@ -1708,7 +1712,7 @@ class ExpressionBuilder:
         elif category == "MATRIX_UNARY":
             expression, _ = MatrixUnary.replicate(operator, *operands)
         else:
-            expression, _ = Group.replicate(operator, *operands, group_id)
+            expression, _ = Group.replicate(operator, operands[0], group_id)
         return expression
 
     def _tree_profile(self, node):

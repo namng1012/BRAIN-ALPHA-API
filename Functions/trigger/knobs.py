@@ -15,6 +15,7 @@ two share a word and nothing else.
 import json
 import os
 import re
+from typing import Any
 
 from Functions import constants as const
 
@@ -711,7 +712,7 @@ class TriggerKnobs:
         return list(ExpressionBuilder.NEUTRALIZATIONS)
 
     @staticmethod
-    def parse(body):
+    def parse(body) -> tuple[dict[str, Any] | None, str | None]:
         """The knobs of a mail body, or a message saying what is wrong with it.
 
         The body holds one `KEY=VALUE` per line. A line that carries no `=`
@@ -736,7 +737,7 @@ class TriggerKnobs:
 
         Returns `(knobs, error)`. Exactly one of the two is not None.
         """
-        knobs = {}
+        knobs: dict[str, Any] = {}
         for line in (body or "").splitlines():
             line = line.strip()
             if not line or line.startswith(">"):
@@ -885,7 +886,8 @@ class TriggerKnobs:
                 if key == "MIN_ALPHACOUNT" and number < 0:
                     return None, f"{key} must be at least 0"
                 knobs[key] = number
-        max_field_count = MAX_FIELD_COUNT_BY_MODE.get(knobs.get("MODE"))
+        mode_value = knobs.get("MODE")
+        max_field_count = MAX_FIELD_COUNT_BY_MODE.get(mode_value if isinstance(mode_value, str) else "")
         if max_field_count is not None:
             field_counts = knobs.get("FIELD_COUNTS")
             if field_counts and any(n > max_field_count for n in field_counts):
@@ -893,7 +895,7 @@ class TriggerKnobs:
                     f"FIELD_COUNTS must be between 1 and {max_field_count} "
                     f"for MODE={knobs['MODE']}"
                 )
-        min_field_count = MIN_FIELD_COUNT_BY_MODE.get(knobs.get("MODE"))
+        min_field_count = MIN_FIELD_COUNT_BY_MODE.get(mode_value if isinstance(mode_value, str) else "")
         if min_field_count is not None:
             field_counts = knobs.get("FIELD_COUNTS")
             if field_counts and any(n < min_field_count for n in field_counts):

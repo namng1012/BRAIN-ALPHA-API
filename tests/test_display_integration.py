@@ -110,7 +110,7 @@ def test_every_line_is_followed_by_a_redrawn_bar():
         # carriage return: tqdm redraws the bar, then the message goes on
         # the line the bar just left.
         after_bar = chunk.split("\r")[-1]
-        assert after_bar.startswith("[") or after_bar.startswith(" "), (
+        assert after_bar.startswith(("[", " ")), (
             f"the message was not written on a line of its own: {after_bar!r}"
         )
         # The bar drawing precedes the message in the same chunk: tqdm
@@ -166,7 +166,7 @@ def test_no_line_is_written_over_a_half_drawn_bar():
             # The chunk starts with a bar drawing, then the message on its
             # own line — the message itself is never glued to the bar.
             after_bar = chunk.split("\r")[-1]
-            assert after_bar.startswith("[") or after_bar.startswith(" "), (
+            assert after_bar.startswith(("[", " ")), (
                 f"a message was written over the bar: {after_bar!r}"
             )
 

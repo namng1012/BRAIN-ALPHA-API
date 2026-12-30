@@ -2,10 +2,10 @@
 
 import asyncio
 import os
+from email.message import EmailMessage
 
 import aiosmtplib
 from dotenv import load_dotenv
-from email.message import EmailMessage
 
 
 async def send_test_email():

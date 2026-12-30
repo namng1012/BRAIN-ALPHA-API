@@ -75,12 +75,13 @@ class OperatorTable:
                 current += char
         parts.append(current)
 
-        return [
-            _ARG_NAME.match(
+        names = []
+        for p in parts:
+            match = _ARG_NAME.match(
                 p.split("=")[0].strip().rsplit("(", 1)[-1]
-            ).group()
-            for p in parts
-        ]
+            )
+            names.append(match.group() if match is not None else "")
+        return names
 
     @staticmethod
     def bucket_of(name: str, definition: str, category: str, args: list[str]) -> str:
@@ -142,9 +143,7 @@ class OperatorTable:
             raise RuntimeError(f"/operators returned an error: {payload}")
 
         operators=pd.DataFrame(payload).explode("scope")
-        regular=(
-            operators[operators["scope"] == "REGULAR"].reset_index(drop=True).copy()
-        )
+        regular = operators.loc[operators["scope"] == "REGULAR"].reset_index(drop=True).copy()
 
         # bucket ships a multi-line definition, which would break a one-line
         # reading of the table.
@@ -166,7 +165,7 @@ class OperatorTable:
                         name, definition, category, self.arg_names(definition)
                     )
                     for name, definition, category in zip(
-                        regular["name"], regular["definition"], regular["category"]
+                        regular["name"], regular["definition"], regular["category"], strict=True
                     )
                 ],
                 "expression": regular["definition"],

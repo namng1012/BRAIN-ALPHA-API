@@ -65,11 +65,11 @@ class RecordingHandler(BaseHTTPRequestHandler):
 
     requests = []
     answer = {}
-    cut = None
+    cut: int | None = None
     done_reason = "stop"
     terminal = True
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):

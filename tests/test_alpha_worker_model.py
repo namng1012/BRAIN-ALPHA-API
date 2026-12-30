@@ -41,7 +41,7 @@ def test_the_worker_still_asks_for_both_artifacts():
 
 def test_preload_skips_generate_when_the_model_is_already_loaded(monkeypatch):
     """The second worker must not send an empty generate the server already served."""
-    calls = []
+    calls: list = []
 
     class Response:
         status_code = 200
@@ -66,7 +66,7 @@ def test_preload_skips_generate_when_the_model_is_already_loaded(monkeypatch):
 
 def test_preload_posts_once_with_the_production_shape_when_unloaded(monkeypatch):
     """An unloaded model is loaded with the same ctx/keep_alive as production."""
-    calls = []
+    calls: list = []
 
     class LoadedResponse:
         status_code = 200

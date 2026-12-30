@@ -62,7 +62,7 @@ class FakeImap:
         import email.message
 
         wanted = [int(uid) for uid in message_set.split(b",")]
-        payload = []
+        payload: list = []
         for uid in wanted:
             raw = email.message.EmailMessage()
             raw["Subject"] = self.subjects[uid - 1]

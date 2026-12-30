@@ -63,6 +63,7 @@ def test_an_over_limit_draw_is_redrawn(_worker_state):
     n, profile, skip = AlphaWorker.generate(2)
 
     assert skip is None
+    assert profile is not None
     assert profile["operator_count_effective"] == 6
     assert expressions.draws == 2
 
@@ -77,6 +78,7 @@ def test_a_builder_budget_error_is_redrawn(_worker_state):
     n, profile, skip = AlphaWorker.generate(2)
 
     assert skip is None
+    assert profile is not None
     assert profile["operator_count_effective"] == 7
     assert expressions.draws == 2
 
@@ -97,6 +99,7 @@ def test_the_retry_is_bounded(_worker_state):
     n, profile, skip = AlphaWorker.generate(2)
 
     assert profile is None
+    assert skip is not None
     assert "operator_limit_retry_exhausted" in skip
     assert expressions.draws == over
 
@@ -108,6 +111,7 @@ def test_a_scope_with_no_field_is_still_a_skip(_worker_state):
     n, profile, skip = AlphaWorker.generate(2)
 
     assert profile is None
+    assert skip is not None
     assert skip.startswith("no_fields_in_scope")
     assert expressions.draws == 1
 
@@ -122,6 +126,7 @@ def test_theme_regular_needs_more_than_eight_operators(_worker_state):
     n, profile, skip = AlphaWorker.generate(3)
 
     assert skip is None
+    assert profile is not None
     assert profile["operator_count_effective"] == 14
     assert expressions.draws == 2
 
@@ -135,6 +140,7 @@ def test_theme_regular_is_bounded_by_the_operator_limit(_worker_state):
     n, profile, skip = AlphaWorker.generate(3)
 
     assert skip is None
+    assert profile is not None
     assert profile["operator_count_effective"] == 12
 
 
@@ -149,4 +155,5 @@ def test_theme_regular_exhausts_the_retry_when_it_never_fits(_worker_state):
     n, profile, skip = AlphaWorker.generate(3)
 
     assert profile is None
+    assert skip is not None
     assert "operator_limit_retry_exhausted (9 < operators <= 14)" in skip

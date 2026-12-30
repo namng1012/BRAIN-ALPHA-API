@@ -56,16 +56,17 @@ the workers.
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 from Functions import constants as const
 
 # The reward of an alpha that could not be measured. It is not a reward of
 # zero: an alpha that was not measured says nothing about the dataset it
 # read.
-NO_REWARD = None
+NO_REWARD: float | None = None
 
 
-def threshold_of(row):
+def threshold_of(row: dict[str, Any]) -> float:
     """The threshold `r` an alpha was measured against.
 
     It is the `LOW_SHARPE` limit of the mode, the delay and the region of
@@ -102,7 +103,7 @@ def read_ledger_rows(paths=None):
     return rows
 
 
-def _metric(row, name):
+def _metric(row: dict[str, Any], name: str) -> float | None:
     """The value of a metric of a row, or None when it is not a number.
 
     A bool is not a number here: `isinstance(True, int)` is True, and a
@@ -117,7 +118,7 @@ def _metric(row, name):
     return value
 
 
-def fitness_ratio(row):
+def fitness_ratio(row: dict[str, Any]) -> float | None:
     """The fitness of an alpha against the limit the platform applies.
 
     It is `fitness / L_F`, where `L_F` is the `LOW_FITNESS` limit of the
@@ -140,7 +141,7 @@ def fitness_ratio(row):
     return fitness / limit
 
 
-def turnover_shape(row):
+def turnover_shape(row: dict[str, Any]) -> float | None:
     """How well the turnover of an alpha sits in the middle of the band.
 
     The platform accepts a turnover between `LOW_TURNOVER` and
@@ -178,7 +179,7 @@ def turnover_shape(row):
     return math.exp(-((turnover - centre) ** 2) / (2.0 * sigma * sigma))
 
 
-def _count(row, name):
+def _count(row: dict[str, Any], name: str) -> float | None:
     """A side of the book of a row, or None when it is UNKNOWN.
 
     UNKNOWN is an absence of information, not a zero: a missing count, a
@@ -191,7 +192,7 @@ def _count(row, name):
     return value
 
 
-def book_quality(row):
+def book_quality(row: dict[str, Any]) -> tuple[float | None, float | None]:
     """The two qualities of the book of an alpha, `(Q_count, Q_balance)`.
 
     Each is in [0, 1] and each is None when the counts it needs are UNKNOWN
@@ -223,7 +224,7 @@ def book_quality(row):
     return q_count, math.exp(-max(0.0, distance))
 
 
-def stability_quality(row):
+def stability_quality(row: dict[str, Any]) -> float | None:
     """The quality of the two halves of the simulation, in [0, 1].
 
     Both halves have to hold, so it is `min(Q_train, Q_test)`, each Q a ramp
@@ -262,7 +263,7 @@ def stability_quality(row):
     return min(qualities)
 
 
-def reward_of(row):
+def reward_of(row: dict[str, Any]) -> float | None:
     """The reward of one alpha: how far past the threshold of its market
     it went, plus what its fitness and its turnover are worth, minus the
     three penalties of its book and of its stability.
@@ -362,7 +363,10 @@ def reward_of(row):
     if shape is None:
         return NO_REWARD
     _, high = const.turnover_band(row.get("checks"), row.get("region"))
-    if _metric(row, "turnover") > float(high):
+    turnover = _metric(row, "turnover")
+    if turnover is None:
+        return NO_REWARD
+    if turnover > float(high):
         return NO_REWARD
     threshold = const.sharpe_threshold(
         row.get("mode"), row.get("delay"), region=row.get("region"))

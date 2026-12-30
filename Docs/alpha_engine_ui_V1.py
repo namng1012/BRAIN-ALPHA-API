@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from multiprocessing import freeze_support
 
@@ -363,7 +363,7 @@ def icon(name: str, extra: str = '') -> ui.html:
 
 
 @contextmanager
-def card(title: str = '', extra: str = '') -> Iterator[None]:
+def card(title: str = '', extra: str = '') -> Generator[None]:
     with block(f'ae-card {extra}'):
         if title:
             with block('', 'h2'):
@@ -745,7 +745,7 @@ def dashboard() -> None:
             else:
                 button.classes(remove='active')
 
-    PAGES = {
+    pages = {
         'Overview': overview, 'Generator': generator, 'Simulations': simulations,
         'Alpha Library': alpha_library, 'Submission': submission, 'Evolve': evolve,
         'System Logs': logs_page, 'Settings': settings,
@@ -761,7 +761,7 @@ def dashboard() -> None:
             else:
                 button.classes(remove='active')
         with main:
-            PAGES[selected]()
+            pages[selected]()
         refresh_tabs()
 
     def navigate(name: str) -> None:

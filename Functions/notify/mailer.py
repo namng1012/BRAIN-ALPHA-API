@@ -7,13 +7,19 @@ import uuid
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import format_datetime
-from typing import Literal
+from typing import Any, Literal
 
 import aiosmtplib
 from pydantic import create_model
 
 from Functions import constants as const
 from Functions.generation.llm.models import cpu_fallback_llm, is_gpu_failure, local_llm
+
+
+def _literal_of(values: tuple[Any, ...]) -> Any:
+    """Literal[...] over the ids of this one request, built at runtime."""
+    lit: Any = Literal
+    return lit[values]
 
 # The paragraphs the model may pick for the opening of the persona mail. Each
 # one is complete and true on its own: it says that BRAIN waits for the
@@ -178,8 +184,8 @@ class Mailer:
         self._model = None
         self._model_base = None
         self._model_schema = None
-        self._loop = None
-        self._thread = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
         # The lock that keeps two senders from starting two event loops.
         self._start_lock = threading.Lock()
 
@@ -236,7 +242,9 @@ class Mailer:
         """
         if self._model is None:
             ids = tuple(CHOICES)
-            self._model_schema = create_model("IntroChoice", choice=(Literal[ids], ...))
+            choice_type: Any = _literal_of(ids)
+            fields: dict[str, Any] = {"choice": (choice_type, ...)}
+            self._model_schema = create_model("IntroChoice", **fields)
             self._model_base = local_llm(temperature=self.MAIL_TEMPERATURE)
             self._model = (
                 self._model_base
@@ -559,6 +567,7 @@ class Mailer:
         connection would queue behind it and time out for the same reason.
         """
         self.start()
+        assert self._loop is not None
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
             return future.result(timeout=self.SEND_TIMEOUT)

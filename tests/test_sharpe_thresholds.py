@@ -124,6 +124,7 @@ def test_a_mail_may_write_the_mode_with_an_underscore():
     knobs, error = TriggerKnobs.parse("MODE=theme_regular")
 
     assert error is None
+    assert knobs is not None
     assert knobs["MODE"] == MODE_THEME_REGULAR
 
 
@@ -131,6 +132,7 @@ def test_a_mail_may_write_the_mode_with_a_hyphen():
     knobs, error = TriggerKnobs.parse("MODE=theme-regular")
 
     assert error is None
+    assert knobs is not None
     assert knobs["MODE"] == MODE_THEME_REGULAR
 
 

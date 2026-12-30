@@ -35,8 +35,8 @@ class FakeSmtpServer:
         self.messages = []
         self.conversation = []
         self._lock = threading.Lock()
-        self._server = None
-        self._thread = None
+        self._server: socket.socket | None = None
+        self._thread: threading.Thread | None = None
         self._has_cert = CERT_PATH.exists() and KEY_PATH.exists()
 
     def start(self):
@@ -59,9 +59,11 @@ class FakeSmtpServer:
 
     @property
     def port(self):
+        assert self._server is not None
         return self._server.getsockname()[1]
 
     def _serve(self):
+        assert self._server is not None
         while True:
             try:
                 connection, _ = self._server.accept()
@@ -104,7 +106,7 @@ class FakeSmtpServer:
                                               else line)
                         continue
                     upper = line.strip().upper()
-                    if upper.startswith("EHLO") or upper.startswith("HELO"):
+                    if upper.startswith(("EHLO", "HELO")):
                         self._reply(connection, "250-fake.smtp")
                         if self._has_cert:
                             self._reply(connection, "250-STARTTLS")
@@ -118,7 +120,7 @@ class FakeSmtpServer:
                         buffer = b""
                     elif upper.startswith("AUTH"):
                         self._reply(connection, "235 Authentication successful")
-                    elif upper.startswith("MAIL FROM") or upper.startswith("RCPT TO"):
+                    elif upper.startswith(("MAIL FROM", "RCPT TO")):
                         self._reply(connection, "250 OK")
                     elif upper.startswith("DATA"):
                         in_data = True
@@ -127,11 +129,11 @@ class FakeSmtpServer:
                     elif upper.startswith("QUIT"):
                         self._reply(connection, "221 Bye")
                         return
-                    elif upper.startswith("RSET") or upper.startswith("NOOP"):
+                    elif upper.startswith(("RSET", "NOOP")):
                         self._reply(connection, "250 OK")
                     else:
                         self._reply(connection, "250 OK")
-        except (OSError, ssl.SSLError) as error:
+        except OSError as error:
             self._log("X: " + repr(error))
             return
         finally:
@@ -187,11 +189,16 @@ class FakeSmtpServer:
         """
         found = []
         for message in self.parsed():
-            payload = message.get_payload(decode=True)
+            raw_payload = message.get_payload(decode=True)
+            payload: bytes | None = raw_payload if isinstance(raw_payload, bytes) else None
             if payload is None:
                 parts = message.get_payload()
-                if isinstance(parts, list):
-                    payload = parts[0].get_payload(decode=True)
+                if isinstance(parts, list) and parts:
+                    first = parts[0]
+                    if isinstance(first, email.message.Message):
+                        first_payload = first.get_payload(decode=True)
+                        if isinstance(first_payload, bytes):
+                            payload = first_payload
             if payload is None:
                 found.append("")
                 continue

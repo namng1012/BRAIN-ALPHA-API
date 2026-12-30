@@ -32,14 +32,12 @@ def render(total=3, interactive=False, lines=1):
     """
     out = io.StringIO()
     err = Tty() if interactive else io.StringIO()
-    if not interactive:
-        err.isatty = lambda: False
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         with ProgressBar(total=total, desc="Generating", unit="alpha") as bar:
             for done in range(1, total + 1):
                 bar.set_description(f"Generating [Simulated: {done}]")
                 bar.update(1)
-                for index in range(lines):
+                for _ in range(lines):
                     bar.write(f"[{done}] N=2 ops=3 identical=True  add(a, b)")
     return out.getvalue(), err.getvalue()
 
@@ -153,8 +151,11 @@ def test_a_terminal_shows_the_status_with_the_count_of_the_same_alpha():
     drawings = [segment for segment in err.split("\r") if "Simulated:" in segment]
     assert drawings
     for drawing in drawings:
-        status = re.search(r"Simulated: (\d+)", drawing).group(1)
-        count = re.search(r"(\d+)/(\d+)", drawing).group(1)
+        status_match = re.search(r"Simulated: (\d+)", drawing)
+        count_match = re.search(r"(\d+)/(\d+)", drawing)
+        assert status_match is not None and count_match is not None
+        status = status_match.group(1)
+        count = count_match.group(1)
         assert status == count, (
             f"the status and the count belong to different alphas: {drawing!r}"
         )

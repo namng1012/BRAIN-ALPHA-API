@@ -7,9 +7,9 @@ C: the shipped `explain`, AST rendering plus one constrained selection call.
 Measures validity, grounding (a fact of the AST appears in the prose), latency,
 tokens and alphas per second. Usage: uv run ./Docs/bench_readable.py [T1_A ...]
 """
+import re
 import sys
 import time
-import re
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

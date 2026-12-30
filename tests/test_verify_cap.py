@@ -7,7 +7,6 @@ when a new run starts. Nothing here touches the network.
 
 import os
 
-import main
 from Functions import constants as const
 from Functions.trigger import process
 from Functions.trigger.process import RunTrigger
@@ -15,9 +14,12 @@ from Functions.trigger.process import RunTrigger
 
 class FakeProcess:
     pid = 4242
-    returncode = None
+    returncode: int | None = None
 
     def poll(self):
+        return None
+
+    def wait(self, timeout=None):
         return None
 
 

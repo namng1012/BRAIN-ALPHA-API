@@ -18,6 +18,8 @@ Cost: 50 temperatures x 5 seeds x 2 model calls. Each build is one readable
 form and one description, so the whole sweep is 250 builds.
 """
 
+import json
+import os
 import random
 import statistics
 
@@ -76,9 +78,6 @@ print()
 # results[temperature][seed] = the metrics of one build. The sweep is long, so
 # every temperature is written to a checkpoint as soon as it is done and read
 # back on the next start: a sweep that was cut in half continues from there.
-import json
-import os
-
 CHECKPOINT = "/tmp/temp_sweep.json"
 results = {}
 if os.path.exists(CHECKPOINT):

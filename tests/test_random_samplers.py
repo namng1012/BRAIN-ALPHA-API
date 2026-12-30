@@ -25,7 +25,7 @@ def test_buckets_cover_the_range_without_gaps():
 
     assert buckets[0][0] == 1
     assert buckets[-1][1] == 252
-    for left, right in zip(buckets, buckets[1:]):
+    for left, right in zip(buckets, buckets[1:], strict=False):
         assert right[0] == left[1] + 1
 
 
@@ -43,7 +43,7 @@ def test_float_buckets_tile_the_range():
 
     assert buckets[0][0] == pytest.approx(0.01)
     assert buckets[-1][1] == pytest.approx(0.04)
-    for left, right in zip(buckets, buckets[1:]):
+    for left, right in zip(buckets, buckets[1:], strict=False):
         assert right[0] == pytest.approx(left[1])
 
 

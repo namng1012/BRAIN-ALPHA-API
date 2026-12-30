@@ -154,6 +154,7 @@ def test_the_knobs_narrow_the_pool(tmp_path):
 
 def test_an_empty_pool_says_why(tmp_path):
     error = spa_pool_error(["USA"], [1], [], pairs=PAIRS, root=tmp_path)
+    assert error is not None
     assert "spa-regular" in error
     assert "Not stored yet" in error
 
@@ -161,6 +162,7 @@ def test_an_empty_pool_says_why(tmp_path):
 def test_a_thin_table_is_told_apart_from_a_missing_one(tmp_path):
     _fill(tmp_path, "USA_1_TOP500", 2)
     error = spa_pool_error(["USA"], [1], [], pairs=PAIRS, root=tmp_path)
+    assert error is not None
     assert "Below the floor" in error
     assert "USA_1_TOP500 (2)" in error
     assert "Not stored yet" not in error
@@ -312,6 +314,7 @@ def test_the_watcher_validates_the_region_the_run_will_use(tmp_path, monkeypatch
     # is spent. Validated against every region it would be accepted, and the
     # run would pin to GLB and refuse it afterwards.
     assert knobs is None
+    assert error is not None
     assert "GLB" in error
     # The same mail naming the region that holds the table is accepted.
     knobs, error = knobs_module.TriggerKnobs.parse(

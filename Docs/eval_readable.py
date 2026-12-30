@@ -590,7 +590,7 @@ def report_path(rows, path):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0] if __doc__ else None)
     parser.add_argument("--real", action="store_true",
                         help="run the project's local model for real (opt-in; needs authorization)")
     parser.add_argument("--repeats", type=int, default=1,

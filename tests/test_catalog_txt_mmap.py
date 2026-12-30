@@ -7,6 +7,7 @@ writer was given, and a snapshot is published whole or not at all.
 """
 
 import json
+from typing import Any, cast
 
 import pandas as pd
 import pytest
@@ -163,7 +164,9 @@ def test_the_age_of_the_snapshot_is_read_from_the_manifest(tmp_path):
     for field_type in ("MATRIX", "VECTOR", "GROUP"):
         cache.save(SCOPE, a_frame(), field_type)
 
-    age = cache.age_seconds(cache.cached(SCOPE))
+    paths = cache.cached(SCOPE)
+    assert paths is not None
+    age = cache.age_seconds(paths)
 
     assert 0 <= age < 60
 
@@ -373,8 +376,8 @@ def test_scopes_fetch_only_the_narrowed_pool(tmp_path):
         for pair in builder.pairs for u in pair["universes"]
     ]
     fetched = []
-    builder.fetch_scope = lambda data, scope: fetched.append(scope["region"])
-    builder.refresh = lambda data: False
+    cast(Any, builder).fetch_scope = lambda data, scope: fetched.append(scope["region"])
+    cast(Any, builder).refresh = lambda data: False
 
     totals = builder.run(None, scopes=[builder.scopes[0]])
 
@@ -404,6 +407,8 @@ def test_a_new_snapshot_expires_at_its_staggered_ttl(tmp_path):
     for field_type in ("MATRIX", "VECTOR", "GROUP"):
         cache.save(SCOPE, a_frame(), field_type)
 
-    assert cache.expires_in_seconds(cache.cached(SCOPE)) == pytest.approx(
+    paths = cache.cached(SCOPE)
+    assert paths is not None
+    assert cache.expires_in_seconds(paths) == pytest.approx(
         scope_ttl_seconds(cache.key(SCOPE)), abs=60
     )

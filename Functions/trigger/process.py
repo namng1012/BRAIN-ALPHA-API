@@ -19,6 +19,7 @@ import subprocess
 import threading
 from datetime import datetime
 from pathlib import Path
+from typing import Protocol
 
 from Functions import constants as const
 from Functions.notify.login_budget import LoginCounter
@@ -85,6 +86,22 @@ def _find_uv():
 
 UV_EXECUTABLE = _find_uv()
 
+
+class ProcessLike(Protocol):
+    """The slice of `subprocess.Popen` the trigger actually uses.
+
+    The tests hand over a fake child process; naming the slice here keeps
+    the attribute typed for the checkers without buying the whole Popen
+    surface into the contract.
+    """
+
+    pid: int
+    returncode: int | None
+
+    def poll(self) -> int | None: ...
+
+    def wait(self, timeout: float | None = None) -> int | None: ...
+
 # How many lines of the log of the run are returned by `/health`.
 LOG_TAIL_LINES = 20
 
@@ -97,7 +114,7 @@ class RunTrigger:
         self.lock_path = (Path(lock_path) if lock_path is not None
                           else default_lock_path())
         self._lock = threading.Lock()
-        self._process = None
+        self._process: ProcessLike | None = None
         # When the run started, and how it ended. They are what tells a
         # run that is over from a run that never began.
         self._started_at = None
@@ -266,7 +283,7 @@ class RunTrigger:
                 # message goes into the log of the run — it is the only
                 # place the operator can look — and the error is raised
                 # to the caller, which tells the operator by mail.
-                log.write(f"\n[run] could not start: {error}\n".encode("utf-8"))
+                log.write(f"\n[run] could not start: {error}\n".encode())
                 log.flush()
                 raise
             # The group of the child is the group of the run: `uv run`

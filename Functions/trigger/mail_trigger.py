@@ -184,7 +184,7 @@ class MailTrigger:
     """
 
     def __init__(self, trigger: RunTriggerProtocol, mailbox="INBOX",
-                 poll_seconds=MAIL_POLL_SECONDS, mailer_factory=None):
+                 poll_seconds: float = MAIL_POLL_SECONDS, mailer_factory=None):
         self.trigger = trigger
         self.mailbox = mailbox
         self.poll_seconds = poll_seconds

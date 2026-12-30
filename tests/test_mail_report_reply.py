@@ -178,7 +178,7 @@ class FakeImap:
         import email.message
 
         wanted = [int(uid) for uid in message_set.split(b",")]
-        payload = []
+        payload: list = []
         for uid in wanted:
             raw = email.message.EmailMessage()
             raw["Subject"] = self.subjects[uid - 1]
@@ -199,7 +199,7 @@ class FakeImap:
 
 
 class FakeTrigger:
-    def __init__(self, state="running", started_at="2026-12-10T09:00:00+07:00"):
+    def __init__(self, state="running", started_at: str | None = "2026-12-10T09:00:00+07:00"):
         self.started = []
         self.stopped = 0
         self._state = state

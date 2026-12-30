@@ -14,6 +14,7 @@ import os
 import threading
 import time
 from collections import Counter
+from typing import Any, cast
 
 import pytest
 
@@ -27,7 +28,7 @@ from main import RunLogic
 class FakeLogin:
     """A login that answers without touching the platform."""
 
-    def __init__(self, session="SESSION", expiry=3600, cached=True):
+    def __init__(self, session: str | None = "SESSION", expiry=3600, cached=True):
         self.session = session
         self.expiry = expiry
         self.cached = cached
@@ -708,12 +709,12 @@ def test_start_dispatcher_starts_the_thread():
     import main as entry
 
     original = entry.SubmitDispatcher
-    entry.SubmitDispatcher = FakeSubmitDispatcher
+    cast(Any, entry).SubmitDispatcher = FakeSubmitDispatcher
     try:
         progress = type("P", (), {"quota": None})()
         dispatcher, thread, stop_event = RunLogic.start_dispatcher("GUARD", progress)
     finally:
-        entry.SubmitDispatcher = original
+        cast(Any, entry).SubmitDispatcher = original
 
     assert isinstance(stop_event, threading.Event)
     assert isinstance(thread, threading.Thread)
@@ -725,7 +726,7 @@ def test_start_dispatcher_starts_the_thread():
 
 def test_drain_dispatcher_waits_for_the_queue_and_stops_the_thread():
     """Draining empties the queue, sets the stop event and joins the thread."""
-    calls = []
+    calls: list = []
 
     class FakeDispatcher:
         def drain(self, timeout=None):
@@ -764,7 +765,7 @@ def test_drain_dispatcher_gives_up_when_the_slots_do_not_finish():
     a simulation at 10 % progress for ever (measured on a real run,
     2026-11-17). The wait is bounded, so the drain returns on its own.
     """
-    calls = []
+    calls: list = []
 
     class FakeDispatcher:
         def drain(self, timeout=None):

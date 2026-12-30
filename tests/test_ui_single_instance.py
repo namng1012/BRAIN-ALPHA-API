@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+from typing import Any, cast
 
 import alpha_engine_ui
 
@@ -45,11 +46,11 @@ def test_pytest_mode_uses_headless_server_without_native_window():
         calls.append(kwargs)
 
     original = alpha_engine_ui.ui.run
-    alpha_engine_ui.ui.run = fake_run
+    cast(Any, alpha_engine_ui.ui).run = fake_run
     try:
         alpha_engine_ui.main()
     finally:
-        alpha_engine_ui.ui.run = original
+        cast(Any, alpha_engine_ui.ui).run = original
     assert len(calls) == 1
     assert calls[0]['native'] is False
     assert calls[0]['show'] is False

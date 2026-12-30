@@ -65,7 +65,7 @@ class SlowStreamHandler(BaseHTTPRequestHandler):
     answer = '{"aliases": [], "hypothesis_id": null, "hint_id": 1}'
     requests = 0
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):
@@ -131,7 +131,8 @@ def test_an_unbounded_deadline_never_expires():
 def test_a_deadline_expires_and_reports_zero_remaining():
     short = deadline_module.Deadline(0.05)
     assert short.finite()
-    assert short.remaining() <= 0.05
+    remaining = short.remaining()
+    assert remaining is not None and remaining <= 0.05
     time.sleep(0.06)
     assert short.expired()
     assert short.remaining() == 0
@@ -148,7 +149,7 @@ def test_a_spent_deadline_skips_the_call_without_reaching_the_model():
     stats = LlmStats()
     spent = deadline_module.Deadline(0.01)
     time.sleep(0.02)
-    with pytest.raises(deadline_module.DeadlineExpired):
+    with pytest.raises(deadline_module.DeadlineExpiredError):
         spent.ask(Counting(), "hello", stats)
     assert calls == []
     assert stats.counts["requests"] == 1
@@ -161,7 +162,7 @@ def test_a_slow_stream_is_cut_between_chunks(slow_server):
     stats = LlmStats()
     budget = deadline_module.Deadline(0.3)
     started = time.monotonic()
-    with pytest.raises(deadline_module.DeadlineExpired):
+    with pytest.raises(deadline_module.DeadlineExpiredError):
         budget.ask(slow_llm(slow_server), "hello", stats)
     elapsed = time.monotonic() - started
     assert elapsed < 2, f"the stream ran {elapsed:.1f}s past a 0.3s deadline"
@@ -423,5 +424,6 @@ def test_the_worker_attaches_the_counters_to_the_profile():
     stats = LlmStats()
     stats.add(alphas=1, requests=2, responses=2)
     profile = AlphaWorker._with_stats({"expression": "rank(close)"}, stats)
+    assert profile is not None
     assert profile["llm_stats"]["requests"] == 2
     assert AlphaWorker._with_stats(None, stats) is None

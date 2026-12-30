@@ -20,7 +20,7 @@ import io
 import tempfile
 import threading
 import time
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -100,6 +100,7 @@ class FakeBaseLogin:
         # `persona=False` is a login that failed WITHOUT opening an inquiry
         # — the platform refused the credentials for another reason.
         self.persona_asked = False
+        self.pending_inquiry = ""
         self._persona = persona
         # The stock login always has this path; the fake needs one too,
         # because the tracker reads and deletes the file.
@@ -245,8 +246,14 @@ def test_the_first_reason_of_a_run_is_the_one_that_is_kept():
 def test_a_halt_reaches_the_guard_the_dispatcher_and_the_stop_event():
     """The three parts of the run that wait are told to stop."""
     state = RunState()
-    guard = type("G", (), {"dead": False})()
-    dispatcher = type("D", (), {"session_dead": False})()
+    class _Guard:
+        dead = False
+
+    class _Dispatcher:
+        session_dead = False
+
+    guard = _Guard()
+    dispatcher = _Dispatcher()
     stop_event = threading.Event()
     state.attach(guard=guard, dispatcher=dispatcher, stop_event=stop_event)
 
@@ -678,7 +685,9 @@ def test_the_mail_carries_the_date_of_the_project():
     mailer.send_persona("https://brain.test/persona/1")
 
     sent = parsedate_to_datetime(transport.messages[0]["Date"])
-    assert sent.utcoffset().total_seconds() == 7 * 3600
+    offset = sent.utcoffset()
+    assert offset is not None
+    assert offset.total_seconds() == 7 * 3600
     assert abs((datetime.now(const.TZ) - sent).total_seconds()) < 300
 
 
@@ -1520,6 +1529,7 @@ def test_the_feature_is_on_when_the_environment_asks_for_it(monkeypatch, tmp_pat
               "SESSION_RENEW_POLL_SECONDS": 30}
 
     bundle = main.build_notify(config, FakeBaseLogin())
+    assert bundle is not None
     try:
         assert bundle is not None
         assert bundle.tracker is not None

@@ -11,6 +11,7 @@ import sys
 from collections import deque
 from datetime import datetime
 from multiprocessing import freeze_support
+from typing import Any
 
 # Preserve CPU-only native rendering on Linux. Existing environment overrides win.
 if sys.platform.startswith('linux'):
@@ -272,8 +273,8 @@ def icon(name, extra=''):
 def dashboard():
     ui.add_head_html(f'<style>{CSS}</style>')
     selected = 'Overview'
-    selected_mode = MODES[0]
-    workers = dict(zip(MODES, (85, 62, 40, 0)))
+    selected_mode: str = MODES[0]
+    workers: dict[str, int] = dict(zip(MODES, (85, 62, 40, 0), strict=True))
     events = deque([
         ('23:04:01 [SIM] Simulation completed', 'log-green'),
         ('23:04:03 [GEN] Candidate generated', 'log-grey'),
@@ -489,7 +490,7 @@ def main():
     parser.add_argument('--web', action='store_true', help='Open browser instead of desktop')
     parser.add_argument('--port', type=int, default=8080, help='Browser mode port')
     args = parser.parse_args()
-    options = dict(title='Alpha Engine', host='127.0.0.1', dark=True, reload=False)
+    options: dict[str, Any] = dict(title='Alpha Engine', host='127.0.0.1', dark=True, reload=False)
     if args.web:
         ui.run(port=args.port, **options)
     else:

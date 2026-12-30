@@ -67,7 +67,7 @@ class FakeImap:
 
     def fetch(self, message_set, parts):
         wanted = [int(uid) for uid in message_set.split(b",")]
-        payload = []
+        payload: list = []
         for uid in wanted:
             raw = _mail(self.subjects[uid - 1], self.bodies[uid - 1],
                         self.message_ids[uid - 1],

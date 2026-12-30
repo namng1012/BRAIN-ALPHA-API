@@ -17,13 +17,12 @@ import numpy as np
 # repository root, so the `Functions` package would not be importable.
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
 
-from Functions.generation.llm.models import local_llm
-
 from Functions.catalog.data import DRAW_COLUMNS
 from Functions.catalog.operator_table import OperatorTable
 from Functions.catalog.snapshot_cache import CatalogCache
 from Functions.generation.expression_builder import ExpressionBuilder
 from Functions.generation.llm import readable
+from Functions.generation.llm.models import local_llm
 from Functions.submit.spa_store import SpaStore
 from Functions.utils.random import FloatSampler
 

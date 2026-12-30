@@ -7,37 +7,49 @@ turns a name and two field ids into text the platform accepts.
 """
 
 import os
+from collections.abc import Callable, Iterable
 from typing import Literal, TypedDict
 
 from Functions import constants as const
 from Functions.utils.random import FloatSampler, IntegerSampler
 
-# The profile of one built operator call: category, name, and the config
-# (arguments that are not matrix fields, drawn at random).
-OperatorProfile=TypedDict(
-    "OperatorProfile",
-    {
-        "category": str,
-        "name": str,
-        "config": dict[str, int | bool],
-        "implicit": list[dict[str, str]],
-    },
-)
-OperatorProfile.__doc__="""One built operator call: what it is and how it is configured.
+# One value a builder draws for a non-field argument: a window or lag is an
+# int, a threshold a float, a flag an int 0/1 or the "True"/"False" string the
+# expression carries, a formatted std a two-decimal string, and `bucket_range`
+# the three floats (min, max, step) it was drawn from, as a list.
+ConfigValue = int | bool | float | str | list[float]
 
-`category` is the bucket the operator belongs to, `name` the operator's own
-name, and `config` the arguments that are not matrix fields with the values
-the platform receives (the window `d`, the `lag`, the `rettype`). Arguments
-fixed by the operator itself are not listed: they do not change with the seed,
-so they are not needed to replay the call.
 
-`implicit` lists the operator calls this one brings along on its own — the
-`densify`, `bucket` and `ts_rank` that the platform's own definition of a
-group operator contains. They are part of the rendered expression but the
-caller did not choose them, so they carry no configuration.
-"""
+class ImplicitProfile(TypedDict):
+    """One operator call a built call brings along on its own."""
 
-def implicit_profile(names) -> list[dict[str, str]]:
+    category: str
+    name: str
+    config: dict[str, ConfigValue]
+
+
+class OperatorProfile(TypedDict):
+    """One built operator call: what it is and how it is configured.
+
+    `category` is the bucket the operator belongs to, `name` the operator's own
+    name, and `config` the arguments that are not matrix fields with the values
+    the platform receives (the window `d`, the `lag`, the `rettype`). Arguments
+    fixed by the operator itself are not listed: they do not change with the seed,
+    so they are not needed to replay the call.
+
+    `implicit` lists the operator calls this one brings along on its own — the
+    `densify`, `bucket` and `ts_rank` that the platform's own definition of a
+    group operator contains. They are part of the rendered expression but the
+    caller did not choose them, so they carry no configuration.
+    """
+
+    category: str
+    name: str
+    config: dict[str, ConfigValue]
+    implicit: list[ImplicitProfile]
+
+
+def implicit_profile(names: Iterable[str]) -> list[ImplicitProfile]:
     """Profile entries for the operator calls a platform operator brings along."""
     return [
         {"category": const.IMPLICIT_CATEGORY[name], "name": name, "config": {}}
@@ -115,7 +127,7 @@ class MatrixBinary:
         Returns a tuple of (expression, profile) where expression is the
         FASTEXPR string and profile contains category, name, and config.
         """
-        builders={
+        builders: dict[str, Callable[..., tuple[str, OperatorProfile]]]={
             "add": MatrixBinary.add,
             "divide": MatrixBinary.divide,
             "if_else": MatrixBinary.if_else,
@@ -152,9 +164,9 @@ class MatrixBinary:
     @staticmethod
     def _profile(
         name: str,
-        config: dict[str, int | bool],
+        config: dict[str, ConfigValue],
         expression: str,
-        implicit: list[dict[str, str]] | None = None,
+        implicit: list[ImplicitProfile] | None = None,
     ) -> tuple[str, OperatorProfile]:
         """Assemble the expression and profile of one built operator call.
 
@@ -413,7 +425,7 @@ class MatrixBinary:
             s2=FloatSampler.sample((1.0, 2.0), None, MatrixBinary.IF_ELSE_S2_STREAM, distribution=distribution)
 
         rank_ops=("ts_rank(", "rank(", "scale(", "ts_scale(")
-        config={"s1": s1, "s2": s2}
+        config: dict[str, ConfigValue]={"s1": s1, "s2": s2}
         implicit=[]
         if x.startswith(rank_ops):
             _x=x
@@ -502,9 +514,9 @@ class Variadic:
     @staticmethod
     def _profile(
         name: str,
-        config: dict[str, int | bool | float | str],
+        config: dict[str, ConfigValue],
         expression: str,
-        implicit: list[dict[str, str]] | None = None,
+        implicit: list[ImplicitProfile] | None = None,
     ) -> tuple[str, OperatorProfile]:
         """Assemble the expression and profile of one built operator call.
 
@@ -644,7 +656,7 @@ class MatrixUnary:
         Returns a tuple of (expression, profile) where expression is the
         FASTEXPR string and profile contains category, name, and config.
         """
-        builders={
+        builders: dict[str, Callable[..., tuple[str, OperatorProfile]]]={
             "abs": MatrixUnary.abs_,
             "days_from_last_change": MatrixUnary.days_from_last_change,
             "hump": MatrixUnary.hump,
@@ -725,9 +737,9 @@ class MatrixUnary:
     @staticmethod
     def _profile(
         name: str,
-        config: dict[str, int | bool | float | str],
+        config: dict[str, ConfigValue],
         expression: str,
-        implicit: list[dict[str, str]] | None = None,
+        implicit: list[ImplicitProfile] | None = None,
     ) -> tuple[str, OperatorProfile]:
         """Assemble the expression and profile of one built operator call.
 
@@ -1509,9 +1521,9 @@ class Vector:
     @staticmethod
     def _profile(
         name: str,
-        config: dict[str, int | bool | float | str],
+        config: dict[str, ConfigValue],
         expression: str,
-        implicit: list[dict[str, str]] | None = None,
+        implicit: list[ImplicitProfile] | None = None,
     ) -> tuple[str, OperatorProfile]:
         """Assemble the expression and profile of one built operator call.
 
@@ -1569,7 +1581,7 @@ class Vector:
 
 class Group:
     """The GROUP operators: bucket and group aggregation operations.
-    
+
     This class builds GROUP operators with randomized bucket parameters
     (min, max, step) and boolean flags (skipBoth, NaNGroup), each drawn on
     its own entropy stream for reproducibility.
@@ -1625,15 +1637,15 @@ class Group:
         distribution: Literal["uniform", "balanced"] = "balanced",
     ) -> tuple[str, OperatorProfile]:
         """Build the named GROUP operator.
-        
+
         `name` is the operator name, `x` is the field, `group` is the grouping
         field. For `group_mean`, `weight_mode` controls the weight expression.
-        Numeric parameters are drawn at random when left out, each on its own 
+        Numeric parameters are drawn at random when left out, each on its own
         entropy stream.
-        
+
         Returns a tuple of (expression, profile).
         """
-        builders = {
+        builders: dict[str, Callable[..., tuple[str, OperatorProfile]]] = {
             "group_backfill": Group.group_backfill,
             "group_count": Group.group_count,
             "group_mean": Group.group_mean,
@@ -1675,19 +1687,34 @@ class Group:
         `bucket_range` is only recorded for modes 3-5, the modes that render it;
         the other modes never read it.
         """
-        config = dict(profile["config"])
-        config["skip_both"] = int(config["skip_both"] == "True")
-        config["nan_group"] = int(config["nan_group"] == "True")
-        if "std" in config:
-            config["std"] = float(config["std"])
-        return Group.get(profile["name"], x, group, **config)
+        recorded = profile["config"]
+
+        def _int(key: str) -> int | None:
+            value = recorded.get(key)
+            return value if isinstance(value, int) else None
+
+        bucket = recorded.get("bucket_range")
+        bucket_range = (bucket[0], bucket[1], bucket[2]) if isinstance(bucket, list) and len(bucket) == 3 else None
+        std_recorded = recorded.get("std")
+        std = float(std_recorded) if isinstance(std_recorded, int | float | str) else None
+        return Group.get(
+            profile["name"], x, group,
+            weight_mode=_int("weight_mode"),
+            mode=_int("mode"),
+            d=_int("d"),
+            std=std,
+            window=_int("window"),
+            bucket_range=bucket_range,
+            skip_both=int(recorded.get("skip_both") == "True"),
+            nan_group=int(recorded.get("nan_group") == "True"),
+        )
 
     @staticmethod
     def _profile(
         name: str,
-        config: dict[str, int | float | bool],
+        config: dict[str, ConfigValue],
         expression: str,
-        implicit: list[dict[str, str]] | None = None,
+        implicit: list[ImplicitProfile] | None = None,
     ) -> tuple[str, OperatorProfile]:
         """Assemble the expression and profile of one built operator call."""
         profile: OperatorProfile = {
@@ -1701,10 +1728,10 @@ class Group:
     @staticmethod
     def _sample_bucket_params(
         bucket_range: tuple[float, float, float] | None,
-        distribution: str,
+        distribution: Literal["uniform", "balanced"],
     ) -> tuple[float, float, float]:
         """Sample or unpack bucket range parameters.
-        
+
         Returns (bucket_min, bucket_max, bucket_step) with min < max guaranteed.
         """
         if bucket_range is None:
@@ -1765,7 +1792,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_backfill` operator."""
         if d is None:
@@ -1782,7 +1809,7 @@ class Group:
 
         _x = f"ts_rank({x}, {window})"
 
-        config = {"d": d, "std": f"{std:.2f}", "window": window, "mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"d": d, "std": f"{std:.2f}", "window": window, "mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
 
@@ -1816,7 +1843,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
         **kwargs,
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_count` operator."""
@@ -1826,7 +1853,7 @@ class Group:
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
 
-        config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
 
@@ -1861,7 +1888,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
         **kwargs,
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_mean` operator."""
@@ -1883,7 +1910,7 @@ class Group:
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
 
-        config = {"mode": mode, "weight_mode": weight_mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"mode": mode, "weight_mode": weight_mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
         if mode == 2:
@@ -1916,7 +1943,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
         **kwargs,
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_neutralize` operator."""
@@ -1926,7 +1953,7 @@ class Group:
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
 
-        config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
         if mode == 2:
@@ -1959,7 +1986,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
         **kwargs,
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_rank` operator."""
@@ -1969,7 +1996,7 @@ class Group:
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
 
-        config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
         if mode == 2:
@@ -2002,7 +2029,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
         **kwargs,
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_scale` operator."""
@@ -2012,7 +2039,7 @@ class Group:
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
 
-        config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
         if mode == 2:
@@ -2045,7 +2072,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
         **kwargs,
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_std_dev` operator."""
@@ -2055,7 +2082,7 @@ class Group:
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
 
-        config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
         if mode == 2:
@@ -2088,7 +2115,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
         **kwargs,
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_sum` operator."""
@@ -2098,7 +2125,7 @@ class Group:
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
 
-        config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
         if mode == 2:
@@ -2131,7 +2158,7 @@ class Group:
         bucket_range: tuple[float, float, float] | None = None,
         skip_both: int | None = None,
         nan_group: int | None = None,
-        distribution: str = "balanced",
+        distribution: Literal["uniform", "balanced"] = "balanced",
         **kwargs,
     ) -> tuple[str, OperatorProfile]:
         """Build the `group_zscore` operator."""
@@ -2141,7 +2168,7 @@ class Group:
         bucket_min, bucket_max, bucket_step = Group._sample_bucket_params(bucket_range, distribution)
         skip_both_bool, nan_group_bool = Group._sample_flags(skip_both, nan_group)
 
-        config = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
+        config: dict[str, ConfigValue] = {"mode": mode, "skip_both": skip_both_bool, "nan_group": nan_group_bool}
         if mode >= 3:
             config["bucket_range"] = [bucket_min, bucket_max, bucket_step]
         if mode == 2:

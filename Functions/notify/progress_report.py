@@ -27,6 +27,7 @@ import re
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from typing import TypedDict
 
 from Functions import constants as const
 
@@ -51,6 +52,15 @@ _GENERATED = re.compile(r"(\d+)/(\d+)\s*\[")
 # The bar of a terminal is drawn with a carriage return; a file holds one
 # plain line per alpha instead, and the count is read back from those.
 _GENERATED_LINE = re.compile(r"(\d+)/(\d+)\s*$")
+
+
+class RunMetrics(TypedDict):
+    posted: int
+    posted_batches: int
+    finished: int
+    verdicts: Counter[str]
+    errors: int
+    error_reasons: Counter[str]
 
 
 def _trace_path(started_at=None):
@@ -96,7 +106,7 @@ def run_metrics(started_at=None, trace_path=None):
     same failure written hundreds of times is one line of the answer.
     """
     path = Path(trace_path) if trace_path is not None else _trace_path(started_at)
-    metrics = {
+    metrics: RunMetrics = {
         "posted": 0,
         "posted_batches": 0,
         "finished": 0,

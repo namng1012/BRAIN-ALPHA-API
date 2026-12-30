@@ -76,7 +76,7 @@ class FakeImap:
 
     def fetch(self, message_set, parts):
         wanted = [int(uid) for uid in message_set.split(b",")]
-        payload = []
+        payload: list = []
         for uid in wanted:
             raw = email.message.EmailMessage()
             raw["Subject"] = self.subjects[uid - 1]
@@ -464,7 +464,6 @@ def test_a_mailbox_that_cannot_be_read_does_not_stop_the_watcher(monkeypatch):
 
     monkeypatch.setattr(watcher, "_connect", broken_connect)
 
-    watcher.run_forever_in_background = None
     # The watcher is stopped by the event, not by the error.
     import threading
 
@@ -509,7 +508,7 @@ class DroppingImap(FakeImap):
 
     def fetch(self, message_set, parts):
         wanted = [int(uid) for uid in message_set.split(b",")]
-        payload = []
+        payload: list = []
         for uid in wanted:
             if uid in self.drop:
                 continue

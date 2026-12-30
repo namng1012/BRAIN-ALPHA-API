@@ -45,11 +45,11 @@ from Functions.evolve.weight_cache import WeightCache  # noqa: E402
 from Functions.generation.expression_builder import ExpressionBuilder  # noqa: E402
 
 
-def make_row(alpha_id, sharpe, arm="weighted", dataset="d1", category="model",
+def make_row(alpha_id, sharpe: float | None, arm="weighted", dataset="d1", category="model",
              field_type="MATRIX", field_id="f1", region="GLB", delay=1,
-             neutralization="NONE", decay=0, turnover=0.2, mode="theme",
-             fitness=1.1, long_count=None, short_count=None,
-             fitness_train=1.0, fitness_test=1.0):
+             neutralization="NONE", decay=0, turnover: float | None = 0.2, mode="theme",
+             fitness: float | None = 1.1, long_count=None, short_count=None,
+             fitness_train: float | None = 1.0, fitness_test: float | None = 1.0):
     """One row of the ledger, with the shape the dispatcher writes."""
     return {
         "alpha_id": alpha_id,
@@ -87,6 +87,20 @@ def make_row(alpha_id, sharpe, arm="weighted", dataset="d1", category="model",
 # The reward
 # ---------------------------------------------------------------------------
 
+def _reward_of(row) -> float:
+    """The reward of a row that was measured: a test must not compare None."""
+    value = reward_of(row)
+    assert value is not None
+    return value
+
+
+def _first_pick(cache, level, keys, rng):
+    """The first element of a pick, which is a key whenever keys is non-empty."""
+    picked = cache.pick(level, keys, rng)
+    assert picked is not None
+    return picked[0]
+
+
 def _expected(sharpe, region="GLB", delay=1, mode="theme", fitness=1.1,
               turnover=0.2):
     """The reward of an alpha, computed on paper.
@@ -123,20 +137,20 @@ def test_the_reward_is_the_distance_to_the_threshold_plus_the_two_bonuses():
     assert reward_of(make_row("a", 1.8)) == pytest.approx(_expected(1.8))
     assert reward_of(make_row("a", -1.8)) == pytest.approx(_expected(-1.8))
     # An alpha that did not clear the threshold is punished.
-    assert reward_of(make_row("a", 0.5)) == pytest.approx(_expected(0.5))
+    assert _reward_of(make_row("a", 0.5)) == pytest.approx(_expected(0.5))
 
 
 def test_the_fitness_and_the_turnover_enter_the_reward():
     """The three metrics are the three the platform decides a pass with, so
     all three of them are in the reward."""
-    base = reward_of(make_row("a", 1.8))
-    fitter = reward_of(make_row("a", 1.8, fitness=2.2))
+    base = _reward_of(make_row("a", 1.8))
+    fitter = _reward_of(make_row("a", 1.8, fitness=2.2))
     assert fitter > base
     # And the turnover is best in the middle of the band, not at its ends.
     low, high = const.turnover_band([], "GLB")
-    middle = reward_of(make_row("a", 1.8, turnover=(low + high) / 2.0))
-    at_low = reward_of(make_row("a", 1.8, turnover=low))
-    at_high = reward_of(make_row("a", 1.8, turnover=high))
+    middle = _reward_of(make_row("a", 1.8, turnover=(low + high) / 2.0))
+    at_low = _reward_of(make_row("a", 1.8, turnover=low))
+    at_high = _reward_of(make_row("a", 1.8, turnover=high))
     assert middle > at_low
     assert middle > at_high
 
@@ -201,7 +215,8 @@ def test_the_two_helpers_read_the_tables_of_the_platform():
     assert turnover_shape(row) == pytest.approx(1.0)
     # Outside the band the shape is lower but never negative.
     edge = make_row("a", 1.8, turnover=0.01)
-    assert 0.0 < turnover_shape(edge) < 1.0
+    edge_shape = turnover_shape(edge)
+    assert edge_shape is not None and 0.0 < edge_shape < 1.0
 
 
 def test_the_book_penalties_lower_the_reward():
@@ -210,11 +225,11 @@ def test_the_book_penalties_lower_the_reward():
     good = make_row("a", 1.8, long_count=260, short_count=270)
     thin = make_row("a", 1.8, long_count=100, short_count=200)
     lopsided = make_row("a", 1.8, long_count=600, short_count=260)
-    assert reward_of(good) > reward_of(thin)
-    assert reward_of(good) > reward_of(lopsided)
+    assert _reward_of(good) > _reward_of(thin)
+    assert _reward_of(good) > _reward_of(lopsided)
     # The same base reward, one penalty each: the difference is exactly the
     # weight times the missing quality.
-    assert reward_of(good) - reward_of(thin) == pytest.approx(
+    assert _reward_of(good) - _reward_of(thin) == pytest.approx(
         const.REWARD_COUNT_WEIGHT * 0.6 + const.REWARD_BALANCE_WEIGHT * 0.4)
 
 
@@ -231,7 +246,8 @@ def test_the_book_quality_is_symmetric_and_peaks_inside_the_band():
         pytest.approx(1.0)
     # The hard band's lower edge is outside the soft one (the soft band is
     # symmetric around 1), so it is slightly punished, not zeroed.
-    assert 0.9 < book_quality({"long_count": low * 1000, "short_count": 1000})[1] < 1.0
+    low_quality = book_quality({"long_count": low * 1000, "short_count": 1000})[1]
+    assert low_quality is not None and 0.9 < low_quality < 1.0
 
 
 def test_an_empty_side_is_the_worst_book():
@@ -247,10 +263,10 @@ def test_the_stability_penalty_lowers_the_reward():
     stable = make_row("a", 1.8, fitness_train=1.2, fitness_test=1.1)
     weak_test = make_row("a", 1.8, fitness_train=1.2, fitness_test=0.75)
     unstable = make_row("a", 1.8, fitness_train=2.0, fitness_test=0.5)
-    assert reward_of(stable) > reward_of(weak_test) > reward_of(unstable)
+    assert _reward_of(stable) > _reward_of(weak_test) > _reward_of(unstable)
     # The same base reward, one penalty each: the difference is exactly the
     # weight times the missing quality.
-    assert reward_of(stable) - reward_of(unstable) == pytest.approx(
+    assert _reward_of(stable) - _reward_of(unstable) == pytest.approx(
         const.REWARD_STABILITY_WEIGHT * 1.0)
 
 
@@ -277,7 +293,7 @@ def test_an_unknown_half_is_punished_to_the_maximum():
         assert stability_quality(row) == 0.0
     stable = make_row("a", 1.8)
     unstable = make_row("a", 1.8, fitness_train=None, fitness_test=None)
-    assert reward_of(stable) - reward_of(unstable) == pytest.approx(
+    assert _reward_of(stable) - _reward_of(unstable) == pytest.approx(
         const.REWARD_STABILITY_WEIGHT)
 
 
@@ -298,8 +314,8 @@ def test_an_empty_book_and_missing_halves_are_punished_at_once():
     assert stability_quality(row) == 0.0
     penalty = (const.REWARD_COUNT_WEIGHT + const.REWARD_BALANCE_WEIGHT
                + const.REWARD_STABILITY_WEIGHT)
-    assert reward_of(make_row("a", 1.8, long_count=260, short_count=270)) - \
-        reward_of(row) == pytest.approx(penalty)
+    assert _reward_of(make_row("a", 1.8, long_count=260, short_count=270)) - \
+        _reward_of(row) == pytest.approx(penalty)
 
 
 def test_an_unknown_count_is_not_punished():
@@ -347,8 +363,8 @@ def test_the_rewards_of_two_markets_are_not_on_the_same_scale():
         make_row("u2", 1.5, arm="uniform", dataset="d3", region="CHN",
                  delay=1, mode="regular"),
     ]
-    glb = reward_of(rows[0])
-    chn = reward_of(rows[1])
+    glb = _reward_of(rows[0])
+    chn = _reward_of(rows[1])
     assert glb == pytest.approx(_expected(1.5, region="GLB", mode="regular"))
     assert chn == pytest.approx(_expected(1.5, region="CHN", mode="regular"))
     assert glb > chn
@@ -422,7 +438,9 @@ def test_the_variance_is_the_variance_of_the_observations():
     # The sample variance of 1, 3, 5 is 4.
     assert cache.variance("region", ("GLB",)) == pytest.approx(4.0)
     # And the posterior carries the variance of the MEAN.
-    mean, variance = cache.posterior("region", ("GLB",))
+    posterior = cache.posterior("region", ("GLB",))
+    assert posterior is not None
+    mean, variance = posterior
     assert mean == pytest.approx(3.0)
     assert variance == pytest.approx(4.0 / 3.0)
 
@@ -452,7 +470,7 @@ def test_the_draw_prefers_the_candidate_with_the_better_posterior():
         cache.observe("region", ("good",), 3.0)
         cache.observe("region", ("bad",), -3.0)
     rng = np.random.default_rng(7)
-    picks = [cache.pick("region", [("good",), ("bad",)], rng)[0]
+    picks = [_first_pick(cache, "region", [("good",), ("bad",)], rng)
              for _ in range(400)]
     assert picks.count("good") > picks.count("bad")
 
@@ -463,7 +481,7 @@ def test_an_unknown_candidate_is_still_reachable():
     for _ in range(10):
         cache.observe("region", ("good",), 5.0)
     rng = np.random.default_rng(11)
-    picks = [cache.pick("region", [("good",), ("new",)], rng)[0]
+    picks = [_first_pick(cache, "region", [("good",), ("new",)], rng)
              for _ in range(400)]
     assert 0 < picks.count("new") < len(picks)
 
@@ -530,9 +548,11 @@ def test_the_exploration_arm_covers_a_level_before_it_repeats():
     builder.arm = "exploration"
     items = ["a", "b", "c", "d"]
     round_one = [builder._cycle("dataset", items) for _ in range(4)]
-    assert sorted(round_one) == items
+    assert all(value is not None for value in round_one)
+    assert sorted(value for value in round_one if value is not None) == items
     round_two = [builder._cycle("dataset", items) for _ in range(4)]
-    assert sorted(round_two) == items
+    assert all(value is not None for value in round_two)
+    assert sorted(value for value in round_two if value is not None) == items
 
 
 def test_the_uniform_arm_does_not_advance_the_cycle():

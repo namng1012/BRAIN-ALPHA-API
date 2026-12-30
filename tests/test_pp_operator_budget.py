@@ -56,7 +56,6 @@ def test_an_infix_operator_counts_as_one():
 def test_the_backfill_operators_are_free():
     """A backfill call costs nothing, however many of them there are."""
     plain = ExpressionBuilder.operator_count("ts_mean(x, 5)")
-    with_backfill = ExpressionBuilder.operator_count("ts_mean(ts_backfill(x, 5), 5)")
     assert ExpressionBuilder.effective_operator_count("ts_mean(x, 5)") == plain
     assert ExpressionBuilder.effective_operator_count(
         "ts_mean(ts_backfill(x, 5), 5)") == plain

@@ -73,6 +73,7 @@ def test_build_notify_appends_to_the_thread_chain(monkeypatch, tmp_path):
         mailer_class=lambda **kwargs: Mailer(
             transport=transport, llm=lambda p: "i", **kwargs),
     )
+    assert notification is not None
     try:
         assert notification.mailer.send_summary(["done"]) is True
         assert notification.mailer.send_notice(["x"]) is True

@@ -1,7 +1,9 @@
 import json
 import os
 import time
+from http.cookiejar import CookieJar
 from pathlib import Path
+from typing import cast
 from urllib.parse import urljoin
 
 import requests
@@ -86,7 +88,7 @@ class BrainLogin:
             json.dumps(
                 [
                     {"name": c.name, "value": c.value, "domain": c.domain, "path": c.path}
-                    for c in s.cookies
+                    for c in cast(CookieJar, s.cookies)
                 ]
             )
         )

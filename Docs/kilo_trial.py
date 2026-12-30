@@ -13,6 +13,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -21,9 +22,9 @@ load_dotenv(ROOT / ".env")
 llm = ChatOpenAI(
     model="kilo-auto/free",
     base_url="https://ai-gateway.kilo.ai/api/v1",
-    api_key=os.environ["KILO_API_KEY"],
+    api_key=SecretStr(os.environ["KILO_API_KEY"]),
     temperature=0.5939,
-    max_tokens=512,
+    max_completion_tokens=512,
     timeout=60,
     max_retries=0,
 )

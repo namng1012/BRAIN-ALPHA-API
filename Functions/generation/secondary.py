@@ -10,6 +10,8 @@ requested alphas, so most of the run would re-measure blends it had already
 measured.
 """
 
+from typing import Any, ClassVar
+
 import numpy as np
 
 from Functions.catalog.data import DRAW_COLUMNS
@@ -53,10 +55,13 @@ class SecondaryExpressionBuilder:
     # within this class.
     UNIVERSE_STREAM = 90
 
-    def __init__(self, scope, operators, llm, rows=None, neutralization=()):
+    # Built at the end of the module: one entry per shape × gate pair.
+    TEMPLATES: ClassVar[dict[str, dict[str, Any]]]
+
+    def __init__(self, scope, operators, llm: Any, rows=None, neutralization=()):
         self.scope = scope
         self.operators = operators
-        self.llm = llm
+        self.llm: Any = llm
         # The rows of the scope's table, read ONCE by the parent and handed to
         # every worker. The row index is the handle the blend is replayed from,
         # so the list must not be re-read in a worker: a row appended by
@@ -79,7 +84,7 @@ class SecondaryExpressionBuilder:
             neutralization=neutralization,
         )
 
-    def generate(self, n, rows=None, stats=None, deadline_seconds=None):
+    def generate(self, n: int, rows=None, stats=None, deadline_seconds=None) -> tuple[int, dict[str, Any], None]:
         """Build one alpha, in the shape `AlphaWorker.generate` returns.
 
         `n` is the field count of the task, and it is not used: a blend is one
@@ -112,14 +117,16 @@ class SecondaryExpressionBuilder:
         used once per round. The two draws of one blend are consecutive: when
         the second falls on the first, the next one is taken instead.
         """
-        indices = range(len(rows))
+        if rows is None:
+            rows = self.rows
+        indices = range(len(rows or ()))
         i = self.leg_cycle.next(indices)
         j = self.leg_cycle.next(indices)
         if j == i:
             j = self.leg_cycle.next(indices)
         return min(i, j), max(i, j)
 
-    def build(self, rows=None, template=None, stats=None, deadline_seconds=None):
+    def build(self, rows=None, template=None, stats=None, deadline_seconds=None) -> dict[str, Any]:
         """Draw a pair, a template and its parameter from `rows`.
 
         `rows` defaults to the table the builder holds (see `__init__`).
@@ -133,8 +140,9 @@ class SecondaryExpressionBuilder:
         `stats` and `deadline_seconds` are the ones of `ExpressionBuilder.build`
         and go to `_explain`: the per-alpha LLM budget and its counters.
         """
-        rows = self.rows if rows is None else rows
-        i, j = self._pair(rows)
+        rows_seq: Any = self.rows if rows is None else rows
+        i, j = self._pair(rows_seq)
+        rows = rows_seq
         first, second = rows[i], rows[j]
         name = template or self.template_cycle.next(sorted(self.TEMPLATES))
         shape, gate = name.split("_", 1)
@@ -434,7 +442,7 @@ class SecondaryExpressionBuilder:
 
     # -- the profile -------------------------------------------------------
 
-    def _profile(self, expression):
+    def _profile(self, expression: str) -> dict[str, Any]:
         """The profile the run reads of one alpha, minus the tree.
 
         There is no `tree`: the alpha was not drawn from fields, so there is

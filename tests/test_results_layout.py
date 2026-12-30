@@ -11,7 +11,7 @@ day would let a run before 15:00 and a run after 15:00 both count a full
 quota of 4, i.e. 8 submissions a day against a platform limit of 4.
 """
 
-from datetime import UTC, datetime, timezone
+from datetime import UTC, datetime
 
 from Functions import constants as const
 

@@ -759,7 +759,9 @@ def main(overrides=None):
     # Field descriptions contain non-cp1252 characters (e.g. U+2011), so any
     # printout of the catalog would abort on the default Windows console
     # encoding.
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8", errors="replace")
 
     # The submit pipeline runs exactly when the platform is reachable.
     effective_submit_allow = config["LOGIN_ALLOW"]

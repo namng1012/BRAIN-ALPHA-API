@@ -53,7 +53,7 @@ class FakeBuilder:
         self.ran_with = "not called"
         FakeBuilder.instances.append(self)
 
-    def needs_download(self):
+    def needs_download(self) -> bool:
         return False
 
     def run(self, data, scopes=None):
@@ -63,7 +63,7 @@ class FakeBuilder:
 class FakeLogin:
     """A login that either gives a session or does not."""
 
-    def __init__(self, session="SESSION"):
+    def __init__(self, session: str | None = "SESSION"):
         self.session = session
         self.base_url = "https://api.example.test"
 

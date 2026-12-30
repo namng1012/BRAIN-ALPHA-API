@@ -281,7 +281,7 @@ def spa_pool(regions=(), delays=(), universes=(), pairs=None, root=None):
     }
 
 
-def spa_pool_error(regions=(), delays=(), universes=(), pairs=None, root=None):
+def spa_pool_error(regions=(), delays=(), universes=(), pairs=None, root=None) -> str | None:
     """Why a `spa-regular` mail leaves no scope, or None when one is left.
 
     One wording, used by BOTH ends — the watcher of the mailbox, which refuses

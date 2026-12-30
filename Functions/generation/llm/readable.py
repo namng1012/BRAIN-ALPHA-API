@@ -1550,9 +1550,8 @@ def field_mechanism_candidates(profile: dict | None, facts: dict | None = None) 
     fields = [f for f in records if f.get("description") or f.get("field_description")]
     candidates = []
     for index, entry in enumerate(fields):
-        quantity = first_sentence(
-            entry.get("description") or entry.get("field_description")
-        ).rstrip(". ")
+        text = entry.get("description") or entry.get("field_description") or ""
+        quantity = first_sentence(text if isinstance(text, str) else "").rstrip(". ")
         for form, text in HYPOTHESIS_FORMS:
             candidates.append({
                 "id": f"f{index}_{form}",

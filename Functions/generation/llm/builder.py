@@ -15,7 +15,8 @@ is not the original expression raises rather than being emitted.
 
 import json
 import re
-from typing import Literal
+from operator import or_
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
@@ -328,12 +329,18 @@ class ReadableAlphaBuilder:
         """
         hypothesis_ids = tuple(c["id"] for c in candidates)
         hint_ids = tuple(range(len(cls.HINTS)))
-        schema = create_model(
-            "ReadablePlan",
-            aliases=(list[readable.AliasChoice], Field(default_factory=list)),
-            hypothesis_id=(Literal[hypothesis_ids] | None, None),
-            hint_id=(Literal[hint_ids] | None, None),
-        )
+        # The ids exist only for this request, so the Literal is built at
+        # runtime; routing it through Any keeps both checkers from typing the
+        # dynamic subscript as a bare Literal class.
+        lit: Any = Literal
+        hypothesis_type: Any = or_(lit[hypothesis_ids], type(None))
+        hint_type: Any = or_(lit[hint_ids], type(None))
+        fields: dict[str, Any] = {
+            "aliases": (list[readable.AliasChoice], Field(default_factory=list)),
+            "hypothesis_id": (hypothesis_type, None),
+            "hint_id": (hint_type, None),
+        }
+        schema = create_model("ReadablePlan", **fields)
         task = llm.model_copy(update={
             "temperature": cls.PLAN_TEMPERATURE,
             "num_predict": cls.plan_num_predict(max_aliases),

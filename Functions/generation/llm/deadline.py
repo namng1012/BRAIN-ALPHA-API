@@ -32,7 +32,7 @@ import httpx
 from pydantic import ValidationError
 
 
-class DeadlineExpired(TimeoutError):
+class DeadlineExpiredError(TimeoutError):
     """The per-alpha LLM budget is exhausted: the remaining calls are skipped."""
 
 
@@ -43,7 +43,7 @@ class Deadline:
     falls back to a plain `invoke`.
     """
 
-    def __init__(self, seconds=None):
+    def __init__(self, seconds: float | None = None):
         self.seconds = seconds
         self._end = None if not seconds else time.monotonic() + seconds
 
@@ -55,7 +55,7 @@ class Deadline:
         """True when the budget is spent."""
         return self._end is not None and time.monotonic() >= self._end
 
-    def remaining(self):
+    def remaining(self) -> float | None:
         """Seconds left, None when unbounded, 0 when spent."""
         if self._end is None:
             return None
@@ -68,7 +68,7 @@ class Deadline:
         `with_structured_output` wrapper). `stats` is the `LlmStats` of the
         worker, or None.
 
-        Raises `DeadlineExpired` when the budget is spent before the call or
+        Raises `DeadlineExpiredError` when the budget is spent before the call or
         between two chunks, `httpx.TimeoutException` when the client timeout
         fires, and whatever the transport or the parser raised otherwise.
         Every outcome is counted before it is re-raised: one attempted
@@ -79,7 +79,7 @@ class Deadline:
         if self.expired():
             if stats is not None:
                 stats.add(reason="skipped_by_deadline")
-            raise DeadlineExpired("the per-alpha LLM budget is spent")
+            raise DeadlineExpiredError("the per-alpha LLM budget is spent")
         try:
             if not self.finite():
                 answer = chain.invoke(messages)
@@ -90,7 +90,7 @@ class Deadline:
                     for chunk in stream:
                         answer = _keep_complete(answer, chunk)
                         if self.expired():
-                            raise DeadlineExpired("the per-alpha LLM budget is spent")
+                            raise DeadlineExpiredError("the per-alpha LLM budget is spent")
                 finally:
                     stream.close()
             if isinstance(answer, dict) and "raw" in answer:
@@ -99,7 +99,7 @@ class Deadline:
                 # is checked on `raw`, which every parser chunk carries, not on
                 # `parsed`, which an intermediate chunk can lack.
                 answer = _complete_structured(answer)
-        except DeadlineExpired:
+        except DeadlineExpiredError:
             if stats is not None:
                 stats.add(reason="timeouts")
             raise

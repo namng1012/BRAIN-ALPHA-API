@@ -60,6 +60,7 @@ import csv
 import math
 import os
 from pathlib import Path
+from typing import Any
 
 from Functions import constants as const
 
@@ -101,15 +102,15 @@ def cache_path():
 
 
 def _row_of(level, path, n=0, mean_reward=0.0, mean_reward2=0.0,
-            updated_at="", r=0.0):
+            updated_at="", r=0.0) -> dict:
     """One row of the file, for a level and a path."""
-    row = {name: "" for name in COLUMNS}
+    row: dict = {name: "" for name in COLUMNS}
     row["level"] = level
     for index, name in enumerate(("region", "delay", "universe", "category",
                                   "subcategory", "dataset", "type")):
         if index < len(path) and path[index] not in (None, ""):
             row[name] = str(path[index])
-    row["n"] = n
+    row["n"] = str(n)
     row["mean_reward"] = repr(float(mean_reward))
     row["mean_reward2"] = repr(float(mean_reward2))
     row["updated_at"] = updated_at
@@ -175,7 +176,7 @@ class WeightCache:
         return (row["region"], row["delay"], row["universe"], row["category"],
                 row["subcategory"], row["dataset"], row["type"])
 
-    def stats(self, level, key):
+    def stats(self, level: str, key: tuple[Any, ...]) -> tuple[int, float, float]:
         """The (n, mean reward, mean of the squared rewards) of one level.
 
         A key the file does not hold has never been measured, so it keeps
@@ -185,7 +186,7 @@ class WeightCache:
             tuple(key), (0, 0.0, 0.0, 0.0))
         return n, mean, mean2
 
-    def threshold_of(self, level, key):
+    def threshold_of(self, level: str, key: tuple[Any, ...]) -> float:
         """The threshold `r` the rewards of one level and key were measured
         against, or 0.0 when the row does not carry one.
 
@@ -195,7 +196,7 @@ class WeightCache:
         _, _, _, r = self.rows[level].get(tuple(key), (0, 0.0, 0.0, 0.0))
         return r
 
-    def mean_reward(self, level, key):
+    def mean_reward(self, level: str, key: tuple[Any, ...]) -> float | None:
         """The mean reward of one level and key, or None when it has none.
 
         None means "never measured", which is NOT the same as a reward of
@@ -206,7 +207,7 @@ class WeightCache:
             return None
         return mean
 
-    def variance(self, level, key):
+    def variance(self, level: str, key: tuple[Any, ...]) -> float | None:
         """The variance of the rewards one level and key saw.
 
         It is the variance of the OBSERVATIONS, not the variance of the
@@ -224,7 +225,7 @@ class WeightCache:
             return None
         return max(0.0, (n * mean2 - n * mean * mean) / (n - 1))
 
-    def posterior(self, level, key):
+    def posterior(self, level: str, key: tuple[Any, ...]) -> tuple[float, float] | None:
         """The (mean, variance) of the posterior of one level and key.
 
         The mean is the mean of the observations. The variance is the
@@ -243,7 +244,7 @@ class WeightCache:
             return (mean, DEFAULT_NOISE)
         return (mean, variance / n)
 
-    def probabilities(self, level, keys, rng):
+    def probabilities(self, level: str, keys: list[tuple[Any, ...]], rng: Any) -> dict[tuple[Any, ...], float]:
         """The draw probability of every candidate of one level.
 
         The candidates are the ones the draw may pick. A candidate the file
@@ -281,7 +282,7 @@ class WeightCache:
         total = sum(weights.values())
         return {key: weight / total for key, weight in weights.items()}
 
-    def pick(self, level, keys, rng):
+    def pick(self, level: str, keys: list[tuple[Any, ...]], rng: Any) -> tuple[Any, ...] | None:
         """Pick one key out of the candidates of a level.
 
         The candidates are the ones the draw may pick at this level; the

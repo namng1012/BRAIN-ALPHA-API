@@ -9,6 +9,10 @@ holds an httpx client whose cookie jar carries a lock, so it cannot be
 pickled into a worker process.
 """
 
+from __future__ import annotations
+
+from typing import Any
+
 from Functions import constants as const
 from Functions.generation.llm.models import REQUEST_TIMEOUT_SECONDS, local_llm, preload_model
 from Functions.generation.llm.stats import LlmStats
@@ -31,7 +35,7 @@ class AlphaWorker:
     """
 
     # Set by `init_worker` in each worker process.
-    state = None
+    state: AlphaWorker | None = None
 
     # How many times one alpha is redrawn when its expression cannot fit the
     # operator limit of the mode. A bound, not a guarantee: an impossible
@@ -77,7 +81,7 @@ class AlphaWorker:
         # The builder of the blends of a `spa-regular` run; None in every other
         # mode (see `init_worker`). `spa_universes` is the list of tables of the
         # pinned (region, delay) the universe of each alpha is drawn from.
-        self.secondary = None
+        self.secondary: SecondaryExpressionBuilder | None = None
         self.spa_scope = None
         self.spa_universes = []
         # reasoning=False: this model is a thinking model, and with reasoning
@@ -102,7 +106,7 @@ class AlphaWorker:
         # and its plan; the description makes none): a wedged Ollama server
         # must not hold the worker for ever. It is the client's timeout, so it
         # survives `with_structured_output`. See `REQUEST_TIMEOUT_SECONDS`.
-        self.llm = local_llm(timeout=REQUEST_TIMEOUT_SECONDS)
+        self.llm: Any = local_llm(timeout=REQUEST_TIMEOUT_SECONDS)
 
     @property
     def description_llm(self):
@@ -118,7 +122,7 @@ class AlphaWorker:
         return self.llm
 
     @classmethod
-    def generate(cls, n):
+    def generate(cls, n: int) -> tuple[int, dict[str, Any] | None, str | None]:
         """Build one alpha of `n` fields, with its readable form.
 
         The scope of the alpha is drawn here, per alpha: the region, the
@@ -145,6 +149,7 @@ class AlphaWorker:
         built.
         """
         worker = cls.state
+        assert worker is not None
         stats = LlmStats()
         if worker.secondary is not None:
             if len(worker.spa_universes) > 1:
@@ -152,7 +157,7 @@ class AlphaWorker:
                     (0, len(worker.spa_universes) - 1), None,
                     SecondaryExpressionBuilder.UNIVERSE_STREAM,
                 )]
-                scope = dict(worker.spa_scope, universe=universe)
+                scope = dict(worker.spa_scope or {}, universe=universe)
                 store = SpaStore()
                 rows = store.read(scope)
                 store.close()
@@ -193,7 +198,7 @@ class AlphaWorker:
         )
 
     @staticmethod
-    def _with_stats(profile, stats):
+    def _with_stats(profile: dict[str, Any] | None, stats: LlmStats) -> dict[str, Any] | None:
         """`profile` carrying the LLM counters of its alpha under "llm_stats".
 
         The counters travel with the profile because the summary is written by

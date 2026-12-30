@@ -47,8 +47,8 @@ class FakePersonaPlatform:
         # The tokens the platform considers alive.
         self.valid_tokens = set()
         self._lock = threading.Lock()
-        self._server = None
-        self._thread = None
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
 
     # -- the lifecycle ---------------------------------------------------------
 
@@ -59,7 +59,7 @@ class FakePersonaPlatform:
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 # The test output stays readable.
                 pass
 
@@ -116,6 +116,7 @@ class FakePersonaPlatform:
 
     @property
     def base_url(self):
+        assert self._server is not None
         host, port = self._server.server_address[:2]
         return f"http://{host}:{port}"
 

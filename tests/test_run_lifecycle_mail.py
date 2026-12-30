@@ -69,7 +69,7 @@ class FakeImap:
 
     def fetch(self, message_set, parts):
         wanted = [int(uid) for uid in message_set.split(b",")]
-        payload = []
+        payload: list = []
         for uid in wanted:
             raw = email.message.EmailMessage()
             raw["Subject"] = self.subjects[uid - 1]
@@ -167,7 +167,7 @@ class RecordingMailerFactory:
     def body_of(self, kind):
         """The text of every mail of that kind, joined."""
         texts = ["\n".join(entry[1]) for entry in self.sent if entry[0] == kind]
-        return "\n".join(texts) if texts else None
+        return "\n".join(texts)
 
 
 # -- the helpers -----------------------------------------------------------
@@ -192,7 +192,7 @@ class FakeTracker:
         self.session = "SESSION"
         self.base_url = "https://api.example.test"
 
-    def get_session(self):
+    def get_session(self) -> str | None:
         return self.session
 
     def check_login(self, session):
@@ -223,7 +223,7 @@ class FakeMailer:
     def body_of(self, kind):
         """The text of every mail of that kind, joined."""
         texts = ["\n".join(entry[1]) for entry in self.sent if entry[0] == kind]
-        return "\n".join(texts) if texts else None
+        return "\n".join(texts)
 
 
 CONFIG = {
@@ -395,8 +395,7 @@ def test_a_run_with_a_new_session_asks_for_the_persona_and_says_nothing_about_lo
         tracker, notify, True, "2026-01-02T00:00:00+00:00",
     )
 
-    assert mailer.body_of("answer") is None or "Already logged in" not in \
-        mailer.body_of("answer")
+    assert "Already logged in" not in mailer.body_of("answer")
 
 
 # -- 3. the run says that the simulation starts ---------------------------

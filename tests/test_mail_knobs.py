@@ -31,6 +31,7 @@ def test_the_region_of_the_mail():
     knobs, error = main.parse_mail_knobs("REGION=USA,EUR")
 
     assert error is None
+    assert knobs is not None
     assert knobs["REGION"] == ["USA", "EUR"]
 
 
@@ -38,6 +39,7 @@ def test_the_theme_field_of_the_mail():
     knobs, error = main.parse_mail_knobs("THEME_FIELD=model,news")
 
     assert error is None
+    assert knobs is not None
     assert knobs["THEME_FIELD"] == ["model", "news"]
 
 
@@ -46,6 +48,7 @@ def test_the_old_name_of_the_theme_field_still_sets_the_knob():
     knobs, error = main.parse_mail_knobs("THEME=model,news")
 
     assert error is None
+    assert knobs is not None
     assert knobs["THEME_FIELD"] == ["model", "news"]
     assert "THEME" not in knobs
 
@@ -55,6 +58,7 @@ def test_the_old_name_of_the_theme_field_is_still_validated():
     knobs, error = main.parse_mail_knobs("THEME=unicorns")
 
     assert knobs is None
+    assert error is not None
     assert "theme field unknown" in error
 
 
@@ -68,6 +72,7 @@ def test_the_mode_of_the_mail():
     knobs, error = main.parse_mail_knobs("MODE=regular")
 
     assert error is None
+    assert knobs is not None
     assert knobs["MODE"] == "regular"
 
 
@@ -75,6 +80,7 @@ def test_the_mode_of_the_mail_is_read_case_insensitively():
     knobs, error = main.parse_mail_knobs("MODE=REGULAR")
 
     assert error is None
+    assert knobs is not None
     assert knobs["MODE"] == "regular"
 
 
@@ -82,6 +88,7 @@ def test_an_unknown_mode_is_refused():
     knobs, error = main.parse_mail_knobs("MODE=whatever")
 
     assert knobs is None
+    assert error is not None
     assert "MODE unknown" in error
 
 
@@ -114,6 +121,7 @@ def test_the_old_name_of_the_mode_still_sets_the_knob():
     knobs, error = main.parse_mail_knobs("THEME_MODE=theme-regular")
 
     assert error is None
+    assert knobs is not None
     assert knobs["MODE"] == "theme-regular"
     assert "THEME_MODE" not in knobs
 
@@ -123,6 +131,7 @@ def test_the_old_name_of_the_mode_is_still_validated():
     knobs, error = main.parse_mail_knobs("THEME_MODE=unicorns")
 
     assert knobs is None
+    assert error is not None
     assert "MODE unknown" in error
 
 
@@ -146,6 +155,7 @@ def test_the_field_counts_of_the_mail_stay_a_tuple():
     knobs, error = main.parse_mail_knobs("FIELD_COUNTS=2,3")
 
     assert error is None
+    assert knobs is not None
     assert knobs["FIELD_COUNTS"] == (2, 3)
 
 
@@ -153,6 +163,7 @@ def test_the_alpha_count_of_the_mail():
     knobs, error = main.parse_mail_knobs("ALPHA_COUNT=10")
 
     assert error is None
+    assert knobs is not None
     assert knobs["ALPHA_COUNT"] == 10
 
 
@@ -160,6 +171,7 @@ def test_the_workers_of_the_mail():
     knobs, error = main.parse_mail_knobs("WORKERS=8")
 
     assert error is None
+    assert knobs is not None
     assert knobs["WORKERS"] == 8
 
 
@@ -169,6 +181,7 @@ def test_a_mail_may_set_several_knobs():
     knobs, error = main.parse_mail_knobs(body)
 
     assert error is None
+    assert knobs is not None
     assert knobs == {"REGION": ["USA"], "ALPHA_COUNT": 20, "FIELD_COUNTS": (2,)}
 
 
@@ -179,6 +192,7 @@ def test_a_line_that_is_not_a_knob_is_ignored():
     knobs, error = main.parse_mail_knobs(body)
 
     assert error is None
+    assert knobs is not None
     assert knobs == {"REGION": ["USA"]}
 
 
@@ -191,6 +205,7 @@ def test_a_knob_that_is_not_on_the_list_is_refused():
     knobs, error = main.parse_mail_knobs("LOGIN_ALLOW=False")
 
     assert knobs is None
+    assert error is not None
     assert "knob unknown" in error
     assert "LOGIN_ALLOW" in error
 
@@ -202,6 +217,7 @@ def test_a_line_of_prose_that_carries_an_equal_sign_is_ignored():
     knobs, error = main.parse_mail_knobs(body)
 
     assert error is None
+    assert knobs is not None
     assert knobs == {"REGION": ["USA"]}
 
 
@@ -209,6 +225,7 @@ def test_the_spaces_around_a_knob_are_ignored():
     knobs, error = main.parse_mail_knobs("  REGION  =  USA  ")
 
     assert error is None
+    assert knobs is not None
     assert knobs["REGION"] == ["USA"]
 
 
@@ -219,6 +236,7 @@ def test_an_unknown_region_is_refused():
     knobs, error = main.parse_mail_knobs("REGION=XXX")
 
     assert knobs is None
+    assert error is not None
     assert "region unknown" in error
 
 
@@ -226,6 +244,7 @@ def test_an_unknown_theme_field_is_refused():
     knobs, error = main.parse_mail_knobs("THEME_FIELD=unicorns")
 
     assert knobs is None
+    assert error is not None
     assert "theme field unknown" in error
 
 
@@ -233,6 +252,7 @@ def test_a_region_that_is_not_a_number_is_refused():
     knobs, error = main.parse_mail_knobs("ALPHA_COUNT=lots")
 
     assert knobs is None
+    assert error is not None
     assert "not a number" in error
 
 
@@ -241,6 +261,7 @@ def test_an_alpha_count_beyond_the_quota_is_refused():
     knobs, error = main.parse_mail_knobs("ALPHA_COUNT=5001")
 
     assert knobs is None
+    assert error is not None
     assert "between 1 and" in error
 
 
@@ -249,6 +270,7 @@ def test_a_field_count_beyond_the_platform_limit_is_refused():
     knobs, error = main.parse_mail_knobs("FIELD_COUNTS=65")
 
     assert knobs is None
+    assert error is not None
     assert "between 1 and" in error
 
 
@@ -274,6 +296,7 @@ def test_an_empty_field_count_is_accepted_only_for_spa_regular(tmp_path, monkeyp
     knobs, error = main.parse_mail_knobs("MODE=spa-regular\nREGION=GLB\nUNIVERSE=TOP3000\nFIELD_COUNTS=")
 
     assert error is None
+    assert knobs is not None
     assert "FIELD_COUNTS" not in knobs
 
     knobs, error = main.parse_mail_knobs("MODE=theme\nFIELD_COUNTS=")
@@ -287,11 +310,13 @@ def test_the_field_count_of_theme_is_capped_at_three():
     knobs, error = main.parse_mail_knobs("FIELD_COUNTS=4\nMODE=theme")
 
     assert knobs is None
+    assert error is not None
     assert "MODE=theme" in error
 
     knobs, error = main.parse_mail_knobs("MODE=theme\nFIELD_COUNTS=4")
 
     assert knobs is None
+    assert error is not None
     assert "MODE=theme" in error
 
 
@@ -300,6 +325,7 @@ def test_the_field_count_of_regular_is_capped_at_two():
     knobs, error = main.parse_mail_knobs("MODE=regular\nFIELD_COUNTS=3")
 
     assert knobs is None
+    assert error is not None
     assert "MODE=regular" in error
 
 
@@ -308,6 +334,7 @@ def test_theme_regular_has_no_project_cap_on_the_field_count():
     knobs, error = main.parse_mail_knobs("MODE=theme-regular\nFIELD_COUNTS=3")
 
     assert error is None
+    assert knobs is not None
     assert knobs["FIELD_COUNTS"] == (3,)
 
 
@@ -316,16 +343,19 @@ def test_theme_regular_needs_at_least_three_fields():
     knobs, error = main.parse_mail_knobs("MODE=theme-regular\nFIELD_COUNTS=2")
 
     assert knobs is None
+    assert error is not None
     assert "at least 3" in error
 
     knobs, error = main.parse_mail_knobs("FIELD_COUNTS=2,3\nMODE=theme-regular")
 
     assert knobs is None
+    assert error is not None
     assert "at least 3" in error
 
     knobs, error = main.parse_mail_knobs("MODE=theme-regular\nFIELD_COUNTS=3,4")
 
     assert error is None
+    assert knobs is not None
     assert knobs["FIELD_COUNTS"] == (3, 4)
 
 
@@ -334,6 +364,7 @@ def test_an_empty_region_means_every_region():
     knobs, error = main.parse_mail_knobs("REGION=")
 
     assert error is None
+    assert knobs is not None
     assert knobs["REGION"] == []
 
 
@@ -341,6 +372,7 @@ def test_an_empty_theme_field_means_every_category():
     knobs, error = main.parse_mail_knobs("THEME_FIELD=")
 
     assert error is None
+    assert knobs is not None
     assert knobs["THEME_FIELD"] == []
 
 
@@ -350,6 +382,7 @@ def test_the_delay_of_the_mail():
     knobs, error = main.parse_mail_knobs("DELAY=0,1")
 
     assert error is None
+    assert knobs is not None
     assert knobs["DELAY"] == [0, 1]
 
 
@@ -357,6 +390,7 @@ def test_an_empty_delay_means_every_delay():
     knobs, error = main.parse_mail_knobs("DELAY=")
 
     assert error is None
+    assert knobs is not None
     assert knobs["DELAY"] == []
 
 
@@ -364,6 +398,7 @@ def test_an_unknown_delay_is_refused():
     knobs, error = main.parse_mail_knobs("DELAY=2")
 
     assert knobs is None
+    assert error is not None
     assert "delay unknown" in error
 
 
@@ -371,6 +406,7 @@ def test_a_delay_that_is_not_a_number_is_refused():
     knobs, error = main.parse_mail_knobs("DELAY=fast")
 
     assert knobs is None
+    assert error is not None
     assert "not a list of numbers" in error
 
 
@@ -378,6 +414,7 @@ def test_the_universe_of_the_mail():
     knobs, error = main.parse_mail_knobs("UNIVERSE=TOP3000,MINVOL1M")
 
     assert error is None
+    assert knobs is not None
     assert knobs["UNIVERSE"] == ["TOP3000", "MINVOL1M"]
 
 
@@ -385,6 +422,7 @@ def test_an_unknown_universe_is_refused():
     knobs, error = main.parse_mail_knobs("UNIVERSE=TOPXYZ")
 
     assert knobs is None
+    assert error is not None
     assert "universe unknown" in error
 
 
@@ -392,6 +430,7 @@ def test_the_sub_category_of_the_mail():
     knobs, error = main.parse_mail_knobs("SUB_CATEGORY=model-mlai-models")
 
     assert error is None
+    assert knobs is not None
     assert knobs["SUB_CATEGORY"] == ["model-mlai-models"]
 
 
@@ -399,6 +438,7 @@ def test_an_unknown_sub_category_is_refused():
     knobs, error = main.parse_mail_knobs("SUB_CATEGORY=model-nothing")
 
     assert knobs is None
+    assert error is not None
     assert "sub category unknown" in error
 
 
@@ -406,6 +446,7 @@ def test_the_dataset_of_the_mail():
     knobs, error = main.parse_mail_knobs("DATASET=model109")
 
     assert error is None
+    assert knobs is not None
     assert knobs["DATASET"] == ["model109"]
 
 
@@ -413,6 +454,7 @@ def test_an_unknown_dataset_is_refused():
     knobs, error = main.parse_mail_knobs("DATASET=model-nothing")
 
     assert knobs is None
+    assert error is not None
     assert "dataset unknown" in error
 
 
@@ -420,6 +462,7 @@ def test_the_neutralization_of_the_mail():
     knobs, error = main.parse_mail_knobs("NEUTRALIZATION=MARKET,INDUSTRY")
 
     assert error is None
+    assert knobs is not None
     assert knobs["NEUTRALIZATION"] == ["MARKET", "INDUSTRY"]
 
 
@@ -430,6 +473,7 @@ def test_an_unknown_neutralization_is_refused():
     knobs, error = main.parse_mail_knobs("NEUTRALIZATION=COUNTRY")
 
     assert knobs is None
+    assert error is not None
     assert "neutralization unknown" in error
 
 
@@ -437,6 +481,7 @@ def test_an_empty_neutralization_means_every_mode():
     knobs, error = main.parse_mail_knobs("NEUTRALIZATION=")
 
     assert error is None
+    assert knobs is not None
     assert knobs["NEUTRALIZATION"] == []
 
 
@@ -449,6 +494,7 @@ def test_all_seven_knobs_travel_together():
     knobs, error = main.parse_mail_knobs(body)
 
     assert error is None
+    assert knobs is not None
     assert knobs == {
         "REGION": ["USA"],
         "DELAY": [1],
@@ -467,6 +513,7 @@ def test_an_empty_region_is_kept_next_to_the_other_knobs():
     knobs, error = main.parse_mail_knobs(body)
 
     assert error is None
+    assert knobs is not None
     assert knobs == {
         "REGION": [],
         "THEME_FIELD": [],
@@ -623,6 +670,7 @@ def test_num_batch_is_a_knob_of_the_mail():
     knobs, error = main.parse_mail_knobs("SIM_MODE=multi\nNUM_BATCH=3")
 
     assert error is None
+    assert knobs is not None
     assert knobs["NUM_BATCH"] == 3
 
 
@@ -635,6 +683,7 @@ def test_a_num_batch_above_the_ceiling_is_kept_by_the_parser():
     knobs, error = main.parse_mail_knobs("REGION=GLB\nNUM_BATCH=12")
 
     assert error is None
+    assert knobs is not None
     assert knobs["NUM_BATCH"] == 12
 
 
@@ -642,6 +691,7 @@ def test_num_batch_is_not_a_number_of_the_mail():
     knobs, error = main.parse_mail_knobs("NUM_BATCH=lots")
 
     assert knobs is None
+    assert error is not None
     assert "not a number" in error
 
 
@@ -681,6 +731,7 @@ def test_the_two_filter_knobs_are_parsed():
     )
 
     assert error is None
+    assert knobs is not None
     assert knobs == {"UNDERUTILIZED_MODE": "ON", "MIN_ALPHACOUNT": 500}
 
 
@@ -693,6 +744,7 @@ def test_underutilized_mode_accepts_the_three_modes_and_empty(line, expected):
     knobs, error = main.parse_mail_knobs(line)
 
     assert error is None
+    assert knobs is not None
     assert knobs == {"UNDERUTILIZED_MODE": expected}
 
 
@@ -700,6 +752,7 @@ def test_an_unknown_underutilized_mode_is_refused():
     knobs, error = main.parse_mail_knobs("UNDERUTILIZED_MODE=MAYBE")
 
     assert knobs is None
+    assert error is not None
     assert "UNDERUTILIZED_MODE unknown" in error
 
 
@@ -707,6 +760,7 @@ def test_min_alphacount_empty_uses_the_default():
     knobs, error = main.parse_mail_knobs("MIN_ALPHACOUNT=")
 
     assert error is None
+    assert knobs is not None
     assert knobs == {"MIN_ALPHACOUNT": 100}
 
 
@@ -714,6 +768,7 @@ def test_a_negative_min_alphacount_is_refused():
     knobs, error = main.parse_mail_knobs("MIN_ALPHACOUNT=-1")
 
     assert knobs is None
+    assert error is not None
     assert "MIN_ALPHACOUNT" in error
 
 
@@ -742,6 +797,7 @@ def test_the_user_config_is_refused_when_every_scope_is_emptied():
     knobs, error = main.parse_mail_knobs(body)
 
     assert knobs is None
+    assert error is not None
     assert "No scope left" in error
     assert "UNDERUTILIZED_MODE=ON" in error
 
@@ -754,6 +810,7 @@ def test_a_partially_empty_pool_is_still_accepted():
     knobs, error = main.parse_mail_knobs(body)
 
     assert error is None
+    assert knobs is not None
     assert knobs["UNDERUTILIZED_MODE"] == "ON"
 
 
@@ -768,6 +825,7 @@ def test_a_cold_cache_does_not_refuse_the_mail(monkeypatch, tmp_path):
     )
 
     assert error is None
+    assert knobs is not None
     assert knobs == {"UNDERUTILIZED_MODE": "ON", "REGION": ["DEU"],
                      "DELAY": [0], "UNIVERSE": ["TOP500"]}
 
@@ -792,6 +850,7 @@ def test_an_old_schema_snapshot_does_not_refuse_the_mail(monkeypatch, tmp_path):
     )
 
     assert error is None
+    assert knobs is not None
     assert knobs["UNDERUTILIZED_MODE"] == "ON"
 
 
@@ -806,6 +865,7 @@ def test_coverage_and_score_knobs_are_parsed(line, key, value):
     knobs, error = main.parse_mail_knobs(line)
 
     assert error is None
+    assert knobs is not None
     assert knobs == {key: value}
 
 
@@ -827,6 +887,7 @@ def test_empty_coverage_and_score_lines_keep_the_defaults():
     )
 
     assert error is None
+    assert knobs is not None
     assert knobs == {}
 
 

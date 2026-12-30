@@ -26,6 +26,14 @@ from Functions.notify.run_state import RunState
 from Functions.notify.watchers import SessionWatchdog
 from Functions.submit.dispatcher import SubmitDispatcher
 
+
+class _GuardDouble:
+    dead = False
+
+
+def _make_guard():
+    return _GuardDouble()
+
 # -- 1. The notice of a run that never started ------------------------------
 
 class RecordingTransport:
@@ -76,7 +84,7 @@ def test_a_persona_timeout_at_the_start_mails_a_notice_and_no_csv(monkeypatch,
     that produced no alpha, and a mail with an empty CSV attached would
     look like a run that failed halfway.
     """
-    sent = []
+    sent: list = []
 
     class FakeMailer:
         def send_notice(self, lines):
@@ -156,7 +164,7 @@ def test_a_graceful_stop_does_not_kill_the_guard():
     the operator asked for when they stopped the run.
     """
     state = RunState()
-    guard = type("G", (), {"dead": False})()
+    guard = _make_guard()
     dispatcher = FakeDispatcher()
     state.attach(guard=guard, dispatcher=dispatcher, stop_event=threading.Event())
 
@@ -183,7 +191,7 @@ def test_a_graceful_stop_before_the_dispatcher_exists_still_reaches_it():
 def test_a_hard_halt_still_kills_the_guard():
     """The hard halt is unchanged: the session is gone, nothing can be polled."""
     state = RunState()
-    guard = type("G", (), {"dead": False})()
+    guard = _make_guard()
     dispatcher = FakeDispatcher()
     stop_event = threading.Event()
     state.attach(guard=guard, dispatcher=dispatcher, stop_event=stop_event)
@@ -255,7 +263,7 @@ class FailingLogin:
         # Inside the renewal window: 500 s is more than the window of 480 s.
         return 400
 
-    def force_login(self, fatal=True):
+    def force_login(self, fatal=True) -> str | None:
         self.attempts += 1
         return None
 

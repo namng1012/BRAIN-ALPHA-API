@@ -17,6 +17,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime
+from typing import Any
 
 from Functions import constants as const
 from Functions.evolve.ledger import append_ledger_row
@@ -128,7 +129,7 @@ class SubmitDispatcher:
         # The progress bar of the run, set by main() once it exists. The
         # dispatcher writes its lines THROUGH it: a plain print() from the
         # slot thread would tear the bar that main() is still drawing.
-        self.pbar = None
+        self.pbar: Any = None
         # Where the results are written, and the calls to the platform.
         self.store = (ResultStore(mode=mode) if store is None else store)
         self.spa_store = (SpaStore() if spa_store is None else spa_store)
@@ -2426,7 +2427,7 @@ class SubmitDispatcher:
                     f"{high}), so it is not eligible as a candidate.")
         return None
 
-    def _stability_gate(self, metrics, item):
+    def _stability_gate(self, metrics: dict[str, Any], item: dict[str, Any]) -> tuple[str, str] | None:
         """Why the alpha is not stable across `train` and `test`, or None.
 
         `is` is the whole backtest, `train` and `test` its two halves. Both

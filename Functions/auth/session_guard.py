@@ -2,6 +2,8 @@
 
 import threading
 
+import requests
+
 from Functions import constants as const
 
 
@@ -147,7 +149,7 @@ class SessionGuard:
             listener("       [401] session expired — re-login FAILED: persona "
                      "could not be verified, run stops")
 
-    def request(self, method, path, **kwargs):
+    def request(self, method, path, **kwargs) -> requests.Response:
         """Call the API, re-logging in once on a 401.
 
         `path` is relative to the base URL, or an absolute URL — the progress

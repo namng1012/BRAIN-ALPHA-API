@@ -177,7 +177,7 @@ def main():
         print(f"  Subject:  {subject}")
         if in_reply_to:
             print(f"  Reply to: {in_reply_to}")
-        print(f"  Body:")
+        print("  Body:")
         for line in body.splitlines():
             print(f"    {line}")
         return 0
