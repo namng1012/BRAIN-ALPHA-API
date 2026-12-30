@@ -23,11 +23,13 @@ No symptom fix, no speculative edit "just in case" (Rule 07).
 Before reporting a change as done, fixed or passing, run the relevant check **in this session** and report its actual result: `uv run pytest -q` (or a targeted test), `py_compile`, and the applicable guard script (`check_rules.py`, `ruff check/format`, `check_commits.py`). Never claim "all tests pass" from an earlier turn or an unrun command.
 
 **Every Python edit must leave Ruff, Pyright and Pyrefly clean on the
-edited file.** The `afterFileEdit` hook (`.cursor/hooks/graphify_hook.py`)
-runs all three on the just-edited file and reports any failure in the
-same turn; an edit is not done while one of them reports an error there.
-Fix the error at its definition — never silence it with a `# noqa`, a
-type-ignore comment or a per-file ignore added just for the edit.
+whole project.** The `afterFileEdit` hook (`.cursor/hooks/graphify_hook.py`)
+runs all three project-wide and reports any failure in the same turn; an
+edit is not done while one of them reports an error anywhere. The check is
+project-wide on purpose: a changed signature breaks its callers and its
+tests, so a file-scoped check on the edited file stays green while the
+project is red. Fix the error at its definition — never silence it with a
+`# noqa`, a type-ignore comment or a per-file ignore added just for the edit.
 
 ## 2b. Optional keys and overridable constants (checker-shaped bugs)
 
@@ -43,6 +45,20 @@ silencing the checker at the call site:
   default entry directly instead of `get(None, default)`. The same shape
   applies to a `get()` + `complete()` pair on a registry: replace it with
   one atomic `claim()` that returns the item it removed.
+- **`bad-assignment` / `bad-argument-type` at a call site, override or
+  attribute assignment.** The error is reported where the value is USED,
+  but the cause is the DEFINITION it is measured against: a function with
+  no return annotation inferred as returning `None` (or a `Literal[...]`
+  constant), a `dict` value typed too narrowly, an attribute on a test
+  double that the base class does not declare, or an override whose
+  signature does not match the base (`log_message(self, format, *args)`,
+  not `*args`). Fix the annotation/definition once — annotate every
+  function that returns a value another module compares, subtracts or
+  subscripts (`-> float | None`, `-> dict[str, Any]`, ...) — and every call
+  site goes green. The one exception: a test replacing a LIBRARY-owned
+  attribute (`ui.run`, a dispatcher class on a module) may assign through
+  `cast(Any, owner).attr = double`; that is a deliberate seam, not a
+  definition the project controls.
 - **Constant inferred as `Literal[...]`.** A module constant without an
   annotation (`X = 120`) gets type `Literal[120]`; tests that assign a
   different value then fail type checking. Annotate the constant at its

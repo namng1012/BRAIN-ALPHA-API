@@ -61,7 +61,11 @@ MCP / skill folders (`Docs/ACE_API__Gold_`, `Docs/LLM_example`,
 `.cursor/mcp-tools`, `.agents/skills`) are excluded from all three
 checkers alike (Rule 09 §1). After any Python edit, run
 `uv run python -m py_compile <file>` before tests or a server restart
-(Rule 15 §2).
+(Rule 15 §2). The `afterFileEdit` hook and CI (`.github/workflows/ci.yml`)
+run all three checkers on the WHOLE project (`ruff check .`, `pyright .`,
+`pyrefly check .`), never only on the edited file: a signature change
+reports its `bad-assignment`/`bad-argument-type` errors at the callers and
+in the tests, and a file-scoped run would miss exactly those (Rule 18 §2b).
 
 ## When uv is unavailable
 

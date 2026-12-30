@@ -20,7 +20,7 @@
     "afterFileEdit": [
       {
         "command": "uv run python .cursor/hooks/graphify_hook.py",
-        "timeout": 180
+        "timeout": 300
       }
     ],
     "preToolUse": [
