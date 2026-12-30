@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 from Functions import constants as const
+from Functions.generation import recipes_builders
 from Functions.generation.llm.builder import ReadableAlphaBuilder
 from Functions.generation.llm.deadline import Deadline
 from Functions.generation.llm.description import describe as describe_description
@@ -103,13 +104,51 @@ class ExpressionBuilder:
         for operator in operators
     }
 
+    # Finer labels inside each family: the question a transform asks, cut
+    # finer than the family. CROSS_SECTIONAL in particular held shape
+    # changes (abs, log), rank maps (rank, zscore) and clips (tail,
+    # winsorize) under one name, so half the wrappers asked the same kind
+    # of question. `trade_when` carries no subfamily: it is a trading rule
+    # over two windows, not a transform of one reading.
+    UNARY_SUBFAMILIES = {
+        "SHAPE": ("abs", "log", "sqrt", "sign", "reverse", "inverse"),
+        "RANK_MAP": (
+            "rank", "zscore", "scale", "normalize", "quantile", "ts_quantile",
+            "ts_scale", "kth_element",
+        ),
+        "CLIP": ("tail", "winsorize", "pasteurize", "hump"),
+        "CHANGE": (
+            "last_diff_value", "ts_delta", "ts_returns", "ts_av_diff", "ts_max_diff",
+        ),
+        "TIMING": ("ts_arg_max", "ts_arg_min"),
+        "SMOOTH": ("ts_mean", "ts_sum", "ts_decay_linear", "ts_backfill", "ts_product"),
+        "POSITION": ("ts_rank", "ts_delay", "ts_count_nans", "days_from_last_change"),
+        "MEANREV": ("ts_ir", "ts_zscore"),
+        "DISPERSION": ("ts_kurtosis", "ts_std_dev"),
+        "TURNOVER": ("ts_target_tvr_decay", "ts_target_tvr_hump"),
+    }
+
+    # The subfamily of every unary transform that carries one.
+    UNARY_SUBFAMILY_OF = {
+        operator: subfamily
+        for subfamily, operators in UNARY_SUBFAMILIES.items()
+        for operator in operators
+    }
+
+    # The five horizon buckets of the balanced window draw, over
+    # MatrixUnary.WINDOW_DAYS. A signature names one of them (or None when
+    # the operator takes no window), so two wrappers of one leaf that share
+    # subfamily and bucket ask the same question over the same horizon.
+    HORIZON_BUCKETS = tuple(IntegerSampler.buckets(*MatrixUnary.WINDOW_DAYS))
+    HORIZON_DAYS = MatrixUnary.WINDOW_DAYS
+
     # The chance that one leaf of an expression reads the field of another
     # leaf. The two are then given transform families that ask different
     # questions of it, so the expression contrasts the field with itself
     # instead of saying the same thing twice.
     FIELD_REUSE_PROBABILITY = 0.3
 
-    # One pool per bucket of ../../Docs/platform/all-operators.md §3 that has a builder.
+    # One pool per bucket of ../../Docs/platform/catalog/all-operators.md §3 that has a builder.
     # `power` is left out: a negative base with a fractional exponent fails at
     # simulation time and costs a slot. `divide` is in: its builder renders
     # divide(x, y + x + 0.0001).
@@ -410,6 +449,19 @@ class ExpressionBuilder:
     # from this stream, so no mode keeps a fixed advantage across calls.
     NEUTRALIZATION_WEIGHT_STREAM = 91
 
+    # The stream of the shared horizon drawn once per leaf / post node: every
+    # windowed wrapper of one node runs over the same `d`, so the wrappers of
+    # a leaf ask their questions over one horizon instead of five.
+    HORIZON_STREAM = 92
+
+    # Recipe branch coins: 50/50 between a named recipe and the primitive
+    # random draw, at the leaf (unary/group) and at the binary join. The
+    # recipe indices then come from their own stream so the coin stays a coin.
+    RECIPE_COIN_STREAM = 93
+    RECIPE_PICK_STREAM = 94
+    RECIPE_BRANCH_COIN_STREAM = 95
+    RECIPE_BINARY_COIN_STREAM = 96
+
     # The share of a `regular` run drawn by the exploration arm (see
     # `draw_arm`): the flat cycle over the draw's levels, so a run covers
     # every dataset of a scope before it repeats one. The rest of the run is
@@ -490,6 +542,11 @@ class ExpressionBuilder:
         # the field of the expression being built.
         self.group_frame = None
         self.group_id = None
+        # The (subfamily, horizon-bucket) signatures one expression already
+        # carries, so a later wrapper does not ask the same question over
+        # the same horizon again while a fresh one is in the pool. Reset at
+        # the top of `build`; a rejected attempt restores its snapshot.
+        self._used_signatures: set[tuple[str, int | None]] = set()
 
         # Operator pools per level, richest first. `build` falls to the next
         # level when no expression of the current one fits the operator limit.
@@ -1486,9 +1543,11 @@ class ExpressionBuilder:
                 f"{self.PLATFORM_OPERATOR_LIMIT}), or draw fewer fields."
             )
 
+        self._used_signatures = set()
         for pools in self.levels:
             allowance = max(1, (self.operator_limit - self.join_cost * (n - 1)) // n)
             while True:
+                snapshot = set(self._used_signatures)
                 tree = self._tree(field_ids, field_types, max_wrappers, allowance, pools)
                 if self.effective_operator_count(tree["expression"]) <= self.operator_limit:
                     # The post-join wrappers transform the combined signal, a
@@ -1508,6 +1567,11 @@ class ExpressionBuilder:
                         expression, post, field_meta, settings, scope,
                         platform_count=platform_count, effective_count=effective_count,
                     )
+                    # `_profile` takes the pre-wrap tree for level accounting;
+                    # `replicate` must rebuild the final expression, so the
+                    # post-wrap tree is the one stored under "tree".
+                    profile["tree"] = self._tree_profile(post)
+                    profile["group_id"] = self.group_id
                     if llm is not None and operators is not None:
                         # The worker keeps only an alpha inside the mode's
                         # operator band (see `AlphaWorker.generate`); an
@@ -1526,6 +1590,7 @@ class ExpressionBuilder:
                             profile["readable_expression"] = readable_text
                             profile["description"] = description_text
                     return profile
+                self._used_signatures = snapshot
                 if allowance == 1:
                     break
                 allowance //= 2
@@ -1637,7 +1702,7 @@ class ExpressionBuilder:
         """
         group = profile["data"]["group"]
         group_id = None if group is None else group["fieldid"]
-        return ExpressionBuilder._replay(profile["tree"], group_id)
+        return ExpressionBuilder._replay(profile["tree"], group_id or profile.get("group_id"))
 
     @staticmethod
     def simulation_payload(profile, expression=None):
@@ -1692,12 +1757,18 @@ class ExpressionBuilder:
         if node["level"] == "rank":
             return f"rank({ExpressionBuilder._replay(node['children'][0], group_id)})"
         operands = [ExpressionBuilder._replay(child, group_id) for child in node["children"]]
-        if node["level"] == "join":
-            return ExpressionBuilder._apply(node["operators"][0], operands, group_id)
-        # A leaf starts from its field id; a post node from the joined tree.
-        expression = node["field"]["fieldid"] if node["level"] == "leaf" else operands[0]
-        for operator in node["operators"]:
-            expression = ExpressionBuilder._apply(operator, [expression], group_id)
+        field = node.get("field")
+        if node["level"] == "leaf":
+            expression = field["fieldid"] if field is not None else operands[0]
+            for operator in node["operators"]:
+                expression = ExpressionBuilder._apply(operator, [expression], group_id)
+            return expression
+        if not node["operators"]:
+            return operands[0] if len(operands) == 1 else ""
+        expression = operands[0]
+        for index, operator in enumerate(node["operators"]):
+            args = operands if index == 0 and len(operands) > 1 else [expression]
+            expression = ExpressionBuilder._apply(operator, args, group_id)
         return expression
 
     @staticmethod
@@ -1742,7 +1813,7 @@ class ExpressionBuilder:
                     implicit["name"], []
                 )
                 implicit_calls.append(dict(implicit))
-        if node.get("field") is not None:
+        if node.get("field") is not None and node["field"].get("type") != "EXPR":
             fields.append(dict(node["field"]))
         for child in node["children"]:
             self._walk(child, operators_by_level, fields)
@@ -1912,6 +1983,8 @@ class ExpressionBuilder:
         from the original's. A leaf that renders the same text is no leaf at
         all, and the expression it belongs to would be constant.
         """
+        if original.get("field") is None:
+            return None
         taken = {
             self.UNARY_FAMILY_OF.get(operator["name"])
             for operator in original["operators"]
@@ -1953,7 +2026,61 @@ class ExpressionBuilder:
             return unary_pool
         return [name for name in unary_pool if self.UNARY_FAMILY_OF.get(name) == family]
 
-    def _family_wrap(self, expression, unary_pool, budget, family):
+    @staticmethod
+    def _signature_of(profile) -> tuple[str, int | None] | None:
+        """The (subfamily, horizon-bucket) a unary call asks its question with.
+
+        `trade_when` has no subfamily, so its name stands in. The bucket is
+        read from the first window key the config carries (`d`, then
+        `window`, then `lookback` — `ts_backfill` records its window as
+        `lookback`); a call with no window key signs with bucket None.
+        Non-unary profiles have no signature.
+        """
+        if profile.get("category") != "MATRIX_UNARY":
+            return None
+        name: str = profile["name"]
+        subfamily = ExpressionBuilder.UNARY_SUBFAMILY_OF.get(name, name)
+        bucket = None
+        config = profile["config"]
+        for key in ("d", "window", "lookback"):
+            value = config.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                bucket = next(
+                    (i for i, (lo, hi) in enumerate(ExpressionBuilder.HORIZON_BUCKETS)
+                     if lo <= value <= hi),
+                    None,
+                )
+                break
+        return (subfamily, bucket)
+
+    def _record_signature(self, operator):
+        signature = self._signature_of(operator)
+        if signature is not None:
+            self._used_signatures.add(signature)
+
+    def _fresh_unary(self, pool, expression, d=None):
+        """One unary call from `pool` whose signature this expression has not used.
+
+        Names are tried without repetition in `_pick` order; the first call
+        whose signature is fresh wins. If every name in the pool repeats a
+        used signature, the first call built is the fallback, so a pool
+        narrower than the invariant still builds.
+        """
+        remaining = list(pool)
+        first = None
+        while remaining:
+            name = self._pick(remaining)
+            remaining.remove(name)
+            wrapped, operator = MatrixUnary.get(name, expression, d=d)
+            if first is None:
+                first = (wrapped, operator)
+            signature = self._signature_of(operator)
+            if signature is None or signature not in self._used_signatures:
+                return wrapped, operator
+        assert first is not None
+        return first
+
+    def _family_wrap(self, expression, unary_pool, budget, family, d=None):
         """Wrap `expression` in one unary transform of one family.
 
         The family is the point: the transform asks the field one particular
@@ -1967,12 +2094,13 @@ class ExpressionBuilder:
         pool = self._family_pool(unary_pool, family)
         if not pool:
             return None
-        wrapped, operator = MatrixUnary.get(self._pick(pool), expression)
+        wrapped, operator = self._fresh_unary(pool, expression, d=d)
         if self.effective_operator_count(wrapped) > budget:
             return None
+        self._record_signature(operator)
         return wrapped, operator
 
-    def _wrap(self, expression, unary_pool, group_pool, budget, family=None):
+    def _wrap(self, expression, unary_pool, group_pool, budget, family=None, d=None):
         """Wrap `expression` in one GROUP or MATRIX_UNARY operator.
 
         Returns (wrapped, operator), or None when no pool is left to draw from
@@ -1981,7 +2109,8 @@ class ExpressionBuilder:
 
         `family` restricts the unary transform to one family of questions, so
         a leaf that shares its field with another leaf asks a different
-        question of it.
+        question of it. `d` is the shared horizon of the node being wrapped;
+        the GROUP branch does not take it.
         """
         if (
             self.group_id is not None
@@ -1991,11 +2120,13 @@ class ExpressionBuilder:
             wrapped, operator = Group.get(self._pick(group_pool), expression, self.group_id)
         elif unary_pool:
             pool = self._family_pool(unary_pool, family) or unary_pool
-            wrapped, operator = MatrixUnary.get(self._pick(pool), expression)
+            wrapped, operator = self._fresh_unary(pool, expression, d=d)
         else:
             return None
         if self.effective_operator_count(wrapped) > budget:
             return None
+        if operator["category"] == "MATRIX_UNARY":
+            self._record_signature(operator)
         return wrapped, operator
 
     def _post_wrap(self, node, unary_pool, group_pool):
@@ -2007,10 +2138,16 @@ class ExpressionBuilder:
         """
         expression = node["expression"]
         operators = []
+        horizon = IntegerSampler.sample(
+            self.HORIZON_DAYS, None, ExpressionBuilder.HORIZON_STREAM,
+            distribution="balanced",
+        )
         for _ in range(IntegerSampler.sample(
             (0, self.post_wrappers), None, ExpressionBuilder.POST_WRAPPER_COUNT_STREAM
         )):
-            wrapped = self._wrap(expression, unary_pool, group_pool, self.operator_limit)
+            wrapped = self._wrap(
+                expression, unary_pool, group_pool, self.operator_limit, d=horizon
+            )
             if wrapped is None:
                 break
             expression, operator = wrapped
@@ -2025,6 +2162,18 @@ class ExpressionBuilder:
 
     def _leaf(self, field_id, field_type, max_wrappers, allowance, unary_pool,
               group_pool, family=None):
+        if family is None and field_type == "MATRIX":
+            coin = IntegerSampler.sample((0, 1), None, ExpressionBuilder.RECIPE_BRANCH_COIN_STREAM)
+            if coin == 1:
+                pool = recipes_builders.GroupRecipe.ALL if (
+                    self.group_id is not None and group_pool
+                ) else recipes_builders.UnaryRecipe.ALL
+                node = recipes_builders.pick(
+                    self, pool, [field_id], budget=self.operator_limit,
+                    group_id=self.group_id,
+                )
+                if node is not None:
+                    return node
         leaf = field_id
         operators = []
         if field_type == "VECTOR":
@@ -2039,11 +2188,19 @@ class ExpressionBuilder:
             # transform of its own: two bare readings of one field are the
             # same value twice, and the join of them says nothing.
             wrappers = max(wrappers, 1)
+        # One horizon for the whole wrapper chain of this leaf: the wrappers
+        # ask their questions over the same lookback instead of five drawn
+        # independently. VECTOR leaves are exempt: their chain starts from a
+        # vec_* reduction, and the horizon still applies to its wrappers.
+        horizon = IntegerSampler.sample(
+            self.HORIZON_DAYS, None, ExpressionBuilder.HORIZON_STREAM,
+            distribution="balanced",
+        )
         for index in range(wrappers):
             if index == 0 and family is not None:
-                wrapped = self._family_wrap(leaf, unary_pool, allowance, family)
+                wrapped = self._family_wrap(leaf, unary_pool, allowance, family, d=horizon)
             else:
-                wrapped = self._wrap(leaf, unary_pool, group_pool, allowance, family)
+                wrapped = self._wrap(leaf, unary_pool, group_pool, allowance, family, d=horizon)
             if wrapped is None:
                 break
             leaf, operator = wrapped
@@ -2094,6 +2251,20 @@ class ExpressionBuilder:
                 index += 1
                 continue
             left, right = nodes[index], nodes[index + 1]
+            if IntegerSampler.sample((0, 1), None, ExpressionBuilder.RECIPE_BINARY_COIN_STREAM) == 1:
+                node = recipes_builders.pick(
+                    self, recipes_builders.BinaryRecipe.ALL,
+                    [
+                        (left["expression"], left["fields"]),
+                        (right["expression"], right["fields"]),
+                    ],
+                    budget=self.operator_limit,
+                    group_id=self.group_id,
+                )
+                if node is not None:
+                    joined.append(node)
+                    index += 2
+                    continue
             if not bag:
                 bag = list(binary_pool)
             name = self._join_name(bag, left, right)
@@ -2144,21 +2315,22 @@ class ExpressionBuilder:
             (0, len(bag) - 1), None, ExpressionBuilder.BAG_PICK_STREAM
         ))
 
-    def _rank_wrap(self, node):
+    @staticmethod
+    def _rank_wrap(node):
         """Wrap one subtree in the plain `rank(x)` the scale fix needs.
 
-        The wrapper is a `rank` with no argument, so it carries no configuration
-        of its own. It is scaffolding the generator inserts to keep the operands
-        on one scale, not a choice the profile records: it is present in every
-        scale-sensitive join, so counting it would drown the operators the
-        profile is meant to describe.
+        The wrapper carries no operator profile: it is scaffolding the generator
+        inserts to keep operands on one scale, present in every scale-sensitive
+        join. The expression is stored as an EXPR leaf so `replicate` replays
+        it verbatim rather than treating it as a `rank` call with a rate.
         """
         return {
             "expression": f"rank({node['expression']})",
-            "level": "rank",
+            "level": "leaf",
+            "field": {"fieldid": f"rank({node['expression']})", "type": "EXPR"},
             "fields": set(node["fields"]),
             "operators": [],
-            "children": [node],
+            "children": [],
         }
 
     def _variadic_join(self, name, operands):

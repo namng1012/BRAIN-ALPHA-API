@@ -662,7 +662,7 @@ def main(overrides=None):
         # which is a position no leaf-level wrapper can reach.
         "POST_WRAPPERS": 2,
         # categoryid values the field draws are restricted to (see
-        # Docs/platform/categoryid.md). Empty lets every leaf draw its own category
+        # Docs/platform/catalog/categoryid.md). Empty lets every leaf draw its own category
         # out of the archive of its scope.
         "THEME_FIELD": [],
         # subcategoryid values the field draws are restricted to. Empty means

@@ -84,9 +84,13 @@ project-excludes = [
 # A deprecated-API use (e.g. `@contextmanager` annotated `-> Iterator[None]`
 # instead of `-> Generator[None]`) is an error here, not a warning: it
 # surfaces in the editor as a red squiggle and fails the afterFileEdit hook.
-errors = { deprecated = "error", bad-assignment = "error",
-           bad-argument-type = "error", bad-override = "error",
-           bad-return = "error", bad-specialization = "error" }
+[tool.pyrefly.errors]
+deprecated = "error"
+bad-assignment = "error"
+bad-argument-type = "error"
+bad-override = "error"
+bad-return = "error"
+bad-specialization = "error"
 
 [tool.ruff]
 line-length = 120

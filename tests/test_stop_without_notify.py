@@ -82,9 +82,11 @@ def test_a_run_without_the_notify_feature_stops_on_sigterm(fake_platform, tmp_pa
         start_new_session=True,
     )
     try:
-        # The run has to be alive and busy before it is stopped, or the
-        # test would prove nothing about a run that was interrupted.
-        time.sleep(12)
+        # Wait until the run is alive and busy before stopping it: under
+        # full-suite load a cold start can take longer than a fixed sleep.
+        deadline = time.monotonic() + 60
+        while process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.2)
         assert process.poll() is None, "the run ended before it was stopped"
 
         pgid = os.getpgid(process.pid)

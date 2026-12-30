@@ -150,6 +150,17 @@ def test_a_stop_mail_ends_the_run_and_the_run_still_mails_its_csvs(
     signal of the server reaches it exactly the way it reaches a run of
     the operator.
     """
+    # The watcher answers the STOP mail from THIS process, through Mailer.
+    # Both modules call `load_dotenv()` at call time; left alone, the
+    # machine's .env replaces the fake loopback SMTP with the real one,
+    # the network guard refuses it, and poll_once() returns False.
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("SMTP_HOST", "127.0.0.1")
+    monkeypatch.setenv("SMTP_PORT", str(smtp.port))
+    monkeypatch.setenv("SMTP_USER", "operator@example.test")
+    monkeypatch.setenv("SMTP_PASSWORD", "unused")
+    monkeypatch.setenv("NOTIFY_EMAIL", "operator@example.test")
+
     results = tmp_path / "results"
     results.mkdir()
     fake_platform.plan = {"simulate": "ok", "check": "pass", "submit": "ok",
@@ -164,9 +175,15 @@ def test_a_stop_mail_ends_the_run_and_the_run_still_mails_its_csvs(
         start_new_session=True,
     )
     try:
-        # The run has to be alive and busy before it is stopped, or the
-        # test would prove nothing about a run that was interrupted.
-        time.sleep(12)
+        # Wait until the run is alive and busy before it is stopped: under
+        # full-suite load a cold start can take longer than a fixed sleep.
+        deadline = time.monotonic() + 60
+        while process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+        assert process.poll() is None, (
+            "the run ended before it was stopped:\n"
+            + process.communicate()[0].decode(errors="replace")
+        )
 
         # The trigger of the server: the same object the watcher of the
         # mailbox uses.
@@ -194,6 +211,7 @@ def test_a_stop_mail_ends_the_run_and_the_run_still_mails_its_csvs(
             process.kill()
 
     text = output.decode(errors="replace")
+    assert "[notify] mail not sent" not in text, text
 
     # The run ended because it was told to, not because it crashed: the
     # reason of the stop is in the summary mail.

@@ -106,7 +106,7 @@ ALPHA_COUNT=20
 
 Giá trị **rỗng** của một knob list nghĩa là *không lọc gì cả*: `REGION=` ⇒ mọi region, `THEME_FIELD=` ⇒ mọi category (khác với bỏ dòng, khi đó run dùng mặc định của config). Giá trị **có** nghĩa là *ép*: chỉ rút trong phạm vi đó. `MODE=regular` bỏ qua cả bảy knob thu hẹp hoàn toàn — mọi region, mọi category, mọi neutralization. `MODE=theme-regular` thì **theo** các knob đó như `theme`, nhưng chỉ nhận alpha nào vượt giới hạn `LOW_SHARPE` của platform (như `regular`). `MODE=spa-regular` **không rút field**: nó trộn hai alpha đã đo của **một** scope trong `SPAlphas/` (scope chốt một lần trước khi sinh alpha; bảng phải có ít nhất `SPA_MIN_LEGS = 9` dòng). `MODE=theme_regular` là alias của `theme-regular`.
 
-Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme field không có trong `Docs/platform/categoryid.md`, dataset không có trong `config/taxonomy.yaml`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/system/notify.md` §13.
+Giá trị sai bị từ chối ngay (region không có trong `config/scopes.yaml`, theme field không có trong `Docs/platform/catalog/categoryid.md`, dataset không có trong `config/taxonomy.yaml`, số vượt trần) ⇒ run không bắt đầu. Chi tiết: `Docs/system/notify/notify.md` §13.
 
 Cài service để server sống qua reboot (đã chạy trên máy này):
 
@@ -136,7 +136,7 @@ Token của server nằm ở `.brain/trigger_token` (chmod 600), sinh tự độ
 curl -s -X POST -H "Authorization: Bearer $(cat .brain/trigger_token)" localhost:8770/run
 ```
 
-Chi tiết ở [Docs/system/notify.md](Docs/system/notify.md) §7.4 (cả 5 bước đã xong) và §11.
+Chi tiết ở [Docs/system/notify/notify.md](Docs/system/notify/notify.md) §7.4 (cả 5 bước đã xong) và §11.
 
 ## Cấu trúc
 
@@ -222,9 +222,9 @@ Ngưỡng `abs(sharpe)` của mỗi mode (`const.MODE_SHARPE_THRESHOLDS`), biên
 | `spa-regular` | 0 | `2.69` |
 | `spa-regular` | 1 | `1.58` |
 
-Ba mode sau theo platform, nên ngưỡng còn **theo region** (`const.MODE_SHARPE_THRESHOLDS_BY_REGION`): **CHN** có ngưỡng cao hơn — `3.49` ở delay 0, `2.07` ở delay 1. Con số đọc thẳng từ trường `limit` của payload `is.checks[]` mà platform trả về (xem `Docs/platform/ace-simulation.md` §10.7).
+Ba mode sau theo platform, nên ngưỡng còn **theo region** (`const.MODE_SHARPE_THRESHOLDS_BY_REGION`): **CHN** có ngưỡng cao hơn — `3.49` ở delay 0, `2.07` ở delay 1. Con số đọc thẳng từ trường `limit` của payload `is.checks[]` mà platform trả về (xem `Docs/platform/api/ace-simulation.md` §10.7).
 
-Nhánh CSV theo mode/delay: `theme_potential`, `regular_potential_D0`, `regular_potential_D1`, `theme_regular_potential_D0`, `theme_regular_potential_D1`, `spa_regular_potential_D0`, `spa_regular_potential_D1`; mọi lỗi hệ thống và alpha dưới ngưỡng vào `fail_alphas`. Mỗi nhánh có file `session_` (run hiện tại, bị truncate lúc bắt đầu) và `total_` (cả ngày, chỉ append). Riêng nhánh của `spa-regular` mang thêm bốn cột recipe (`template`, `weight`, `leg_rows`, `leg_sharpe`); mọi mode khác để trống. Chi tiết mode này: [`Docs/system/spa-regular.md`](Docs/system/spa-regular.md).
+Nhánh CSV theo mode/delay: `theme_potential`, `regular_potential_D0`, `regular_potential_D1`, `theme_regular_potential_D0`, `theme_regular_potential_D1`, `spa_regular_potential_D0`, `spa_regular_potential_D1`; mọi lỗi hệ thống và alpha dưới ngưỡng vào `fail_alphas`. Mỗi nhánh có file `session_` (run hiện tại, bị truncate lúc bắt đầu) và `total_` (cả ngày, chỉ append). Riêng nhánh của `spa-regular` mang thêm bốn cột recipe (`template`, `weight`, `leg_rows`, `leg_sharpe`); mọi mode khác để trống. Chi tiết mode này: [`Docs/system/submit/spa-regular.md`](Docs/system/submit/spa-regular.md).
 | `LOGIN_ALLOW` | `True` | `False` ⇒ offline, chỉ đọc cache |
 | `LOGIN_DAILY_LIMIT` | `15` | số login tối đa của ngày (platform cho 25) |
 
@@ -244,17 +244,17 @@ Bản đồ đầy đủ: [Docs/README.md](Docs/README.md).
 
 | File | Nội dung |
 |---|---|
-| [Docs/system/Login.md](Docs/system/Login.md) | đăng nhập BRAIN, persona, cache session, ngưỡng re-login |
-| [Docs/system/notify.md](Docs/system/notify.md) | feature notify (email persona, watchdog, ngân sách login) + server trigger |
-| [Docs/platform/data-description.md](Docs/platform/data-description.md) | cấu trúc dữ liệu, scope, catalog |
+| [Docs/system/auth/Login.md](Docs/system/auth/Login.md) | đăng nhập BRAIN, persona, cache session, ngưỡng re-login |
+| [Docs/system/notify/notify.md](Docs/system/notify/notify.md) | feature notify (email persona, watchdog, ngân sách login) + server trigger |
+| [Docs/platform/catalog/data-description.md](Docs/platform/catalog/data-description.md) | cấu trúc dữ liệu, scope, catalog |
 | [Docs/research/methodology/data-field-sampling.md](Docs/research/methodology/data-field-sampling.md) | cách lấy mẫu field, coverage, valueScore |
 | [Docs/research/methodology/expression-builder.md](Docs/research/methodology/expression-builder.md) | sinh FASTEXPR, ngân sách operator, profile, replicate |
-| [Docs/platform/ace-simulation.md](Docs/platform/ace-simulation.md) | simulation pipeline, 429, cách đo alpha |
-| [Docs/platform/all-operators.md](Docs/platform/all-operators.md) | bảng operator của platform |
+| [Docs/platform/api/ace-simulation.md](Docs/platform/api/ace-simulation.md) | simulation pipeline, 429, cách đo alpha |
+| [Docs/platform/catalog/all-operators.md](Docs/platform/catalog/all-operators.md) | bảng operator của platform |
 | [Docs/research/methodology/readable-alpha.md](Docs/research/methodology/readable-alpha.md) | dựng bản đọc được của expression |
 | [Docs/research/methodology/alpha-description.md](Docs/research/methodology/alpha-description.md) | sinh description cho alpha |
-| [Docs/platform/categoryid.md](Docs/platform/categoryid.md) | categoryid và cách lọc theo theme field |
-| [Docs/research/concept/expression-search-experimental.md](Docs/research/concept/expression-search-experimental.md) | hướng tìm expression tốt (chưa triển khai) |
+| [Docs/platform/catalog/categoryid.md](Docs/platform/catalog/categoryid.md) | categoryid và cách lọc theo theme field |
+| [Docs/research/concept/generation/expression-search-experimental.md](Docs/research/concept/generation/expression-search-experimental.md) | hướng tìm expression tốt (chưa triển khai) |
 
 ## Biến môi trường
 
@@ -276,7 +276,7 @@ SMTP_PASSWORD=...
 NOTIFY_EMAIL=...
 ```
 
-`BRAIN_NOTIFY=1` bật feature notify. Biến này được đọc từ `os.environ`, **không** từ `.env` — xem [Docs/system/notify.md](Docs/system/notify.md) §1.
+`BRAIN_NOTIFY=1` bật feature notify. Biến này được đọc từ `os.environ`, **không** từ `.env` — xem [Docs/system/notify/notify.md](Docs/system/notify/notify.md) §1.
 
 ## Quy ước
 

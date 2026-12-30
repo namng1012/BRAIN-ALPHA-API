@@ -2,7 +2,7 @@
 
 > **Tài liệu này đã được tách.** Phần **đo thật** (số đo trên API, kết quả cache) nằm ở `research/results/data-field-sampling-measurements.md`. Phần **cách làm đã chốt** (pipeline đang chạy, eligibility, reproducibility) nằm ở `research/methodology/data-field-sampling.md`. Phần **chưa chốt** (bias hai chiều, phân phối mẫu, quyết định còn mở) nằm ở `research/concept/data-field-sampling-open-questions.md`.
 
-Ngữ cảnh: [platform/data-description.md](../../platform/data-description.md) mô tả cấu trúc catalog của BRAIN.
+Ngữ cảnh: [platform/data-description.md](../../platform/catalog/data-description.md) mô tả cấu trúc catalog của BRAIN.
 
 Phạm vi: **chỉ về data**. Chưa đụng tới cách dựng alpha expression hay cách simulate.
 

@@ -130,7 +130,7 @@ class SessionWatchdog(threading.Thread):
 
     The second link is a NEW link, not the first one again: a persona link
     lives PERSONA_TIMEOUT_SECONDS and the platform cannot tell a dead link
-    from one that was not clicked (Docs/system/Login.md §4.1). The link of
+    from one that was not clicked (Docs/system/auth/Login.md §4.1). The link of
     the first moment is therefore dead by the time the second moment
     arrives, and a mail about it would send the operator to a page that
     refuses him.

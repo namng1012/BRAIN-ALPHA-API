@@ -105,6 +105,10 @@ class MatrixBinary:
         y: str,
         *,
         distribution: Literal["uniform", "balanced"]="uniform",
+        d: int | None=None,
+        lag: int | None=None,
+        rettype: int | None=None,
+        seed: int | None=None,
     ) -> tuple[str, OperatorProfile]:
         """Build the named MATRIX_BINARY operator.
 
@@ -117,7 +121,8 @@ class MatrixBinary:
 
         The numeric arguments the platform takes alongside the two fields are
         drawn at random, so two calls with the same name differ in their
-        window.
+        window. Pass `d`/`lag`/`rettype`/`seed` to pin them instead;
+        `None` keeps drawing them as before.
 
         `distribution` picks how the window is drawn: "uniform" gives every
         length the same probability, "balanced" gives each of the five horizon
@@ -133,6 +138,7 @@ class MatrixBinary:
             "if_else": MatrixBinary.if_else,
             "multiply": MatrixBinary.multiply,
             "power": MatrixBinary.power,
+            "ratio": MatrixBinary.ratio,
             "signed_power": MatrixBinary.signed_power,
             "subtract": MatrixBinary.subtract,
             "ts_corr": MatrixBinary.ts_corr,
@@ -141,9 +147,11 @@ class MatrixBinary:
             "vector_neut": MatrixBinary.vector_neut,
         }
         builder=builders[name]
-        # Only the ts_* and if_else operators take a distribution, so only they take a
-        # distribution; the rest would reject the keyword.
-        if name.startswith("ts_") or name=="if_else":
+        if name in ("ts_corr", "ts_covariance"):
+            return builder(x, y, d=d, seed=seed, distribution=distribution)
+        if name == "ts_regression":
+            return builder(x, y, d=d, lag=lag, rettype=rettype, seed=seed, distribution=distribution)
+        if name=="if_else":
             return builder(x, y, distribution=distribution)
         return builder(x, y)
 
@@ -212,6 +220,19 @@ class MatrixBinary:
             "divide",
             {},
             f"divide({x}, {y} + {x} + 0.0001)",
+        )
+
+    @staticmethod
+    def ratio(x: str, y: str) -> tuple[str, OperatorProfile]:
+        """Build true division `x / y` infix, over two matrix field ids.
+
+        Unlike `divide`, which renders the share x / (x + y + 0.0001), this is
+        x / y with the denominator stabilised by a fixed epsilon.
+        """
+        return MatrixBinary._profile(
+            "ratio",
+            {},
+            f"{x} / ({y} + 0.0001)",
         )
 
     @staticmethod
@@ -639,6 +660,7 @@ class MatrixUnary:
         x: str,
         *,
         distribution: Literal["uniform", "balanced"]="uniform",
+        d: int | None=None,
     ) -> tuple[str, OperatorProfile]:
         """Build the named MATRIX_UNARY operator.
 
@@ -652,6 +674,11 @@ class MatrixUnary:
         `distribution` picks how windowed parameters are drawn: "uniform"
         gives every length the same probability, "balanced" gives each of
         the five horizon buckets the same probability instead.
+
+        `d`, when given, is the rolling window every windowed builder in
+        this call runs over, instead of each drawing its own. Only builders
+        with a `d` parameter take it; `winsorize` (`window`), `trade_when`
+        (`d1`/`d2`) and the `ts_target_tvr_*` pair keep drawing their own.
 
         Returns a tuple of (expression, profile) where expression is the
         FASTEXPR string and profile contains category, name, and config.
@@ -702,6 +729,8 @@ class MatrixUnary:
         builder=builders[name]
         # Operators that take a window parameter accept distribution; others ignore it.
         if name.startswith("ts_") or name in ("kth_element", "last_diff_value", "tail", "trade_when", "winsorize"):
+            if d is not None and name not in ("trade_when", "ts_target_tvr_decay", "ts_target_tvr_hump", "winsorize"):
+                return builder(x, d=d, distribution=distribution)
             return builder(x, distribution=distribution)
         return builder(x)
 

@@ -108,7 +108,7 @@
 
 **Reusable in:** `Functions/data.py` (`_get`, `datafields`) và bất kỳ module fan-out nào sau này; mọi tính toán "kích thước catalog" phải dedup theo `id` chứ không cộng dồn theo scope.
 
-**Sentiment:** 8 — thay đổi kiến trúc pipeline (1 request thay vì 44 request × phân trang) và sửa một nhận định sai đã viết trong `Docs/platform/data-description.md`.
+**Sentiment:** 8 — thay đổi kiến trúc pipeline (1 request thay vì 44 request × phân trang) và sửa một nhận định sai đã viết trong `Docs/platform/catalog/data-description.md`.
 
 ## 2026-10-21T17:21:58Z | methodology | score: 8
 
@@ -285,7 +285,7 @@ Bước thứ hai là bỏ member `eligible` khỏi archive: `eligible_positions
 
 Cách phát hiện lỗi loại này không cần sửa code: đếm `catalog_frame_id` distinct trong cache và so với số folder. Không khớp ⇒ đang cộng dồn scope, chưa cộng dồn catalog.
 
-**Bài học (generalise):** khi một pipeline duyệt nhiều "phiên bản" của cùng một dữ liệu và in tổng cuối, phải hỏi **"tổng này đếm cái gì, theo đơn vị nào?"**. Nếu 2 scope có cùng `content_hash`, chúng là cùng một đối tượng và mọi phép cộng phải deduplicate trước. Đây là biến thể của lỗi đã ghi ở `Docs/platform/data-description.md` §4.
+**Bài học (generalise):** khi một pipeline duyệt nhiều "phiên bản" của cùng một dữ liệu và in tổng cuối, phải hỏi **"tổng này đếm cái gì, theo đơn vị nào?"**. Nếu 2 scope có cùng `content_hash`, chúng là cùng một đối tượng và mọi phép cộng phải deduplicate trước. Đây là biến thể của lỗi đã ghi ở `Docs/platform/catalog/data-description.md` §4.
 
 **Reusable in:** Mọi chỗ in "tổng X / tổng Y" cuối pipeline; mọi bảng tổng hợp nhiều partition có nội dung trùng nhau.
 
@@ -367,7 +367,7 @@ Một quyết định khác đáng ghi: chỉ in scope **hết hạn sớm nhấ
 
 ## 2026-10-23T17:31:00Z.1 | code-technique | score: 6
 
-**Where:** `Functions/operators.py` — `bucket_of()`; `Docs/platform/all-operators.md`
+**Where:** `Functions/operators.py` — `bucket_of()`; `Docs/platform/catalog/all-operators.md`
 
 **Pattern:** Verify refactor bằng **byte-identical**, không bằng "trông giống": `cmp` file CSV trước và sau, cộng md5. Với bảng phân loại, byte-identical là bằng chứng mạnh hơn nhiều so với so sánh shape/dtype.
 
@@ -656,7 +656,7 @@ Giờ caller có thể:
 
 **Pattern:** để replay được `profile["config"]`, phải gọi **builder trực tiếp** (`MatrixUnary.ts_mean(x, d=...)`), không phải `get()`. `get()` có signature cứng `(name, x, y, *, distribution)` nên không forward `**kwargs` ⇒ `get(name, *args, **config)` raise TypeError. Ngược lại builder trực tiếp vẫn hỏng ở 5 chỗ vì tên key trong `config` không khớp tên tham số: `kth_element` (`ignore` không có tham số), `normalize` (`useStd` vs `use_std`), `scale` (`scale` vs `book_size`), `ts_backfill` (`lookback` vs `d`), `group_backfill` (`std` bị format thành string `"{std:.2f}"` nên replay crash với `ValueError: Unknown format code 'f'`). Ngoài ra 5 operator `group_*` có **MISMATCH** (không raise, nhưng ra expression khác): `config` không lưu 3 tham số `bucket_range` nên `min`/`max`/`step` của `bucket` được bốc lại.
 
-**Why:** `Docs/platform/all-operators.md` §8.2 nói "bit-exact replay từ config (recommended)" — đo thực tế thì đường đó hỏng cho 41/68 builder. Đây là loại bug im lặng: expression vẫn chạy, chỉ hỏng lúc cần tái tạo.
+**Why:** `Docs/platform/catalog/all-operators.md` §8.2 nói "bit-exact replay từ config (recommended)" — đo thực tế thì đường đó hỏng cho 41/68 builder. Đây là loại bug im lặng: expression vẫn chạy, chỉ hỏng lúc cần tái tạo.
 
 **Reusable in:** bất kỳ chỗ nào `config` được dùng làm "replay key" — phải kiểm tra `inspect.signature(builder)` khớp key của `config` trước, hoặc lưu `config` theo đúng tên tham số của builder.
 
@@ -822,7 +822,7 @@ Giờ caller có thể:
 
 **Tags:** ace-lib-docs
 
-**Where:** Docs/ACE_API__Gold_/ace_lib.py (toàn bộ), Docs/platform/Brain-Instruction-Code.md
+**Where:** Docs/ACE_API__Gold_/ace_lib.py (toàn bộ), Docs/platform/api/Brain-Instruction-Code.md
 
 **Pattern:** các quy ước API quan sát được từ reference code, gom thành một bảng
 
@@ -2675,11 +2675,11 @@ Bài học: `Retry-After` của BRAIN được tính từ **độ sâu hàng đ�
 
 ## 2026-11-18T01:42:00Z | code-technique | score: 4
 
-**Where:** `main.py` (nhánh `--install-service`), `README.md`, `Docs/system/notify.md`
+**Where:** `main.py` (nhánh `--install-service`), `README.md`, `Docs/system/notify/notify.md`
 
 **Pattern:** Hướng dẫn dạng lệnh shell chỉ nên có **một nguồn sinh**; nơi khác chỉ dẫn tới nguồn đó.
 
-**Why:** `main.py --install-service` in ra 3 dòng lệnh tiếp theo, nhưng cùng 3 dòng đó lại bị chép lại trong `README.md` và `Docs/system/notify.md` — ba bản có thể trôi lệch nhau khi unit đổi. Giữ `print` trong `main.py` (nơi sinh ra unit) làm nguồn duy nhất; hai tài liệu chỉ còn lệnh cài và một câu "lệnh này in ra 3 dòng hướng dẫn".
+**Why:** `main.py --install-service` in ra 3 dòng lệnh tiếp theo, nhưng cùng 3 dòng đó lại bị chép lại trong `README.md` và `Docs/system/notify/notify.md` — ba bản có thể trôi lệch nhau khi unit đổi. Giữ `print` trong `main.py` (nơi sinh ra unit) làm nguồn duy nhất; hai tài liệu chỉ còn lệnh cài và một câu "lệnh này in ra 3 dòng hướng dẫn".
 
 **Reusable in:** mọi lần một CLI tự in hướng dẫn tiếp theo (cài service, khởi tạo config, tạo token) — tài liệu không nên chép lại lệnh mà code đã in.
 
@@ -2947,7 +2947,7 @@ Two traps this creates:
 
 **Pattern:** The entropy stream is the second coordinate of the RNG: `np.random.default_rng([seed, stream])`. Two draws that share a stream and a seed replay the **same number**, even from different ranges. So a stream number is a globally unique identifier, not a local counter.
 
-**Why:** The module had three overlapping namespaces (`MatrixBinary` 1-9, `MatrixUnary` 1-35, `Group` 1-18, `ExpressionBuilder` 1-3) plus thirteen builder draws left on the sampler's default stream 0. Under `seed=None` every call draws fresh OS entropy, so nothing was wrong in production — the trap only opened the day somebody pinned a seed. `Docs/platform/all-operators.md` had already recorded one instance of it as a known hazard.
+**Why:** The module had three overlapping namespaces (`MatrixBinary` 1-9, `MatrixUnary` 1-35, `Group` 1-18, `ExpressionBuilder` 1-3) plus thirteen builder draws left on the sampler's default stream 0. Under `seed=None` every call draws fresh OS entropy, so nothing was wrong in production — the trap only opened the day somebody pinned a seed. `Docs/platform/catalog/all-operators.md` had already recorded one instance of it as a known hazard.
 
 **Reusable in:** every module that draws from a seeded RNG. Two rules: (1) give each draw its own stream, globally unique; (2) never leave a draw on the default stream — name it, so a reviewer can see it. `tests/test_entropy_streams.py` enforces both by reading the `*_STREAM` constants off the classes and failing on a collision, and by parsing the source for a `Sampler.sample(...)` call that names no stream.
 
@@ -3282,7 +3282,7 @@ The decision procedure is the second half: a precedence *list* says which rule w
 
 ## 2026-11-25T00:41:12Z | code-technique | score: 6
 
-**Where:** `Docs/research/concept/next-direction.md` — 5 khối `mermaid`
+**Where:** `Docs/research/concept/generation/next-direction.md` — 5 khối `mermaid`
 
 **Pattern:** Validate diagram bằng `mermaid-cli` + Chromium của puppeteer, trước khi giao tài liệu cho người khác.
 
@@ -3436,7 +3436,7 @@ Bắt buộc có `pc.json` với `--no-sandbox` — không có thì lỗi *"Fail
 
 ## 2026-11-25T16:52:14Z | code-technique | score: 8
 
-**Where:** `Docs/research/methodology/data-field-sampling.md` -> 3 file, `Docs/system/notify.md` §17 -> `Docs/research/results/notify-http-lessons.md` + `Docs/research/concept/notify-open-questions.md`
+**Where:** `Docs/research/methodology/data-field-sampling.md` -> 3 file, `Docs/system/notify/notify.md` §17 -> `Docs/research/results/notify-http-lessons.md` + `Docs/research/concept/llm-mail/notify-open-questions.md`
 
 **Pattern:** Tach 1 doc thanh 3 theo **trang thai quyet dinh** (implemented / measured / undecided) — khong tach theo chu de.
 
@@ -3699,7 +3699,7 @@ Bất biến đã kiểm bằng dữ liệu thật: 7 builtin grouping field **k
 
 **Pattern:** Payload `GET /alphas/{id}` của platform đã chứa **phán quyết của chính platform** về alpha, dưới dạng `is.checks[]` — mỗi phần tử có `name`, `result` (`PASS`/`FAIL`/`WARNING`/`ERROR`/`PENDING`), `limit`, `value`. Tên check **không phải ngẫu nhiên**: `LOW_SHARPE`, `LOW_FITNESS`, `LOW_TURNOVER`, `HIGH_TURNOVER`, `CONCENTRATED_WEIGHT`, `LOW_SUB_UNIVERSE_SHARPE`, `IS_LADDER_SHARPE`, `LOW_2Y_SHARPE`, `SELF_CORRELATION`, `PROD_CORRELATION`, `REGULAR_SUBMISSION`, `POWER_POOL_CORRELATION`, `D0_SUBMISSION`, `CLUSTER_TEST`, `DATA_DIVERSITY`.
 
-**Why:** Đo trên 704 alpha: `LOW_SHARPE.limit` = 1.58 / 2.69 / 2.07 / 3.49 theo (region, delay) — **khớp đúng** bảng ngưỡng mà dự án đã hard-code trong `const.MODE_SHARPE_THRESHOLDS_BY_REGION` (đọc từ `limit` này, xem `Docs/platform/ace-simulation.md` §10). `LOW_FITNESS.limit` = 1.0 (delay 1) / 1.5 (delay 0). `HIGH_TURNOVER.limit` = 0.7, nhưng **0.4 ở IND** (cap region). `LOW_TURNOVER.limit` = 0.01 và platform so **inclusive** (FAIL khi value = 0.0; PASS nhỏ nhất quan sát = 0.0105). Nghĩa là: mọi ngưỡng route Regular đều **đọc được từ payload**, không cần hard-code lần nữa — và đọc từ đó thì tự điều chỉnh theo delay/region thay vì phải bảo trì bảng song song.
+**Why:** Đo trên 704 alpha: `LOW_SHARPE.limit` = 1.58 / 2.69 / 2.07 / 3.49 theo (region, delay) — **khớp đúng** bảng ngưỡng mà dự án đã hard-code trong `const.MODE_SHARPE_THRESHOLDS_BY_REGION` (đọc từ `limit` này, xem `Docs/platform/api/ace-simulation.md` §10). `LOW_FITNESS.limit` = 1.0 (delay 1) / 1.5 (delay 0). `HIGH_TURNOVER.limit` = 0.7, nhưng **0.4 ở IND** (cap region). `LOW_TURNOVER.limit` = 0.01 và platform so **inclusive** (FAIL khi value = 0.0; PASS nhỏ nhất quan sát = 0.0105). Nghĩa là: mọi ngưỡng route Regular đều **đọc được từ payload**, không cần hard-code lần nữa — và đọc từ đó thì tự điều chỉnh theo delay/region thay vì phải bảo trì bảng song song.
 
 Ba điểm phải biết trước khi dùng:
 - **`limit` không phải lúc nào cũng có.** `ERROR` chỉ mang `name`/`result`/`limit` (không `value`); `LOW_SUB_UNIVERSE_SHARPE` khi `ERROR` không có cả `limit`. `PROD_CORRELATION` và `SELF_CORRELATION` **luôn PENDING** và **không có `value`** ở 704/704 alpha ⇒ correlation chỉ lấy được qua endpoint riêng `GET /alphas/{id}/correlations/prod` và `/correlations/self` (reference `Docs/ACE_API__Gold_/ace_lib.py:530,603`).
@@ -3929,7 +3929,7 @@ Ba điểm phải biết trước khi dùng:
 
 ## 2026-11-29T19:45:30Z | code-technique | score: 8
 
-**Where:** `.cursor/rules/06-memory.mdc` (Before starting a task + Recipe) và `Docs/Tool-Install.md` (Bước 11.3).
+**Where:** `.cursor/rules/06-memory.mdc` (Before starting a task + Recipe) và `Docs/system/ops/Tool-Install.md` (Bước 11.3).
 
 **Pattern:** "Chọn tool truy vấn theo *loại* truy vấn, không theo tên tool."
 
@@ -3950,7 +3950,7 @@ Ba điểm phải biết trước khi dùng:
 
 ## 2026-11-29T19:52:00Z | code-technique | score: 8
 
-**Where:** `.cursor/hooks.json` + `.cursor/hooks/memory_hook.py` (mới), `.cursor/rules/06-memory.mdc`, `Docs/Tool-Install.md` (Bước 11.7 mới).
+**Where:** `.cursor/hooks.json` + `.cursor/hooks/memory_hook.py` (mới), `.cursor/rules/06-memory.mdc`, `Docs/system/ops/Tool-Install.md` (Bước 11.7 mới).
 
 **Pattern:** "Bắt đồ thị tự cập nhật ở hai đầu phiên bằng Cursor hook, thay vì cấm agent ghi."
 
@@ -4126,7 +4126,7 @@ Một hệ quả thứ hai phát sinh từ cách softmax xử lý candidate **ch
 
 ## 2026-12-02T18:08:10Z | code-technique | score: 6
 
-**Where:** `Docs/research/concept/evolve-field-attribution.md` (17 trich dan so dong), `Functions/evolve/scoring.py`, `Functions/evolve/cache.py`, `Functions/submit/dispatcher.py`.
+**Where:** `Docs/research/concept/generation/evolve-field-attribution.md` (17 trich dan so dong), `Functions/evolve/scoring.py`, `Functions/evolve/cache.py`, `Functions/submit/dispatcher.py`.
 
 **Pattern:** **So sanh hieu luc docstring voi body, va so sanh con so dong cua trich dan voi code that.** Mot tai lieu co the dung ve *khai niem* nhung sai ve *vi tri*: `constants.py:801` tro toi mot dong comment trang tri, khong phai `METRICS_CSV_COLUMNS` (thuoc dong 947).
 
@@ -4514,3 +4514,31 @@ Bài học phụ: `Functions/notify/mail_thread.py` phải dùng **raw docstring
 **Sentiment:** 8 — fixes a cold-start webmail failure and a synchronized 41-scope expiry cliff, both verifiable from the code path and covered by regression tests.
 
 **Tags:** cold-start, catalog-cache, ttl-stagger, mail-trigger
+
+## 2026-12-30T06:20:58Z | code-technique | score: 7
+
+**Where:** `Functions/generation/expression_builder.py` (`_leaf`, `_join_round`, `build`, `_post_wrap`), file mới dự kiến `Functions/generation/recipes.py`
+
+**Pattern:** Recipe trả node cây cùng hình dạng primitive, cắm bằng coin thay chỗ rút operator
+
+**Why:** Giữ nguyên `_walk`, `_tree_profile`, `_replay`, `replicate` và schema profile; coin 50/50 tại `_leaf`/`_join_round` thay trực tiếp vòng wrap và `MatrixBinary.get`, còn `_post_wrap` đứng riêng trên root. Tránh được nhánh cấp alpha lệch phân phối theo độ dài recipe.
+
+**Reusable in:** Mọi lớp sinh expression có lớp pattern nằm trên primitive operator và cần `replicate` tái hiện từ profile.
+
+**Sentiment:** 7 — non-obvious điểm: không tạo wrapper bổ sung, không đổi profile, chỉ thay nơi rút ngẫu nhiên; dễ audit bằng diff 2 điểm cắm.
+
+**Tags:** recipe-generation, expression-profile, composition-layer
+
+## 2026-12-30T07:43:58Z | code-technique | score: 7
+
+**Where:** `Functions/generation/recipes.py` — `Recipe.__init_subclass__`, `_skeleton`, `pick`
+
+**Pattern:** Tự đăng ký `@staticmethod` theo class + skeleton nhận diện `EXPR` leaf
+
+**Why:** Ba tuple `ALL` viết tay (107 dòng) khiến thêm recipe dễ quên đăng ký; `_skeleton` cũ gom 26/107 recipe vào 3 nhóm trùng vì `_rank_wrap`/`_b` giấu cây con sau `field["fieldid"]` type `EXPR`. Đưa `re.findall` tên operator của `EXPR` vào khóa skeleton tách được 107/107 skeleton mà không đổi stream hay thứ tự `_pick`.
+
+**Reusable in:** Mọi registry pattern-based khác trong `Functions/generation/` có node `EXPR`leaf.
+
+**Sentiment:** 7 — chặn lỗi im lặng (recipe tồn tại nhưng không bao giờ được chọn) và tăng diversity mà không đụng generator.
+
+**Tags:** recipe-generation, anti-repeat, auto-registration

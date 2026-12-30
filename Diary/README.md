@@ -110,6 +110,11 @@ Current tags:
 | `manual-stop` | Dừng run bằng `kill` ngoài server và dọn `run.lock` |
 | `ui-design` | Thiết kế giao diện NiceGUI / thẩm mỹ dashboard cho alpha engine |
 | `nicegui` | Sandbox `alpha_engine_ui.py` — UI prototype NiceGUI, demo data |
+| `recipe-generation` | Mẫu hình recipe thay random operator trong `_leaf`/`_join_round` |
+| `operator-diversity` | Đa dạng ý tưởng operator/subfamily/recipe |
+| `post-wrappers` | Tầng `_post_wrap` / `POST_WRAPPERS` trên root sau join |
+| `anti-repeat` | Chặn lặp cấu trúc/signature trong một expression |
+| `auto-registration` | Tự thu thập registry từ định nghĩa thay vì liệt kê tay |
 
 ## Tra cứu
 

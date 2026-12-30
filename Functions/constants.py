@@ -959,7 +959,7 @@ LLM_ALPHA_DEADLINE_SECONDS = 90
 # before the session dies, and one five minutes before it dies. The second
 # mail is a NEW link, because the first one died with it — a persona link
 # lives PERSONA_TIMEOUT_SECONDS (240 s) and the platform cannot tell a dead
-# link from one that was not clicked (Docs/system/Login.md §4.1), so a link
+# link from one that was not clicked (Docs/system/auth/Login.md §4.1), so a link
 # mailed half an hour early cannot be held open until the second mail.
 #
 # Each of the two is asked for ONCE per token: a session that was renewed
@@ -1107,7 +1107,7 @@ SUBMIT_SLOTS = 8
 #
 # The platform LOCKS the settings of a batch: region, delay, language,
 # instrument type and simulation type are the SAME for every alpha of it
-# (Docs/BRAIN_Multi_Simulation_Limits.md §4). Universe, neutralization, decay,
+# (Docs/platform/api/BRAIN_Multi_Simulation_Limits.md §4). Universe, neutralization, decay,
 # truncation and the expression may differ from alpha to alpha.
 #
 # So the alphas of a run are buffered per (region, delay) pair, and only the

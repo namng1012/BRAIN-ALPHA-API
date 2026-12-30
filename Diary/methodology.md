@@ -65,7 +65,7 @@
 
 **Impact on reported results:** Mọi figure "số field trong scope" phải gắn `(region, delay)`; gắn thêm `universe` thì vẫn đúng nhưng gây hiểu nhầm rằng universe đóng vai trò lọc. Entry `16:51` giữ nguyên phần "per-scope, không cộng dồn" — phần đó vẫn đúng; chỉ cần hiểu là dedup theo `id` **trong từng cặp `(region, delay)`**, không phải trong 44 scope.
 
-**Sentiment:** 8 — corrects a claim already written into `Docs/platform/data-description.md`; a wrong unit of analysis propagates into every count downstream.
+**Sentiment:** 8 — corrects a claim already written into `Docs/platform/catalog/data-description.md`; a wrong unit of analysis propagates into every count downstream.
 
 ## 2026-10-21T17:21:58Z | methodology | score: 7
 
@@ -241,7 +241,7 @@ Nói cách khác: **`EUR` + `USA` chiếm 22/41 = 53.7 % draw nhưng chỉ 4/16 
 
 **Rationale:** `MATRIX_GENERATED` mô tả đúng cả hai vế: không tiêu thụ field nào (khác với `MATRIX_UNARY`) **và** vẫn trả về một MATRIX (khác với `GROUPING` vốn không có matrix nào đi ra). Bucket này có đúng 1 thành viên, nên tên của nó chính là định nghĩa của nhóm — một tên sai sẽ lan ra mọi nơi nó được nhắc tới.
 
-**Impact on reported results:** Không đổi con số nào, không đổi phân loại của operator nào (CSV regenerate ra **byte-identical**, md5 `85b986a9...`). Nhưng tên bucket xuất hiện trong tài liệu (`Docs/platform/all-operators.md`), trong cột `category` của CSV và trong entry diary cũ — nếu để sai, người đọc tài liệu sẽ hiểu `ts_step` trả về hằng số, tức là không dùng được làm trục thời gian cho `ts_regression`.
+**Impact on reported results:** Không đổi con số nào, không đổi phân loại của operator nào (CSV regenerate ra **byte-identical**, md5 `85b986a9...`). Nhưng tên bucket xuất hiện trong tài liệu (`Docs/platform/catalog/all-operators.md`), trong cột `category` của CSV và trong entry diary cũ — nếu để sai, người đọc tài liệu sẽ hiểu `ts_step` trả về hằng số, tức là không dùng được làm trục thời gian cho `ts_regression`.
 
 **Sentiment:** 7 — tên bucket là thứ reviewer đọc đầu tiên khi tra cứu operator; một tên sai về ngữ nghĩa là lỗi tài liệu, không chỉ là lỗi thẩm mỹ.
 
@@ -261,7 +261,7 @@ Nói cách khác: **`EUR` + `USA` chiếm 22/41 = 53.7 % draw nhưng chỉ 4/16 
 
 **Impact on reported results:** Hiện **chưa có con số nào được báo cáo** bị ảnh hưởng — đây là bước sinh expression, chưa phải bước backtest. Nhưng nó quyết định **phân phối không gian alpha**: dưới `uniform`, khoảng thử nghiệm window tập trung ở ngắn hạn, nên alpha sinh ra chủ yếu là momentum/reversal ngắn hạn; dưới `balanced`, 20% mẫu rơi vào window ≥ 127 ngày, nên có alpha trung-dài hạn. Đây là bias **có hệ thống** trong kết quả, không phải nhiễu — reviewer sẽ hỏi "window của các alpha bạn là bao nhiêu" và câu trả lời phải nói rõ phân phối đã dùng.
 
-Lưu ý phát hiện được, **chưa sửa**: default `distribution` không nhất quán giữa các tầng — `sample_int` và `MatrixBinary.get` mặc định `"uniform"`, còn `ts_corr`/`ts_covariance`/`ts_regression` mặc định `"balanced"`. Hệ quả: gọi trực tiếp hàm `ts_*` ra window balanced, còn gọi qua `get()` (đường mà `main.py` dùng) ra uniform. Cần một quyết định chung — hoặc mặc định `"uniform"` ở mọi tầng (giữ hành vi hiện tại của pipeline), hoặc `"balanced"` ở mọi tầng (giữ hành vi hiện tại của hàm `ts_*`). Đã ghi vào bảng giới hạn §9 của `Docs/platform/all-operators.md`, chưa tự quyết.
+Lưu ý phát hiện được, **chưa sửa**: default `distribution` không nhất quán giữa các tầng — `sample_int` và `MatrixBinary.get` mặc định `"uniform"`, còn `ts_corr`/`ts_covariance`/`ts_regression` mặc định `"balanced"`. Hệ quả: gọi trực tiếp hàm `ts_*` ra window balanced, còn gọi qua `get()` (đường mà `main.py` dùng) ra uniform. Cần một quyết định chung — hoặc mặc định `"uniform"` ở mọi tầng (giữ hành vi hiện tại của pipeline), hoặc `"balanced"` ở mọi tầng (giữ hành vi hiện tại của hàm `ts_*`). Đã ghi vào bảng giới hạn §9 của `Docs/platform/catalog/all-operators.md`, chưa tự quyết.
 
 **Sentiment:** 8 — quyết định này quyết định **bias của toàn bộ không gian alpha** sinh ra; reviewer chắc chắn hỏi về nó, và mặc định lệch giữa các tầng là loại lỗi âm thầm mà phải nói ra.
 
@@ -603,7 +603,7 @@ ts_rank(x, 252): per-stock time-series rank, loses cross-sectional level informa
 zscore(x): keeps distribution shape, sensitive to outliers.
 No normalization: the larger-scale operand dominates (e.g. ts_arg_max(cap,15) in 0..14 vs ts_delta(returns,4) near 0.0x).
 
-**Rationale:** rank is scale-free, needs no window, costs 1 operator per operand. ts_corr is scale-free and if_else already rank-wraps (Docs/platform/all-operators.md line 491), so both are excluded.
+**Rationale:** rank is scale-free, needs no window, costs 1 operator per operand. ts_corr is scale-free and if_else already rank-wraps (Docs/platform/catalog/all-operators.md line 491), so both are excluded.
 
 **Impact on reported results:** every add/subtract/multiply/signed_power join changes meaning and the operator budget shrinks by 2 per join; flipping this restores raw-scale joins. ts_covariance and ts_regression remain unnormalized.
 
@@ -960,7 +960,7 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 
 **Chưa xác nhận trong repo:**
 - Platform có nhận comment block, nhiều câu lệnh, biến và ; không. ace_lib.generate_alpha đưa chuỗi regular vào payload nguyên văn nên gửi được, nhưng chấp nhận hay không thì chưa biết; chuỗi sai là simulation không chạy.
-- Platform đếm operator theo lượt dùng biến hay lượt gán; OPERATOR_CALL đếm theo text nên dạng biến có thể bị đếm thiếu, giống vấn đề infix đã ghi trong Docs/platform/all-operators.md.
+- Platform đếm operator theo lượt dùng biến hay lượt gán; OPERATOR_CALL đếm theo text nên dạng biến có thể bị đếm thiếu, giống vấn đề infix đã ghi trong Docs/platform/catalog/all-operators.md.
 - time_window_labels và anl11_2tic là field gì (không có trong text repo); cột nào trong 19 cột metadata chứa mô tả field.
 - Docs/LLM_example/example.py dùng ChatOllama (lfm2.5-thinking, localhost:11434, temperature 0.7) nên cùng alpha có thể ra văn bản khác nhau; cần hạ temperature và cache theo hash profile; langchain_ollama có trong pyproject.toml hay chưa chưa kiểm.
 
@@ -1368,7 +1368,7 @@ Mọi operator trong text (kể cả rank của scale-fix) vào profile: bỏ v�
 - SUPER / `selection` + `combo`: rejected — thuoc loai alpha khac, khong phai alpha expression thuong ma du an sinh ra. Project cung khong sinh `COMBO`/`SELECTION` operator.
 - Giu ca hai va chon theo so luong: rejected — ton mot nhanh code va mot tap quy tac mau cho moi duong; du an can mot duong duy nhat de tai lieu va verify khong phai tach hai.
 
-**Rationale:** Endpoint giong nhau (`POST /simulations`) nhung hinh dang body khac nhau: single tra progress co field `alpha`, multi tra field `children`. Nham hai loai la mat alpha id. Single co mot duong duy nhat de doc va verify. Phan con lai cua Docs/platform/ace-simulation.md van mo ta ca hai, vi do la ban do day du cua endpoint, nhung khi noi phan simulation chi dung duong single.
+**Rationale:** Endpoint giong nhau (`POST /simulations`) nhung hinh dang body khac nhau: single tra progress co field `alpha`, multi tra field `children`. Nham hai loai la mat alpha id. Single co mot duong duy nhat de doc va verify. Phan con lai cua Docs/platform/api/ace-simulation.md van mo ta ca hai, vi do la ban do day du cua endpoint, nhung khi noi phan simulation chi dung duong single.
 
 **Impact on reported results:** Khong doi con so hien tai. Anh huong o kien truc: lop simulation se co mot duong duy nhat, va phai tu xu ly 429 `CONCURRENT_SIMULATION_LIMIT_EXCEEDED` — reference khong cover case nay.
 
@@ -1931,7 +1931,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 2. Checklist §5.2 của plan đạt: tổng số dòng 5 CSV = số alpha; `outcome` khớp file; `submit_quota.log` ≤ 4 dòng; không alpha nào submit 2 lần.
 3. Smoke test lần 2 xác nhận vấn đề đã sửa.
 4. Đối chiếu metrics CSV với `GET /alphas/{id}` trực tiếp.
-5. Ghi số liệu thật vào `Docs/platform/ace-simulation.md` §10 và diary.
+5. Ghi số liệu thật vào `Docs/platform/api/ace-simulation.md` §10 và diary.
 
 **Sentiment:** 9 — thông tin này quyết định liệu hệ thống có được báo cáo như đã kiểm chứng hay không. Việc ghi rõ "0 test online" ngay bây giờ rẻ hơn nhiều so với phát hiện sai sót sau khi paper đi review.
 
@@ -2144,7 +2144,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 
 **Alternatives considered:**
 - Xóa mọi thứ không có call site trực tiếp — bỏ, vì 84 operator builder method được tra cứu động qua `builders={...}` trong chính file đó; AST scanner báo "unused" là false positive.
-- Xóa luôn `BrainAPI.settings()`, `BrainAPI.combinations()`, `BrainData.summary()` — bỏ, vì chúng đọc `OPTIONS /simulations` còn sống và đã được `Docs/platform/data-description.md` tài liệu hoá; xóa sẽ mất capability, không phải dead code.
+- Xóa luôn `BrainAPI.settings()`, `BrainAPI.combinations()`, `BrainData.summary()` — bỏ, vì chúng đọc `OPTIONS /simulations` còn sống và đã được `Docs/platform/catalog/data-description.md` tài liệu hoá; xóa sẽ mất capability, không phải dead code.
 - Xóa `SubmitQuota.has_quota()` vì `reserve()` là gate duy nhất — chấp nhận, vì nó chỉ là read-only convenience trùng logic, còn `settings`/`combinations`/`summary` là capability.
 
 **Rationale:** Một lượt refactor "tổ chức lại" không nên lấy đi khả năng. Tiêu chí phân biệt: *dead* = không ai gọi **và** không mang capability mới; *live API* = không ai gọi **nhưng** là đường truy cập platform còn sống. Phần tử "không ai gọi" cho `get_token` (đọc cookie `t` — `requests` tự gửi cookie) và `eligible_positions` (lọc trùng lúc fetch, xem `Diary/methodology.md` về `fetch_scope` lọc trước).
@@ -2675,7 +2675,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 - Vá reference code: bị cấm theo rule 16 (`Docs/ACE_API__Gold_/` thuộc danh mục reference, chỉ đọc).
 - Sửa `Docs/` cho khớp code: **đã làm** — `Docs/` là tài liệu của dự án, không phải reference.
 
-**Rationale:** Reference code (`ace_lib.py`) có hành vi khác dự án ở những chỗ đã ghi ở `Docs/platform/Brain-Instruction-Code.md` (ví dụ: `start_session()` đệ quy không giới hạn khi sai password; `check_session_timeout()` trả **expiry của platform** chứ không phải số giây còn lại). Code dự án mới phải viết đúng từ đầu dựa trên paper/docs, không vá reference.
+**Rationale:** Reference code (`ace_lib.py`) có hành vi khác dự án ở những chỗ đã ghi ở `Docs/platform/api/Brain-Instruction-Code.md` (ví dụ: `start_session()` đệ quy không giới hạn khi sai password; `check_session_timeout()` trả **expiry của platform** chứ không phải số giây còn lại). Code dự án mới phải viết đúng từ đầu dựa trên paper/docs, không vá reference.
 
 **Impact on reported results:** không có — reference code không chạy trong pipeline.
 
@@ -2782,7 +2782,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 - Không validate, để run tự lộ lỗi: rejected — lỗi sẽ nổ ra hàng giờ sau bên trong platform, ở chỗ không ai đọc log; validate ở server là lỗi rẻ và rõ.
 - Validate bằng try/except im lặng rồi bỏ qua giá trị: rejected — mail nhìn thành chạy nhưng chạy sai; im lặng là loại lỗi tệ nhất ở đây.
 
-**Rationale:** Nguồn giá trị hợp lệ lấy từ chính repo, không hard-code: region từ `config/scopes.yaml` (11 region), theme từ `Docs/platform/categoryid.md` (16 categoryid). Trần của `ALPHA_COUNT` (60) và `FIELD_COUNTS` (3) có lý do đo: mỗi alpha tốn 1 slot simulate của platform, và n lá cần n-1 join trong budget operator 14.
+**Rationale:** Nguồn giá trị hợp lệ lấy từ chính repo, không hard-code: region từ `config/scopes.yaml` (11 region), theme từ `Docs/platform/catalog/categoryid.md` (16 categoryid). Trần của `ALPHA_COUNT` (60) và `FIELD_COUNTS` (3) có lý do đo: mỗi alpha tốn 1 slot simulate của platform, và n lá cần n-1 join trong budget operator 14.
 
 **Impact on reported results:** không có — `config` mặc định không đổi. Một mail không set knob nào thì run y hệt lần chạy tay.
 
@@ -3291,7 +3291,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 **Decision:** Khi drain của run hết trần mà vẫn còn simulation treo trên platform, run **huỷ chúng** (`DELETE /simulations/{id}`) và ghi mỗi cái thành một row `outcome=submit_error` (⇒ `submitable.csv`, "thử lại ngày mai").
 
 **Alternatives considered:**
-- Nâng `SUBMIT_DRAIN_TIMEOUT_SECONDS` lên ≥ 5400 s để poll budget kịp hết hạn trước — bị loại: đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/system/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
+- Nâng `SUBMIT_DRAIN_TIMEOUT_SECONDS` lên ≥ 5400 s để poll budget kịp hết hạn trước — bị loại: đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/system/notify/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
 - Để nguyên, chỉ ghi nhận — bị loại: cơ chế "chống treo" (`cancel_simulation`) tồn tại nhưng **không bao giờ được gọi** trong đúng kịch bản nó sinh ra; simulation treo giữ 1 trong 7 slot đồng thời của platform ⇒ mọi simulation mới của run sau trả giá bằng 429.
 - Huỷ nhưng **không** viết row — bị loại: bất định (slot có thể hoặc không viết row trước lúc tiến trình thoài) ⇒ CSV của run không tái lập được. Viết row trong `cancel_pending()` làm kết quả **tất định**.
 - Huỷ và ghi row vào `failed_submit.csv` — bị loại: đây là lỗi **hệ thống** (biểu thức của alpha không sai), cùng phân loại với nhánh "poll budget hết hạn".
@@ -3323,7 +3323,7 @@ Còn một lý do kỹ thuật cho việc mock ở tầng HTTP: nó làm code su
 
 **Alternatives considered:**
 - Trừ riêng thời gian đã chạy của từng simulation (deadline cá nhân = POST time + 900 s): đúng hơn về mặt mất alpha, nhưng làm trần drain **không còn là trần** — một simulation được POST sau khi drain bắt đầu sẽ có deadline riêng chưa tới, nên `drain()` không bao giờ hết trần ⇒ mất chính cái cơ chế chống treo của §15.1.
-- Nâng trần drain lên ≥ trần poll (5400 s): rejected — đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/system/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
+- Nâng trần drain lên ≥ trần poll (5400 s): rejected — đổi lại vấn đề gốc (operator dừng run rồi chờ 90 phút), và `Docs/system/notify/notify.md` §15.1 ghi rõ đó là điều đã xảy ra ngày 2026-11-17.
 - Giữ nguyên 900 s: giữ được cơ chế chống treo, nhưng vẫn giết simulation đang chạy bình thường ⇒ **mất alpha thật** (2 alpha ngày 2026-11-19).
 
 **Rationale:** Đo trên 394 simulation đã hoàn tất (2026-11-15..17): p50 = 7 phút, p90 = 16, p99 = 34, max = 67. Run 2026-11-19: deadline chung của drain = 10:31:47; alpha #4 bị huỷ ở 9.5 phút, alpha #5 ở 6.6 phút — cả hai **dưới p90**, tức là cả hai còn đang chạy bình thường và bị giết oan. Một trần chung theo thời điểm drain bắt đầu là trần **tương đối** với từng simulation: càng được POST muộn thì càng bị cắt sớm.
@@ -3659,7 +3659,7 @@ The costs are real and are recorded rather than hidden: inside MOD the low band 
 - Namespace the stream by class (e.g. `MatrixUnary` gets 1..22, `Group` gets 23..39) — rejected: it still leaves room for the next class to collide, and the collision is invisible in review because the numbers look local.
 - Give every draw its own number across the module — adopted.
 
-**Rationale:** A stream is the second coordinate of the entropy: `np.random.default_rng([seed, stream])`. Two draws that share a stream and a seed replay the same random sequence, so they return the same number even when drawn from different ranges. Before this change the module had three overlapping namespaces: `MatrixBinary` used 1-9, `MatrixUnary` 1-35, `Group` 1-18 and 13-17, and `ExpressionBuilder` 1-3, with 13 draw sites in the builder sitting on the sampler's default stream 0. `Docs/platform/all-operators.md` had already flagged the `if_else` case as a known trap waiting for "if a fixed seed is passed later"; this change closes that and the cases nobody had noticed.
+**Rationale:** A stream is the second coordinate of the entropy: `np.random.default_rng([seed, stream])`. Two draws that share a stream and a seed replay the same random sequence, so they return the same number even when drawn from different ranges. Before this change the module had three overlapping namespaces: `MatrixBinary` used 1-9, `MatrixUnary` 1-35, `Group` 1-18 and 13-17, and `ExpressionBuilder` 1-3, with 13 draw sites in the builder sitting on the sampler's default stream 0. `Docs/platform/catalog/all-operators.md` had already flagged the `if_else` case as a known trap waiting for "if a fixed seed is passed later"; this change closes that and the cases nobody had noticed.
 
 The numbering is now: `MatrixBinary` 1-9, `MatrixUnary` 10-35, `Group` 40-57, `ExpressionBuilder` 60-77, `RunLogic` (main.py) 80-82. The gaps are deliberate: a new draw takes a number in its class's range, and the range itself is checked for collisions.
 
@@ -4404,7 +4404,7 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 
 ## 2026-11-26T19:05:00Z | methodology | score: 9
 
-**Decision:** Ghi kết quả đo multi-simulation vào `Docs/research/results/multi-simulation-measurements.md`, phần quyết định còn mở vào `Docs/research/concept/multi-simulation-open-questions.md`; đồng thời sửa `Docs/platform/ace-simulation.md` (giới hạn 7 → **8**, và bổ sung điều kiện "chỉ region+delay phải khớp").
+**Decision:** Ghi kết quả đo multi-simulation vào `Docs/research/results/multi-simulation-measurements.md`, phần quyết định còn mở vào `Docs/research/concept/submit/multi-simulation-open-questions.md`; đồng thời sửa `Docs/platform/api/ace-simulation.md` (giới hạn 7 → **8**, và bổ sung điều kiện "chỉ region+delay phải khớp").
 
 **Alternatives considered:**
 - Ghi thẳng kết luận "nên dùng multi" vào `platform/ace-simulation.md` — rejected: đó là **quyết định**, không phải **cơ chế**; và quyết định chưa chốt (tỉ lệ child lỗi chưa đo).
@@ -4424,7 +4424,7 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 
 ## 2026-11-26T09:00:00Z | methodology | score: 9
 
-**Decision:** Bo sung §9 vao `Docs/research/results/multi-simulation-measurements.md` — do phan ung cua tung region voi multi tren **toan bo 17 cap (region, delay)**; dong thoi cap nhat `Docs/platform/ace-simulation.md` va `Docs/research/concept/multi-simulation-open-questions.md`.
+**Decision:** Bo sung §9 vao `Docs/research/results/multi-simulation-measurements.md` — do phan ung cua tung region voi multi tren **toan bo 17 cap (region, delay)**; dong thoi cap nhat `Docs/platform/api/ace-simulation.md` va `Docs/research/concept/submit/multi-simulation-open-questions.md`.
 
 **Alternatives considered:**
 - Ghi ket luan "khong co limit rieng theo region" vao `platform/ace-simulation.md` — rejected: tai lieu do giu **co che**, con so do va dieu kien do thuoc `research/results/`.
@@ -4444,12 +4444,12 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 
 ## 2026-11-26T12:15:00Z | methodology | score: 7
 
-**Decision:** Ghi ý tưởng của operator về thang gia hạn session vào `Docs/research/concept/session-renewal-ladder.md`, theo dạng **bảng đối chiếu từng mốc** (ý tưởng ↔ code), thay vì sửa code.
+**Decision:** Ghi ý tưởng của operator về thang gia hạn session vào `Docs/research/concept/ops/session-renewal-ladder.md`, theo dạng **bảng đối chiếu từng mốc** (ý tưởng ↔ code), thay vì sửa code.
 
 **Alternatives considered:**
 - Sửa code cho khớp đúng mốc `t+380`/`t+140` của operator — rejected: hai mốc đó **rơi vào sau khi link persona đã chết** (TTL thật 240 s, đo 2026-11-11 tay) ⇒ mail gửi đi sẽ đưa operator tới trang bị từ chối. Sửa code để khớp sẽ làm cơ chế tệ hơn.
 - Coi ý tưởng là "đã xong, không cần ghi" — rejected: có **hai điểm lệch thật**, và một người đọc sau sẽ không biết vì sao lệch. Ghi ra là để lệch được trả lời.
-- Sửa `Docs/system/notify.md` §5 để mô tả cách operator nói — rejected: `system/` mô tả **code đang chạy**; ý tưởng của operator là `concept/`.
+- Sửa `Docs/system/notify/notify.md` §5 để mô tả cách operator nói — rejected: `system/` mô tả **code đang chạy**; ý tưởng của operator là `concept/`.
 
 **Rationale:** Bốn mốc trong ý tưởng đã có trong code dưới dạng khác:
 1. "t > RELOGIN_THRESHOLD_SECONDS thì chạy tiếp" ⇒ `SessionWatchdog._tick` dừng khi `expiry >= SESSION_RENEW_WINDOW_SECONDS` (480 s). `RELOGIN_THRESHOLD_SECONDS` (500 s) là knob **khác**: nó quyết định `get_session()` có tái dùng **token cache** lúc bắt đầu run không.
@@ -4523,7 +4523,7 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 **Decision:** (CHƯA CODE — đánh giá) Định nghĩa ngữ nghĩa của 2 knob mới `DELAY` và `UNIVERSE` theo **cùng một hợp đồng** với `REGION`: rỗng = wildcard (không lọc), không rỗng = **giao của các filter**, và một filter không khớp được với bất kỳ scope nào trong vùng đang lọc ⇒ **pool rỗng ⇒ `ValueError` ngay lúc dựng pool** (không fallback, không âm thầm rút bỏ filter).
 
 **Alternatives considered:**
-- Fallback im lặng (bỏ filter không khớp, rút scope hợp lệ khác): rejected — lặp lại đúng lỗi của `THEME_FIELD` đã biết: "cặp không khớp ⇒ run ra 0 alpha (không crash, không tốn quota)" (`Docs/system/notify.md` §13). Người vận hành không biết vì sao run rỗng.
+- Fallback im lặng (bỏ filter không khớp, rút scope hợp lệ khác): rejected — lặp lại đúng lỗi của `THEME_FIELD` đã biết: "cặp không khớp ⇒ run ra 0 alpha (không crash, không tốn quota)" (`Docs/system/notify/notify.md` §13). Người vận hành không biết vì sao run rỗng.
 - Validate từng giá trị độc lập (`DELAY=0` hợp lệ vì USA có D0): rejected — `DELAY`/`UNIVERSE` **không** có namespace toàn cục độc lập; tính hợp lệ phụ thuộc `REGION`. Validate theo *giao* mới đúng.
 - `UNIVERSE` là danh sách "tên universe toàn cục" như `THEME_FIELD`: rejected — 12/17 tên universe chỉ thuộc **một** region (`TOP2000U`→CHN, `TOPCS1600`→EUR, `TOPSP500`→USA, `TOPDIV3000`→GLB…), nên coi nó là namespace toàn cục sẽ tạo ra filter luôn rỗng với 5 region.
 
@@ -4582,7 +4582,7 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 
 **Decision:** Bác bỏ "tầng `themes`" và "tầng 7 = Neutralize". Cả hai đều **không phải tầng của cây phân loại field**.
 
-**Lý do bác `themes`:** cột `themes` của `/data-fields` và `/data-sets` đã được **đo**: rỗng 100% (57 356/57 356 dòng MATRIX của `USA/delay1/TOP3000`) → vô dụng, nên `fetch_scope` **cố ý không giữ** nó (`Docs/research/concept/next-direction.md` §2, bảng "Cột bị bỏ"). Tôi đã đọc `Docs/platform/data-description.md` (chỉ liệt kê tên cột) mà **không** đọc tới nơi đo nó ⇒ đã đưa ra một "tầng 7" trên cơ sở tên cột chứ không phải dữ liệu. **Sai của tôi.**
+**Lý do bác `themes`:** cột `themes` của `/data-fields` và `/data-sets` đã được **đo**: rỗng 100% (57 356/57 356 dòng MATRIX của `USA/delay1/TOP3000`) → vô dụng, nên `fetch_scope` **cố ý không giữ** nó (`Docs/research/concept/generation/next-direction.md` §2, bảng "Cột bị bỏ"). Tôi đã đọc `Docs/platform/catalog/data-description.md` (chỉ liệt kê tên cột) mà **không** đọc tới nơi đo nó ⇒ đã đưa ra một "tầng 7" trên cơ sở tên cột chứ không phải dữ liệu. **Sai của tôi.**
 
 **Lý do bác "Neutralize = tầng 7":** `neutralization` không thuộc cây phân loại field. Nó là **setting đo** (cùng hạng với `decay`, `truncation`), **rút per-alpha** từ `NEUTRALIZATION_WEIGHTS` đã đo trên archive, và **không** lọc field nào. Ba lý do cụ thể:
 1. **Khác hạng:** region/delay/universe/category/subcategory/dataset/field đều là *cái được chọn*; neutralization là *cách đo alpha đã chọn*.
@@ -4600,11 +4600,11 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 
 ## 2026-11-26T14:21:56Z | code-technique | score: 8
 
-**Where:** `Docs/research/concept/next-direction.md` §2 (bảng "Cột bị bỏ"), `Docs/platform/data-description.md` §2.1
+**Where:** `Docs/research/concept/generation/next-direction.md` §2 (bảng "Cột bị bỏ"), `Docs/platform/catalog/data-description.md` §2.1
 
 **Pattern:** Khi một tài liệu **liệt kê** tên cột của API và một tài liệu khác **đo** cột đó, thì tài liệu đo là nguồn sự thật. Cột bị loại khỏi cache không phải vì nó không tồn tại, mà vì **nó rỗng**.
 
-**Why:** Tôi đã đọc `Docs/platform/data-description.md` (liệt kê `themes` trong 19 cột của `/data-fields`) và kết luận đây là "tầng phân loại thứ 7" của platform — trong khi `Docs/research/concept/next-direction.md` §2 đã đo: `themes` **rỗng 100%** (57 356/57 356) nên `fetch_scope` cố ý không giữ. Tên cột trong danh sách **không** nói được cột đó có dữ liệu hay không.
+**Why:** Tôi đã đọc `Docs/platform/catalog/data-description.md` (liệt kê `themes` trong 19 cột của `/data-fields`) và kết luận đây là "tầng phân loại thứ 7" của platform — trong khi `Docs/research/concept/generation/next-direction.md` §2 đã đo: `themes` **rỗng 100%** (57 356/57 356) nên `fetch_scope` cố ý không giữ. Tên cột trong danh sách **không** nói được cột đó có dữ liệu hay không.
 
 **Reusable in:** mọi lần đề xuất thêm một chiều phân loại mới: kiểm tra cột đó **có dữ liệu không** trước khi xây cây trên nó. Và khi đọc `Docs/platform/`, luôn đối chiếu với `Docs/research/` — tài liệu research có các phép đo, tài liệu platform chỉ có mô tả API.
 
@@ -4617,7 +4617,7 @@ Dieu kien long nhau: RELOGIN < WATCHDOG (tranh 2 login lien tiep luc khoi dong);
 **Quyết định của operator (đã chốt, 2026-11-26):**
 1. **Chính sách lỗi = RAISE.** Filter rỗng ở scope đang rút ⇒ raise, run chết. Giữ đúng tinh thần `_check_theme_field` hiện tại.
 2. **`NEUTRALIZATION` ép ĐỀU** trên tập mode được nêu (1:1), **không** giữ trọng số tương đối đã đo trong `NEUTRALIZATION_WEIGHTS`.
-3. **Nguồn 40 `subcategoryid` + 297 `datasetid` = snapshot `config/taxonomy.yaml`** (+ `Docs/platform/taxonomy.md`), theo đúng tiền lệ `config/scopes.yaml`.
+3. **Nguồn 40 `subcategoryid` + 297 `datasetid` = snapshot `config/taxonomy.yaml`** (+ `Docs/platform/catalog/taxonomy.md`), theo đúng tiền lệ `config/scopes.yaml`.
 4. **Tên knob = `NEUTRALIZATION`** (khớp tên trường `settings.neutralization` của platform), không phải `NEUTRALIZE`.
 
 **Alternatives considered:**
@@ -4899,7 +4899,7 @@ Hệ quả về GROUP: chỉ **8 dataset** mang GROUP field (`pv30, pv1, pv13, p
 - **Dùng `is.checks[]` làm nguồn ngưỡng** (`LOW_FITNESS.limit`, `LOW_TURNOVER.limit`, `HIGH_TURNOVER.limit`) — **chọn**: ngưỡng đến từ chính platform, tự điều chỉnh theo delay và region (archive: `HIGH_TURNOVER.limit = 0.4` ở IND, `0.7` ở region khác; `LOW_FITNESS.limit = 1.0` d1 / `1.5` d0).
 - **Giữ `abs()`** như luật của dự án — **cần user chốt**: luật `abs(sharpe)` có tiền lệ (`const.sharpe_threshold` so `abs(sharpe)`), nhưng áp `abs()` lên fitness là **đảo chiều** ý nghĩa "alpha này đang thua". Đo: 692 alpha có cả hai metric, **0** alpha có `fitness` và `sharpe` trái dấu nhau ⇒ `abs(fitness)` và `abs(sharpe)` luôn cùng dấu, tức `abs(fitness) > 1.0` **tương đương** "alpha có |sharpe| đủ lớn VÀ fitness cùng dấu".
 
-**Rationale:** `is.checks[]` là phán quyết của chính platform về alpha đó, tính trên đúng universe/delay/settings mà alpha được đo. Viết lại bằng metric thô + ngưỡng cứng là **đo lại thứ đã có sẵn**, và làm sai ở các case có dấu và ở ngưỡng theo delay. Quy tắc đã được dùng xuyên suốt dự án: `const.MODE_SHARPE_THRESHOLDS` đọc thẳng từ `limit` trong `is.checks[]` (xem `Docs/platform/ace-simulation.md` §10) — cùng nguyên tắc, mở rộng sang fitness và turnover.
+**Rationale:** `is.checks[]` là phán quyết của chính platform về alpha đó, tính trên đúng universe/delay/settings mà alpha được đo. Viết lại bằng metric thô + ngưỡng cứng là **đo lại thứ đã có sẵn**, và làm sai ở các case có dấu và ở ngưỡng theo delay. Quy tắc đã được dùng xuyên suốt dự án: `const.MODE_SHARPE_THRESHOLDS` đọc thẳng từ `limit` trong `is.checks[]` (xem `Docs/platform/api/ace-simulation.md` §10) — cùng nguyên tắc, mở rộng sang fitness và turnover.
 
 **Impact on reported results:** Funnel trên 704 alpha (đo 2026-11-28, `results/*/alphas/*.json` + `results/*/total_*.csv`):
 
@@ -5065,7 +5065,7 @@ Mode `theme` không đụng gate mới ⇒ 13/14 ứng viên `theme` có sharpe 
 **Decision:** Bảng neutralization hợp lệ **theo region** được đo trực tiếp từ `OPTIONS /simulations` (2026-11-28T14:37Z, session đăng nhập lại lúc 14:35Z) và xác nhận lại bằng `POST /simulations` thật. Kết quả: **chỉ `AMR` là ngoại lệ** — nó nhận 7 mode (`COUNTRY, INDUSTRY, MARKET, NONE, SECTOR, STATISTICAL, SUBINDUSTRY`) và từ chối 5 mode (`CROWDING, FAST, REVERSION_AND_MOMENTUM, SLOW, SLOW_AND_FAST`). 10 region còn lại nhận đủ 11 mode; `GLB`, `EUR`, `ASI` nhận thêm `COUNTRY` (12).
 
 **Alternatives considered:**
-- Dùng bảng của `Docs/platform/ace-simulation.md` (khẳng định "11 giá trị chung của mọi region") — rejected: **sai**, và đây là bằng chứng cho Rule 19 §1 (doc là giả thuyết về quá khứ, code và platform mới là sự thật). Tài liệu phải sửa.
+- Dùng bảng của `Docs/platform/api/ace-simulation.md` (khẳng định "11 giá trị chung của mọi region") — rejected: **sai**, và đây là bằng chứng cho Rule 19 §1 (doc là giả thuyết về quá khứ, code và platform mới là sự thật). Tài liệu phải sửa.
 - Suy ra từ `NEUTRALIZATION_WEIGHTS` (tổng 38, 5 mode bị loại = 14/38 = 36.8 %) — rejected: đó là *hệ quả* của bảng đo, không phải bảng.
 - Chỉ sửa AMR, giữ 11 mode cho 10 region kia — đây là hệ quả của chính bảng đo, không phải lựa chọn.
 
@@ -5320,7 +5320,7 @@ Kết quả audit — 4 điểm bias:
 - Bỏ qua phép thử drift vì nó không cho kết quả ⇒ loại: bỏ qua im lặng là loại "sai lệch tài liệu" mà Rule 03 §1b cấm. §8B.7 đã khẳng định CUSUM là cơ chế đúng; phải nói rõ chỗ nào chưa có bằng chứng.
 - Đưa số đo của phép thử drift vào tài liệu ⇒ loại: script dựng drift nhưng **không thực sự đổi** nguồn sinh reward sau mốc drift, nên nó đo lại trạng thái tĩnh — con số đó vô nghĩa và đưa vào là bịa số liệu.
 
-**Rationale:** Thí nghiệm drift ngày 2026-11-29 (task chạy nền) cho ra `r@399` ≈ +1.38 (plain) và +1.24 (cusum), nhưng vì cơ chế không đổi sự thật ẩn giữa chừng nên **không đo được drift** — hai nhánh chỉ khác ở cách reset, không khác ở môi trường. Số đo đó **không** được đưa vào `Docs/research/concept/evolve-field-attribution.md`.
+**Rationale:** Thí nghiệm drift ngày 2026-11-29 (task chạy nền) cho ra `r@399` ≈ +1.38 (plain) và +1.24 (cusum), nhưng vì cơ chế không đổi sự thật ẩn giữa chừng nên **không đo được drift** — hai nhánh chỉ khác ở cách reset, không khác ở môi trường. Số đo đó **không** được đưa vào `Docs/research/concept/generation/evolve-field-attribution.md`.
 
 **Impact on reported results:** Chưa có con số nào đổi. Hệ quả bắt buộc: phép thử drift phải **thực sự** đổi sự thật ẩn \(\mu_d\) giữa chừng, rồi so ba nhánh: `CUSUM` vs `discount γ` vs `không`. Đây là việc đầu tiên cần làm sau khi có ledger thật.
 
@@ -5786,7 +5786,7 @@ Cơ chế lỗi đo được: 14/16 alpha CHN có sharpe âm; 4 alpha arm đều
 
 ## 2026-12-02T18:08:10Z | methodology | score: 7
 
-**Decision:** Ghi lại công thuc reward 3 metric trong `Docs/research/concept/evolve-field-attribution.md` §11.5.3 va §11.5.4, va sua cac doan doc dang mo ta trung thu reward 1 metric (chi `|sharpe| - r`). Cong thuc hien hanh:
+**Decision:** Ghi lại công thuc reward 3 metric trong `Docs/research/concept/generation/evolve-field-attribution.md` §11.5.3 va §11.5.4, va sua cac doan doc dang mo ta trung thu reward 1 metric (chi `|sharpe| - r`). Cong thuc hien hanh:
 
     reward = (min(|sharpe|, CAP) - r) + 1.2 * fitness/L_F + 1.5 * g(TO)
 
@@ -5929,12 +5929,12 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 
 ## 2026-12-06T15:44:25Z | methodology | score: 7
 
-**Decision:** `Docs/` là **một** cây tài liệu tham khảo duy nhất, chứa **mọi** thứ tham khảo — kể cả code tham khảo và script — không chỉ tài liệu viết bằng chữ. Cụ thể: reference code của WorldQuant (`Docs/ACE_API__Gold_/`), script mẫu (`Docs/LLM_example/`, `Docs/test_email.py`), tài liệu BRAIN do người ngoài viết (`Docs/platform/external/`), và ảnh chụp dữ liệu thô (`Docs/matrix_head100.csv`) đều ở trong `Docs/`.
+**Decision:** `Docs/` là **một** cây tài liệu tham khảo duy nhất, chứa **mọi** thứ tham khảo — kể cả code tham khảo và script — không chỉ tài liệu viết bằng chữ. Cụ thể: reference code của WorldQuant (`Docs/ACE_API__Gold_/`), script mẫu (`Docs/LLM_example/`, `Docs/experiments/email/test_email.py`), tài liệu BRAIN do người ngoài viết (`Docs/platform/external/`), và ảnh chụp dữ liệu thô (`Docs/platform/catalog/matrix_head100.csv`) đều ở trong `Docs/`.
 
 **Alternatives considered:**
 - Đưa code tham khảo ra khỏi `Docs/` (về gốc repo, hoặc về `reference/`) — rejected: operator chốt rõ `Docs/` là nơi chứa *tất cả* tài liệu tham khảo, bao gồm code. Việc tách ra làm cây phân tán hai chỗ.
 - Bỏ `Docs/platform/external/` và để 3 file tài liệu cộng đồng nằm chung `platform/` — rejected: chúng khác `platform/` ở **mức độ chắc chắn** (chưa kiểm chứng trên account của project), đúng tiêu chí phân loại của Rule 10 §2. Tách riêng giữ được phân loại theo certainty, không theo chủ đề.
-- Xoá `Docs/matrix_head100.csv` vì là dữ liệu thô — rejected: nó là snapshot có giá trị tham chiếu, và index đã ghi rõ giới hạn của nó (100 dòng đầu alphabet `fieldid` ⇒ chỉ 5 categoryid, không đại diện cho 16).
+- Xoá `Docs/platform/catalog/matrix_head100.csv` vì là dữ liệu thô — rejected: nó là snapshot có giá trị tham chiếu, và index đã ghi rõ giới hạn của nó (100 dòng đầu alphabet `fieldid` ⇒ chỉ 5 categoryid, không đại diện cho 16).
 
 **Rationale:**
 1. **Một cây, một index.** Trước đó `Docs/` có 27 file có index đầy đủ, cộng thêm một lớp file lẻ không ai tìm thấy (`Ex_Docs/`, `BRAIN_Consultant_Alpha_Validity.md`, `matrix_head100.csv`, `test_email.py`). Rác không nằm ở chỗ file tệ — nó nằm ở chỗ **file tốt nhưng không ai biết nó ở đâu**. Index là cơ chế duy nhất chữa loại rác đó.
@@ -5944,7 +5944,7 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Impact on reported results:**
 - **Không** đổi số đo, không đổi thuật toán, không đổi hành vi của `main.py`.
 - Đổi **đường dẫn** của reference code và script mẫu ⇒ mọi trích dẫn path trong `Diary/` (283 chỗ) và trong `.cursor/rules/` (5 file) phải trỏ lại. Rule 09 §1 là danh sách path của folder bị loại khỏi analysis tooling; nếu không sửa, exclusion sẽ im lặng không áp dụng.
-- `Docs/platform/BRAIN_Consultant_Alpha_Validity.md` mang **điều kiện submission theo route** (Regular, Power Pool) — đây là *sự thật về platform*, không phải *cách hệ thống này chạy*, nên về `platform/`, không về `system/`.
+- `Docs/platform/api/BRAIN_Consultant_Alpha_Validity.md` mang **điều kiện submission theo route** (Regular, Power Pool) — đây là *sự thật về platform*, không phải *cách hệ thống này chạy*, nên về `platform/`, không về `system/`.
 
 **Sentiment:** 7 - không đổi khoa học, nhưng thay đổi *bố cục* của toàn bộ tài liệu tham khảo và cách một người sau tìm thấy thứ cần đọc; reviewer sẽ hỏi "vì sao code tham khảo nằm trong Docs/?" và câu trả lời nằm ở quyết định của operator.
 
@@ -5994,7 +5994,7 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 - **Không** đổi số đo, thuật toán sinh alpha, hay protocol chấm điểm.
 - Đổi **ngân sách login của ngày**: một chu kỳ gia hạn tốn 2 login thay vì 2 login + 0 (nhắc lại) — tức **ít login hơn**, chu kỳ dài hơn (`14399 − 1800` ≈ 3,5 h ⇒ ~6,8 lần/ngày, so với ~6,2 lần/ngày trước với cửa sổ 480 s nhưng kèm 2 mail nhắc lại mỗi link).
 - Đổi **số mail**: từ 9 mail/recovery xuống **2** mail/recovery (đo trực tiếp trên hộp thư thật).
-- Nếu reviewer hỏi "vì sao mốc T-30 phút tốn 1 login mà link chết trước mốc T-5 phút": trả lời là đó là **trade-off do operator chọn** (2 mốc thay vì 1), ghi ở `Docs/research/concept/session-renewal-ladder.md` §7.
+- Nếu reviewer hỏi "vì sao mốc T-30 phút tốn 1 login mà link chết trước mốc T-5 phút": trả lời là đó là **trade-off do operator chọn** (2 mốc thay vì 1), ghi ở `Docs/research/concept/ops/session-renewal-ladder.md` §7.
 
 **Sentiment:** 7 - reviewer sẽ hỏi "vì sao mốc tuyệt đối thay cho thang?" và câu trả lời dựa trên đo thật trên mailbox, không phải suy đoán.
 
@@ -6019,7 +6019,7 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 - **Không** đổi số đo, thuật toán sinh alpha, hay protocol chấm điểm.
 - Đổi **ngân sách login của ngày**: một session = 2 login thay vì tối đa 4 ⇒ trong 25 login/ngày của platform, run sống được lâu hơn mà không đụng trần.
 - Đổi **số mail**: từ 4 mail/session xuống **2** mail/session (đo trực tiếp trên hộp thư thật).
-- Đổi **thông điệp kết thúc run**: khi operator không bấm link nào, run dừng với `persona_timeout` thay vì nhận mail cứu vãn — reviewer hỏi "vì sao không có mail cứu vãn" thì trả lời: đó là **quyết định của operator** (2026-12-08), ghi ở `Docs/research/concept/session-renewal-ladder.md` §8.
+- Đổi **thông điệp kết thúc run**: khi operator không bấm link nào, run dừng với `persona_timeout` thay vì nhận mail cứu vãn — reviewer hỏi "vì sao không có mail cứu vãn" thì trả lời: đó là **quyết định của operator** (2026-12-08), ghi ở `Docs/research/concept/ops/session-renewal-ladder.md` §8.
 
 **Sentiment:** 8 - thay đổi này chạm trực tiếp vào một số đo vận hành (số login và số mail mỗi session) mà reviewer sẽ hỏi, và câu trả lời dựa trên log thật của run online.
 
@@ -6097,7 +6097,7 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Impact on reported results:**
 - **Đổi số alpha của một run** khi tổng không chia hết: `ALPHA_COUNT` bị nâng, và run in ra `Total alpha: X → Y`. Ví dụ GLB với `FIELD_COUNTS = (2,3)` và `ALPHA_COUNT = 45`: A = 90 → 92, `ALPHA_COUNT` → 46.
 - **Không đổi** giá trị số của một alpha: cùng expression, cùng settings, cùng cách đo. Đường multi chỉ khác ở *hình dạng* request và việc một batch mang nhiều alpha.
-- Rủi ro reviewer sẽ hỏi: "một child lỗi thì mất cả batch" — trả lời bằng quyết định (2): các alpha sống sót vẫn được đo, và tỉ lệ child lỗi **chưa đo** trên run thật (mở ở `Docs/research/concept/multi-simulation-open-questions.md` §3.1).
+- Rủi ro reviewer sẽ hỏi: "một child lỗi thì mất cả batch" — trả lời bằng quyết định (2): các alpha sống sót vẫn được đo, và tỉ lệ child lỗi **chưa đo** trên run thật (mở ở `Docs/research/concept/submit/multi-simulation-open-questions.md` §3.1).
 
 **Tags:** multi vs single simulation
 
@@ -6354,3 +6354,20 @@ voi `r = sharpe_threshold(mode, delay, region)`, `L_F = fitness_threshold(checks
 **Sentiment:** 7 — a platform-facing guard whose failure mode (a stopped run) is what the decision avoids.
 
 **Tags:** concurrency-limit, submit-dispatcher
+
+## 2026-12-30T06:20:58Z | methodology | score: 8
+
+**Decision:** Recipe là mẫu hình có sẵn thay **trực tiếp** lượt rút operator ngẫu nhiên tại `_leaf` (U: 1 matrix, G: 1 matrix + `group_id` ép `mode=1`) và `_join_round` (B: 2 matrix), mỗi chỗ xác suất 50/50; `POST_WRAPPERS` vẫn bọc `0..2` trên root sau join như hiện tại. Không tách nhánh cấp alpha, không tắt post-wrap, không recipe VECTOR (VECTOR trả scalar). Phân loại theo số matrix input + GROUP lấy từ `operator_builders.py`; chấp nhận 31/30/20 = 81 ứng viên mới thay vì padding GROUP tới 30.
+
+**Alternatives considered:**
+- Tách nhánh 50/50 cấp alpha (recipe thì dừng, không `_post_wrap`): loại — mất tầng biến đổi tín hiệu tổng hợp và lệch phân phối theo độ dài recipe.
+- Coin 50/50 độc lập ở root cho `_post_wrap`: loại — operator muốn giữ nguyên `POST_WRAPPERS`.
+- Padding 10 biến thể GROUP đổi input/`mode` để đủ 30: loại — near-duplicate, vi phạm yêu cầu diversity không duplicate.
+
+**Rationale:** Mỗi recipe trả node đúng hình dạng `_leaf`/`_join_round`, nên `_walk`, `_tree_profile`, `_replay` và `replicate` không đổi format; evaluation protocol (decay/neutralization/truncation, `operator_limit`, Power Pool) giữ nguyên. Nguồn công thức từ Kakushadze [101 Formulaic Alphas](https://arxiv.org/abs/1601.00991) và *Finding Alphas*, đã red-team trùng operator multiset/formula shape với 46 mẫu cũ.
+
+**Impact on reported results:** Thay đổi phân phối cấu trúc expression sinh ra (50% thay random draw bằng mẫu hình có nguồn), không đổi protocol đo; mọi so sánh trước/sau phải ghi rõ cơ chế sinh đã đổi.
+
+**Sentiment:** 8 — quyết định định nghĩa lại khối xây dựng của bộ sinh, ảnh hưởng trực tiếp đến mọi expression về sau và là câu trả lời cho "reviewer hỏi tại sao recipe không tắt post-wrap".
+
+**Tags:** recipe-generation, operator-diversity, post-wrappers
