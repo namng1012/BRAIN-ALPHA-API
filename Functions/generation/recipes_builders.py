@@ -1062,6 +1062,10 @@ def _skeleton(node):
         expr_ops = ()
         if field is not None and field.get("type") == "EXPR":
             expr_ops = tuple(re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", field["fieldid"]))
+        elif field is not None and "fieldid" in field:
+            expr_ops = (field["fieldid"],)
+        else:
+            expr_ops = ()
         shape.append((
             current["level"],
             tuple(operator["name"] for operator in current["operators"]),

@@ -1813,7 +1813,8 @@ class ExpressionBuilder:
                     implicit["name"], []
                 )
                 implicit_calls.append(dict(implicit))
-        if node.get("field") is not None and node["field"].get("type") != "EXPR":
+        if (node.get("field") is not None
+                and node["field"].get("type") in ("MATRIX", "VECTOR")):
             fields.append(dict(node["field"]))
         for child in node["children"]:
             self._walk(child, operators_by_level, fields)
@@ -1887,8 +1888,8 @@ class ExpressionBuilder:
             }
         out = []
         for field in fields:
-            metadata = lookup.get(field["fieldid"], {})
-            out.append({**metadata, "type": field["type"]})
+            metadata = lookup.get(field.get("fieldid"), {})
+            out.append({**metadata, "type": field["type"], "fieldid": field["fieldid"]})
         return out
 
     def _tree(self, field_ids, field_types, max_wrappers, allowance, pools):
