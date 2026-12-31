@@ -9340,3 +9340,19 @@ Diary/methodology.md
 **Sentiment:** 6 — fix nguyên nhân gốc của CI/test và CI/Pyright bằng cách đưa file UI đã được test vào repo.
 
 **Tags:** ci, gitignore, ui, pyright
+
+## 2026-12-31T13:03:39Z | chat-summary | score: 6
+
+**Request:** "sửa luôn và commit".
+
+**Outcome:** Ruff 0.17.8 với `target-version = "py314"` (PEP 758) chuẩn hoá `.cursor/hooks/guard_env.py:70` từ `except (ValueError, OSError):` sang `except ValueError, OSError:`, nên cả `uvx ruff` lẫn `uv run ruff` đều pass format check. Đã xác nhận toàn bộ job CI: `uvx ruff check/format --check .cursor/hooks/`, `uv run ruff check .`, `pyright`, `pyrefly` (0 errors), `check_rules.py`, `check_commits.py` và full pytest 1366 passed / 0 failed / 1 skipped. Commit `7f6fb4d`.
+
+**Files touched:**
+- .cursor/hooks/guard_env.py
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 6 — bịt nốt CI/lint, toàn bộ 4 job CI xanh.
+
+**Tags:** ci, ruff, py314, hooks

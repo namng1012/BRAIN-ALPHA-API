@@ -119,6 +119,10 @@ Current tags:
 | `webmail-testing` | Test offline luồng webmail (`BRAIN RUN` / `MODE=...`) |
 | `operator-transition` | Chuỗi chuyển operator bậc 2 (`OperatorTransitionCache`) |
 | `operators-ledger` | Ledger riêng `Evolve/operators_ledger_YYYY-MM.jsonl` cho `operator_chain` |
+| `ci` | CI GitHub Actions (test, lint, rules, commit-guard) |
+| `ruff` | Ruff check/format, khác biệt giữa `uvx ruff` và `uv run ruff` |
+| `py314` | Python 3.14 / PEP 758 `except A, B:` và `target-version = "py314"` |
+| `hooks` | Script trong `.cursor/hooks/` |
 
 ## Tra cứu
 
