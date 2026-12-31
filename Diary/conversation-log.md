@@ -9356,3 +9356,18 @@ Diary/methodology.md
 **Sentiment:** 6 — bịt nốt CI/lint, toàn bộ 4 job CI xanh.
 
 **Tags:** ci, ruff, py314, hooks
+
+## 2026-12-31T17:17:55Z | chat-summary | score: 6
+
+**Request:** "@.env hãy sử dụng cái này để truy vào ssh kiểm tra xem server uvcorn của dự án tại sao không listen mail mới nhất".
+
+**Outcome:** SSH vào `192.168.1.24`: `brain-trigger.service` active với `uv run main.py --serve --mail`, uvicorn lắng nghe `127.0.0.1:9001` (không phải 9000), `/health` 200, state `finished`; unit và tiến trình đều có `BRAIN_SERVER_PORT=9001`. Mail mới nhất (UID 47461, 23:55:40 +07) có subject `BRAIN API` và chứa đủ knob hợp lệ (đã kiểm tra `TriggerKnobs.parse`), nhưng `MailTrigger._is_candidate_subject` chỉ chấp nhận `BRAIN RUN` / `BRAIN STOP` / reply của chúng, nên `_find_action_mail` trả `None` và watcher không bao giờ nhìn vào thân mail. Đã chạy trực tiếp `_find_action_mail` trên server: 3.5 s, `None`; không có lỗi poll trong journal. Run cuối (21:27) đã kết thúc lúc 23:59 do persona verification failed. Không đổi code, không restart server.
+
+**Files touched:**
+- Diary/conversation-log.md
+
+**Open questions:** Có đổi trigger để chấp nhận subject `BRAIN API` hay giữ cố định `BRAIN RUN` theo thiết kế?
+
+**Sentiment:** 6 — chẩn đoán tận gốc qua SSH + chạy lại đúng hàm watcher trên dữ liệu thật, không đoán.
+
+**Tags:** ci, ssh, uvicorn, mail-trigger

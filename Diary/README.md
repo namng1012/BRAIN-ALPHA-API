@@ -123,6 +123,9 @@ Current tags:
 | `ruff` | Ruff check/format, khác biệt giữa `uvx ruff` và `uv run ruff` |
 | `py314` | Python 3.14 / PEP 758 `except A, B:` và `target-version = "py314"` |
 | `hooks` | Script trong `.cursor/hooks/` |
+| `ssh` | Truy cập máy chạy server qua SSH để chẩn đoán runtime |
+| `uvicorn` | Server trigger uvicorn / `brain-trigger.service` |
+| `mail-trigger` | `MailTrigger` — watcher IMAP quyết định mail nào kích hoạt run |
 
 ## Tra cứu
 

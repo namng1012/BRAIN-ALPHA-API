@@ -1571,7 +1571,7 @@ class ExpressionBuilder:
         # group operator groups by a field of the same theme the alpha reads,
         # so the group says something about the fields it groups.
         self.group_frame = self._draw_group(scope, field_meta)
-        self.group_id: str | None = (
+        self.group_id = (
             None if self.group_frame is None or self.group_frame.empty
             else str(self.group_frame["fieldid"].iloc[0])
         )
