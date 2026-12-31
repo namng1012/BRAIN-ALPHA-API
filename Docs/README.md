@@ -73,6 +73,7 @@ Tài liệu **mô tả dự án lúc này**: những gì code làm, và làm kh�
 | [spa-store.md](system/submit/spa-store.md) | kho `SPAlphas/`: ngưỡng SPA, bảng theo `region_delay_universe`, định dạng mmap+txt, điểm gắn sau đo metrics |
 | [spa-regular.md](system/submit/spa-regular.md) | **mode thứ tư**: alpha thứ cấp trộn hai alpha đã đo của cùng một scope — sàn `SPA_MIN_LEGS`, pin scope, 20 template (5 hình dạng × 4 gia số), bốn cột recipe |
 | [exploration.md](system/submit/exploration.md) | **Shuffled Cycle**: vòng xáo không lặp và hai mode dùng nó — `regular` (20% alpha, `EXPLORATION_SHARE`) và `spa-regular` (vòng chọn leg và template) |
+| [operator-transitions.md](system/submit/operator-transitions.md) | **operators ledger + operator transition cache + pattern recipes**: tách ledger, state `(role, semantics, horizon_bucket)`, cache bậc hai Thompson sampling, cold-start rebuild, cổng học/theo mode và kiểm chứng offline 100 alpha |
 | [alpha_engine_overview_v2.svg](system/architecture/alpha_engine_overview_v2.svg) | sơ đồ tổng quan hệ thống |
 | [system-design.md](system/architecture/system-design.md) | **thiết kế hệ thống end-to-end**: các tầng của một run, invariant theo tầng, và đường đi của một alpha từ mail tới dòng CSV |
 | [ui-context.md](system/ui/ui-context.md) | **ngữ cảnh cho blind review / thiết kế UI NiceGUI**: hệ thống làm gì, vai trò webmail và thread mail, template config khởi tạo run, và khung xương hiển thị chốt trước khi tích hợp chức năng |

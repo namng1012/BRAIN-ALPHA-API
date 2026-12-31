@@ -9306,3 +9306,20 @@ Diary/methodology.md
 **Sentiment:** 7 — biến redteam nhất thời thành test lặp lại được và bịt lỗ hổng dọn dẹp alpha ảo của fake platform.
 
 **Tags:** redteam, mock-platform, operator-transition, recipe-generation
+
+## 2026-12-31T12:16:00Z | chat-summary | score: 6
+
+**Request:** "bạn đã ghi DOcs cho 2 concept mới nhất của dự án chưa" → "có edit xog thì commit lại".
+
+**Outcome:** Chưa có trang Docs nào cho hai concept mới; thêm `Docs/system/submit/operator-transitions.md` (operators ledger tách biệt, state `(role, semantics, horizon_bucket)`, cache bậc hai Thompson sampling, cold-start RAM rebuild, pattern recipes, kiểm chứng redteam 100 alpha) và một dòng index trong `Docs/README.md`. Kiểm tra 0 broken relative link trong `Docs/`; mọi identifier được grep đối chiếu code.
+
+**Files touched:**
+- Docs/system/submit/operator-transitions.md (new)
+- Docs/README.md
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 6 — tài liệu hệ thống cho cơ chế mới, đúng taxonomy `system/` vì mô tả code đang chạy.
+
+**Tags:** docs, operators-ledger, operator-transition, recipe-generation
