@@ -67,7 +67,7 @@ def mentions_env(tool_input: dict) -> bool:
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
-    except (ValueError, OSError):
+    except ValueError, OSError:
         return allow()
 
     tool_input = payload.get("tool_input")
