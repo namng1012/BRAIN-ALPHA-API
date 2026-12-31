@@ -9323,3 +9323,20 @@ Diary/methodology.md
 **Sentiment:** 6 — tài liệu hệ thống cho cơ chế mới, đúng taxonomy `system/` vì mô tả code đang chạy.
 
 **Tags:** docs, operators-ledger, operator-transition, recipe-generation
+
+## 2026-12-31T12:50:00Z | chat-summary | score: 6
+
+**Request:** "kieermr tra CI/test và CI/lint" + log CI cho thấy `ImportError: No module named 'alpha_engine_ui'` và `Pyright: Import "alpha_engine_ui" could not be resolved`.
+
+**Outcome:** Nguyên nhân: `.gitignore:74` ignore `/alpha_engine_ui.py` từ commit b197a50, trong khi `tests/test_ui_single_instance.py` (đã commit) import nó và `pyproject.toml` đã include file này vào `project-includes` của Pyrefly. Theo lựa chọn của operator, bỏ dòng ignore và commit `alpha_engine_ui.py`. Riêng `CI/lint` còn lỗi `uvx ruff format --check .cursor/hooks/` do `uvx ruff` = 0.17.6 khác `uv run ruff` = 0.17.8 ở `.cursor/hooks/guard_env.py:70`; chưa sửa, chờ operator chọn pin version hay format lại hook.
+
+**Files touched:**
+- .gitignore
+- alpha_engine_ui.py (tracked)
+- Diary/conversation-log.md
+
+**Open questions:** Chọn pin `uvx ruff==0.17.8` trong CI hay format lại 2 hook theo ruff 0.17.6.
+
+**Sentiment:** 6 — fix nguyên nhân gốc của CI/test và CI/Pyright bằng cách đưa file UI đã được test vào repo.
+
+**Tags:** ci, gitignore, ui, pyright
