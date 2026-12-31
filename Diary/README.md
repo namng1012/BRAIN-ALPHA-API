@@ -115,6 +115,10 @@ Current tags:
 | `post-wrappers` | Tầng `_post_wrap` / `POST_WRAPPERS` trên root sau join |
 | `anti-repeat` | Chặn lặp cấu trúc/signature trong một expression |
 | `auto-registration` | Tự thu thập registry từ định nghĩa thay vì liệt kê tay |
+| `cache-rebuild` | Khôi phục CSV cache dẫn xuất từ ledger gốc |
+| `webmail-testing` | Test offline luồng webmail (`BRAIN RUN` / `MODE=...`) |
+| `operator-transition` | Chuỗi chuyển operator bậc 2 (`OperatorTransitionCache`) |
+| `operators-ledger` | Ledger riêng `Evolve/operators_ledger_YYYY-MM.jsonl` cho `operator_chain` |
 
 ## Tra cứu
 

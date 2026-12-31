@@ -20,6 +20,7 @@ from Functions import constants as const
 from Functions.auth.session_guard import SessionGuard
 from Functions.catalog.data import CatalogBuilder
 from Functions.display import ProgressTracker
+from Functions.evolve.operator_transition import OperatorTransitionCache
 from Functions.evolve.scoring import read_ledger_rows
 from Functions.evolve.weight_cache import WeightCache
 from Functions.generation.expression_builder import ExpressionBuilder
@@ -311,6 +312,20 @@ class RunPipeline:
                 config["SUB_CATEGORY"], config["DATASET"], config["NEUTRALIZATION"],
                 cache=cache,
             )
+            # Same derived-cache contract for the operator chain. A missing
+            # file rebuilds from the ledger IN RAM in exploit modes; only
+            # `regular` writes it. `spa-regular` never loads or rebuilds it.
+            transition_cache = None
+            if mode != const.SPA_MODE:
+                transition_cache = OperatorTransitionCache()
+                if transition_cache.path.exists():
+                    transition_cache.load()
+                else:
+                    transition_cache.rebuild_from_ledger(
+                        read_ledger_rows(prefix=const.OPERATORS_LEDGER_PREFIX))
+                    if mode not in const.EXPLOIT_MODES:
+                        transition_cache.write()
+            expressions.transition_cache = transition_cache
             # The mode of the run. It decides the share of the uniform arm
             # (see `ExpressionBuilder.draw_arm`): the modes that exploit the
             # weights draw everything with them.
@@ -362,7 +377,7 @@ class RunPipeline:
                     guard = guard_class(login, s)
                 dispatcher, dispatcher_thread, stop_event = logic.start_dispatcher(
                     guard, progress, mode, config.get("SIM_MODE"),
-                    config.get("NUM_BATCH"))
+                    config.get("NUM_BATCH"), transition_cache=transition_cache)
                 if notify is not None:
                     notify.run_state.attach(dispatcher=dispatcher, stop_event=stop_event)
 

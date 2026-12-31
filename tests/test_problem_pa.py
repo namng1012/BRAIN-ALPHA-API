@@ -417,7 +417,7 @@ def test_the_run_drains_the_dispatcher_before_it_reports():
 
         @staticmethod
         def start_dispatcher(guard, progress, mode="theme", sim_mode=None,
-                             num_batch=None):
+                             num_batch=None, transition_cache=None):
             return FakeDispatcher(), None, None
 
         @staticmethod

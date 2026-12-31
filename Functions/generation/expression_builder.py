@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 
 from Functions import constants as const
+from Functions.evolve.operator_transition import encode_state
 from Functions.generation import recipes_builders
 from Functions.generation.llm.builder import ReadableAlphaBuilder
 from Functions.generation.llm.deadline import Deadline
@@ -214,6 +215,43 @@ class ExpressionBuilder:
     # max and min compare magnitudes too, so they rank-wrap each operand the
     # same way a scale-sensitive binary join does.
     SCALE_SENSITIVE = {"add", "subtract", "multiply", "signed_power", "max", "min"}
+
+    # Semantic families of the binary, group and variadic operators, finer
+    # than the platform's category. The names follow the question the call
+    # asks, and complete `UNARY_SUBFAMILIES` for the transition state.
+    BINARY_SUBFAMILIES = {
+        "ARITH": ("add", "multiply", "signed_power"),
+        "CONTRAST": ("subtract", "divide", "if_else"),
+        "TIME_SERIES": ("ts_corr", "ts_covariance"),
+        "REGRESSION": ("ts_regression",),
+        "NEUTRALIZE": ("vector_neut",),
+    }
+    GROUP_SUBFAMILIES = {
+        "NEUTRALIZE": ("group_neutralize",),
+        "AGGREGATE": ("group_mean", "group_sum", "group_std_dev", "group_count"),
+        "RANK": ("group_rank",),
+        "SCALE": ("group_scale", "group_zscore"),
+        "BACKFILL": ("group_backfill",),
+    }
+    VARIADIC_SUBFAMILIES = {
+        "ARITH": ("add", "multiply"),
+        "EXTREME": ("max", "min"),
+    }
+    VECTOR_SUBFAMILY = "REDUCE"
+
+    _BINARY_SUBFAMILY_OF = {
+        name: family for family, names in BINARY_SUBFAMILIES.items() for name in names
+    }
+    _GROUP_SUBFAMILY_OF = {
+        name: family for family, names in GROUP_SUBFAMILIES.items() for name in names
+    }
+    _VARIADIC_SUBFAMILY_OF = {
+        name: family for family, names in VARIADIC_SUBFAMILIES.items() for name in names
+    }
+
+    # The virtual state that begins an operator chain: the first two real
+    # states are still a second-order transition from it.
+    START_STATE = ("START", "START", "")
 
     # The BRAIN platform rejects any FASTEXPR with more operators than this, so
     # no `operator_limit` may exceed it. It is a platform fact, not a tunable.
@@ -485,7 +523,7 @@ class ExpressionBuilder:
 
     def __init__(self, catalog, scope_pool, theme_field, operator_limit, join_cost,
                  post_wrappers, sub_category=(), dataset=(), neutralization=(),
-                 cache=None):
+                 cache=None, transition_cache=None):
         if operator_limit > self.PLATFORM_OPERATOR_LIMIT:
             raise ValueError(
                 f"OPERATOR_LIMIT = {operator_limit} is over the platform limit "
@@ -519,6 +557,10 @@ class ExpressionBuilder:
         # uniform — the mechanism starts from the neutral draw and
         # separates from it as the cache fills.
         self.cache = cache
+        # The transition cache of the operator chain. Built once in the parent
+        # and handed to the workers like `cache`, so the workers only read it.
+        self.transition_cache = transition_cache
+        self._chain_context = [encode_state(self.START_STATE), encode_state(self.START_STATE)]
         # The mode of the run. It decides the share of the uniform arm (see
         # `draw_arm`): the modes that exploit the weights draw everything
         # with them, and the modes that collect keep the share of the
@@ -527,6 +569,9 @@ class ExpressionBuilder:
         # None means the run names no mode — the builder is then not told
         # what the run is, and the share is the constant alone.
         self.mode: str | None = None
+        # The scope of the alpha being built, set by `draw_fields` so the
+        # transition cache can read the (region, delay) cell of the draw.
+        self.scope_context: dict | None = None
         # The arm of the alpha being built. It is drawn ONCE per alpha, so
         # an alpha is either entirely weighted or entirely uniform: an
         # alpha that mixed the two would describe neither.
@@ -541,7 +586,7 @@ class ExpressionBuilder:
         # drawn here would be shared by all of them. The two attributes hold
         # the field of the expression being built.
         self.group_frame = None
-        self.group_id = None
+        self.group_id: str | None = None
         # The (subfamily, horizon-bucket) signatures one expression already
         # carries, so a later wrapper does not ask the same question over
         # the same horizon again while a fresh one is in the pool. Reset at
@@ -633,6 +678,13 @@ class ExpressionBuilder:
     @staticmethod
     def _pick(pool):
         return pool[IntegerSampler.sample((0, len(pool) - 1), None, ExpressionBuilder.PICK_STREAM)]
+
+    def _pick_with_chain(self, pool, key_fn):
+        """Pick one name of `pool`, using the learned chain when it has data."""
+        chosen = self._chain_pick(pool, key_fn)
+        if chosen is not None:
+            return chosen
+        return self._pick(pool)
 
     def _sample(self, field_type, count, scope, theme_field=(), exclude=frozenset(),
                 dataset=None):
@@ -1311,6 +1363,7 @@ class ExpressionBuilder:
         archive holds, in draw order.
         """
         scope = self._draw_scope()
+        self.scope_context = scope
         self._check_theme_field(scope)
         field_types, field_ids, rows = [], [], []
         excluded = set()
@@ -1518,9 +1571,9 @@ class ExpressionBuilder:
         # group operator groups by a field of the same theme the alpha reads,
         # so the group says something about the fields it groups.
         self.group_frame = self._draw_group(scope, field_meta)
-        self.group_id = (
+        self.group_id: str | None = (
             None if self.group_frame is None or self.group_frame.empty
-            else self.group_frame["fieldid"].iloc[0]
+            else str(self.group_frame["fieldid"].iloc[0])
         )
         # The poorest level joins with plain `add` of two rank()s (join_cost
         # each, n-1 joins) and wraps nothing, so each VECTOR leaf adds exactly
@@ -1544,10 +1597,12 @@ class ExpressionBuilder:
             )
 
         self._used_signatures = set()
+        self._chain_context = [encode_state(self.START_STATE), encode_state(self.START_STATE)]
         for pools in self.levels:
             allowance = max(1, (self.operator_limit - self.join_cost * (n - 1)) // n)
             while True:
                 snapshot = set(self._used_signatures)
+                chain_snapshot = list(self._chain_context)
                 tree = self._tree(field_ids, field_types, max_wrappers, allowance, pools)
                 if self.effective_operator_count(tree["expression"]) <= self.operator_limit:
                     # The post-join wrappers transform the combined signal, a
@@ -1572,6 +1627,7 @@ class ExpressionBuilder:
                     # post-wrap tree is the one stored under "tree".
                     profile["tree"] = self._tree_profile(post)
                     profile["group_id"] = self.group_id
+                    profile["operator_chain"] = self._chain_of_tree(post)
                     if llm is not None and operators is not None:
                         # The worker keeps only an alpha inside the mode's
                         # operator band (see `AlphaWorker.generate`); an
@@ -1591,6 +1647,7 @@ class ExpressionBuilder:
                             profile["description"] = description_text
                     return profile
                 self._used_signatures = snapshot
+                self._chain_context = chain_snapshot
                 if allowance == 1:
                     break
                 allowance //= 2
@@ -1689,6 +1746,7 @@ class ExpressionBuilder:
             "levels": operators_by_level,
             "counts": self._counts(operators_by_level, fields),
             "tree": self._tree_profile(tree),
+            "operator_chain": self._chain_of_tree(tree),
         }
 
     @staticmethod
@@ -2027,6 +2085,94 @@ class ExpressionBuilder:
             return unary_pool
         return [name for name in unary_pool if self.UNARY_FAMILY_OF.get(name) == family]
 
+    @classmethod
+    def _state_of(cls, operator, role: str | None = None) -> tuple[str, str, int | None]:
+        """The `(role, semantics, horizon_bucket)` of one operator call."""
+        category = str(operator["category"])
+        name = str(operator["name"])
+        if role is None:
+            role = {
+                "VECTOR": "VEC_REDUCE",
+                "MATRIX_UNARY": "LEAF_WRAP",
+                "GROUP": "LEAF_WRAP",
+                "MATRIX_BINARY": "JOIN",
+                "VARIADIC": "JOIN",
+            }.get(category, category)
+        if category == "MATRIX_UNARY":
+            semantics = cls.UNARY_SUBFAMILY_OF.get(name, name)
+        elif category == "MATRIX_BINARY":
+            semantics = cls._BINARY_SUBFAMILY_OF.get(name, name)
+        elif category == "GROUP":
+            semantics = cls._GROUP_SUBFAMILY_OF.get(name, name)
+        elif category == "VARIADIC":
+            semantics = cls._VARIADIC_SUBFAMILY_OF.get(name, name)
+        else:
+            semantics = cls.VECTOR_SUBFAMILY if category == "VECTOR" else name
+        bucket = None
+        for key in ("d", "window", "lookback"):
+            value = operator.get("config", {}).get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                bucket = next(
+                    (i for i, (lo, hi) in enumerate(cls.HORIZON_BUCKETS)
+                     if lo <= value <= hi),
+                    None,
+                )
+                break
+        return (role, semantics, bucket)
+
+    @classmethod
+    def _chain_of_tree(cls, node, role=None) -> list[str]:
+        """The post-order operator states of one tree, as encoded strings.
+
+        `rank()` scaffolding (`_rank_wrap`) and the `implicit` calls a group
+        operator brings along are not generator choices, so they are left out.
+        """
+        if role is None:
+            role = {
+                "post": "POST_WRAP",
+                "leaf": "LEAF_WRAP",
+                "join": "JOIN",
+            }[node["level"]]
+        field = node.get("field") or {}
+        scaffolding = (
+            field.get("type") == "EXPR"
+            and str(field.get("fieldid", "")).startswith("rank(")
+        )
+        chain = []
+        for operator in node["operators"]:
+            if not scaffolding:
+                chain.append(encode_state(cls._state_of(operator, role)))
+        for child in node["children"]:
+            chain.extend(cls._chain_of_tree(child, role))
+        return chain
+
+    def _chain_pick(self, candidates, key_fn):
+        """Pick one candidate by the learned transition, or None to draw as before.
+
+        Only `theme` and `theme-regular` read the cache, only when it holds
+        observations. `spa-regular` and `regular` never reach it.
+        """
+        if (self.mode not in const.EXPLOIT_MODES
+                or self.transition_cache is None
+                or self.transition_cache.size() == 0
+                or not candidates):
+            return None
+        rng = np.random.default_rng()
+        encoded = [encode_state(key_fn(candidate)) for candidate in candidates]
+        context = (
+            (self.scope_context or {}).get("region"),
+            (self.scope_context or {}).get("delay"),
+            self._chain_context[-2],
+            self._chain_context[-1],
+        )
+        chosen = self.transition_cache.pick(context, encoded, rng)
+        return next((c for c, e in zip(candidates, encoded, strict=True)
+                     if e == chosen), None)
+
+    def _note_chain(self, state):
+        """Advance the two-state context once an operator is accepted."""
+        self._chain_context = [self._chain_context[-1], encode_state(state)]
+
     @staticmethod
     def _signature_of(profile) -> tuple[str, int | None] | None:
         """The (subfamily, horizon-bucket) a unary call asks its question with.
@@ -2059,18 +2205,30 @@ class ExpressionBuilder:
         if signature is not None:
             self._used_signatures.add(signature)
 
-    def _fresh_unary(self, pool, expression, d=None):
+    @staticmethod
+    def _horizon_bucket(d) -> int | None:
+        if not isinstance(d, int) or isinstance(d, bool):
+            return None
+        return next(
+            (i for i, (lo, hi) in enumerate(ExpressionBuilder.HORIZON_BUCKETS)
+             if lo <= d <= hi),
+            None,
+        )
+
+    def _fresh_unary(self, pool, expression, d=None, pick=None):
         """One unary call from `pool` whose signature this expression has not used.
 
         Names are tried without repetition in `_pick` order; the first call
         whose signature is fresh wins. If every name in the pool repeats a
         used signature, the first call built is the fallback, so a pool
-        narrower than the invariant still builds.
+        narrower than the invariant still builds. `pick` overrides the name
+        draw without changing the anti-repeat invariant.
         """
+        choose = pick or self._pick
         remaining = list(pool)
         first = None
         while remaining:
-            name = self._pick(remaining)
+            name = choose(remaining)
             remaining.remove(name)
             wrapped, operator = MatrixUnary.get(name, expression, d=d)
             if first is None:
@@ -2095,10 +2253,21 @@ class ExpressionBuilder:
         pool = self._family_pool(unary_pool, family)
         if not pool:
             return None
-        wrapped, operator = self._fresh_unary(pool, expression, d=d)
+        wrapped, operator = self._fresh_unary(
+            pool, expression, d=d,
+            pick=lambda candidates: self._pick_with_chain(
+                candidates,
+                lambda n: (
+                    "LEAF_WRAP",
+                    self.UNARY_SUBFAMILY_OF.get(n, n),
+                    self._horizon_bucket(d),
+                ),
+            ),
+        )
         if self.effective_operator_count(wrapped) > budget:
             return None
         self._record_signature(operator)
+        self._note_chain(self._state_of(operator, "LEAF_WRAP"))
         return wrapped, operator
 
     def _wrap(self, expression, unary_pool, group_pool, budget, family=None, d=None):
@@ -2113,21 +2282,52 @@ class ExpressionBuilder:
         question of it. `d` is the shared horizon of the node being wrapped;
         the GROUP branch does not take it.
         """
-        if (
+        group = (
             self.group_id is not None
             and group_pool
             and IntegerSampler.sample((0, 1), None, ExpressionBuilder.GROUP_COIN_STREAM) == 0
-        ):
-            wrapped, operator = Group.get(self._pick(group_pool), expression, self.group_id)
+        )
+        if self.mode in const.EXPLOIT_MODES and self.transition_cache and self.transition_cache.size():
+            # In the exploit modes the chain decides GROUP vs MATRIX_UNARY at
+            # the same coin: both branches share one two-candidate decision.
+            options = []
+            if group:
+                options.append(("GROUP", "LEAF_WRAP", "GROUP"))
+            if unary_pool:
+                options.append(("UNARY", "LEAF_WRAP", "UNARY"))
+            chosen = self._chain_pick(
+                [option[0] for option in options],
+                lambda option: (option[1], option[2], None),
+            )
+            if chosen is not None:
+                group = chosen == "GROUP"
+        if group:
+            assert self.group_id is not None
+            name = self._pick_with_chain(
+                group_pool,
+                lambda n: ("LEAF_WRAP", self._GROUP_SUBFAMILY_OF.get(n, n), None),
+            )
+            wrapped, operator = Group.get(name, expression, self.group_id)
         elif unary_pool:
             pool = self._family_pool(unary_pool, family) or unary_pool
-            wrapped, operator = self._fresh_unary(pool, expression, d=d)
+            wrapped, operator = self._fresh_unary(
+                pool, expression, d=d,
+                pick=lambda candidates: self._pick_with_chain(
+                    candidates,
+                    lambda n: (
+                        "LEAF_WRAP",
+                        self.UNARY_SUBFAMILY_OF.get(n, n),
+                        self._horizon_bucket(d),
+                    ),
+                ),
+            )
         else:
             return None
         if self.effective_operator_count(wrapped) > budget:
             return None
         if operator["category"] == "MATRIX_UNARY":
             self._record_signature(operator)
+        self._note_chain(self._state_of(operator, "LEAF_WRAP"))
         return wrapped, operator
 
     def _post_wrap(self, node, unary_pool, group_pool):
@@ -2153,6 +2353,7 @@ class ExpressionBuilder:
                 break
             expression, operator = wrapped
             operators.append(operator)
+            self._note_chain(self._state_of(operator, "POST_WRAP"))
         return expression, {
             "expression": expression,
             "level": "post",
@@ -2165,7 +2366,7 @@ class ExpressionBuilder:
               group_pool, family=None):
         if family is None and field_type == "MATRIX":
             coin = IntegerSampler.sample((0, 1), None, ExpressionBuilder.RECIPE_BRANCH_COIN_STREAM)
-            if coin == 1:
+            if coin == 1 and self.mode != "regular":
                 pool = recipes_builders.GroupRecipe.ALL if (
                     self.group_id is not None and group_pool
                 ) else recipes_builders.UnaryRecipe.ALL
@@ -2180,6 +2381,7 @@ class ExpressionBuilder:
         if field_type == "VECTOR":
             leaf, operator = Vector.get(self._pick(self.VECTOR_POOL), field_id)
             operators.append(operator)
+            self._note_chain(self._state_of(operator, "VEC_REDUCE"))
 
         wrappers = IntegerSampler.sample(
             (0, max_wrappers), None, ExpressionBuilder.WRAPPER_COUNT_STREAM
@@ -2206,6 +2408,9 @@ class ExpressionBuilder:
                 break
             leaf, operator = wrapped
             operators.append(operator)
+            self._note_chain(self._state_of(
+                operator, "LEAF_WRAP" if index == 0 and family is not None
+                else None))
         return {
             "expression": leaf,
             "level": "leaf",
@@ -2244,7 +2449,13 @@ class ExpressionBuilder:
                     None, self.VARIADIC_COUNT_STREAM,
                 )
                 operands = nodes[index:index + count]
-                joined.append(self._variadic_join(self._pick(variadic_pool), operands))
+                joined.append(self._variadic_join(
+                    self._pick_with_chain(
+                        variadic_pool,
+                        lambda n: ("JOIN", self._VARIADIC_SUBFAMILY_OF.get(n, n), None),
+                    ), operands))
+                self._note_chain(self._state_of(
+                    (joined[-1]["operators"] or [{}])[0], "JOIN"))
                 index += count
                 continue
             if remaining < 2:
@@ -2252,7 +2463,8 @@ class ExpressionBuilder:
                 index += 1
                 continue
             left, right = nodes[index], nodes[index + 1]
-            if IntegerSampler.sample((0, 1), None, ExpressionBuilder.RECIPE_BINARY_COIN_STREAM) == 1:
+            coin = IntegerSampler.sample((0, 1), None, ExpressionBuilder.RECIPE_BINARY_COIN_STREAM)
+            if coin == 1 and self.mode != "regular":
                 node = recipes_builders.pick(
                     self, recipes_builders.BinaryRecipe.ALL,
                     [
@@ -2280,6 +2492,7 @@ class ExpressionBuilder:
                 left, right = self._rank_wrap(left), self._rank_wrap(right)
             expression, operator = MatrixBinary.get(name, left["expression"], right["expression"])
             operators.append(operator)
+            self._note_chain(self._state_of(operator, "JOIN"))
             joined.append({
                 "expression": expression,
                 "level": "join",
@@ -2299,6 +2512,9 @@ class ExpressionBuilder:
         and something thin when they are added up. The bag is drawn without
         replacement, so a contrast operator that is still in it is used once
         and then goes back into circulation with the next round.
+
+        In the exploit modes the learned chain picks from the whole bag when
+        it has data, leaving the contrast branch untouched.
         """
         contrast = [
             name for name in bag if name in self.CONTRAST_JOIN_POOL
@@ -2312,9 +2528,10 @@ class ExpressionBuilder:
                         (0, len(contrast) - 1), None, ExpressionBuilder.CONTRAST_PICK_STREAM
                     )
                 ]))
-        return bag.pop(IntegerSampler.sample(
-            (0, len(bag) - 1), None, ExpressionBuilder.BAG_PICK_STREAM
-        ))
+        return bag.pop(bag.index(self._pick_with_chain(
+            bag,
+            lambda n: ("JOIN", self._BINARY_SUBFAMILY_OF.get(n, n), None),
+        )))
 
     @staticmethod
     def _rank_wrap(node):

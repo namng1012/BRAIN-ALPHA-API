@@ -309,9 +309,12 @@ def isolated_evolve(tmp_path_factory):
     # well — otherwise a test would rewrite the cache of the machine.
     original_cache = const.WEIGHTS_CACHE_PATH
     const.WEIGHTS_CACHE_PATH = folder / "weights.csv"
+    original_transitions = const.OPERATOR_TRANSITION_CACHE_PATH
+    const.OPERATOR_TRANSITION_CACHE_PATH = folder / "operator_transitions.csv"
     yield folder
     const.EVOLVE_DIR = original
     const.WEIGHTS_CACHE_PATH = original_cache
+    const.OPERATOR_TRANSITION_CACHE_PATH = original_transitions
 
 
 @pytest.fixture(autouse=True)

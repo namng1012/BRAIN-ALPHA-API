@@ -9250,3 +9250,59 @@ Diary/methodology.md
 **Sentiment:** 6 — xác định đúng nguồn lỗi (network guard chặn địa chỉ IPv6 của `.env` thay vì fake loopback), không đổ lỗi cho `recipes_builders.py`.
 
 **Tags:** recipe-generation, anti-repeat, auto-registration
+
+## 2026-12-31T01:22:51Z | chat-summary | score: 6
+
+**Request:** "@Evolve/weights.csv LƯU Ý SAO FILE CSV NÀY DỮ LIỆU ĐÂU RỒI" và hoàn thiện test webmail offline theo từng mode.
+
+**Outcome:** Giải thích `weights.csv` là derived cache của ledger (chỉ học `arm == uniform` có reward) và rebuild từ 1 lên 1273 dòng; sửa fixture test webmail redirect `EVOLVE_DIR`/`STATE_DIR`/`SPA_DIR` sang `tmp_path` để không ghi vào `Evolve/` thật; phát hiện và sửa cold-start exploit rebuild trong `pipeline.py`. Full pytest 1363 passed, 0 failed, 1 skipped.
+
+**Files touched:**
+- Evolve/weights.csv (rebuild từ ledger)
+- Functions/pipeline.py
+- tests/test_transition_webmail_scenarios.py
+
+**Open questions:** none
+
+**Sentiment:** 6 — giải đáp nguồn dữ liệu, khôi phục cache và khoá behaviour 4 mode bằng test webmail không đụng dữ liệu thật.
+
+**Tags:** cache-rebuild, webmail-testing, operator-transition
+
+## 2026-12-31T04:08:00Z | chat-summary | score: 7
+
+**Request:** "tôi nghị nên lưu ra 1 ledger khác tên là operators_ledger" kèm "nếu ledger chưa có ở cold start thì chương trình phải dự tạo, dùng os.exist để kiểm tra" và "sau khi edit xong test thật kĩ cho tôi".
+
+**Outcome:** Tách `operator_chain` khỏi `field_ledger` sang `Evolve/operators_ledger_YYYY-MM.jsonl`: thêm `OPERATORS_LEDGER_PREFIX`, `operators_ledger_path`, `ensure_operators_ledger` (dùng `os.path.exists` để tạo file tháng hiện tại lúc cold start), `append_operators_ledger_row`; `read_ledger_rows` nhận `prefix`; dispatcher ghi hai ledger riêng và rebuild transition cache từ `operators_ledger_*`. Thêm 2 test mới cho cold-start và tách biệt ledger. Full pytest 1365 passed, 0 failed, 1 skipped; ruff/pyrefly sạch.
+
+**Files touched:**
+- Functions/constants.py
+- Functions/evolve/ledger.py
+- Functions/evolve/scoring.py
+- Functions/evolve/operator_transition.py
+- Functions/submit/dispatcher.py
+- Functions/pipeline.py
+- tests/test_operator_transition.py
+- tests/test_transition_webmail_scenarios.py
+
+**Open questions:** none
+
+**Sentiment:** 7 — tách nguồn dữ liệu của transition cache khỏi field ledger cũ, dự tạo ledger tháng mới bằng `os.path.exists` nên không lỗi trên máy chưa từng chạy.
+
+**Tags:** operators-ledger, cache-rebuild, operator-transition
+
+## 2026-12-31T11:42:23Z | chat-summary | score: 7
+
+**Request:** "ĐƯỢC / ĐỒNG THỜI SỬA MockBrain" — đóng gói simulation redteam thành test cố định và bổ sung xoá alpha ảo trên fake platform.
+
+**Outcome:** Thêm `DELETE /alphas/{id}` vào `tests/mock_brain.py` (xoá alpha khỏi `_alphas`, `_alpha_index`, `_alpha_error`, `_fetch_refusals` và simulation đã sinh ra nó; GET sau đó trả 404, xoá lặp trả 404). Tạo `tests/test_redteam_simulation.py`: 3 giai đoạn qua `MailTrigger` (`regular` 50 → `theme-regular` 50 → `spa-regular` 10), `ExpressionBuilder` và `SubmitDispatcher` thật trên `MockBrain`, kiểm tra học/đọc cache, recipes, cold-start RAM rebuild, bất biến file cache ở chế độ exploit, rồi xoá toàn bộ 120 alpha ảo. Full pytest 1366 passed, 0 failed, 1 skipped; ruff sạch.
+
+**Files touched:**
+- tests/mock_brain.py
+- tests/test_redteam_simulation.py
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 7 — biến redteam nhất thời thành test lặp lại được và bịt lỗ hổng dọn dẹp alpha ảo của fake platform.
+
+**Tags:** redteam, mock-platform, operator-transition, recipe-generation

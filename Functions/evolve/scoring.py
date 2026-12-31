@@ -77,16 +77,18 @@ def threshold_of(row: dict[str, Any]) -> float:
         row.get("mode"), row.get("delay"), region=row.get("region"))
 
 
-def read_ledger_rows(paths=None):
+def read_ledger_rows(paths=None, prefix=None):
     """Read every row of the ledgers of the given months, oldest first.
 
     `paths` is a list of files; None means every ledger file of the folder
-    of the ledger, oldest first. A row that cannot be parsed is skipped: a
-    ledger that was cut in half by a killed run still holds every line that
-    was written completely, and those are the lines that count.
+    of the ledger with the given `prefix` (default `EVOLVE_LEDGER_PREFIX`),
+    oldest first. A row that cannot be parsed is skipped: a ledger that was
+    cut in half by a killed run still holds every line that was written
+    completely, and those are the lines that count.
     """
     if paths is None:
-        paths = sorted(const.EVOLVE_DIR.glob(f"{const.EVOLVE_LEDGER_PREFIX}_*.jsonl"))
+        name = const.EVOLVE_LEDGER_PREFIX if prefix is None else prefix
+        paths = sorted(const.EVOLVE_DIR.glob(f"{name}_*.jsonl"))
     rows = []
     for path in paths:
         path = Path(path)

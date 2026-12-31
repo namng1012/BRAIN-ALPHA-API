@@ -317,7 +317,7 @@ def patch_the_pipeline(monkeypatch, tmp_path):
         }),
         "start_dispatcher": staticmethod(
             lambda guard, progress, mode="theme", sim_mode=None,
-            num_batch=None: (None, None, None)),
+            num_batch=None, transition_cache=None: (None, None, None)),
         "generate_alphas": staticmethod(lambda *a, **k: None),
         "drain_dispatcher": staticmethod(lambda *a, **k: None),
     }))

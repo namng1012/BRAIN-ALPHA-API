@@ -23,15 +23,25 @@ from datetime import datetime
 from Functions import constants as const
 
 
+def _monthly_ledger_path(prefix, now=None):
+    """The file of the month `now` for the given ledger prefix."""
+    stamp = now if now is not None else datetime.now(const.TZ)
+    name = f"{prefix}_{stamp.astimezone(const.TZ):%Y-%m}.jsonl"
+    return const.EVOLVE_DIR / name
+
+
 def ledger_path(now=None):
     """The file the ledger of the month `now` belongs to.
 
     `now` is a datetime; None means the moment of the call. The month is the
     UTC+7 month — the timezone every timestamp of the project is written in.
     """
-    stamp = now if now is not None else datetime.now(const.TZ)
-    name = f"{const.EVOLVE_LEDGER_PREFIX}_{stamp.astimezone(const.TZ):%Y-%m}.jsonl"
-    return const.EVOLVE_DIR / name
+    return _monthly_ledger_path(const.EVOLVE_LEDGER_PREFIX, now)
+
+
+def operators_ledger_path(now=None):
+    """The file the operator-chain ledger of the month `now` belongs to."""
+    return _monthly_ledger_path(const.OPERATORS_LEDGER_PREFIX, now)
 
 
 def ensure_ledger_dir():
@@ -43,6 +53,30 @@ def ensure_ledger_dir():
     failing.
     """
     const.EVOLVE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def ensure_operators_ledger():
+    """Create the operator-chain ledger for this month on cold start.
+
+    Checked with `os.path.exists` so its first line is appended to a file
+    that is already on disk, never to a half-open path.
+    """
+    ensure_ledger_dir()
+    path = operators_ledger_path()
+    if not os.path.exists(path):
+        path.touch()
+    return path
+
+
+def append_operators_ledger_row(row, now=None):
+    """Append one line to the operator-chain ledger, fsynced like the field one."""
+    ensure_ledger_dir()
+    path = operators_ledger_path(now)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, default=str) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    return path
 
 
 def append_ledger_row(row, now=None):

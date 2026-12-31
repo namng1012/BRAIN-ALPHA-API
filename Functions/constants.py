@@ -291,6 +291,7 @@ def spa_qualifies(sharpe, fitness, region=None, delay=None,
 # The prefix of the ledger files. The month is appended to it, so a run that
 # crosses midnight does not write into yesterday's file.
 EVOLVE_LEDGER_PREFIX = "field_ledger"
+OPERATORS_LEDGER_PREFIX = "operators_ledger"
 
 # The cache the draw reads: six levels of probabilities, one row each. It is
 # the DERIVED form of the ledger — small, flat, and rewritten after every
@@ -307,6 +308,16 @@ WEIGHTS_CACHE_PATH = Path(
     os.environ.get("BRAIN_WEIGHTS_PATH",
                    Path(os.environ.get("BRAIN_EVOLVE_DIR", REPO_ROOT / "Evolve"))
                    / "weights.csv")
+)
+
+# The transition cache of the operator chain: second-order Markov moments
+# learned from the uniform alphas of `regular`, read by `theme` and
+# `theme-regular`. `BRAIN_TRANSITIONS_PATH` moves it with the other runtime
+# state of Evolve.
+OPERATOR_TRANSITION_CACHE_PATH = Path(
+    os.environ.get("BRAIN_TRANSITIONS_PATH",
+                   Path(os.environ.get("BRAIN_EVOLVE_DIR", REPO_ROOT / "Evolve"))
+                   / "operator_transitions.csv")
 )
 
 # The share of alphas whose fields are drawn WITHOUT the weights the ledger

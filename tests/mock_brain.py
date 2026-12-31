@@ -14,6 +14,8 @@ So this module serves the protocol of BRAIN over HTTP, on localhost:
     GET    /simulations/{id}     -> 200 + Retry-After + {"status", "alpha"}
     GET    /alphas/{id}          -> 200, the full alpha JSON
     PATCH  /alphas/{id}          -> 200, echoes the description
+    DELETE /simulations/{id}     -> 200, cancels the simulation
+    DELETE /alphas/{id}          -> 200, deletes the alpha
 
     There is NO /submit endpoint: the project does not submit.
     There is NO /check endpoint: the client no longer asks the platform
@@ -655,6 +657,8 @@ def _make_handler(mock):
             parts = [p for p in path.split("/") if p]
             if len(parts) == 2 and parts[0] == "simulations":
                 self._delete_simulation(parts[1])
+            elif len(parts) == 2 and parts[0] == "alphas":
+                self._delete_alpha(parts[1])
             else:
                 self._send(404, {"detail": "not found"})
 
@@ -999,6 +1003,29 @@ def _make_handler(mock):
                 self._send(404, {"detail": "not found"})
                 return
             self._send(200, {"detail": "simulation cancelled"})
+
+        def _delete_alpha(self, alpha_id):
+            """Delete one alpha.
+
+            The mock holds no simulation of a deleted alpha: a GET of the alpha
+            afterwards answers 404, and the cleanup of a simulation that
+            already produced it no longer finds a live alpha to cancel.
+            """
+            with mock._lock:
+                existed = alpha_id in mock._alphas
+                mock._alphas.pop(alpha_id, None)
+                mock._alpha_index.pop(alpha_id, None)
+                mock._alpha_error.pop(alpha_id, None)
+                mock._fetch_refusals.pop(alpha_id, None)
+                for sim_id, produced in list(mock._simulations.items()):
+                    if produced == alpha_id:
+                        mock._simulations.pop(sim_id, None)
+                        mock._sim_posted_at.pop(sim_id, None)
+                        mock._sim_done_at.pop(sim_id, None)
+            if not existed:
+                self._send(404, {"detail": "not found"})
+                return
+            self._send(200, {"detail": "alpha deleted"})
 
         def _get_alpha(self, alpha_id):
             alpha = mock._alphas.get(alpha_id)

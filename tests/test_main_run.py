@@ -173,7 +173,7 @@ class FakeDispatcher:
     instances = []
 
     def __init__(self, guard, slots=None, progress_tracker=None, store=None,
-                 mode="theme", multi=None, num_batch=None):
+                 mode="theme", multi=None, num_batch=None, transition_cache=None):
         self.guard = guard
         self.mode = mode
         self.multi = multi

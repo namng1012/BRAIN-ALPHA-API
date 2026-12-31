@@ -317,7 +317,7 @@ class RunLogic:
 
     @staticmethod
     def start_dispatcher(guard, progress, mode="theme", sim_mode=None,
-                         num_batch=None):
+                         num_batch=None, transition_cache=None):
         """Start the simulation pipeline in its own thread.
 
         The slots run in parallel, sharing ONE session through the
@@ -336,6 +336,7 @@ class RunLogic:
             mode=mode,
             multi=sim_mode,
             num_batch=num_batch,
+            transition_cache=transition_cache,
         )
         stop_event = threading.Event()
         dispatcher_thread = threading.Thread(
@@ -433,6 +434,9 @@ class RunLogic:
             "operator_count": profile.get("operator_count"),
             "operator_count_effective": profile.get("operator_count_effective"),
             "unique_data_fields": profile.get("unique_data_fields"),
+            # The encoded operator chain of the expression, recorded in the
+            # ledger so the transition cache can be rebuilt from it.
+            "operator_chain": profile.get("operator_chain"),
             # The metadata of the fields the alpha reads, the settings it
             # is measured with, and the arm it belongs to. The dispatcher
             # writes them into the evolve ledger, and the ledger is the only

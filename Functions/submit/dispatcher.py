@@ -20,7 +20,11 @@ from datetime import datetime
 from typing import Any
 
 from Functions import constants as const
-from Functions.evolve.ledger import append_ledger_row
+from Functions.evolve.ledger import (
+    append_ledger_row,
+    append_operators_ledger_row,
+    ensure_operators_ledger,
+)
 from Functions.evolve.scoring import (
     NO_REWARD,
     reward_of,
@@ -59,7 +63,8 @@ class SubmitDispatcher:
 
     def __init__(self, guard, slots=None, progress_tracker=None, api=None,
                  store=None, trace_path=None, measured_log_path=None,
-                 mode="theme", multi=None, spa_store=None, num_batch=None):
+                 mode="theme", multi=None, spa_store=None, num_batch=None,
+                 transition_cache=None):
         self.guard = guard
         self.slots = const.SUBMIT_SLOTS if slots is None else slots
         self.queue_normal = deque()
@@ -164,6 +169,11 @@ class SubmitDispatcher:
         # than one sample of a cell, and the first alpha of a cell would
         # then teach nothing.
         self.cache = WeightCache().load()
+        # The transition cache of the operator chain, shared with the builder.
+        # Only `regular` teaches it and writes its file; `theme` and
+        # `theme-regular` hold a read-only cache rebuilt in RAM from the ledger.
+        self.transition_cache = transition_cache
+        self._transition_dirty = False
         # The number of slots of the PLATFORM that this run is holding.
         # It counts two things, because both of them take a slot of the
         # platform: a simulation that is POSTed and not finished, and a
@@ -2280,6 +2290,27 @@ class SubmitDispatcher:
                 "checks": metrics.get("checks") or [],
                 "arm": item.get("arm") or "weighted",
             }
+            # The encoded `(role, semantics, horizon_bucket)` states of the
+            # expression in post-order go into their own monthly ledger.
+            operator_row = {
+                "alpha_id": alpha_id,
+                "simulated_at": row.get("simulated_at"),
+                "mode": row.get("mode"),
+                "outcome": outcome,
+                "region": row.get("region"),
+                "delay": row.get("delay"),
+                "universe": row.get("universe"),
+                "arm": row.get("arm"),
+                "sharpe": row.get("sharpe"),
+                "fitness": row.get("fitness"),
+                "turnover": row.get("turnover"),
+                "long_count": row.get("long_count"),
+                "short_count": row.get("short_count"),
+                "fitness_train": row.get("fitness_train"),
+                "fitness_test": row.get("fitness_test"),
+                "checks": row.get("checks"),
+                "operator_chain": item.get("operator_chain"),
+            }
             # The ledger line is written under the lock of the dispatcher, so
             # two slots never interleave a line. The CACHE is NOT: the write
             # of the cache is a file rewrite of the whole table, and holding
@@ -2288,7 +2319,10 @@ class SubmitDispatcher:
             # writer of a burst pays for the write (see `_flush_cache`).
             with self._lock:
                 append_ledger_row(row)
+                ensure_operators_ledger()
+                append_operators_ledger_row(operator_row)
             self._update_cache(row)
+            self._update_transition_cache(operator_row)
 
     def _update_cache(self, row):
         """Teach the cache of the draw what this alpha was worth.
@@ -2352,6 +2386,28 @@ class SubmitDispatcher:
                 self._cache_written_at = now
                 self._cache_dirty = False
 
+    def _update_transition_cache(self, row):
+        """Teach the operator-chain cache one measured `uniform` alpha.
+
+        The gate is the same as `WeightCache`: `regular` only, `uniform` arm
+        only, and a reward must exist. `theme`, `theme-regular` and
+        `spa-regular` never touch the cache or its file.
+        """
+        if (self.transition_cache is None
+                or self.mode in const.EXPLOIT_MODES
+                or self.mode == const.SPA_MODE
+                or row.get("arm") != "uniform"):
+            return
+        reward = reward_of(row)
+        if reward is NO_REWARD:
+            return
+        with self._cache_lock:
+            self.transition_cache.observe_chain(
+                row.get("operator_chain"), reward, threshold_of(row),
+                row.get("region"), row.get("delay"),
+            )
+            self._transition_dirty = True
+
     def _flush_cache(self):
         """Write the cache of the draw, if anything is pending.
 
@@ -2367,14 +2423,19 @@ class SubmitDispatcher:
         window loses the alphas of that window. The ledger has them: the
         cache is rebuilt from the ledger when it is missing.
         """
-        if self.cache is None:
+        if self.cache is None and self.transition_cache is None:
             return
         with self._cache_lock:
-            if not self._cache_dirty:
-                return
-            self.cache.write()
+            if self.cache is not None and self._cache_dirty:
+                self.cache.write()
+                self._cache_dirty = False
+            if (self.transition_cache is not None and self._transition_dirty
+                    and self.mode not in const.EXPLOIT_MODES
+                    and self.mode != const.SPA_MODE):
+                self.transition_cache.write()
             self._cache_written_at = time.monotonic()
             self._cache_dirty = False
+            self._transition_dirty = False
 
     def _platform_gate(self, metrics, item):
         """Why the alpha is not a candidate of the platform's route, or None.
