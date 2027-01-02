@@ -1,5 +1,5 @@
 ---
-description: Scope and output style — do exactly what was asked, no over-engineering, short dense replies, plain `print`/`try` allowed only in main.py
+description: Scope and output style — do exactly what was asked, answer the asker's question in the asker's terms, no over-engineering, short dense replies, plain `print`/`try` allowed only in main.py
 alwaysApply: true
 ---
 
@@ -49,6 +49,8 @@ The user must open the file, find the part they care about in seconds, and chang
 - Verify against the actual research requirement, not only the tests. Confirm numerical behaviour is preserved when working near existing experiments.
 
 ## Writing the reply
+
+**Answer the asker's question in the asker's terms, first.** Read what the manager or agent reviewer actually asked — its wording, scope and intent — and answer that before any internal framing. Do not replace it with the agent's own workflow labels (`accept`/`refuse`, mini-task numbers, `Step 1/2`, `Accepted/Refused/Untouched/Open`), a process report, or a neighbouring question that is easier to answer. Those structures appear **only** when the asker requested a batch edit report. If the question is ambiguous on a point that changes the answer, ask about that point instead of answering a different one.
 
 **Short. Dense. Complete.** One sentence per fact.
 

@@ -8,7 +8,7 @@ The single precedence table for `.cursor/rules/`. Every rule file points back he
 |---|---|---|---|
 | 1 | **Correctness** | `04-science.mdc` | Math, numerics, seeds, evaluation protocol. A request for speed never justifies a wrong number. |
 | 2 | **Safety** | `07-silent-control-flow.mdc` | No swallowed exceptions, no unrequested `print`/`raise`. |
-| 3 | **Output style** | `02-scope-and-output.mdc` | What the reply says and how long it is. |
+| 3 | **Output style** | `02-scope-and-output.mdc` | What the reply says and how long it is; answer the asker's question in the asker's terms. |
 | 4 | **Scope** | `02-scope-and-output.mdc` | What work gets done — exactly what was asked, nothing more. |
 | 5 | **Data provenance** | `14-no-unrequested-history.mdc` | Cache / log / ledger / history only on explicit request. |
 | 6 | **Secrets** | `17-secrets.mdc` | A credential never reaches a tracked file, a diary entry, a memory node or a chat reply. |
@@ -23,8 +23,9 @@ The single precedence table for `.cursor/rules/`. Every rule file points back he
 | 15 | **Direct execution** | `15-direct-execution.mdc` | Obey the command; analyse only when asked; never commit without being told to. |
 | 16 | **UI design** | `20-ui-design.mdc` | Load `frontend-design` before designing NiceGUI screens; two-pass plan, no AI-template defaults. |
 | 17 | **Browser test reuse** | `21-browser-test-reuse.mdc` | `browser_tabs list` first; reload the existing UI tab on a fixed port, never open a new tab per test. |
+| 18 | **Source guard** | `22-source-code-guard.mdc` | The agent is the guard of the source: may refuse any prompt or reviewer task when the code is already right; a 2+ task reviewer batch splits into mini tasks, each gated by passing tests before the next. |
 
-Domain rules always apply: `01` language, `02` scope, `03` edit discipline, `05` investigation, `07` safety, `14` data provenance, `15` direct execution, `21` browser test reuse. They rarely collide, so they sit outside the ranking.
+Domain rules always apply: `01` language, `02` scope, `03` edit discipline, `05` investigation, `07` safety, `14` data provenance, `15` direct execution. These are the `alwaysApply: true` rules listed in the "All rules" table below, alongside `19` graphify, `21` browser test reuse and `22` source guard; they sit outside the ranking only where they do not collide with it.
 
 ## The single gate for asking the user
 
@@ -42,7 +43,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | # | File | Scope | One-line |
 |---|---|---|---|
 | 01 | `01-language.mdc` | always | Vietnamese prose in chat and Docs, English in code and docstrings, standard terms stay English |
-| 02 | `02-scope-and-output.mdc` | always | Do exactly what was asked; no over-engineering; short dense replies |
+| 02 | `02-scope-and-output.mdc` | always | Do exactly what was asked; answer the asker's question in the asker's terms; no over-engineering; short dense replies |
 | 03 | `03-edit-discipline.mdc` | always | Read + grep before editing; red-team the docstring; update the docstring in the same edit; contain the blast radius; ask before encoding a past observation |
 | 04 | `04-science.mdc` | on numerics | Preserve math, shapes, numerics, seeds, protocol; never fabricate a method |
 | 05 | `05-investigate.mdc` | always | Read before answering, default to action, ground claims in code, detect the spiral, tool matrix |
@@ -62,6 +63,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 19 | `19-graphify.mdc` | on code exploration | Use the Graphify knowledge graph before Read/Grep/Glob; MemoryGraph for history, Graphify for current structure |
 | 20 | `20-ui-design.mdc` | on UI design | NiceGUI UI discipline via the `frontend-design` skill; two-pass plan and anti-template check |
 | 21 | `21-browser-test-reuse.mdc` | always | Reuse the existing browser tab on a fixed port; list tabs before any UI check |
+| 22 | `22-source-code-guard.mdc` | always | Guard source code: refuse edits when the code is already right; 2+ task reviewer batches split into mini tasks gated by passing tests |
 
 `Scope` is the **current frontmatter**. `always` = injected every turn; the others are "Apply Intelligently" (`alwaysApply: false` + a `description`), pulled in when the description matches the task.
 
@@ -114,6 +116,7 @@ The set has **one** decision procedure, not several. In order:
 11. Is it about **the diary or the memory graph**? → 08, then 06 — and pull the matching skill for the mechanics.
 12. Is it about **the environment**? → 12.
 13. Is it a **bug, a test run or a completion claim**? → 18, with 05 §4 for the tool matrix and 07 for silence.
+14. Is a **prompt or a reviewer task** asking for an edit, or a batch of edits? → 22 first: guard the code, refuse if already right, split a 2+ task reviewer batch into mini tasks gated by tests.
 
 If the question is still open after that, the agent **names the conflict and asks the user** (Rule 05 §5, decision gate) — it does not pick a side silently.
 
@@ -147,6 +150,9 @@ If the question is still open after that, the agent **names the conflict and ask
 | 15 ↔ 09 §2 | Git writes need an explicit request | 09 §2 stands as written: **every** git write needs an explicit request, including the commit of the agent's own edit. 15 §2 says the same thing — the agent leaves the tree dirty. |
 | 15 ↔ 16 | The rule says don't commit; the hook enforces it | 16 is the **enforcement** of 09 §2 / 15 §2, not a second policy. If the operator asks for a commit and the hook blocks it, the operator's instruction wins — `--no-verify` is the way to honour it. The agent never uses `--no-verify` on its own initiative. |
 | 15 ↔ 05 §5 | The decision gate vs a request that answers itself | 15 §1 removes the gate when the operator named the file, the value or the command. The gate stays for a genuinely forked choice (2+ defensible ways, no default). |
+| 22 ↔ 15 §1 | Guard refusal vs "obey the command" | **22 wins on whether to edit, 15 wins on how.** When the guard accepts the edit, 15 executes it directly without debate; when the guard rejects it, no edit happens and the refusal is reported in 1–3 lines. An explicit manager override satisfies 22. |
+| 22 ↔ 02 | Guard refusal vs "do exactly what was asked" | 02 fixes how much work to do; 22 decides whether the requested change is justified. Refusing a harmful or unnecessary edit is not scope expansion. |
+| 22 ↔ 03, 18 | Mini-task gate vs audit / test-first | They compose: 03 §1 is the read inside each mini task, 18 is the evidence each mini task must produce before the next starts. |
 | 17 ↔ 04 | A protocol credential vs a real one | 04 wins on scientific content: a credential that is part of a reproducible protocol (a test key, a fixture token) is described by its **role**, never by its value. |
 | 06 ↔ 08 | The same event in two places | The diary is the narrative record, the graph is the retrievable index. Do not store the same event twice: 06 says store the *fact and its pointer*, 08 says write the story. |
 | 08 ↔ 06 (skill) | Policy vs mechanics | The rule says *when* and *why*; the skill says *how*. Neither overrides the other. |
@@ -170,6 +176,7 @@ This rule set is written for two readers: the **agent** that executes, and the *
 | **13** | The manager's **comprehension**. A correct finding the manager cannot read is a finding not delivered. | Definitions appear inline, once, next to the term they explain. |
 | **14** | The manager's **intent**. The answer comes from the request in front of it, not from what the machine happened to remember. | Every answer can say where its data came from, when it was measured, and who asked for it. |
 | **15** | The manager's **time**. The command is executed, not debated; the edit is finished and verified, not left half-done. | Every reply says what changed and that the tree is dirty; no plan slides unless analysis was requested. |
+| **02 (Writing the reply)** | The manager's / reviewer's **question**. An answer framed around the agent's own workflow misses what was asked. | The first line answers the asker's question in his terms; internal mini-task/accept/refuse labels appear only when he asked for that batch report. |
 | **17** | The manager's **credentials**. A token stays in `.env` and `.brain/`, never in a tracked file or a reply. | The agent reports the shape of the problem and points at the file. |
 | **18** | The manager's **evidence**. Root cause before fixes; a passing claim backed by a command run in this session. | Test command and result in the final report; no fix without the failing trace. |
 

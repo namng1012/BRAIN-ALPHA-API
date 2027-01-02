@@ -58,6 +58,8 @@ Current tags:
 | `baseline-cell` | Ô bối cảnh và chuỗi ô cha của baseline |
 | `data-provenance` | Quy tắc 14 — dùng cache/log/ledger/history chỉ khi operator yêu cầu |
 | `docstring` | Docstring phải sửa cùng lúc với code (Rule 03 §1c) |
+| `superalpha` | Khái niệm `type=SUPER`, selection/combo, scope `SELECTION`/`COMBO` trong BRAIN API |
+| `community-research` | Leaks và thực hành cộng đồng về BRAIN (GitHub, Reddit, LinkedIn, Medium) |
 | `mail-thread` | Thread mail của một run: gốc, chuỗi References, vòng đời |
 | `mail-threading` | Cô lập nhãn và subject giữa các thread mail của nhiều run |
 | `closed-thread` | Thread đã đóng (`mail_closed.json`) — trả lời một lần rồi im lặng |

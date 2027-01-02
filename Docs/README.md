@@ -30,6 +30,7 @@ Docs/
 │   ├── email/      # kiểm tra SMTP
 │   └── ui/         # prototype UI V0/V1, HTML concept, ảnh chụp
 ├── ACE_API__Gold_/   # code tham khảo read-only (API contract của platform) — không di chuyển
+├── SuperAlpha/       # research toàn diện về SUPER alpha từ ACE_API__Gold_ (khái niệm, selection, combo, fields, endpoints)
 └── LLM_example/      # script mẫu đọc FASTEXPR, bản tham khảo cho readable.py
 ```
 
@@ -49,6 +50,7 @@ Tài liệu **mô tả BRAIN**, không mô tả dự án. Nội dung ở đây l
 | [data-description.md](platform/catalog/data-description.md) | cấu trúc dữ liệu, scope, catalog |
 | [Brain-Instruction-Code.md](platform/api/Brain-Instruction-Code.md) | đặc tả gốc của hệ thống tham khảo |
 | [BRAIN_Multi_Simulation_Limits.md](platform/api/BRAIN_Multi_Simulation_Limits.md) | giới hạn multi-simulation (tổng hợp, chưa xác nhận trực tiếp trên account) |
+| [SuperAlpha/README.md](SuperAlpha/README.md) | **index chuyên đề SuperAlpha**: khái niệm `type=SUPER`, selection, combo, fields, endpoint, quy trình, leaks cộng đồng, câu hỏi mở (nguồn `ACE_API__Gold_` + reference + community) |
 
 ### platform/external/ — tài liệu từ nguồn ngoài
 

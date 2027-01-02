@@ -1456,7 +1456,7 @@ def test_the_session_csv_orders_the_rows_of_two_time_zones_by_their_moment(
 
 
 def test_the_mail_carries_the_csv_of_every_branch_the_run_took(tmp_path, monkeypatch):
-    """The summary mail carries the branch files, session and total."""
+    """The summary mail carries the potential branch files, session and total."""
     root = tmp_path / "results"
     monkeypatch.setattr(const, "RESULTS_ROOT", root)
     day = const.daily_results_dir(root=root)
@@ -1470,6 +1470,10 @@ def test_the_mail_carries_the_csv_of_every_branch_the_run_took(tmp_path, monkeyp
         {"simulated_at": "2026-01-02T13:00:00+00:00", "alpha_id": "bbb",
          "outcome": "potential"},
     ])
+    _write_rows(day / "total_theme_potential.csv", [
+        {"simulated_at": "2026-01-02T13:00:00+00:00", "alpha_id": "bbb",
+         "outcome": "potential"},
+    ])
 
     mailer = FakeMailer()
     notify = FakeNotify(mailer)
@@ -1477,7 +1481,7 @@ def test_the_mail_carries_the_csv_of_every_branch_the_run_took(tmp_path, monkeyp
 
     attachments = mailer.sent[0][2]
     names = [name for name, _ in attachments]
-    assert names == ["session_theme_potential.csv", "session_fail_alphas.csv"]
+    assert names == ["session_theme_potential.csv", "total_theme_potential.csv"]
 
 
 def test_the_branch_file_of_the_mail_holds_the_rows_of_the_run_only(
@@ -1489,17 +1493,17 @@ def test_the_branch_file_of_the_mail_holds_the_rows_of_the_run_only(
     day = const.daily_results_dir(root=root)
     start = "2026-01-02T00:00:00+00:00"
 
-    _write_rows(day / "session_fail_alphas.csv", [
+    _write_rows(day / "session_theme_potential.csv", [
         {"simulated_at": "2026-01-01T00:00:00+00:00", "alpha_id": "old",
-         "outcome": "sharpe_below_threshold"},
+         "outcome": "potential"},
         {"simulated_at": "2026-01-03T00:00:00+00:00", "alpha_id": "new",
-         "outcome": "sharpe_below_threshold"},
+         "outcome": "potential"},
     ])
 
     report = SessionReport(start)
     files = report.attachments()
 
-    reader = csv.DictReader(io.StringIO(files["session_fail_alphas.csv"]))
+    reader = csv.DictReader(io.StringIO(files["session_theme_potential.csv"]))
     assert [row["alpha_id"] for row in reader] == ["new"]
 
 

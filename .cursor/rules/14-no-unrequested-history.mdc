@@ -51,7 +51,8 @@ The request is explicit when the operator says any of:
 - "use the last run's results", "based on the ledger", "compare with yesterday's run", "see what the cache already has";
 - "re-check with real data", "run it again and compare", "use the old results as a baseline";
 - "based on what is already known about this dataset" (i.e. permission to ask what the mechanism has learned);
-- any sentence that names one source from the §3 table as an input.
+- any sentence that names one source from the §3 table as an input;
+- a debug/operations command that names a log path or a run on a server with a time window (e.g. "check `results/2027-01-02/triggered_run.log` from 19:00"): that names the source and the window, so it opens **that log only**, not the cache, ledger or diary.
 
 A request **for one source** does not open the others. "Look at the ledger" does not authorise reading `results/` and `Diary/`.
 

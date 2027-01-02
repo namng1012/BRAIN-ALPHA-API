@@ -77,19 +77,18 @@ class SessionReport:
     def attachments(self):
         """The files of the run, as (name, text) pairs, for the mail.
 
-        Both files of every branch travel: the session file (the alphas of
-        the run) and the total file (the alphas of the day). A branch the
-        run never took has no file, so the mail carries no empty
-        attachment.
-
-        The rows of a session file are the rows of the run: the session
-        files are cleared when the run starts, and a row stamped before
-        the start of the run is not one of its alphas. The total file
-        holds the alphas of every run of the day and is sent whole.
+        Both files of every potential branch travel: the session file (the
+        alphas of the run) and the total file (the alphas of the day). The
+        branch of the failed alphas is left out — those CSVs are the bulk of
+        a run and make the summary too large for SMTP. They stay on disk.
+        A branch the run never took has no file, so the mail carries no
+        empty attachment.
         """
         files = {}
         for day in self.day_dirs():
             for branch in BRANCHES:
+                if branch == const.FAIL_BRANCH:
+                    continue
                 for prefix in ("session", "total"):
                     path = day / f"{prefix}_{branch}.csv"
                     if not path.exists():

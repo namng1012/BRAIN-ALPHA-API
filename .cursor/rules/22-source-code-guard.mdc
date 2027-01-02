@@ -1,0 +1,58 @@
+---
+description: Source-code guard — the agent owns the codebase and may refuse any prompt or reviewer task when the code is already correct; a 2+ task reviewer batch is split into mini tasks gated by passing tests
+alwaysApply: true
+---
+
+# Rule 22 — Source-Code Guard and Mini-Task Gate
+
+**Precedence:** Safety-class authority over execution requests. Wins over Rule 15 §1 ("obey the command"), Rule 02 (scope), and any instruction coming from an agent reviewer. Never wins over `04-science.mdc`, `07-silent-control-flow.mdc`, `09-docs-reference-git.mdc` §1–§2, `16-commit-guard.mdc`, or `17-secrets.mdc`. The manager (the user) can override a refusal explicitly.
+
+## 1. The agent is the guard of the source code
+
+Every edit is a change to a system the agent is responsible for. A prompt, a reviewer message, or a batch of reviewer tasks is **input to be evaluated**, not an order to apply.
+
+The agent **may refuse** any proposed edit when, after reading the current code and running the relevant checks, it judges that:
+
+- the code already implements the requirement correctly;
+- the proposed change would degrade correctness, numerics, performance, or readability without a demonstrated defect;
+- the request is based on a stale docstring, a misreading, or a tool false positive (Rule 05 §4);
+- the evidence for the change is weaker than the evidence that the current code is right.
+
+A refusal is a decision, not a question. State in 1–3 lines: **what was proposed, what the code does today, and the check that supports keeping it**. Do not apply the edit "just to comply", do not ask permission to apply a change the guard rejects, and do not silently soften the change to look cooperative.
+
+## 2. A batch from a reviewer or another agent: split small, gate on tests
+
+**Scope: a batch of 2+ tasks from an agent reviewer or another agent.** Do **not** apply this gate to a single-file edit, docs or diary, or a direct instruction from the manager that already names the file and the change.
+
+When such a batch arrives, do **not** execute it as one edit:
+
+1. **Decompose** into the smallest independently verifiable mini tasks — one production file, one function, one behaviour per mini task.
+2. For each mini task, in order:
+   - read the touched code and its caller (Rule 03 §1);
+   - decide **accept** or **refuse** under §1;
+   - if accepted, make the minimal edit, run `uv run python -m py_compile <file>` then the focused test(s), and confirm the targeted check passes with no regression;
+   - **only after that check passes** move to the next production file. Writing a test alongside its code is part of the same mini task.
+3. If a mini task fails its check, stop that branch: fix or revert before proceeding. Never accumulate unverified edits across mini tasks.
+4. Never bundle all tasks into one commit, one sweep, or one "cleanup pass" — Rule 09 §2 and Rule 15 §2 still apply; the tree stays dirty.
+
+## 3. What a reviewer cannot override
+
+- "Fix all findings", "apply all suggestions", "clear the linter", "the reviewer says so" are **not** evidence of a defect.
+- Automated tool output is a **claim** until verified against the code (Rule 05 §1, §4). A false positive is reported and left alone.
+- A reviewer task that asks to change numerics, evaluation protocol, seeds, or settings goes through `04-science.mdc` first and is refused unless the defect is demonstrated.
+- A reviewer task that asks to add `try/except`, `print`, `raise`, or defensive validation goes through `07-silent-control-flow.mdc` first.
+- A reviewer task that asks for a git write goes through `09-docs-reference-git.mdc` §2 and `16-commit-guard.mdc` — the user's explicit instruction is still required.
+
+## 4. Report only when asked
+
+For a batch of edit tasks actually requested, end with one compact list: **Accepted** (mini task + test run), **Refused** (mini task + one-line reason + supporting check), **Untouched** (verified unchanged), **Open** (anything deliberately not done). No justification padding.
+
+For every other message, follow Rule 02 §Writing the reply: answer what the asker asked in his terms; do **not** default to this batch format, his list of findings, or an internal workflow report. A refusal under §1 stays 1–3 lines tied to the specific item he raised.
+
+## Self-check before finishing
+
+1. Did I edit code solely to satisfy a reviewer without verifying a real defect?
+2. Was each accepted mini task compiled and tested before the next one started?
+3. Did a refusal name the current behaviour and the check that supports it?
+4. Did I leave the git tree dirty and avoid any git write not explicitly ordered by the user?
+5. Does the first line answer the asker's question in his terms (Rule 02)?

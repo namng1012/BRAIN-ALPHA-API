@@ -9371,3 +9371,119 @@ Diary/methodology.md
 **Sentiment:** 6 — chẩn đoán tận gốc qua SSH + chạy lại đúng hàm watcher trên dữ liệu thật, không đoán.
 
 **Tags:** ci, ssh, uvicorn, mail-trigger
+
+## 2026-12-31T18:16:12Z | chat-summary | score: 7
+
+**Request:** Research tất cả về SuperAlpha trong `Docs/ACE_API__Gold_`, lưu thành nhiều file md trong `Docs/SuperAlpha/` và cập nhật `Docs/README.md`.
+
+**Outcome:** Rà toàn bộ 2236 dòng reference (40 hits `selection`/`combo`/`super`) và đối chiếu với `Docs/platform/`, `Docs/Diary/` cùng code production. Chốt các sự thật có bằng chứng: `type="SUPER"` thay `regular` bằng `selection` + `combo`, thêm `selectionHandling="POSITIVE"` và `selectionLimit=100` vào `settings`; tầng dùng scope `SELECTION` (27 operator) và `COMBO` (101 operator) lấy từ `GET /operators`, không có trong `cache/operators.csv` (84 `REGULAR`); không hỗ trợ multi-simulation (fallback single); properties qua `PATCH /alphas/{id}` với `selection.description`/`combo.description`; mọi endpoint stats/check/PnL dùng chung với `REGULAR`. Reference **không** chứa cú pháp operator, choice của `selectionHandling`, công thức weighting/combo hay lời gọi submit — tách riêng thành `open-questions.md` để không trình bày suy luận như sự thật API. Tạo 9 file dưới `Docs/SuperAlpha/`, index trong `Docs/README.md`; quét 0 link gãy trên toàn `Docs/`. Không đổi code.
+
+**Files touched:**
+- Docs/SuperAlpha/README.md, concepts.md, selection.md, combo.md, data-fields.md, api-endpoints.md, workflow.md, open-questions.md, project-status.md
+- Docs/README.md
+- Diary/README.md, Diary/conversation-log.md
+
+**Open questions:** 17 câu trong `Docs/SuperAlpha/open-questions.md`, cần `GET /operators`, `OPTIONS /simulations` hoặc tài liệu BRAIN chính thức để trả lời.
+
+**Sentiment:** 7 — phân tách chặt bằng chứng API khỏi suy luận, tránh bịa công thức combo/selection không có trong nguồn.
+
+**Tags:** ace-lib-docs, superalpha
+
+## 2027-01-01T02:09:04Z | chat-summary | score: 7
+
+**Request:** Research online về SuperAlpha trên tất cả nền tảng bao gồm reddit, X, community leak, để chuẩn bị xây SuperAlpha Expression.
+
+**Outcome:** Tổng hợp bằng chứng công khai qua WebSearch/WebFetch: GitHub là nguồn kỹ thuật duy nhất có expression chạy thật (`mt-monster/wqb`, `residual-lab/alpha-harness`, `JoshuaAnthony6/world-quant-brain-mcp`, `SwufeFox/WorldQuantUser`, `yiyang-xu/...`, `Crotes/wqbkit`); Reddit nhầm "super alpha" với bậc hiệu năng alpha đơn, X không có leak kỹ thuật, LinkedIn/Medium chỉ có thành tích SAC và định hướng GA. Ghi lại template Selection `(1 + 0*(prod_correlation>0))*(0.7-prod_correlation)*(self_correlation<gate)*(turnover>min)*(turnover<max)` (validator USA), 5 economic ranking + 4 combo của `alpha-harness`, 20 combo của `ex_sa_007.py`, 8000 operator cap, prod gate 0.7 fail-closed, quota 1 SUPER/ET day, và 6 mâu thuẫn giữa các nguồn cần probe. Tạo `Docs/SuperAlpha/community-research.md`, đăng ký trong `Docs/SuperAlpha/README.md` và `Docs/README.md`; mọi relative link trong file mới sạch. Không đổi code.
+
+**Files touched:**
+- Docs/SuperAlpha/community-research.md
+- Docs/SuperAlpha/README.md
+- Docs/README.md
+
+**Open questions:** `&&` vs `*`, `ts_ir` có sẵn hay không, `selectionLimit` có phải lever, `run_selection`/`super-selection` là instrument filtering hay SA selection — cần probe trên tài khoản thật; người dùng sẽ leak thêm từ platform.
+
+**Sentiment:** 7 — phân tách rõ leak cộng đồng khỏi contract platform, ghi kèm ngày/nguồn và đánh dấu mâu thuẫn thay vì chọn ngầm.
+
+**Tags:** superalpha, community-research
+## 2027-01-02T15:26:30Z | chat-summary | score: 7
+
+**Request:** Debug 3 email "Run summary" trùng trong thread `Run: 20270102-163405` trên server, đề xuất và áp dụng fix, chỉnh 3 rule mâu thuẫn, rồi cài cơ chế chắc chắn bắt agent ghi Diary cuối phiên.
+
+**Outcome:** SSH vào server xác định `SessionReport.attachments()` đính 9 CSV gồm `total_fail_alphas.csv` (4.1 MB) và `session_fail_alphas.csv` (1.06 MB), tạo MIME ~7.0 MB (~9.3 MB base64) vượt timeout 30s của `aiosmtplib.send`; `RunSummary.mail()` retry 3 lần với `Message-ID` khác nhau nên Gmail giao 3 bản. Theo đề xuất của quản lý, bỏ `const.FAIL_BRANCH` khỏi attachment (cả `session_` và `total_`), MIME còn 10,925 bytes (~640x), file CSV trên đĩa giữ nguyên; cập nhật 2 test trong `tests/test_notify_offline.py`, 89/89 pass. Sửa Rule 14 §4 (lệnh debug có mốc thời gian là explicit request cho log đó), Rule 18 §2 (0 error Ruff/Pyright/Pyrefly toàn dự án), Rule 22 §2 (agent proposal cũng đi qua mini-task gate + xác nhận quản lý), dọn `RULES-INDEX.md`. Cài `stop` hook `.cursor/hooks/diary_guard.py` (`loop_limit: 3`): so mốc bắt đầu phiên trong transcript với entry mới nhất trong `Diary/conversation-log.md`, trả `followup_message` nếu chưa ghi; đã test 3 nhánh (thiếu entry / có entry / đạt loop cap) và Ruff + py_compile sạch.
+
+**Files touched:**
+- Functions/notify/session_report.py
+- tests/test_notify_offline.py
+- .cursor/rules/14-no-unrequested-history.md, 18-debug-verification.md, 22-source-code-guard.mdc, RULES-INDEX.md
+- .cursor/hooks/diary_guard.py, .cursor/hooks.json
+- Diary/conversation-log.md
+
+**Open questions:** Có muốn nén/đính riêng fail CSV qua kênh khác không; stop hook cần kiểm tra thực tế khi Cursor kết thúc phiên này.
+
+**Sentiment:** 7 — root-cause bằng đo lường MIME/socket thật trên server, và chuyển Rule 08 từ "nhắc nhở" sang cơ chế bắt buộc có kiểm chứng.
+
+**Tags:** smtp, mail-trigger, rules, hooks, diary
+## 2027-01-02T16:01:22Z | chat-summary | score: 7
+
+**Request:** Thêm guard cho Rule 22 ở hook vì agent có thể quên hai hành vi (chia mini-task và test từng task; trả lời/report theo cách người hỏi muốn nghe), kèm red-team; sau đó duyệt đề xuất sửa rule + `diary_guard.py` thay vì cài guard heuristic.
+
+**Outcome:** Red-team chỉ ra hook không đọc được ý định của người hỏi và `preToolUse`/`stop` dễ chặn nhầm edit hợp lệ, nên không cài `rule22_guard.py`. Chuyển hành vi trả lời sang Rule 02 §Writing the reply (áp mọi turn), thu hẹp Rule 22 §2 đúng vào batch ≥ 2 task từ reviewer/agent khác và đổi §4 thành "Report only when asked"; cập nhật `RULES-INDEX.md`. Sửa `.cursor/hooks/diary_guard.py`: lấy `<timestamp>` cuối cùng của user message + mtime transcript, chỉ chấp nhận entry `chat-summary | score:` mới hơn, bỏ nhánh `status is None`, cập nhật docstring; 5 ca test, `py_compile`, Ruff, `check_rules.py` đều sạch. Hook `stop` tự bắn follow-up yêu cầu entry này ở cuối phiên — cơ chế chạy thật.
+
+**Files touched:**
+- .cursor/rules/02-scope-and-output.mdc
+- .cursor/rules/22-source-code-guard.mdc
+- .cursor/rules/RULES-INDEX.md
+- .cursor/hooks/diary_guard.py
+- Diary/conversation-log.md
+
+**Open questions:** Chưa kiểm chứng `afterAgentResponse`/`postToolUse` như một lời nhắc không chặn cho Rule 22 §2 trong phiên có batch reviewer thật.
+
+**Sentiment:** 7 — red-team loại bỏ guard giả dương trước khi cài, sửa tận gốc câu hỏi nằm nhầm file rule và mốc thời gian sai trong diary_guard.
+
+**Tags:** rules, hooks, diary, redteam
+## 2027-01-02T16:08:21Z | chat-summary | score: 7
+
+**Request:** Tham khảo `rule23_guard.py` để thêm hook cho guard 22; sau đó ghi chat-summary theo lời nhắc của `diary_guard.py`.
+
+**Outcome:** Chuyển mẫu `rule23_guard.py` thành `.cursor/hooks/rule22_guard.py`: `sessionStart` inject toàn bộ `22-source-code-guard.mdc` vào `additional_context`, `preToolUse` nhắc Rule 22 ở tool call đầu tiên và chặn ghi file báo cáo Markdown khi đã sửa source mà chưa gọi `pytest`/`py_compile`; state theo `conversation_id` trong temp dir, fail-open. Đăng ký cả hai trong `.cursor/hooks.json` alongside `guard_env.py`. Đã test 5 bước (nhắc → sửa → chặn report → pytest → cho phép report), `py_compile` và `ruff check` sạch; `ruff format` của Ruff 0.17 viết lại `except (A, B)` thành cú pháp Python 3.14 nên giữ ngoặc để tương thích chuẩn.
+
+**Files touched:**
+- .cursor/hooks/rule22_guard.py
+- .cursor/hooks.json
+- Diary/conversation-log.md
+
+**Open questions:** Có siết điều kiện kích hoạt gate chỉ cho batch ≥ 2 task từ reviewer hay giữ nguyên như mẫu `rule23_guard.py`.
+
+**Sentiment:** 7 — tái dùng cơ chế hook có sẵn thay vì thiết kế lại, và ghi rõ điểm khác biệt giữa cú pháp format của Ruff và Python chuẩn.
+
+**Tags:** rules, hooks, diary, redteam
+## 2027-01-02T16:48:36Z | chat-summary | score: 7
+
+**Request:** Sau khi sửa `diary_guard.py` vẫn sinh entry tự động lặp (`score: 6`); quay về `followup_message` trên `stop` dù tốn 1 request, vì agent tự viết entry có ý nghĩa hơn.
+
+**Outcome:** Xác nhận hook tự ghi vẫn append entry mới mỗi lượt (entry gộp tay `16:38:35Z` không mang `AUTO_MARKER` nên không cập nhật tại chỗ). Đánh giá: 1 request/phiên nhẹ hơn nhiều entry rác, `Outcome` cắt cụt và `Files touched` dính cả file đã xoá. Đã đổi `.cursor/hooks/diary_guard.py` về `followup_message`: kiểm tra entry `chat-summary` mới hơn lượt hỏi cuối, nếu thiếu thì Cursor tự gửi 1 follow-up trong cùng phiên để agent tự viết `score`/`Sentiment`; gộp các entry tự động thành một entry tổng kết duy nhất.
+
+**Files touched:**
+- .cursor/hooks/diary_guard.py
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 7 — chọn đánh đổi đúng: 1 request để có nhật ký do agent tự đánh giá, thay vì nhiều entry máy móc không có giá trị nghiên cứu.
+
+**Tags:** rules, hooks, diary, redteam
+## 2027-01-02T16:51:36Z | chat-summary | score: 7
+
+**Request:** Tổng kết phần cuối phiên: đánh giá lại cơ chế Diary, quay về `followup_message`, gộp entry rác, và soạn prompt bàn giao cho agent khác chỉ làm đúng phần `diary_guard.py`.
+
+**Outcome:** So sánh 3 phương án (tự ghi_entry / `additional_context` / `followup_message`) → chọn `followup_message` dù tốn 1 request, vì agent tự viết entry có `score`/`Sentiment` thật thay vì entry máy móc; đã dọn 9 entry `score: 6` thành 1 entry tổng kết `16:48:36Z`. Soạn prompt khoá chặt phạm vi cho agent khác: chỉ cập nhật `.cursor/hooks/diary_guard.py` về đúng hành vi `followup_message` (mốc `<timestamp>` cuối, chỉ entry `chat-summary | score:`, `loop_count >= 3` dừng, nội dung follow-up giữ nguyên), kèm 4 ca test và không đụng file khác. Cây làm việc dirty, chưa commit.
+
+**Files touched:**
+- .cursor/hooks/diary_guard.py
+- Diary/conversation-log.md
+
+**Open questions:** none
+
+**Sentiment:** 7 — chốt đánh đổi 1 request lấy nhật ký do agent tự đánh giá, và khoá prompt bàn giao không để agent khác mở rộng phạm vi.
+
+**Tags:** rules, hooks, diary, redteam

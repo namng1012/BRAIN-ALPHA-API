@@ -17,6 +17,13 @@
         "timeout": 120
       }
     ],
+    "stop": [
+      {
+        "command": "uv run python .cursor/hooks/diary_guard.py",
+        "timeout": 60,
+        "loop_limit": 3
+      }
+    ],
     "afterFileEdit": [
       {
         "command": "uv run python .cursor/hooks/graphify_hook.py",
