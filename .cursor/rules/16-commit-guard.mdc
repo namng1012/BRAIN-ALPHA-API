@@ -24,7 +24,7 @@ Every commit must carry `operator-approved:` in its message:
 operator-approved: add the IS/OS guard to Rule 13
 ```
 
-The marker means the operator asked for this change. It is not a formality the agent writes on its own initiative — the operator's request is what makes it true.
+The marker is a **label for the guard scripts and CI**, not a source of authority. It may be added **only after the operator has explicitly ordered this commit in the current session** ("commit ..."), thereby granting permission for that specific operation. The agent never infers permission from a finished task, from a previous grant, or from the marker itself, and never adds the marker on its own initiative. The guard checks only the label; the operator's direct instruction is what makes the commit legitimate.
 
 ## What the agent must do
 

@@ -78,6 +78,21 @@ jobs:
       - name: Check every rule file has valid frontmatter
         run: uv run python .cursor/hooks/check_rules.py
 
+  syntax-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Reject commits containing Python syntax errors
+        run: uv run python .cursor/hooks/check_python_syntax.py
+
   commit-guard:
     runs-on: ubuntu-latest
     timeout-minutes: 5

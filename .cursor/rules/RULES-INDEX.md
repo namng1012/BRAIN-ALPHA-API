@@ -59,7 +59,7 @@ Everything else is the agent's call. Use `AskQuestion` with 2–4 concrete optio
 | 15 | `15-direct-execution.mdc` | always | Obey the command; no unsolicited analysis; **never commit without being told to** |
 | 16 | `16-commit-guard.mdc` | on commit | The pre-commit hook and the CI job that enforce Rule 09 §2 and Rule 15 §2 |
 | 17 | `17-secrets.mdc` | on credentials | A secret never reaches a tracked file, a diary entry, a memory node or a chat reply |
-| 18 | `18-debug-verification.mdc` | on bugs and verification | Root cause before fixes, evidence before completion claims, test-first on non-trivial changes, verify review feedback |
+| 18 | `18-debug-verification.mdc` | always | Root cause before fixes, mandatory `py_compile` after every Python edit, evidence before completion claims, test-first on non-trivial changes, verify review feedback |
 | 19 | `19-graphify.mdc` | on code exploration | Use the Graphify knowledge graph before Read/Grep/Glob; MemoryGraph for history, Graphify for current structure |
 | 20 | `20-ui-design.mdc` | on UI design | NiceGUI UI discipline via the `frontend-design` skill; two-pass plan and anti-template check |
 | 21 | `21-browser-test-reuse.mdc` | always | Reuse the existing browser tab on a fixed port; list tabs before any UI check |

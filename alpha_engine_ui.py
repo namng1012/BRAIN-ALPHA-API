@@ -1016,11 +1016,11 @@ def dashboard() -> None:
                                     navigate(n)
                                 button = block('ae-nav', 'button').props('type=button')
                                 button.on('click', open_and_navigate)
-                    button.tooltip(name)
-                    with button:
-                        icon(glyph)
+                                button.tooltip(name)
+                                with button:
+                                    icon(glyph)
                                     label(name, 'ae-nav-text')
-                    nav_buttons[name] = button
+                                nav_buttons[name] = button
                         group_toggles[group] = toggle
                         group_items[group] = items_box
             main = block('ae-main' + (' ae-overview' if selected == 'Overview' else ''), 'main').props('id=ae-main')
@@ -1039,11 +1039,11 @@ def dashboard() -> None:
             cpu_text, ram_text, cpu_bar, ram_bar, ram_note = resource_widgets
             if isinstance(cpu_text, ui.label) and isinstance(ram_text, ui.label) and isinstance(ram_note, ui.label) \
                     and isinstance(cpu_bar, ui.linear_progress) and isinstance(ram_bar, ui.linear_progress):
-            cpu_text.set_text(f'{cpu:.1f}%')
-            ram_text.set_text(f'{ram.percent:.1f}%')
-            cpu_bar.set_value(cpu / 100)
-            ram_bar.set_value(ram.percent / 100)
-            ram_note.set_text(f'{ram.used / 1024**3:.2f} / {ram.total / 1024**3:.2f} GiB')
+                cpu_text.set_text(f'{cpu:.1f}%')
+                ram_text.set_text(f'{ram.percent:.1f}%')
+                cpu_bar.set_value(cpu / 100)
+                ram_bar.set_value(ram.percent / 100)
+                ram_note.set_text(f'{ram.used / 1024**3:.2f} / {ram.total / 1024**3:.2f} GiB')
 
     render()
     ui.timer(1.0, update_resources)

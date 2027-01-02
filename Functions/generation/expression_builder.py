@@ -1642,9 +1642,9 @@ class ExpressionBuilder:
                             readable_text, description_text = self._explain(
                                 llm, description_llm, expression, profile, operators,
                                 stats=stats, deadline_seconds=deadline_seconds,
-                        )
-                        profile["readable_expression"] = readable_text
-                        profile["description"] = description_text
+                            )
+                            profile["readable_expression"] = readable_text
+                            profile["description"] = description_text
                     return profile
                 self._used_signatures = snapshot
                 self._chain_context = chain_snapshot
@@ -1818,8 +1818,8 @@ class ExpressionBuilder:
         field = node.get("field")
         if node["level"] == "leaf":
             expression = field["fieldid"] if field is not None else operands[0]
-        for operator in node["operators"]:
-            expression = ExpressionBuilder._apply(operator, [expression], group_id)
+            for operator in node["operators"]:
+                expression = ExpressionBuilder._apply(operator, [expression], group_id)
             return expression
         if not node["operators"]:
             return operands[0] if len(operands) == 1 else ""

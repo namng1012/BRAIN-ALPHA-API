@@ -1,6 +1,6 @@
 ---
-description: Debug and verification discipline — root cause before fixes, evidence before completion claims, test-first on non-trivial code changes; uses Graphify, pytest and available code-analysis MCPs
-alwaysApply: false
+description: Debug and verification discipline — root cause before fixes, mandatory py_compile after every Python edit, evidence before completion claims, test-first on non-trivial code changes; uses Graphify, pytest and available code-analysis MCPs
+alwaysApply: true
 ---
 
 # Rule 18 — Debug and Verification Discipline
@@ -22,12 +22,25 @@ No symptom fix, no speculative edit "just in case" (Rule 07).
 
 Before reporting a change as done, fixed or passing, run the relevant check **in this session** and report its actual result: `uv run pytest -q` (or a targeted test), `py_compile`, and the applicable guard script (`check_rules.py`, `ruff check/format`, `check_commits.py`). Never claim "all tests pass" from an earlier turn or an unrun command.
 
+**Mandatory syntax gate after every Python edit — before the next edit, tool call or
+report.** Run `uv run python -m py_compile <edited-file>` immediately after
+writing or editing any `.py` file. If it fails, fix the syntax in the same turn
+and re-run `py_compile` until it passes; do not commit, restart a server, run
+tests or report the edit as done while a Python file fails to compile. One bad
+indent in a large block silently breaks the whole service on restart even when
+CI and the `afterFileEdit` hook are configured — `py_compile` in the agent's
+own loop is the gate that stops the edit before it spreads. Compile every
+edited `.py` file once as a whole unit before running anything that loads it.
+
 **Every Python edit must leave Ruff, Pyright and Pyrefly with 0 errors on the
 whole project.** Warnings (e.g. Pyrefly `19 warnings` on the untouched
 baseline) are informational and do not block an edit. The `afterFileEdit` hook
 (`.cursor/hooks/graphify_hook.py`)
 runs all three project-wide and reports any failure in the same turn; an
-edit is not done while one of them reports an error anywhere. The check is
+edit is not done while one of them reports an error anywhere. Treat that hook's
+`additional_context` failure report as a blocking error, not an advisory note:
+the hook exits 0 by design, so the agent itself must fix what it reports before
+continuing. The check is
 project-wide on purpose: a changed signature breaks its callers and its
 tests, so a file-scoped check on the edited file stays green while the
 project is red. Fix the error at its definition — never silence it with a

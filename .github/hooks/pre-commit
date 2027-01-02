@@ -10,4 +10,5 @@
 #     git config core.hooksPath .github/hooks
 #
 # `git commit --no-verify` bypasses it. The CI workflow is the second layer.
-exec uv run python "$(git rev-parse --show-toplevel)/.cursor/hooks/guard_commit.py"
+exec uv run python "$(git rev-parse --show-toplevel)/.cursor/hooks/guard_commit.py" || exit 1
+exec uv run python "$(git rev-parse --show-toplevel)/.cursor/hooks/check_python_syntax.py" --staged
